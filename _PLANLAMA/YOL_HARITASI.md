@@ -31,7 +31,7 @@
 | 4 | G10 | Zaman çizgisi: paketi saniyeye bırak, işaretler, önizlemede çalışır | G07, G09 | ⬜ |
 | 4 | G11 | Dışa aktarma (tam çözünürlük, ilerleme, iptal, orijinal ses) | G10 | ⬜ |
 | 5 | G12 | Shader editörü: kullanıcı kendi SkSL + şemasını yazar, derleme hatası gösterilir, kaydeder (F-003) | G07 | ⬜ |
-| 5 | G13 | +3 yerleşik efekt: zoom punch, vinyet, glitch (yalnız .sksl + .json) | G05 | ⬜ |
+| 5 | G13 | +13 yerleşik T1 efekt (KATALOG.md'deki **M1** satırları): zoom punch, exposure pulse, parlaklık/kontrast/doygunluk, ton kaydırma, s-b/sepya, invert, blok glitch, scanline, dalga, vinyet, pikselleştir, film greni, letterbox (yalnız .sksl + .json). G05 biter bitmez başlayabilir; iki worker'a bölünebilir | G05 | ⬜ |
 | 5 | G14 | Preset listesinde hareketli önizleme kartları (F-011) | G08 | ⬜ |
 | 6 | G15 | Cilalama + sunum senaryosu + demo videosu + teslim README'si | hepsi | ⬜ |
 
@@ -41,6 +41,9 @@
 **Asla kesilmeyecek:** login/kayıt, G02, G03, G08 (CRUD). Zaman daralırsa kesme sırası: G14 → G12 → G13 → G11'de ses.
 
 ---
+
+> Tüm efekt ve editör aracı adayları, teknik türleri ve taş atamaları: **[KATALOG.md](KATALOG.md)**.
+> M2/M3 maddeleri oradan seçilir; motorun büyüme sırası KATALOG §C.
 
 ## M2 · Kütüphane ve köprü
 - GLSL/ShaderToy/ISF → SkSL yarı otomatik dönüştürücü (F-003, R-03, R-04)

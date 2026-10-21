@@ -5,6 +5,13 @@
 
 ---
 
+## 2026-10-21 · BM · Oturum 1d — Efekt ve araç kataloğu
+
+- Öğrenci: "sadece shake değil, video editörlerindeki tüm efekt ve araçları düşün."
+- KATALOG.md yazıldı: 13 kategoride ~90 efekt + ~20 editör aracı; her biri formül özü, teknik tür (T1/T2/TK/İK/ÜR/AN), B/Ü ve taş ile.
+- Sonuç: M1'de 16 efekt (G05'teki 3 + G13'te 13 T1). Motor büyüme sırası KATALOG §C (çok geçiş, doku, overlay → M2; kare geçmişi, ikinci kaynak, alfa → M3).
+- G13 kapsamı genişledi.
+
 ## 2026-10-21 · BM · Oturum 1c — İlk commit + Dalga 1 promptları
 
 - İlk commit `0e7d4c8` (mevcut sistem + planlama).
