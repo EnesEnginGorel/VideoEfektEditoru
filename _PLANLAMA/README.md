@@ -13,6 +13,7 @@ Uygulamanın kodu değildir; derlenmez, çalışmaz.
 |---|---|---|
 | [BASMUHENDIS.md](BASMUHENDIS.md) | Mimari, kurallar, alınmış kararlar, açık sorular. **Tek doğru kaynak.** | Başmühendis |
 | [YOL_HARITASI.md](YOL_HARITASI.md) | Fazlar, görev listesi ve durumları, teslim kontrol listesi | Başmühendis |
+| [RISKLER.md](RISKLER.md) | Önceden bilinen sorunlar (açık kaynak editörlerin dersleri + spike'lar) ve önlemleri | Başmühendis |
 | [KATALOG.md](KATALOG.md) | Tüm efekt ve editör aracı adayları (CapCut/AE/Resolve'daki karşılıklarıyla), teknik tür ve taş ataması | Başmühendis |
 | [FIKIRLER.md](FIKIRLER.md) | Ürün fikirleri, "ileride" havuzu | Herkes (öğrenci + başmühendis) |
 | [ARASTIRMA.md](ARASTIRMA.md) | İncelenecek açık kaynaklar, efekt kütüphaneleri, teknik bulgular | Başmühendis / araştırma görevleri |

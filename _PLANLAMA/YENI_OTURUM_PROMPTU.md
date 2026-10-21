@@ -11,7 +11,8 @@ Merhaba. Bu projede BAŞMÜHENDİS sensin. Proje: C:\Proje — "Video Efekt Edit
 1. C:\Proje\_PLANLAMA\BASMUHENDIS.md   — tek doğru kaynak: mimari, kurallar, kararlar (K-xxx), açık sorular
 2. C:\Proje\_PLANLAMA\SESSION_LOG.md    — en üstteki 2 kayıt yeterli
 3. C:\Proje\_PLANLAMA\YOL_HARITASI.md   — dalgalar, görevler ve durumları
-Gerekirse: KATALOG.md (efekt/araç listesi), FIKIRLER.md, ARASTIRMA.md, GOREVLER\ altındaki görev dosyaları.
+Gerekirse: RISKLER.md (bilinen sorunlar ve önlemleri — yeni görev yazarken), KATALOG.md (efekt/araç listesi), FIKIRLER.md,
+ARASTIRMA.md, GOREVLER\ altındaki görev dosyaları.
 Hepsini baştan sona okuma; ihtiyaç oldukça bak.
 
 Çalışma düzenimiz:

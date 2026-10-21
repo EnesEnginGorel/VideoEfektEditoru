@@ -24,8 +24,9 @@
 | 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | 📝 |
 | 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | 📝 |
 | 2 | G03 | DAL + BLL: efekt tanımı/preset repo+servis, yerleşik efektleri DB'ye senkronlama (K-014) | G02, G05 | ⬜ |
-| 2 | G06 | `MyProject.Engine` (UI/DB yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme), `EditorSession` (kendini tanıtan komut kaydı, atomik `Batch`, görüntüyle geri al/yinele, `{code,message,hint}` hataları), `Renderer` (Video+Effects), `IEffectSource`, seed ataması. + **`tools/vfxcli`**: `commands`, `catalog --json`, `apply <proje> <komutlar.json>`, `describe`, `frame <proje> <ms> <png>`, `render <proje> <mp4>` | G04, G05 | ⬜ |
-| 3 | G16 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, geri al/yinele düğmeleri; form **yalnız** `EditorSession` komutu gönderir ve belgeyi çizer. Geri kare gezinme için son ~60 kare önbelleği (S-007) | G06 | ⬜ |
+| 2 | G06 | `MyProject.Engine` (UI/DB yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme), `EditorSession` (kendini tanıtan komut kaydı, atomik `Batch`, görüntüyle geri al/yinele, `{code,message,hint}` hataları), `Renderer` (Video+Effects), `IEffectSource`, seed ataması, `TimeMap` (K-024), atomik kayıt + geri al birleştirme (K-026), tek render iş parçacığı (K-025). + **`tools/vfxcli`**: `commands`, `catalog --json`, `apply <proje> <komutlar.json>`, `describe`, `frame <proje> <ms> <png>`, `render <proje> <mp4>` | G04, G05 | ⬜ |
+| 2 | G17 | **İçe aktarma çalışma kopyası** (K-023, `MyProject.Video`): `MediaImporter` — VFR→CFR, rotasyon, SAR, HDR→SDR (`zscale`+`tonemap`), kısa GOP, AAC 48 kHz; önbellek + ilerleme + iptal; açılışta ffmpeg yetenek kontrolü (`zscale`). Öğrencinin gerçek telefon klipleriyle (RISKLER "test klipleri") doğrulanır | G04 | ⬜ |
+| 3 | G16 | `EditorForm`: video aç (G17 çalışma kopyası), `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, geri al/yinele düğmeleri; form **yalnız** `EditorSession` komutu gönderir ve belgeyi çizer. Render iş parçacığı (K-025); son ~60 **efektsiz** kare önbelleği (RISKLER D5) | G06, G17 | ⬜ |
 | 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G16 | ⬜ |
 | 3 | G08 | Preset CRUD ekranı (liste, ara, ekle, düzenle, sil, uygula) | G03 | ⬜ |
 | 4 | G09 | Paket CRUD (`Packs` + `PackItems`, sıra, zaman kayması, şiddet) | G08 | ⬜ |
@@ -37,7 +38,8 @@
 | 6 | G15 | Cilalama + sunum senaryosu + demo videosu + teslim README'si | hepsi | ⬜ |
 
 **Paralel yürütme notu (Dalga 1):** G04 ve G05 ikisi de `MyProject.sln`'ye proje ekler, aynı anda verilmez. Önerilen eşleşme:
-**(G01 ‖ G04)** sonra **(G02 ‖ G05)**. Ya da dördü sırayla; her biri kısa. Dört prompt da K-018…K-022'ye göre günceldir (2026-10-22).
+**(G01 ‖ G04)** sonra **(G02 ‖ G05)**. Ya da dördü sırayla; her biri kısa. Dört prompt da K-018…K-022'ye göre günceldir (2026-10-22); G04 ayrıca RISKLER bulgularıyla v2.
+Risk kaydı: **[RISKLER.md](RISKLER.md)** — her yeni görev promptu yazılırken ilgili satırlar oradan alınır.
 
 **Neden vfxcli M1'de (K-020):** worker'lar WinForms'a tıklayamaz; G06'dan sonra her özellik (preset uygula, paketi yerleştir,
 dışa aktar) önce `vfxcli` ile uçtan uca doğrulanır, sonra forma bağlanır. G07–G11 promptları buna göre yazılacak.

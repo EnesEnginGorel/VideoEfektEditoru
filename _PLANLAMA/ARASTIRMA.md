@@ -94,6 +94,18 @@ Kod: `deneme_kodu/PipelineSpike.cs`. net48 konsol + SkiaSharp 3.116.1 + ffmpeg 8
 - Çözünürlük: 1080p render küçültülüp 480p render ile karşılaştırıldı (shake 12 px): `@unit px` ölçekli fark **0.6**, ölçeksiz **14–17**.
 - Sunucu harmanlaması `Turkish_CI_AS`: `LIKE '[a-z]%'` büyük harf ve `ş`'yi de kabul eder → `COLLATE Latin1_General_BIN` gerekli.
 
+### B-005 · Video girdi tuzakları spike — 2026-10-22 ✅ (ayrıntı ve önlemler: RISKLER.md)
+- **Rotasyon:** `-display_rotation 90` ile dikey video: ffprobe `width=1280,height=720` + `rotation=90`; ffmpeg varsayılan çözme 720×1280.
+  `scale=854:480` ile okununca kare 854×480'e **ezilir** (hata yok). → `VideoInfo.DisplayWidth/Height`.
+- **SAR:** 720×480 + `setsar=32/27` → DAR 16:9; görüntü genişliği 853,3.
+- **Atlama:** GOP 300 (10 sn), 640×360: `-ss 5.0` girişten önce → 127 ms ve tam okumanın 150. karesiyle **bayt bayt aynı**
+  (`-ss` önce/sonra, fps filtresi olsun olmasın hepsi aynı). İlk ölçümdeki fark `dd`'nin pipe'tan kısa okumasıydı.
+- **HDR:** gyan 8.1.2 full build'de `zscale`, `tonemap`, `libplacebo` var. Sentetik HLG renk testi anlamlı sonuç vermedi
+  (kod değeri ≠ gerçek sahne ışığı) → **gerçek telefon HDR klibiyle** doğrulanacak.
+- **Türkçe yol:** `çekim_ğüşİ.mp4` ffprobe'a .NET Process ile hem varsayılan hem UTF-8 kodlamayla sorunsuz (bu makinede).
+- **A/V senkron testi:** t=1.000'de beyaz kare + bip; rawvideo pipe → x264 + `-c:a copy` sonrası ses−görüntü farkı **0.0026 sn**.
+- `SkiaSharp.Views.WindowsForms` 3.116.1 nuspec: `.NETFramework4.6.2` grubu var → R-01 büyük ölçüde kapandı.
+
 ### B-004 · Yapay zekâ erişimi araştırması — 2026-10-22 ✅
 - Resmî MCP C# SDK (`ModelContextProtocol` 2.3.0) **netstandard2.0** içeriyor → net48'den kullanılabilir (NuGet nuspec'ten doğrulandı).
 - Ajanla kullanılan editörlerin ortak deseni: komut listesini keşfet → tek/toplu çalıştır → kare render ile doğrula; UI'sız mod +
@@ -122,13 +134,13 @@ belirsiz hedef = 3 tur düzeltme.
 
 ## 6. Araştırılacaklar listesi
 
-- [ ] R-01: `SkiaSharp.Views.WindowsForms` 3.116.1 net48'de `SKControl` çalışıyor mu? (G06 sırasında)
+- [~] R-01: `SkiaSharp.Views.WindowsForms` 3.116.1 net48'de `SKControl` çalışıyor mu? — paket net462 içeriyor (B-005); çalışma G16'da doğrulanacak
 - [ ] R-02: Alfa kanallı dışa aktarma için en uygun ffmpeg biçimi (PNG dizisi / `libvpx-vp9 -pix_fmt yuva420p` / `qtrle` / `prores_ks 4444`) — Faz 3, yalnız opak öğeler için (ışık öğeleri alfasız, K-011)
 - [ ] R-09: SkSL'de add/screen karışımı: `SKBlendMode.Plus` / `SKBlendMode.Screen` ile overlay karesini çizmek yeterli mi? — Faz 2
 - [ ] R-10: VFX Factory `shapes.glsl` → SkSL çevirisi, 3 şekille dene — Faz 2
 - [ ] R-03: gl-transitions formatı → SkSL otomatik dönüştürme ne kadar mümkün? (5 örnekle dene) — Faz 2–3
 - [ ] R-04: ISF JSON başlığı → bizim ParamSchemaJson eşlemesi — Faz 2
-- [ ] R-05: Önizlemede geri sarma: ffmpeg `-ss` girdi öncesi (hızlı, keyframe'e yakın) vs sonrası (doğru, yavaş) farkı
+- [x] R-05: `-ss` girdi öncesi hem hızlı hem kare-tam (ffmpeg ≥ 2.1; B-005'te ölçüldü)
 - [ ] R-06: NAudio ile sentez + ffmpeg ile ses/görüntü birleştirme (`-i video -i ses.wav -c:v copy -c:a aac`) — Faz 4
 - [ ] R-07: Kdenlive efekt XML'leri ve MLT filtre parametre modeli — şemamızı zenginleştirmek için (renk, nokta, enum tipleri)
 - [ ] R-08: Hocanın kılavuz metni (S-002) — "Kılavuz Madde N" atıfları

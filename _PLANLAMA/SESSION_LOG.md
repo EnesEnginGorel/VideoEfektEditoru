@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 2b — Risk araştırması
+
+- Commit `4c90cd3` (K-018…K-022). Öğrenci: "Başlamadan önce çıkabilecek sorunları araştır, hazır olalım."
+- Shotcut/MLT, Kdenlive, OpenShot, Olive'in yaşadıkları + .NET/Windows/ffmpeg tuzakları tarandı → **RISKLER.md** (A–G, kaynaklı).
+- Spike B-005: **rotasyon tuzağı doğrulandı** (dikey video sessizce eziliyordu — G04 eski hâliyle yakalayamazdı); SAR; `-ss` kare-tam
+  ve hızlı; Türkçe yol çalışıyor; A/V senkron testi tasarlandı (0.0026 sn); SkiaSharp.Views net462 var; HDR sentetik test yetersiz.
+- **Kararlar:** K-023 içe aktarmada çalışma kopyası (Kdenlive/Shotcut "edit-friendly"); K-024 rasyonel fps + `TimeMap`;
+  K-025 tek render iş parçacığı + tampon yeniden kullanımı + Job Object; K-026 atomik kayıt + geri al birleştirme.
+- G04 v2 (rotasyon/SAR/HDR algısı, `FrameRate`, Job Object, UTF-8, 7 yeni test). Yeni görev **G17** (çalışma kopyası, Dalga 2).
+  CLAUDE.md tuzaklarına 5 madde. Öğrenciden 4 test klibi istendi (RISKLER sonu).
+
+**Sıradaki adım:** öğrenci test kliplerini `C:\Proje\testdata\`'ya koyar; (G01 ‖ G04) → (G02 ‖ G05); BM G03, G06, G17 promptlarını yazar.
+
 ## 2026-10-22 · BM · Oturum 2 — Mimari sağlamlaştırma (LLM'e uygunluk)
 
 - Öğrenci: "Başlamadan sistemi düzgün kuralım; ileride kendi LLM'lerimle editörü kullanacağım." Yapıştırılan öneriler zaten K-017'deydi.

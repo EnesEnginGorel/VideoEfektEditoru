@@ -58,6 +58,12 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
   `ToLowerInvariant()` (tr-TR'de `"I".ToLower()` = `"ı"`).
 - **SQL harmanlaması `Turkish_CI_AS`:** büyük/küçük harf duyarsız; `LIKE '[a-z]%'` desenleri `COLLATE Latin1_General_BIN` ister.
 - PowerShell 5.1 `Get-Content` BOM'suz UTF-8'i bozuk gösterir; dosya okumak için editör araçlarını kullan.
+- **Telefon videosu rotasyonu:** ffprobe kodlanmış boyutu (1280×720) verir, ffmpeg kareyi döndürüp 720×1280 verir.
+  Kare boyutunu hep `VideoInfo.DisplayWidth/Height`'ten al.
+- **fps rasyoneldir** (`FrameRate {Num, Den}`, ffmpeg'e `"30000/1001"`); `double` saklama, 29.97'de kayar.
+- **Kare tamponları:** render/okuma döngüsünde kare boyutlu `new byte[]` yok (1080p = 8,3 MB → büyük nesne yığını parçalanır); tamponu yeniden kullan.
+- **İş parçacığı:** Skia nesneleri ve kare okuyucu yalnız render iş parçacığında; UI'ya bitmiş kare verilir. Paylaşılan değişebilir durum yok.
+- ffmpeg süreçleri Job Object'e bağlı başlatılır (uygulama ölünce ölsünler); metin akışlarında `StandardOutputEncoding = UTF8`.
 
 ## Test
 
