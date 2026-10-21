@@ -120,6 +120,15 @@ Hedef: bir LLM (Claude vb.) editörü bir insan gibi kullanabilsin.
 - **Dış erişim:** `vfxcli` (M2) ve ileride MCP sunucusu → Claude Code gibi ajanlar projeyi doğrudan düzenler, PNG ile kontrol eder.
 - **Neden şimdiden taban:** komut katmanı ve JSON proje biçimi sonradan eklenirse tüm formların yeniden yazılması gerekir.
 
+## F-015 · Rounds olay listesinden otomatik kurgu 💡 S (ayrı tut)
+Öğrencinin Rounds simülasyonu vuruş/öldürme/dalga başlangıcını zaman damgalı olay olarak üretiyor. Editör "olay listesi içe aktar"
+(JSON: `[{ "t": 3.21, "type": "kill" }, …]`) desteklerse: her öldürmeye "Darbe" paketi, her dalga başına sinema bandı + zoom punch
+otomatik yerleşir. K-016 komut katmanı sayesinde bu sadece `PlacePack` komutlarının listesi. M1'den sonra.
+
+## F-016 · Paylaşılan preset galerisi 💡 M2
+Herkese açık/özel preset ve paketler, arama, beğeni, "kopyala ve düzenle". Tablolarda `IsPublic` şimdiden var (K-017).
+Hocaya: daha zengin CRUD + yetki (kim neyi görebilir/silebilir) + işlem kaydı.
+
 ## F-010 · İsim önerileri 💡
 Shake'n'Bake · MathFX · Darbe · FormulFX · Kare Kare · SinüsFX · Zarf · Kıvılcım
 

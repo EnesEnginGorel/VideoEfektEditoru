@@ -64,6 +64,9 @@ Amaç **kod çalmak değil, mimariyi anlamak**: kare hattı, zaman çizgisi veri
 
 Not: SkSL'de koordinat **piksel** cinsinden, Y aşağı doğru artar. uv gerekiyorsa `float2 uv = p / uResolution;`.
 
+**Dönüştürücü tuzakları:** ShaderToy'da `fragCoord` de pikseldir ama **Y yukarı** doğru artar → `p.y = uResolution.y - p.y`.
+Çok geçişli ShaderToy efektleri (Buffer A/B…) tek geçişe çevrilemez → "çevrilemez" diye işaretle. `iMouse`, `iChannel` sesleri desteklenmez.
+
 ## 4. Teknik bulgular (spike'lar)
 
 ### B-001 · Video hattı spike — 2026-10-21 ✅
@@ -74,6 +77,12 @@ Kod: `deneme_kodu/PipelineSpike.cs`. net48 konsol + SkiaSharp 3.116.1 + ffmpeg 8
 - **Tuzak:** net48'de `StandardInput` ilk yazımda UTF-8 BOM ekler → ffmpeg "Packet too small (3)" hatası,
   kareler 3 bayt kayar. Çözüm: `Console.InputEncoding = new UTF8Encoding(false);` süreç başlatmadan önce.
 - `SKRuntimeEffect.CreateShader(kod, out hata)` derleme hatasını metin olarak verir → F-003 editörü için hata gösterimi hazır.
+
+### B-002 · Parametre işaretleri + prelude spike — 2026-10-22 ✅
+- `_prelude.sksl` (31 satır: hash12, noise2, rotate2, sdCircle, sdRing, sdBox, luma) + efekt kodu birlikte derlendi.
+- `uniform half3 color;` → `builder.Uniforms["color"] = new float[]{r,g,b}` çalışıyor.
+- Hata biçimi `error: 34: unknown identifier 'undefinedVar'` → 34 − 31 = kullanıcının 3. satırı. Düzeltme güvenilir.
+- `uFrame`/`uSeed` + `hash12` ile gren derlendi ve çalıştı.
 
 ## 5. VFX Factory'den gelen dersler (2026-10-21, kardeş projenin başmühendisinden)
 

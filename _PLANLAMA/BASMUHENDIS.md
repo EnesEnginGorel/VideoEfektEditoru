@@ -108,6 +108,13 @@ Bu sayede:
 | `uProgress` | `float` | `uTime / uDuration`, 0→1 |
 | `uEnv` | `float` | Zarf değeri 0–1, **motor hesaplar** (K-010). Efektin "ne kadar güçlü" olduğu an be an |
 | `uIntensity` | `float` | Genel şiddet çarpanı (varsayılan 1). Paket içindeki öğe bunu ölçekleyebilir |
+| `uSeed` | `float` | Efekt örneğinin tohumu; rastgelelik yalnız `hash(konum, uFrame, uSeed)` (K-017) |
+| `uFrame` | `float` | Küresel kare numarası (gren/glitch her karede değişsin) |
+
+> **K-017 güncellemesi:** Parametreler artık JSON'da değil, **shader kodundaki yorum işaretlerinden** okunur:
+> `uniform float amplitude; // @label "Genlik (px)" @min 0 @max 80 @default 12 @desc "..."`, renk için `uniform half3 color; // @color @default #FFF2C0`.
+> JSON yalnız üst bilgi (ad, kategori, açıklama, zarf, blend). Her efektin başına `_prelude.sksl` (hash12, noise2, rotate2, sdCircle, sdRing, sdBox, luma) eklenir;
+> derleme hatası satırı prelude satır sayısı kadar geri kaydırılır. Motor ayrıca efekt başına `Mix` (opaklık) uygular. Aşağıdaki JSON örneği eski biçimdir; güncel biçim G05 promptunda.
 
 Şemadaki her parametre ayrıca `uniform float <ad>;` (ileride `float2`, `half4` renk) olarak eklenir.
 Şemadaki `envelope` nesnesi (`attackMs`, `holdMs`, `decayMs`, `curve`) uniform **olmaz**; motor onunla `uEnv`'i hesaplar.
@@ -141,6 +148,8 @@ EffectPresets      EffectPresetId PK, UserId FK, EffectDefinitionId FK, Name, Pa
 Packs              PackId PK, UserId FK, Name, Description, CreatedAt, UpdatedAt
 PackItems          PackItemId PK, PackId FK (CASCADE), EffectPresetId FK, OffsetMs INT, SortOrder INT,
                    Intensity FLOAT DEFAULT 1   -- uIntensity'ye gider (VFX Factory "parlaklık oranı" ile aynı fikir)
+                   Mix FLOAT DEFAULT 1, Seed INT DEFAULT 0
+(+ EffectDefinitions: IsPublic, SourceUrl, License; EffectPresets ve Packs: IsPublic — paylaşılan galeri M2)
 --- Faz 2+
 Projects           ProjectId, UserId, Name, VideoPath, CreatedAt
 TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
@@ -192,6 +201,7 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
 | K-014 | 2026-10-21 | **Yerleşik efektler dosya olarak yaşar:** `MyProject.Effects/BuiltIn/<kod>.sksl` + `<kod>.json` (gömülü kaynak). BLL açılışta bunları `EffectDefinitions`'a `Code` ile upsert eder (`IsBuiltIn=1`). SQL içinde shader kodu yok. | Shader'ı düzenlemek = dosyayı düzenlemek; git diff okunur; seed SQL'i şişmez |
 | K-015 | 2026-10-21 | **Teknik standartlar:** C# **7.3** (net48 varsayılanı; record, switch ifadesi, `using var`, nullable yok). JSON: **Newtonsoft.Json 13.0.3**. Yeni exe'ler `PlatformTarget x64` (Skia yerel kütüphanesi). Deneme/test konsolları `tools/` altında, sln'de. Takvim gün/hafta değil **dalga** (YOL_HARITASI). M1 ~2026-11-04, final Aralık. | Uyumluluk; LLM hızıyla gün planı anlamsız |
 | K-016 | 2026-10-22 | **Yapay zekâya uygun taban ("AI-ready"):** (1) Her şey metin/veri: efekt = SkSL + JSON, preset/paket = JSON, proje/zaman çizgisi = tek bir `ProjectDocument` JSON'u (DB bunu saklar; kanonik biçim JSON). (2) **Komut katmanı:** kullanıcının her eylemi adlı bir komut + JSON argüman (`AddEffect`, `SetParam`, `PlacePack`, `Export`…) olarak `EditorSession` üzerinden geçer; form yalnızca komut gönderir ve modeli çizer, iş mantığı formda YOK. Bu, ileride hem geri al/yinele'yi hem de yapay zekâ/CLI erişimini bedava verir. (3) Kendini tanıtan veri: şemada efekt ve parametre `description` alanları; hatalar makinece okunur ve açıklayıcı (satır numaralı derleme hatası). (4) Başsız (UI'sız) çalışabilme: Effects/Video zaten UI bilmiyor; M2'de `tools/vfxcli` (render, önizleme PNG, katalog dökümü). (5) Belirlenimlilik (S-006): yapay zekâ çıktısını PNG/özetle doğrulayabilir. Yapay zekâ asistanı/MCP sunucusu kendisi M3+ (F-014). | Öğrencinin isteği; şimdi ucuz, sonradan pahalı. Skia shader'ları dosya/ağ erişemez → yapay zekânın yazdığı efekt güvenli |
+| K-017 | 2026-10-22 | **Parametreler koddan + prelude + tohum:** kullanıcı parametresi = uniform satırı + `// @label @min @max @default @desc` (renk: `half3` + `@color`); `_prelude.sksl` yardımcıları her efektin başına; hata satırı düzeltmesi; standart `uSeed`, `uFrame`; motor tarafı `Mix`; zarf eğrisine `bounce`. Video: sabit fps okuma (VFR), BT.709 renk etiketleri, `-c:a copy`, iptalde yarım dosya silinir. Tablolar: `IsPublic`, `SourceUrl`, `License`, `PackItems.Mix/Seed`. (Hepsi başmühendis tarafından derlenip denendi.) | Başka projenin LLM önerileri değerlendirildi; ucuz ve sonradan pahalı olanlar alındı |
 | K-013 | 2026-10-21 | **Süreç hafif tutulur:** worker promptları kendi kendine yeter ve gereken kuralları içinde taşır; worker `_PLANLAMA`'yı okumaz (yalnız kendi görev dosyası). Hedefler **sayı ile** verilir ("genlik 12 px, 0.3 sn'de sönsün"), "güzel olsun" yasak. Belgeler kısa; çalışan demo önce. | VFX Factory'nin en pahalı dersi: uzun belge + kanıt ritüeli israfı |
 
 ## 7. Açık sorular / riskler
@@ -203,6 +213,7 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
 | S-003 | `SkiaSharp.Views.WindowsForms` 3.116.1'in net48 desteği — derlemede doğrulanacak (G06). Olmazsa: `SKBitmap` → `System.Drawing.Bitmap` kopyalayıp `PictureBox`. | AÇIK, düşük risk |
 | S-004 | Çok uzun videolarda bellek: kareler asla toplu tutulmaz, akış (stream) olarak işlenir. | Tasarım kuralı |
 | S-005 | "Yeşil ekrana efekt pişirme" fikrinde **bozma (distortion) efektleri pişirilemez** (bkz. FIKIRLER.md F-004). Mimari buna göre iki tür varlık tutar. Işık efektleri siyah zemin + add/screen (K-011). | Not edildi |
+| S-007 | **Video tuzakları:** VFR (sabit fps okuma), BT.601/709 renk kayması (etiket + test), geri kare gezinmede yavaşlık (G06'da son ~60 kare LRU önbellek), premul alfa (M3 katmanlarda kenar halesi — yardımcı fonksiyon), kullanıcı shader'ının ağırlığı (G12: 64x64 deneme render'ı ile süre ölçümü, eşik aşılırsa uyarı; SkSL döngüleri sabit sınırlı olduğu için sonsuz döngü imkânsız). | G04, G06, G12 |
 | S-006 | **Belirlenimlilik:** aynı video + aynı preset → aynı çıktı. Rastgelelik (glitch) yalnızca `hash(kare no, tohum)` ile; `Random` yok. Test, kodlanmış mp4 üzerinde değil **işlenmiş ham kareler** üzerinde yapılır (x264 çıktısı sürüme/thread'e göre değişebilir). | Tasarım kuralı |
 
 ## 8. Kalite kapıları (her görev için)

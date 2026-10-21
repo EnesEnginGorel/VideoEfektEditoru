@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 1g — Dış LLM önerileri değerlendirildi
+
+- Başka projedeki bir LLM'in önerileri incelendi; çoğu zaten planda (zarf, komut katmanı, belirlenimlilik, lisans).
+- **Alınanlar (K-017):** parametreler shader yorum işaretlerinden, `_prelude.sksl` yardımcıları + hata satırı düzeltmesi,
+  `uSeed`/`uFrame`, motor tarafı `Mix`, `bounce` zarfı, renk parametresi. Spike B-002 ile doğrulandı.
+  G04'e VFR, BT.709 renk, `-c:a copy`, iptalde dosya silme + testleri. G02'ye `IsPublic`, `SourceUrl`, `License`, `Mix`, `Seed`.
+- Yol haritası: G06 kare önbelleği, G12 ağırlık uyarısı, G13 altın kare testleri; M2 sahne kesmesi + galeri; M3 maske, vuruşa yapıştırma, LUT.
+- F-015 (Rounds olay listesi), F-016 (galeri). Şifre: PBKDF2 100k zaten yeterli, değiştirilmedi.
+- **G05 promptu v2 olarak baştan yazıldı** (henüz worker'a verilmemişti).
+
 ## 2026-10-22 · BM · Oturum 1f — Yapay zekâya uygun taban
 
 - Öğrenci: "İleride yapay zekâlar editörü rahatça kullanıp düzenleyebilsin; şimdi değil ama taban uygun olsun."

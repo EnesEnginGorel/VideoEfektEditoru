@@ -50,8 +50,12 @@ Kavramlar:
      SkslCode NVARCHAR(MAX) NOT NULL
      ParamSchemaJson NVARCHAR(MAX) NOT NULL
      IsBuiltIn BIT NOT NULL DEFAULT 0
+     IsPublic BIT NOT NULL DEFAULT 0     -- ileride paylaşılan galeri için
+     SourceUrl NVARCHAR(400) NULL        -- dış kaynaktan alınan efektin kaynağı
+     License NVARCHAR(60) NULL           -- ör. "MIT", "CC BY-NC-SA 3.0"
      CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME()
      UpdatedAt DATETIME2 NULL
+     (Not: ParamSchemaJson efektin üst bilgisini tutar — ad/kategori/zarf/açıklama; parametreler shader kodundaki yorum işaretlerinden okunur.)
      + filtrelenmiş benzersiz indeks: UX_EffectDefinitions_Code ON (Code) WHERE Code IS NOT NULL
      + CHECK: (IsBuiltIn = 1 AND UserId IS NULL) OR (IsBuiltIn = 0 AND UserId IS NOT NULL)
 
@@ -60,7 +64,8 @@ Kavramlar:
      UserId INT NOT NULL  FK → Users ON DELETE CASCADE
      EffectDefinitionId INT NOT NULL  FK → EffectDefinitions   (ON DELETE yok = NO ACTION; açıklama aşağıda)
      Name NVARCHAR(100) NOT NULL
-     ParamValuesJson NVARCHAR(MAX) NOT NULL   -- {"params":{"amplitude":12,...},"envelope":{"attackMs":40,...}}
+     ParamValuesJson NVARCHAR(MAX) NOT NULL   -- {"params":{"amplitude":12,"color":"#FFF2C0"},"envelope":{"attackMs":40,...}}
+     IsPublic BIT NOT NULL DEFAULT 0
      CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME()
      UpdatedAt DATETIME2 NULL
      + benzersiz: UQ_EffectPresets_User_Name (UserId, Name)
@@ -70,6 +75,7 @@ Kavramlar:
      UserId INT NOT NULL  FK → Users ON DELETE CASCADE
      Name NVARCHAR(100) NOT NULL
      Description NVARCHAR(500) NULL
+     IsPublic BIT NOT NULL DEFAULT 0
      CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME()
      UpdatedAt DATETIME2 NULL
      + benzersiz: UQ_Packs_User_Name (UserId, Name)
@@ -81,6 +87,8 @@ Kavramlar:
      OffsetMs INT NOT NULL DEFAULT 0      CHECK (OffsetMs >= 0)
      SortOrder INT NOT NULL DEFAULT 0
      Intensity FLOAT NOT NULL DEFAULT 1   CHECK (Intensity >= 0 AND Intensity <= 4)
+     Mix FLOAT NOT NULL DEFAULT 1         CHECK (Mix >= 0 AND Mix <= 1)      -- efektin opaklığı (kuru/ıslak karışım)
+     Seed INT NOT NULL DEFAULT 0          -- rastgelelik tohumu (aynı tohum = aynı glitch/gren deseni)
      + indeks: IX_PackItems_PackId (PackId, SortOrder)
 
    Neden bazı FK'ler NO ACTION: SQL Server, bir tabloya birden çok CASCADE yolu olmasına izin vermez

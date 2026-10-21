@@ -24,14 +24,14 @@
 | 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | 📝 |
 | 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | 📝 |
 | 2 | G03 | DAL + BLL: efekt tanımı/preset repo+servis, yerleşik efektleri DB'ye senkronlama (K-014) | G02, G05 | ⬜ |
-| 2 | G06 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, sabit bir efekt zinciriyle. **K-016:** model (`ProjectDocument`) + `EditorSession` komut katmanı burada kurulur; form yalnız komut gönderir | G04, G05 | ⬜ |
+| 2 | G06 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, sabit bir efekt zinciriyle. **K-016:** model (`ProjectDocument`) + `EditorSession` komut katmanı burada kurulur; form yalnız komut gönderir. Geri kare gezinme için son ~60 kare önbelleği (S-007) | G04, G05 | ⬜ |
 | 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G06 | ⬜ |
 | 3 | G08 | Preset CRUD ekranı (liste, ara, ekle, düzenle, sil, uygula) | G03 | ⬜ |
 | 4 | G09 | Paket CRUD (`Packs` + `PackItems`, sıra, zaman kayması, şiddet) | G08 | ⬜ |
 | 4 | G10 | Zaman çizgisi: paketi saniyeye bırak, işaretler, önizlemede çalışır | G07, G09 | ⬜ |
 | 4 | G11 | Dışa aktarma (tam çözünürlük, ilerleme, iptal, orijinal ses) | G10 | ⬜ |
-| 5 | G12 | Shader editörü: kullanıcı kendi SkSL + şemasını yazar, derleme hatası gösterilir, kaydeder (F-003) | G07 | ⬜ |
-| 5 | G13 | +13 yerleşik T1 efekt (KATALOG.md'deki **M1** satırları): zoom punch, exposure pulse, parlaklık/kontrast/doygunluk, ton kaydırma, s-b/sepya, invert, blok glitch, scanline, dalga, vinyet, pikselleştir, film greni, letterbox (yalnız .sksl + .json). G05 biter bitmez başlayabilir; iki worker'a bölünebilir | G05 | ⬜ |
+| 5 | G12 | Shader editörü: kullanıcı kendi SkSL'ini yazar; parametreler `@` işaretlerinden otomatik kaydırıcı olur; satır numaralı hata; 64x64 deneme render'ı ile ağırlık uyarısı; kaydeder (F-003, K-017) | G07 | ⬜ |
+| 5 | G13 | +13 yerleşik T1 efekt (KATALOG.md'deki **M1** satırları): zoom punch, exposure pulse, parlaklık/kontrast/doygunluk, ton kaydırma, s-b/sepya, invert, blok glitch, scanline, dalga, vinyet, pikselleştir, film greni, letterbox (yalnız .sksl + .json). + **Altın kare testleri:** her efekt sabit test karesi + sabit ayarla render, kayıtlı PNG ile karşılaştırma (tolerans), `--update-golden` modu. G05 biter bitmez başlayabilir; iki worker'a bölünebilir | G05 | ⬜ |
 | 5 | G14 | Preset listesinde hareketli önizleme kartları (F-011) | G08 | ⬜ |
 | 6 | G15 | Cilalama + sunum senaryosu + demo videosu + teslim README'si | hepsi | ⬜ |
 
@@ -55,10 +55,15 @@
 - Önizleme kare önbelleği (LRU)
 - `tools/vfxcli`: UI'sız render, önizleme PNG, efekt kataloğu dökümü (K-016) — yapay zekâ ve otomatik test için
 - Geri al / yinele: komut katmanının (K-016) doğal sonucu
+- Sahne kesmesi algılama (ffmpeg `select='gt(scene,0.4)'`) → kesme noktalarına paket önerisi
+- Paylaşılan preset/paket galerisi: herkese açık/özel, arama, beğeni; roller + işlem kaydı (CRUD ve yetkiyi güçlendirir, F-016)
 
 ## M3 · Final
 - Matematiksel SFX (NAudio), paket = görüntü + ses (F-006, R-06)
 - Katmanlar, chroma key, alfalı pişirme (F-004, R-02)
+- Efekt maskesi: efekt yalnız bir bölgede (M2'deki SDF şekilleri maske olarak — aynı altyapı)
+- Müziğin vuruşuna yapıştırma: ses enerji tepeleri → "Darbe" paketini her vuruşa otomatik koy; zaman çizgisinde dalga formu
+- LUT (.cube) desteği
 - Geçiş efektleri (gl-transitions)
 - (Deneysel) düğüm editörü (F-007), GPU önizleme
 - Yapay zekâ asistanı / MCP sunucusu (F-014)

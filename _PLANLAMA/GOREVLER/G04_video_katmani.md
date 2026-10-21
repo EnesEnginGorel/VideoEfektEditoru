@@ -43,20 +43,25 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
 - static void Override(string ffmpegPath, string ffprobePath) — ileride ayarlardan yol vermek için.
 
 ### VideoInfo (sealed class)
-- int Width, int Height, double Fps, TimeSpan Duration, long? FrameCount, bool HasAudio, string Path
+- int Width, int Height, double Fps, TimeSpan Duration, long? FrameCount, bool HasAudio, string Path,
+  bool IsVariableFrameRate, string AudioCodec
 - static VideoInfo Probe(string path):
-  ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames -show_entries format=duration -of default=noprint_wrappers=1 "<yol>"
-  çıktısını key=value olarak ayrıştır. r_frame_rate "30000/1001" gibi kesir olabilir → double'a çevir.
+  ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,avg_frame_rate,nb_frames -show_entries format=duration -of default=noprint_wrappers=1 "<yol>"
+  çıktısını key=value olarak ayrıştır. Kare hızları "30000/1001" gibi kesir olabilir → double'a çevir.
+  Fps = avg_frame_rate (0 ya da geçersizse r_frame_rate). IsVariableFrameRate = |r - avg| > 0.01.
+  (Telefon videoları genelde VFR'dir: kare aralıkları eşit değildir. Biz her şeyi sabit kare hızında işleyeceğiz, bkz. FrameReader.)
   nb_frames "N/A" olabilir → null. Sayıları CultureInfo.InvariantCulture ile ayrıştır (Türkçe Windows'ta ondalık virgül tuzağı!).
-  Ses var mı: ayrı bir ffprobe çağrısı -select_streams a -show_entries stream=index -of csv=p=0 → boş değilse true.
+  Ses var mı: ayrı bir ffprobe çağrısı -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 → boş değilse true, AudioCodec = o değer.
 - static (int w, int h) yerine C# 7.3 uyumlu: public System.Drawing.Size yerine kendi küçük struct'ın FrameSize { int Width; int Height; }
   ve metot: FrameSize FitWithin(int maxWidth, int maxHeight) — en-boy oranını koruyarak sığdırır, büyütmez,
   sonuç genişlik ve yükseklik ÇİFT sayı olur (libx264 + yuv420p tek sayı kabul etmez).
 
 ### FrameReader (sealed class, IDisposable)
-- ctor FrameReader(string path, int outWidth, int outHeight, double startSeconds = 0)
-  ffmpeg -v error [-ss <start>] -i "<yol>" -vf scale=<w>:<h>:flags=bilinear -f rawvideo -pix_fmt bgra pipe:1
-  (-ss girişten ÖNCE: hızlı arama). startSeconds de InvariantCulture ile yazılmalı.
+- ctor FrameReader(string path, int outWidth, int outHeight, double fps, double startSeconds = 0)
+  ffmpeg -v error [-ss <start>] -i "<yol>" -vf "fps=<fps>,scale=<w>:<h>:flags=bilinear" -f rawvideo -pix_fmt bgra pipe:1
+  (-ss girişten ÖNCE: hızlı arama). Sayılar InvariantCulture ile yazılmalı.
+  fps filtresi kareleri SABİT aralığa oturtur (VFR videoda kare kare gezinme ve efekt zamanlaması kaymasın); n. kare = start + n/fps sn.
+- double Fps; double TimeOfFrame(long frameIndex) yardımcı metodu.
 - int Width, int Height, int FrameSizeBytes (= w*h*4), long FramesRead
 - bool ReadFrame(byte[] buffer): buffer'ı tam bir kareyle doldurur; akış bittiyse false. Kısmi okumayı döngüyle tamamla.
 - stderr'i ASENKRON oku (BeginErrorReadLine + StringBuilder) — okunmazsa tampon dolar ve süreç kilitlenir. string LastError.
@@ -64,7 +69,13 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
 
 ### FrameWriter (sealed class, IDisposable)
 - ctor FrameWriter(string outputPath, int width, int height, double fps, string audioSourcePath = null, int crf = 18)
-  ffmpeg -v error -y -f rawvideo -pix_fmt bgra -s <w>x<h> -r <fps> -i pipe:0 [-i "<ses kaynağı>" -map 0:v -map 1:a? -c:a aac -shortest] -c:v libx264 -preset medium -crf <crf> -pix_fmt yuv420p "<çıktı>"
+  ffmpeg -v error -y -f rawvideo -pix_fmt bgra -s <w>x<h> -r <fps> -i pipe:0 [-i "<ses kaynağı>" -map 0:v -map 1:a? <ses kodek> -shortest]
+         -c:v libx264 -preset medium -crf <crf> -pix_fmt yuv420p <renk ayarları> "<çıktı>"
+  Ses kodek: kaynağın sesi aac ise "-c:a copy" (yeniden kodlama yok, kalite kaybı yok), değilse "-c:a aac -b:a 192k".
+  RENK KAYMASI TUZAĞI: ffmpeg RGB→YUV dönüşümünde etiketsiz kalırsa BT.601 kullanır, oynatıcılar HD videoyu BT.709 sanar →
+  renkler hafif kayar (önizleme ≠ çıktı). Dönüşümü ve etiketleri AÇIKÇA BT.709 yap: scale filtresinde out_color_matrix=bt709:out_range=tv
+  ve -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv. Okuma tarafında da (FrameReader) kaynak
+  etiketsizse BT.709 varsay (scale ... in_color_matrix=bt709) — tam bayrakları sen belirle, aşağıdaki renk testi geçmeli.
   width/height tek sayıysa ArgumentException (Türkçe mesaj).
 - ÖNEMLİ .NET 4.8 TUZAĞI: Process.StandardInput ilk kullanımda akışın başına UTF-8 BOM (3 bayt) yazar ve ham videoyu
   bozar (ffmpeg "Packet too small" der, kareler kayar). Süreci başlatmadan önce:
@@ -73,7 +84,7 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
 - void WriteFrame(byte[] bgra) — uzunluk w*h*4 değilse ArgumentException.
 - long FramesWritten
 - void Finish(): stdin'i kapatır, süreç bitene kadar bekler, çıkış kodu 0 değilse stderr metniyle InvalidOperationException.
-- Dispose: Finish çağrılmadıysa süreci öldürür (yarım dosya kalabilir; yorumda belirt).
+- Dispose: Finish çağrılmadıysa (iptal/hata) süreci öldürür ve YARIM ÇIKTI DOSYASINI SİLER.
 - stderr'i asenkron oku (FrameReader'daki gibi).
 
 ### Ortak
@@ -87,11 +98,18 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
      ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 5 -c:v libx264 -pix_fmt yuv420p -c:a aac input.mp4
   2. VideoInfo.Probe → genişlik, yükseklik, fps, süre, kare sayısı, ses var mı.
   3. FitWithin(854, 480) ile önizleme boyutu hesaplar (1280x720 → 854x480 beklenir; tek çıkarsa çifte yuvarlanmış olmalı).
-  4. FrameReader (önizleme boyutu) → her kareyi basit bir işlemle değiştirir (ör. renkleri ters çevir: 255 - değer, alfa hariç)
+  4. FrameReader (önizleme boyutu, fps = info.Fps) → her kareyi basit bir işlemle değiştirir (ör. renkleri ters çevir: 255 - değer, alfa hariç)
      → FrameWriter (aynı boyut, aynı fps, audioSourcePath = input.mp4) → output.mp4.
   5. output.mp4'ü Probe eder: kare sayısı girdiyle aynı mı (±1), süre ±0.1 sn, ses var mı.
   6. FrameReader'ı startSeconds = 2.0 ile açar ve ilk kareyi okur → okunan kare sayısını ve süreyi raporlar (yaklaşık 3 sn'lik kare beklenir).
-  7. Toplam süre ve kare/saniye işleme hızını yazar. Sonunda "TÜM KONTROLLER GEÇTİ" ya da hangi kontrolün kaldığını yazar,
+  7. RENK TESTİ: düz renk video üret (ffmpeg -f lavfi -i color=c=0xFF8000:size=640x360:rate=30 -t 1 -c:v libx264 -pix_fmt yuv420p
+     -colorspace bt709 -color_primaries bt709 -color_trc bt709 color.mp4). FrameReader ile orta pikseli oku → (R,G,B) ≈ (255,128,0) ±6.
+     Bu kareyi DEĞİŞTİRMEDEN FrameWriter ile yaz, tekrar oku → yine ±6. Değerleri konsola yaz.
+  8. VFR TESTİ: değişken kare hızlı kısa bir video üret (ör. testsrc2'yi -vf "setpts='N/30/TB+if(gt(N,30),0.02*(N-30)/TB,0)'" ile
+     bozup -fps_mode vfr ile yaz; daha basit bir VFR üretme yolu bulursan onu kullan). Probe → IsVariableFrameRate=true;
+     FrameReader(fps=30) ile okunan kare sayısı ≈ süre × 30 (±2).
+  9. İPTAL TESTİ: FrameWriter'a 10 kare yaz, Finish çağırmadan Dispose → çıktı dosyası diskte YOK.
+  10. Toplam süre ve kare/saniye işleme hızını yazar. Sonunda "TÜM KONTROLLER GEÇTİ" ya da hangi kontrolün kaldığını yazar,
      çıkış kodu 0/1.
   Gereksiz kütüphane yok; sadece konsol çıktısı.
 
@@ -102,7 +120,10 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
 
 ## Hedef değerler
 - 1280x720 → FitWithin(854,480) = 854x480
-- 5 sn @30fps girdi → çıktı 150 kare (±1), süre 5.0 sn (±0.1), ses VAR
+- 5 sn @30fps girdi → çıktı 150 kare (±1), süre 5.0 sn (±0.1), ses VAR (aac → copy)
+- Renk turu (giriş → okuma → yazma → okuma): her kanal ±6
+- VFR: IsVariableFrameRate doğru; sabit fps okumada kare sayısı ±2
+- İptal: yarım dosya kalmıyor
 - Önizleme okuma hızı (854x480, ters çevirme dahil, yazma dahil) konsola yazılsın; > 30 kare/sn beklenir (değilse raporla, hata sayılmaz)
 
 ## Bitti sayılır
@@ -116,7 +137,7 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
 C:\Proje\_PLANLAMA\GOREVLER\G04_video_katmani.md dosyasının en altındaki "WORKER RAPORU" bölümünü doldur:
 değişen/eklenen dosyalar, "Bitti sayılır" ✅/❌, VideoSandbox konsol çıktısının tamamı, derleme özeti, `git status --short`,
 sorunlar/tahminler, ve öğrenciye 3–6 cümlelik "Ne öğrendik?" (pipe ile ham kare aktarımı nedir, BGRA'da bir kare kaç bayt,
-neden stderr asenkron okunmalı, BOM tuzağı neden olur, neden çift boyut).
+neden stderr asenkron okunmalı, BOM tuzağı neden olur, neden çift boyut, VFR nedir, BT.601/709 renk kayması nedir).
 ```
 
 ---
