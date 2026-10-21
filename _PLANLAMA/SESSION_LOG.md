@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-10-21 · BM · Oturum 1c — İlk commit + Dalga 1 promptları
+
+- İlk commit `0e7d4c8` (mevcut sistem + planlama).
+- Öğrenci: "gün/hafta düşünme, LLM hızlı; Aralık'a kadar vakit var, 2 haftada güzel bir şey göster."
+  → YOL_HARITASI dalga + kilometre taşı (M1 ~11-04, M2 Kasım sonu, M3 Aralık) yapısına geçti; M1 genişledi
+  (shader editörü, 6 efekt, önizleme kartları). K-014 (yerleşik efektler dosya + DB senkron), K-015 (C# 7.3, Newtonsoft, x64, tools/).
+- Dalga 1 promptları yazıldı: G01 kayıt, G02 tablolar, G04 video katmanı, G05 efekt motoru.
+- G05'teki 3 shader (shake, flash, rgbsplit) SkiaSharp 3.116.1'de derlendi ve render edildi; `effect.Uniforms` yalnız
+  bildirilen uniform'ları döndürüyor → motor yalnız onları atamalı.
+
+**Sıradaki adım:** Öğrenci (G02 ‖ G04) sonra (G01 ‖ G05) yürütür, raporları getirir → BM inceler, Dalga 2 (G03, G06) promptları.
+
 ## 2026-10-21 · BM · Oturum 1b — Kayıt kararı + VFX Factory mesajı
 
 - **K-009:** Kılavuz Madde 3/7 kısıtı kaldırıldı. Kullanıcı kendi hesabını açabilir, Admin de eklemeye devam eder. S-001 kapandı, G01 açıldı.
