@@ -1,0 +1,220 @@
+# BAŞMÜHENDİS BELGESİ
+
+> Bu belge projenin **tek doğru kaynağıdır**. Bir karar burada yazmıyorsa alınmamıştır.
+> Başmühendis (Opus oturumu) her oturuma bu dosyayı okuyarak başlar.
+> Son güncelleme: 2026-10-21
+
+---
+
+## 1. Proje tek cümlede
+
+**Matematikle üretilen efektleri (shader) videolara uygulayan, efektleri zamanlamasıyla "preset" ve "paket" olarak
+kaydedip tekrar kullandıran, kullanıcı girişli bir WinForms masaüstü video aracı.**
+
+Çalışma adı: **(henüz yok — FIKIRLER.md'de isim önerileri var)**
+
+İki amacı var, ikisi de eşit önemde:
+1. **Okul ödevi:** CRUD + login/kayıt, çalışan bir uygulama. İlk teslim: 2026-11-04 civarı (2 hafta).
+2. **Öğrenme:** Öğrenci VFX / shader / efekt matematiği öğrenmek istiyor. Kod "neden"iyle yazılır; formüllerin
+   görsel etkisi açıklanır. Worker'a verilen görevler de bunu gözetir (yorumlar + rapor içinde kısa açıklama).
+
+## 2. Ekip ve roller
+
+| Rol | Kim | Ne yapar | Ne yapmaz |
+|---|---|---|---|
+| Ürün sahibi / öğrenci | Kullanıcı | Karar verir, test eder, hocaya sunar, görevleri worker'a taşır | — |
+| Başmühendis | Opus (bu belgenin sahibi) | Mimari, karar, görev promptu yazma, inceleme, belgeleri güncel tutma | **Uygulama kodu yazmaz** (spike/deneme hariç) |
+| Worker | Sonnet (ayrı sohbet) | Görev dosyasındaki işi yapar, rapor yazar | Mimari karar vermez, görev dışı dosyaya dokunmaz, `_PLANLAMA/` içinde yalnızca kendi görev dosyasının rapor bölümünü yazar |
+
+## 3. Çalışma modeli
+
+```
+Başmühendis ──yazar──▶ GOREVLER/Gxx_ad.md (PROMPT bölümü)
+Öğrenci ──yapıştırır──▶ yeni sohbette Sonnet
+Sonnet ──kod + derleme + test──▶ C:\Proje\...
+Sonnet ──doldurur──▶ GOREVLER/Gxx_ad.md (WORKER RAPORU bölümü)
+Öğrenci ──"Gxx bitti"──▶ Başmühendis
+Başmühendis ──git diff + rapor inceler──▶ ONAY (commit önerir) | DÜZELTME (Gxx-b görevi)
+Başmühendis ──günceller──▶ YOL_HARITASI.md durum, SESSION_LOG.md
+```
+
+**Görev promptu kuralları** (başmühendis kendine):
+- Prompt **kendi kendine yeter**: worker bu konuşmayı görmez. Gerekli bağlamı, dosya yollarını, kalıbı içerir.
+- Bir görev = bir oturumda bitebilecek, tek konulu iş (ideal: 1–3 saat insan işi, ≤ ~10 dosya).
+- Her görevde **"Bitti sayılır" ölçütleri** somut ve kontrol edilebilir (derleniyor, şu form açılıyor, şu test geçiyor).
+- Worker'a **neyi değiştirmeyeceği** açıkça yazılır (özellikle hocanın güvenlik kodları).
+- Worker commit **atmaz**; commit'i başmühendis incelemeden sonra öğrenciyle birlikte atar.
+- Öğrenme notu istenir: worker, raporunda yaptığı şeyin "neden"ini 3–6 cümleyle öğrenciye anlatır.
+
+## 4. Mevcut sistem (öğrencinin yazdığı, hocanın istediği tarzda)
+
+- **.NET Framework 4.8**, **WinForms**, SDK tarzı csproj'lar, `MyProject.sln` (+ `.slnx`).
+- **SQL Server**, veritabanı `SecureUserManagementDB`, bağlantı `App.config` → `DbConn` (Integrated Security, localhost).
+- Katmanlar ve bağımlılık yönü: `Entities ← Helpers ← DAL ← BLL ← UI`
+  - **Entities:** düz sınıflar (`User`, `Role`, `Result`/`DataResult<T>` …)
+  - **Helpers:** `CurrentSession` (statik oturum), `PasswordHasher` (PBKDF2), `MessageHelper`, `EmailService` …
+  - **DAL:** `DbConnectionFactory` (ADO.NET, parametreli sorgu, transaction desteği) + `XxxRepository` sınıfları
+  - **BLL:** `XxxService` sınıfları; doğrulama + yetki (`AuthorizationService.EnsureAdmin`) + audit (`AuditService.Log`)
+  - **UI:** Formlar; `Program.Main` → `LoginForm` → `AdminMainForm` / `UserMainForm`
+- Kodda **"Kılavuz Madde N"** atıfları var → hocanın bir kılavuzu var. **Yeni kod da bu kılavuza uymalı.**
+- Dosyalar UTF-8. (PowerShell 5.1 `Get-Content` ile BOM'suz UTF-8'i bozuk gösterir — worker'lar dosya okumak/yazmak
+  için editör araçlarını kullanmalı, `Set-Content`/`Out-File` ile kaynak dosya yazmamalı.)
+
+### Yeni kodun uyacağı kalıp (değişmez kural)
+- Yeni tablo → `Database/*.sql` script (idempotent: `IF NOT EXISTS`), mevcut `CreateDatabase.sql` stilinde.
+- Yeni varlık → `MyProject.Entities` içinde düz sınıf.
+- Veri erişimi → `MyProject.DAL/XxxRepository.cs`, **yalnızca** `DbConnectionFactory` + `SqlParameter` ile. String birleştirerek SQL **yasak**.
+- İş kuralı → `MyProject.BLL/XxxService.cs`, dönüş tipi `DataResult<T>` / `Result`; **sahiplik kontrolü** (kayıt `CurrentSession.UserId`'ye ait mi) serviste yapılır.
+- Önemli olaylar `AuditService.Log(...)` ile loglanır (EFFECT_PRESET_CREATED vb.).
+- UI yalnızca BLL'yi çağırır; DAL'a doğrudan erişmez.
+
+## 5. Hedef mimari
+
+```
+MyProject.Entities   + EffectDefinition, EffectPreset, Pack, PackItem (+ ileride Project, TimelineEvent)
+MyProject.Helpers    (değişmez, gerekirse küçük yardımcılar)
+MyProject.DAL        + EffectDefinitionRepository, EffectPresetRepository, PackRepository
+MyProject.BLL        + EffectLibraryService, EffectPresetService, PackService
+MyProject.Effects    YENİ — SkiaSharp + efekt motoru. Veritabanını BİLMEZ.
+MyProject.Video      YENİ — ffmpeg süreçleri (okuma/yazma/ffprobe). Efekt BİLMEZ.
+MyProject.UI         + EditorForm, PresetManagerForm, PackEditorForm, RegisterForm (K-009), ShaderEditorForm (Faz 2)
+Database             + CreateEffectTables.sql (+ yerleşik efekt seed'i)
+```
+
+Bağımlılık: `UI → BLL → DAL`, `UI → Effects`, `UI → Video`. `Effects` ve `Video` birbirini tanımaz;
+UI (ya da ileride ince bir `Engine`/`Render` katmanı) ikisini birleştirir: `Video kare verir → Effects işler → Video yazar`.
+
+### 5.1 Efekt modeli (ÇEKİRDEK KARAR — K-005)
+
+**Her efekt = bir SkSL kodu + bir parametre şeması.** Efekt başına ayrı C# sınıfı yazılmaz.
+Yerleşik efektler (shake, flash, RGB kayma…) ile kullanıcının kendi yazdığı efektler **aynı formattadır**;
+fark sadece `UserId` (yerleşikler için NULL) ve `IsBuiltIn` bayrağıdır.
+Fikir kaynağı: ISF (Interactive Shader Format) — shader + JSON başlık → arayüz otomatik oluşur.
+
+Bu sayede:
+- Parametre kaydırıcıları şemadan **otomatik** üretilir (her efekt için form tasarlanmaz).
+- "Kullanıcı kendi efektini yazıp kaydetsin" özelliği neredeyse bedavaya gelir (Faz 2: metin kutusu + derle + hata göster).
+- Dış kütüphanelerden (gl-transitions, ISF, yan proje) efekt almak = metni dönüştürüp tabloya eklemek.
+
+**Motorun her efekte verdiği standart uniform'lar** (isimler sabit, değişmez):
+
+| Uniform | Tip | Anlamı |
+|---|---|---|
+| `image` | `shader` | Girdi kare (önceki efektin çıktısı) — `image.eval(p)` ile örneklenir |
+| `uResolution` | `float2` | Kare boyutu (piksel) |
+| `uTime` | `float` | Efektin **yerel** zamanı (sn): efekt başladığında 0 |
+| `uDuration` | `float` | Efektin süresi (sn) |
+| `uProgress` | `float` | `uTime / uDuration`, 0→1 |
+| `uEnv` | `float` | Zarf değeri 0–1, **motor hesaplar** (K-010). Efektin "ne kadar güçlü" olduğu an be an |
+| `uIntensity` | `float` | Genel şiddet çarpanı (varsayılan 1). Paket içindeki öğe bunu ölçekleyebilir |
+
+Şemadaki her parametre ayrıca `uniform float <ad>;` (ileride `float2`, `half4` renk) olarak eklenir.
+Şemadaki `envelope` nesnesi (`attackMs`, `holdMs`, `decayMs`, `curve`) uniform **olmaz**; motor onunla `uEnv`'i hesaplar.
+Böylece shader'lar "zamanı" düşünmez, sadece `uEnv` ile çarpar: shake `p += A·dalga(t)·uEnv`, flash `mix(c, beyaz, uEnv)`.
+`blend`: `normal` (efekt kareyi değiştirir — bozan efektler) | `add` / `screen` (efekt siyah zeminde ışık üretir,
+motor kareye toplar — K-011). Faz 1'de hepsi `normal`; add/screen Faz 2'de overlay'lerle gelir.
+
+**Parametre şeması (JSON) örneği:**
+```json
+{
+  "params": [
+    { "name": "amplitude", "label": "Genlik (px)",    "type": "float", "min": 0, "max": 100, "default": 20 },
+    { "name": "frequency", "label": "Frekans (Hz)",   "type": "float", "min": 0.5, "max": 40, "default": 12 },
+    { "name": "decay",     "label": "Sönüm",          "type": "float", "min": 0, "max": 20, "default": 5 }
+  ],
+  "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 500, "curve": "exp" },
+  "blend": "normal"
+}
+```
+
+**Efekt zinciri:** Aynı anda aktif birden çok efekt varsa sırayla uygulanır: kare → efekt1 → ara yüzey → efekt2 → …
+(Her efekt bir öncekinin çıktısını `image` olarak alır.) Performans gerekirse ileride birleştirilir; şimdilik basitlik.
+
+### 5.2 Veri modeli (taslak v2 — K-006)
+
+```
+EffectDefinitions  EffectDefinitionId PK, UserId NULL FK→Users (NULL = yerleşik), Name, Category,
+                   SkslCode NVARCHAR(MAX), ParamSchemaJson NVARCHAR(MAX), IsBuiltIn BIT, CreatedAt
+EffectPresets      EffectPresetId PK, UserId FK, EffectDefinitionId FK, Name, ParamValuesJson,
+                   DurationMs INT, CreatedAt, UpdatedAt
+Packs              PackId PK, UserId FK, Name, Description, CreatedAt, UpdatedAt
+PackItems          PackItemId PK, PackId FK (CASCADE), EffectPresetId FK, OffsetMs INT, SortOrder INT,
+                   Intensity FLOAT DEFAULT 1   -- uIntensity'ye gider (VFX Factory "parlaklık oranı" ile aynı fikir)
+--- Faz 2+
+Projects           ProjectId, UserId, Name, VideoPath, CreatedAt
+TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
+```
+
+- `PackItems` öğrencinin taslağındaki `PaketEfekt` çoka-çok ara tablosudur; ayrı PK eklendi çünkü **aynı preset
+  bir pakette birden fazla kez** yer alabilir ("shake + flash + shake").
+- `OffsetMs`: paketin başlangıcına göre gecikme. Paket zaman çizgisinde `StartMs`'e bırakılınca efektin mutlak
+  başlangıcı = `StartMs + OffsetMs`, bitişi = `+ DurationMs`.
+- Ayar değerleri JSON tutulur (şema efekte göre değiştiği için). Tablolar İngilizce adlı (mevcut `Users`, `Roles` ile tutarlı).
+- Silme kuralı: kullanılan bir preset silinirken kullanıcı uyarılır (hangi paketlerde var gösterilir); kararı BLL verir.
+
+### 5.3 Video hattı (spike ile doğrulandı — K-004)
+
+- ffmpeg **doğrudan `Process`** ile çağrılır; FFMpegCore kullanılmaz (sihir yok, öğretici, tam kontrol).
+- **Okuma:** `ffmpeg [-ss başlangıç] -i girdi [-vf scale=...] -f rawvideo -pix_fmt bgra pipe:1` → stdout'tan kare kare `w*h*4` bayt.
+- **Yazma:** `ffmpeg -y -f rawvideo -pix_fmt bgra -s WxH -r FPS -i pipe:0 -c:v libx264 -pix_fmt yuv420p çıktı.mp4`
+- **Bilgi:** `ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames:format=duration -of json`
+- **Önizleme:** ~480p'ye ölçeklenmiş okuma, ayrı thread, kare kuyruğu; ileri sarmada süreç `-ss` ile yeniden başlatılır.
+- **Dışa aktarma:** tam çözünürlük, arka plan thread'i, ilerleme çubuğu, iptal. Ses: Faz 1'de orijinal ses `-map 1:a?` ile
+  kaynaktan kopyalanabilir (bonus).
+- ⚠️ **net48 tuzağı:** `Process.StandardInput` ilk kullanımda UTF-8 **BOM (3 bayt)** yazar ve ham video akışını bozar.
+  Süreç başlatılmadan önce `Console.InputEncoding = new UTF8Encoding(false);` yapılmalı. (Spike'ta bulundu.)
+- ffmpeg yolu: önce `PATH`, yoksa ayarlardan. Öğrencinin makinesinde ffmpeg 8.1 (winget) kurulu.
+
+### 5.4 Çizim
+
+- **SkiaSharp 3.116.1** (MIT). Efektler `SKRuntimeEffect.CreateShader` + `SKRuntimeShaderBuilder` ile.
+- Önizleme kontrolü: `SkiaSharp.Views.WindowsForms` → `SKControl` (CPU). GPU (`SKGLControl`) yalnızca performans sorunu olursa.
+- Ölçülen (spike, 4 efekt birleşik shader, CPU): **854×480 ≈ 10 ms/kare**, **1920×1080 ≈ 100 ms/kare**.
+  → Canlı önizleme 480p'de rahat; 1080p dışa aktarma ~10 fps (10 sn klip ≈ 30 sn). Kabul edilebilir.
+
+## 6. Karar günlüğü
+
+| No | Tarih | Karar | Neden |
+|---|---|---|---|
+| K-001 | 2026-10-21 | UI: **WinForms, .NET Framework 4.8** (mevcut proje) | Mevcut sistem böyle; taşıma riski 2 haftaya değmez |
+| K-002 | 2026-10-21 | Veritabanı: **SQL Server**, mevcut `SecureUserManagementDB` | Mevcut sistem |
+| K-003 | 2026-10-21 | Efekt çizimi: **SkiaSharp 3.x + SkSL** | Ücretsiz, net48'de çalışıyor (doğrulandı), GLSL'e yakın → öğretici |
+| K-004 | 2026-10-21 | Video: **ffmpeg + Process + rawvideo pipe**, FFMpegCore yok | Spike'ta uçtan uca çalıştı; daha şeffaf |
+| K-005 | 2026-10-21 | **Efekt = SkSL + JSON parametre şeması**, yerleşik ve kullanıcı efektleri aynı format | Otomatik UI, özel efekt editörü bedava, dış kütüphane aktarımı kolay |
+| K-006 | 2026-10-21 | Tablolar İngilizce; `EffectDefinitions` ayrı tablo; `PackItems` kendi PK'sı ile | Tutarlılık; aynı preset pakette tekrar edebilir |
+| K-007 | 2026-10-21 | Git: `main`; `KULLANICILAR_VE_SIFRELER.txt`, `SentEmails/`, video dosyaları ignore | Hassas veri depoya girmesin |
+| K-008 | 2026-10-21 | Çalışma modeli: Opus başmühendis + Sonnet worker, görevler `GOREVLER/` altında | Öğrencinin isteği; maliyet ve odak |
+| K-009 | 2026-10-21 | **İki yoldan hesap:** (1) kullanıcı `RegisterForm` ile kendi hesabını açar → rol `User`, `IsActive=1`, `MustChangePassword=0`, parolayı kendisi seçer (mevcut `PasswordPolicyValidator` uygulanır), audit `USER_REGISTERED`; (2) Admin mevcut `CreateUserForm` ile eklemeye devam eder (geçici parola + ilk girişte değiştirme). Kılavuz Madde 3/7 kısıtı kaldırıldı; ilgili yorumlar güncellenir. Kayıtla Admin rolü **alınamaz**. | Öğrencinin kararı |
+| K-010 | 2026-10-21 | **Ortak zarf (envelope) standardı:** zarfı motor C#'ta hesaplar, shader'a `uEnv` (0–1) olarak verir. Her efekt `dalga × uEnv × uIntensity` yapısında. Zarf parametreleri: `attackMs`, `holdMs`, `decayMs`, `curve` (exp / linear / smooth). Varsayılan "hızlı başla, yavaş bit": tepe 0 ms'de değil, **33–67 ms**'de. Ses efektleri (Faz 4) aynı zarfı kullanır. | Tüm efektler tutarlı ve profesyonel hisseder; VFX Factory ile ortak dil |
+| K-011 | 2026-10-21 | **Işık overlay'leri siyah zeminde, add/screen karışımıyla** bindirilir; alfa gerekmez. Alfa yalnızca gerçekten opak öğeler (obje, yazı) için (Faz 3). | Alfa yakalama/aktarma kırılgan (VFX Factory tecrübesi); profesyonel overlay paketleri de böyle |
+| K-012 | 2026-10-21 | **VFX Factory köprüsü Faz 2–3'te.** Faz 1'de entegrasyon yok (en fazla teslim bonusu: tek bir flaş overlay'i). Projeye yalnızca **öğrencinin kendi ürettiği** kod/doku/öğe girer; VFX Factory'deki dış referans materyaller (Unity paket dokuları, indirilmiş GIF'ler) **asla** girmez. | Kapsam disiplini + telif |
+| K-013 | 2026-10-21 | **Süreç hafif tutulur:** worker promptları kendi kendine yeter ve gereken kuralları içinde taşır; worker `_PLANLAMA`'yı okumaz (yalnız kendi görev dosyası). Hedefler **sayı ile** verilir ("genlik 12 px, 0.3 sn'de sönsün"), "güzel olsun" yasak. Belgeler kısa; çalışan demo önce. | VFX Factory'nin en pahalı dersi: uzun belge + kanıt ritüeli israfı |
+
+## 7. Açık sorular / riskler
+
+| No | Konu | Durum |
+|---|---|---|
+| S-001 | Kayıt formu ile "yalnızca Admin kullanıcı oluşturur" (Kılavuz Madde 3, 7) çelişkisi. | **KAPANDI → K-009** (öğrenci kararı: kısıt kaldırıldı) |
+| S-002 | Hocanın kılavuz metni elimizde yok. Varsa `_PLANLAMA/` altına konmalı (madde numaraları kodda geçiyor). | AÇIK |
+| S-003 | `SkiaSharp.Views.WindowsForms` 3.116.1'in net48 desteği — derlemede doğrulanacak (G06). Olmazsa: `SKBitmap` → `System.Drawing.Bitmap` kopyalayıp `PictureBox`. | AÇIK, düşük risk |
+| S-004 | Çok uzun videolarda bellek: kareler asla toplu tutulmaz, akış (stream) olarak işlenir. | Tasarım kuralı |
+| S-005 | "Yeşil ekrana efekt pişirme" fikrinde **bozma (distortion) efektleri pişirilemez** (bkz. FIKIRLER.md F-004). Mimari buna göre iki tür varlık tutar. Işık efektleri siyah zemin + add/screen (K-011). | Not edildi |
+| S-006 | **Belirlenimlilik:** aynı video + aynı preset → aynı çıktı. Rastgelelik (glitch) yalnızca `hash(kare no, tohum)` ile; `Random` yok. Test, kodlanmış mp4 üzerinde değil **işlenmiş ham kareler** üzerinde yapılır (x264 çıktısı sürüme/thread'e göre değişebilir). | Tasarım kuralı |
+
+## 8. Kalite kapıları (her görev için)
+
+1. `dotnet build MyProject.sln` **0 hata** (uyarılar raporda listelenir).
+2. Hocanın mevcut akışı bozulmadı: login → admin/user ana form açılıyor.
+3. Yeni SQL yalnızca parametreli. Yeni servis metotlarında sahiplik kontrolü var.
+4. Görev dosyasındaki "Bitti sayılır" maddelerinin hepsi raporda ✅/❌ ile işaretli.
+5. Görev dışı dosya değişmedi (`git status` raporda).
+
+## 9. Başmühendis kendine notlar
+
+- Öğrenci Türkçe konuşur; belgeler ve görevler Türkçe. Kod tanımlayıcıları İngilizce (mevcut kod gibi), yorumlar Türkçe.
+- Öğrenci öğrenmek istiyor: formül → görsel etki açıklaması her efekt görevinde zorunlu.
+- Kapsam disiplini: Faz 1'e yeni özellik eklenmez; fikirler FIKIRLER.md'ye gider.
+- Token disiplini: görevler küçük ve net; worker'a gereksiz geniş okuma yaptırma, ilgili dosya yollarını ver.
+- Görsel hedefler sayıyla: genlik px, süre ms, renk hex. Mümkünse "referans kare/klip" ver (K-013).
+- Bu belge uzarsa kısalt: eski/kapanmış maddeleri tek satıra indir.
+- Kardeş proje: **VFX Factory** (öğrencinin, ayrı başmühendisi var). Ortak dil: dalga × zarf, paket = öğe + zaman kayması + şiddet. Köprü Faz 2–3 (K-012).

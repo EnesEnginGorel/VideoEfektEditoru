@@ -1,0 +1,172 @@
+using System;
+using System.Data.SqlClient;
+using System.Threading.Tasks;
+using MyProject.DAL;
+using MyProject.Entities;
+using MyProject.Helpers;
+
+namespace MyProject.BLL
+{
+    /// <summary>
+    /// Kılavuz Madde 10'a göre:
+    /// 32-byte tahmin edilemez token üretimi, veritabanında SHA-256 hash'i olarak tutma,
+    /// 15 dakikalık süre ve tek kullanımlık kontrolü ile güvenli parola sıfırlama servisi.
+    /// </summary>
+    public class PasswordResetService
+    {
+        private readonly UserRepository _userRepo;
+        private readonly PasswordResetTokenRepository _tokenRepo;
+        private readonly PasswordHistoryRepository _historyRepo;
+        private readonly AuditService _audit;
+        private readonly IEmailService _emailService;
+
+        public PasswordResetService()
+        {
+            _userRepo = new UserRepository();
+            _tokenRepo = new PasswordResetTokenRepository();
+            _historyRepo = new PasswordHistoryRepository();
+            _audit = new AuditService();
+            _emailService = new EmailService();
+        }
+
+        public PasswordResetService(
+            UserRepository userRepo,
+            PasswordResetTokenRepository tokenRepo,
+            PasswordHistoryRepository historyRepo,
+            AuditService audit,
+            IEmailService emailService)
+        {
+            _userRepo = userRepo;
+            _tokenRepo = tokenRepo;
+            _historyRepo = historyRepo;
+            _audit = audit;
+            _emailService = emailService;
+        }
+
+        public async Task<DataResult<string>> RequestPasswordResetAsync(string email)
+        {
+            if (string.IsNullOrWhiteSpace(email) || !EmailValidator.IsValid(email))
+                return DataResult<string>.Fail("Geçerli bir e-posta adresi giriniz.");
+
+            var user = _userRepo.GetByEmail(email.Trim());
+
+            // Kılavuz Madde 10 ve 15: Kullanıcı var/yok bilgisi ifşa edilmemeli
+            if (user == null || !user.IsActive)
+            {
+                return DataResult<string>.Ok(string.Empty, "Hesap mevcutsa parola sıfırlama bağlantısı gönderildi.");
+            }
+
+            // 32-byte rastgele token üretimi ve SHA-256 hash'i (Kılavuz Madde 10)
+            string rawToken = TokenGenerator.GenerateToken();
+            string tokenHash = TokenGenerator.HashToken(rawToken);
+
+            DateTime expiresAt = DateTime.Now.AddMinutes(15);
+            _tokenRepo.CreateToken(user.UserId, tokenHash, expiresAt);
+
+            // E-posta ile gönder
+            try
+            {
+                await _emailService.SendPasswordResetLinkAsync(user.Email, rawToken);
+            }
+            catch { }
+
+            _audit.Log(user.UserId, "RESET_REQUESTED", "Parola sıfırlama talebi oluşturuldu ve token iletildi.");
+
+            return DataResult<string>.Ok(rawToken, "Hesap mevcutsa parola sıfırlama bağlantısı gönderildi.");
+        }
+
+        public Result ResetPasswordWithToken(string rawToken, string newPassword, string newPasswordConfirm)
+        {
+            if (string.IsNullOrWhiteSpace(rawToken))
+                return Result.Fail("Sıfırlama token'ı boş olamaz.");
+
+            if (string.IsNullOrWhiteSpace(newPassword))
+                return Result.Fail("Yeni parola boş bırakılamaz.");
+
+            if (newPassword != newPasswordConfirm)
+                return Result.Fail("Yeni parolalar birbiriyle uyuşmuyor.");
+
+            // Token hash'ini hesapla ve veritabanında ara
+            string tokenHash = TokenGenerator.HashToken(rawToken);
+            var tokenRecord = _tokenRepo.GetValidTokenByHash(tokenHash);
+
+            if (tokenRecord == null || !tokenRecord.IsValid)
+            {
+                return Result.Fail("Bağlantının süresi dolmuş veya bağlantı geçersiz.");
+            }
+
+            var user = _userRepo.GetById(tokenRecord.UserId);
+            if (user == null || !user.IsActive)
+            {
+                return Result.Fail("Kullanıcı hesabı bulunamadı veya pasif durumda.");
+            }
+
+            // Parola politikası doğrulaması
+            var policyResult = PasswordPolicyValidator.Validate(
+                newPassword,
+                user.FirstName,
+                user.LastName,
+                user.BirthDate);
+
+            if (!policyResult.IsValid)
+            {
+                return Result.Fail("Parola politikası kurallarına uymuyor:\n• " + string.Join("\n• ", policyResult.Errors));
+            }
+
+            // Mevcut parola ile aynı olamaz
+            int userIter = user.PasswordIterations ?? PasswordHasher.DefaultIterations;
+            if (PasswordHasher.Verify(newPassword, user.PasswordHash, user.PasswordSalt, userIter))
+            {
+                return Result.Fail("Yeni parola mevcut parola ile aynı olamaz.");
+            }
+
+            // Son 3 şifre geçmişi kontrolü
+            var histories = _historyRepo.GetTop3HistoriesByUserId(user.UserId);
+            foreach (var hist in histories)
+            {
+                int hIter = hist.PasswordIterations ?? PasswordHasher.DefaultIterations;
+                if (PasswordHasher.Verify(newPassword, hist.PasswordHash, hist.PasswordSalt, hIter))
+                {
+                    return Result.Fail("Yeni parola, daha önce kullandığınız son 3 geçmiş parola ile aynı olamaz!");
+                }
+            }
+
+            // Yeni PBKDF2 hash üretimi
+            var newHash = PasswordHasher.HashPassword(newPassword);
+
+            // SQL Transaction ile atomik güncelleme (Kılavuz Madde 14)
+            using (var conn = DbConnectionFactory.CreateConnection())
+            {
+                conn.Open();
+                using (var trans = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        // 1. Eski parolayı geçmişe ekle
+                        _historyRepo.AddHistory(user.UserId, user.PasswordHash, user.PasswordSalt, userIter, trans);
+
+                        // 2. Yeni parolayı güncelle ve MustChangePassword'ü kaldır
+                        _userRepo.UpdatePassword(user.UserId, newHash.Hash, newHash.Salt, newHash.Iterations, false, trans);
+
+                        // 3. Tokenı kullanılmış işaretle (Kılavuz Madde 10)
+                        _tokenRepo.MarkTokenUsed(tokenRecord.TokenId, trans);
+
+                        // 4. Kullanıcının diğer tüm açık tokenlarını geçersiz kıl
+                        _tokenRepo.InvalidateOtherTokens(user.UserId, trans);
+
+                        // 5. Audit log
+                        _audit.Log(user.UserId, "PASSWORD_RESET", "Parola reset token ile başarıyla yenilendi.", trans);
+
+                        trans.Commit();
+                        return Result.Ok("Parolanız başarıyla sıfırlandı. Yeni parolanızla giriş yapabilirsiniz.");
+                    }
+                    catch (Exception ex)
+                    {
+                        trans.Rollback();
+                        return Result.Fail("Parola sıfırlanırken hata oluştu: " + ex.Message);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+# _PLANLAMA — Mühendislik Not Defteri
+
+Bu klasör projenin **beyni**: kararlar, fikirler, araştırma, yol haritası, görev promptları ve oturum günlüğü.
+Uygulamanın kodu değildir; derlenmez, çalışmaz.
+
+> ⚠️ **Hocaya teslimden önce bu klasör silinecek.**
+> Git geçmişinde de kalmasını istemiyorsan teslim için temiz bir kopya al
+> (ör. `git archive` ile zip ya da klasörü silip yeni bir depo). Bkz. YOL_HARITASI.md → "Teslim kontrol listesi".
+
+## Dosyalar
+
+| Dosya | Ne işe yarar | Kim yazar |
+|---|---|---|
+| [BASMUHENDIS.md](BASMUHENDIS.md) | Mimari, kurallar, alınmış kararlar, açık sorular. **Tek doğru kaynak.** | Başmühendis |
+| [YOL_HARITASI.md](YOL_HARITASI.md) | Fazlar, görev listesi ve durumları, teslim kontrol listesi | Başmühendis |
+| [FIKIRLER.md](FIKIRLER.md) | Ürün fikirleri, "ileride" havuzu | Herkes (öğrenci + başmühendis) |
+| [ARASTIRMA.md](ARASTIRMA.md) | İncelenecek açık kaynaklar, efekt kütüphaneleri, teknik bulgular | Başmühendis / araştırma görevleri |
+| [SESSION_LOG.md](SESSION_LOG.md) | Her oturumun kısa kaydı (ne yapıldı, ne kaldı) | Her oturum sonunda |
+| [GOREVLER/](GOREVLER/) | Worker'a (Sonnet) verilecek görev promptları + worker raporları | Başmühendis yazar, worker raporu ekler |
+| [deneme_kodu/](deneme_kodu/) | Fikir kanıtı (spike) kodları; referans içindir, projeye kopyalanmaz | Başmühendis |
+
+## Çalışma düzeni (kısa)
+
+1. **Başmühendis oturumu** (Opus): planlar, görev promptunu `GOREVLER/Gxx_*.md` olarak yazar.
+2. **Öğrenci**, yeni bir sohbet açar ve görev dosyasının "PROMPT" bölümünü **Sonnet**'e (worker) verir.
+3. **Worker** işi yapar, aynı dosyanın sonundaki "WORKER RAPORU" bölümünü doldurur.
+4. **Başmühendis** raporu ve kodu inceler → onay / düzeltme görevi → YOL_HARITASI ve SESSION_LOG güncellenir.
+
+Ayrıntılar: BASMUHENDIS.md → "Çalışma modeli".

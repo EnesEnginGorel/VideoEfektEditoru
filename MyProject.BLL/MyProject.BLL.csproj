@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>MyProject.BLL</RootNamespace>
+    <AssemblyName>MyProject.BLL</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MyProject.Entities\MyProject.Entities.csproj" />
+    <ProjectReference Include="..\MyProject.Helpers\MyProject.Helpers.csproj" />
+    <ProjectReference Include="..\MyProject.DAL\MyProject.DAL.csproj" />
+  </ItemGroup>
+</Project>

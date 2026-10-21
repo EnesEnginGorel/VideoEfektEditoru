@@ -1,0 +1,15 @@
+# Visual Studio / derleme çıktıları
+.vs/
+bin/
+obj/
+*.user
+*.suo
+
+# Kişisel / hassas: şifre listesi ve sıfırlama e-postaları depoya girmesin
+KULLANICILAR_VE_SIFRELER.txt
+SentEmails/
+
+# Test videoları ve dışa aktarma çıktıları
+*.mp4
+*.mov
+*.mkv
