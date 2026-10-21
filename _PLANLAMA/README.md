@@ -17,6 +17,7 @@ Uygulamanın kodu değildir; derlenmez, çalışmaz.
 | [FIKIRLER.md](FIKIRLER.md) | Ürün fikirleri, "ileride" havuzu | Herkes (öğrenci + başmühendis) |
 | [ARASTIRMA.md](ARASTIRMA.md) | İncelenecek açık kaynaklar, efekt kütüphaneleri, teknik bulgular | Başmühendis / araştırma görevleri |
 | [SESSION_LOG.md](SESSION_LOG.md) | Her oturumun kısa kaydı (ne yapıldı, ne kaldı) | Her oturum sonunda |
+| [YENI_OTURUM_PROMPTU.md](YENI_OTURUM_PROMPTU.md) | Yeni başmühendis (Opus) sohbetine yapıştırılacak devir promptu | Başmühendis |
 | [GOREVLER/](GOREVLER/) | Worker'a (Sonnet) verilecek görev promptları + worker raporları | Başmühendis yazar, worker raporu ekler |
 | [deneme_kodu/](deneme_kodu/) | Fikir kanıtı (spike) kodları; referans içindir, projeye kopyalanmaz | Başmühendis |
 

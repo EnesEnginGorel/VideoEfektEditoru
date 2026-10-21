@@ -11,7 +11,8 @@
 **Matematikle üretilen efektleri (shader) videolara uygulayan, efektleri zamanlamasıyla "preset" ve "paket" olarak
 kaydedip tekrar kullandıran, kullanıcı girişli bir WinForms masaüstü video aracı.**
 
-Çalışma adı: **(henüz yok — FIKIRLER.md'de isim önerileri var)**
+Proje adı (hocaya bildirilen): **Video Efekt Editörü** — "videoya efekt ekleyip kaydedebileceğin, giriş-kayıt sistemli bir C# uygulaması".
+Sunumda: "Video editörü yaptım, özellikle efekt kısmına odaklandım." M1'de katman yok; üst üste efekt (zincir) var.
 
 İki amacı var, ikisi de eşit önemde:
 1. **Okul ödevi:** CRUD + login/kayıt, çalışan bir uygulama. İlk teslim: 2026-11-04 civarı (2 hafta).

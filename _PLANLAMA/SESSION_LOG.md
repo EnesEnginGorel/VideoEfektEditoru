@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 1e — İsim ve devir
+
+- Proje adı kesinleşti: **Video Efekt Editörü** (hocaya bu isimle bildirilecek).
+- Öğrenciye M1/M2 kullanıcı gözünden anlatıldı: M1 = tek video + üst üste efekt (zincir) + preset/paket CRUD + dışa aktarma + SkSL editörü;
+  katman yok. Şekiller (SDF), ışık overlay'leri, yazı, GLSL içe aktarma, kes/kırp, proje kaydı → M2. Sıra Dalga 1–2 hızına göre esneyebilir.
+- Oturum 1 burada kapandı. Devir promptu: `YENI_OTURUM_PROMPTU.md`.
+- **Durum:** Dalga 1 promptları (G01, G02, G04, G05) hazır, **henüz hiçbiri worker'a verilmedi**; rapor yok.
+
 ## 2026-10-21 · BM · Oturum 1d — Efekt ve araç kataloğu
 
 - Öğrenci: "sadece shake değil, video editörlerindeki tüm efekt ve araçları düşün."
