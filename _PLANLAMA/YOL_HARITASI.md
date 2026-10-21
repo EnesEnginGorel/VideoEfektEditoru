@@ -24,7 +24,7 @@
 | 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | 📝 |
 | 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | 📝 |
 | 2 | G03 | DAL + BLL: efekt tanımı/preset repo+servis, yerleşik efektleri DB'ye senkronlama (K-014) | G02, G05 | ⬜ |
-| 2 | G06 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, sabit bir efekt zinciriyle | G04, G05 | ⬜ |
+| 2 | G06 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, sabit bir efekt zinciriyle. **K-016:** model (`ProjectDocument`) + `EditorSession` komut katmanı burada kurulur; form yalnız komut gönderir | G04, G05 | ⬜ |
 | 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G06 | ⬜ |
 | 3 | G08 | Preset CRUD ekranı (liste, ara, ekle, düzenle, sil, uygula) | G03 | ⬜ |
 | 4 | G09 | Paket CRUD (`Packs` + `PackItems`, sıra, zaman kayması, şiddet) | G08 | ⬜ |
@@ -53,12 +53,15 @@
 - Proje kaydetme: `Projects`, `TimelineEvents`
 - Paket dışa/içe aktarma `.pkt.json` (F-008)
 - Önizleme kare önbelleği (LRU)
+- `tools/vfxcli`: UI'sız render, önizleme PNG, efekt kataloğu dökümü (K-016) — yapay zekâ ve otomatik test için
+- Geri al / yinele: komut katmanının (K-016) doğal sonucu
 
 ## M3 · Final
 - Matematiksel SFX (NAudio), paket = görüntü + ses (F-006, R-06)
 - Katmanlar, chroma key, alfalı pişirme (F-004, R-02)
 - Geçiş efektleri (gl-transitions)
 - (Deneysel) düğüm editörü (F-007), GPU önizleme
+- Yapay zekâ asistanı / MCP sunucusu (F-014)
 
 ---
 

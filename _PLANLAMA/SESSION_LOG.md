@@ -5,6 +5,13 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 1f — Yapay zekâya uygun taban
+
+- Öğrenci: "İleride yapay zekâlar editörü rahatça kullanıp düzenleyebilsin; şimdi değil ama taban uygun olsun."
+- **K-016:** her şey JSON/metin, `ProjectDocument` kanonik biçim, `EditorSession` komut katmanı (G06'da kurulur), şemada
+  `description` alanları, M2'de `vfxcli`, M3+ asistan/MCP (F-014).
+- G05 promptu güncellendi: efekt/parametre `description` alanları (henüz worker'a verilmemişti).
+
 ## 2026-10-22 · BM · Oturum 1e — İsim ve devir
 
 - Proje adı kesinleşti: **Video Efekt Editörü** (hocaya bu isimle bildirilecek).

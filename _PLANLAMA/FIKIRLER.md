@@ -111,6 +111,15 @@ VFX Factory öğelerini "video overlay paketi" (siyah zeminde vuruş flaşları,
 CapCut/Premiere kullanıcılarına satmak; Unity Asset Store'dan daha kolay bir pazar olabilir. Okul projesinin
 kapsamı değil; aklında olsun.
 
+## F-014 · Yapay zekâ ile kullanım ve düzenleme 📌 taban şimdi (K-016), özellik M3+
+Hedef: bir LLM (Claude vb.) editörü bir insan gibi kullanabilsin.
+- **Uygulama içi asistan:** "Bu videoya 3. saniyede sert bir darbe koy, flaş biraz sıcak olsun" → komutlara çevrilir
+  (`PlacePack`, `SetParam`), önizlemede görünür, kullanıcı onaylar.
+- **Efekt yazdırma:** "Su altı efekti yap" → LLM SkSL + şema yazar → derlenir; hata olursa hata metni LLM'e geri verilir, düzeltir.
+  Skia shader'ı dosya/ağa erişemez → güvenli.
+- **Dış erişim:** `vfxcli` (M2) ve ileride MCP sunucusu → Claude Code gibi ajanlar projeyi doğrudan düzenler, PNG ile kontrol eder.
+- **Neden şimdiden taban:** komut katmanı ve JSON proje biçimi sonradan eklenirse tüm formların yeniden yazılması gerekir.
+
 ## F-010 · İsim önerileri 💡
 Shake'n'Bake · MathFX · Darbe · FormulFX · Kare Kare · SinüsFX · Zarf · Kıvılcım
 

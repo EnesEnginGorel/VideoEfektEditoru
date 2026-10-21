@@ -54,10 +54,14 @@ SKRuntimeEffect.Uniforms listesinde (string isim listesi) bulunan isimleri ata. 
 ### Şema JSON biçimi (BuiltIn\<code>.json)
 {
   "code": "shake", "name": "Sarsıntı", "category": "Darbe", "blend": "normal",
-  "params": [ { "name": "amplitude", "label": "Genlik (px)", "type": "float", "min": 0, "max": 80, "default": 12 } ],
+  "description": "Görüntüyü sönümlü bir titreşimle sarsar; darbe ve patlama anları için.",
+  "params": [ { "name": "amplitude", "label": "Genlik (px)", "type": "float", "min": 0, "max": 80, "default": 12,
+                "description": "Tepe anındaki en büyük kayma, piksel." } ],
   "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 300, "curve": "exp" }
 }
 - type şimdilik yalnızca "float". blend şimdilik yalnızca "normal" (ileride "add"/"screen" gelecek; bilinmeyen değerde hata ver).
+- "description" alanları (efekt ve parametre) zorunlu değil ama yerleşik efektlerde DOLU olmalı: ileride yapay zekâ/araçlar
+  efektleri bu açıklamalardan tanıyacak. EffectSchema ve EffectParam'a Description özelliği ekle, ToJson geri yazsın.
 
 ### Preset değerleri JSON biçimi (veritabanında saklanacak, bu katman yalnızca ayrıştırır/üretir)
 { "params": { "amplitude": 20, "frequency": 10 }, "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 500, "curve": "exp" } }
@@ -65,9 +69,9 @@ SKRuntimeEffect.Uniforms listesinde (string isim listesi) bulunan isimleri ata. 
 - envelope yoksa şemanın zarfı kullanılır.
 
 ### Sınıflar (isimler bağlayıcı; iç ayrıntılar senin)
-- EffectParam { Name, Label, Type, Min, Max, Default }
+- EffectParam { Name, Label, Type, Min, Max, Default, Description }
 - EnvelopeSpec { int AttackMs, HoldMs, DecayMs; string Curve; int TotalMs; double Evaluate(double tMs); EnvelopeSpec Clone() }
-- EffectSchema { Code, Name, Category, Blend, List<EffectParam> Params, EnvelopeSpec Envelope;
+- EffectSchema { Code, Name, Category, Blend, Description, List<EffectParam> Params, EnvelopeSpec Envelope;
                  static EffectSchema Parse(string json); string ToJson() }  — bozuk JSON'da anlaşılır Türkçe mesajlı FormatException
 - PresetValues { Dictionary<string,float> Params; EnvelopeSpec Envelope;
                  static PresetValues FromSchemaDefaults(EffectSchema s); static PresetValues Parse(string json, EffectSchema s); string ToJson() }
@@ -100,6 +104,7 @@ SKRuntimeEffect.Uniforms listesinde (string isim listesi) bulunan isimleri ata. 
   Neden tepe 0 ms'de değil: gerçek darbelerde tepe 1–2 kare sonra gelir (33–67 ms); anında tepe yapay hissettirir.
 
 ### Yerleşik efektler — bu shader metinlerini AYNEN kullan (başmühendis derleyip render ederek doğruladı)
+Aşağıdaki JSON'lara efekt ve her parametre için kısa Türkçe "description" ekle (shader yorumlarından türet; 1 cümle).
 
 BuiltIn\shake.sksl
 ---
