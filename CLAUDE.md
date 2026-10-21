@@ -1,0 +1,76 @@
+# Video Efekt Editörü — LLM ve geliştirici kılavuzu
+
+Matematikle üretilen efektleri (SkSL shader) videolara uygulayan, efektleri preset/paket olarak kaydettiren,
+giriş-kayıt sistemli WinForms uygulaması. Okul projesi + VFX öğrenme projesi.
+
+## Komutlar
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1   # TEK KALİTE KAPISI: derleme + tools\*Sandbox hepsi; çıkış 0 = geçti
+dotnet build MyProject.sln                                       # yalnız derleme
+sqlcmd -S localhost -E -C -i Database\<script>.sql               # SQL script (localhost, Windows auth)
+```
+Bir işi "bitti" saymadan önce `check.ps1` çıkış kodu 0 olmalı. Aynı anda başka bir görev çalışıyorsa onun yarım
+sandbox'ı yüzünden kalabilir: bunu raporda belirt.
+
+## Yapı ve bağımlılık yönü
+
+```
+Entities ← Helpers ← DAL ← BLL ← UI          (hocanın katmanlı yapısı; UI yalnız BLL'yi çağırır)
+UI → Engine → Effects, Video                  (Engine: ProjectDocument + komutlar + render; UI ve DB bilmez)
+tools\vfxcli → Engine                         (komut satırı yüzü)
+```
+- `MyProject.Effects` — SkiaSharp efekt motoru. DB ve ffmpeg bilmez.
+- `MyProject.Video` — ffmpeg/ffprobe süreçleri, ham BGRA kareler. Efekt ve Skia bilmez.
+- `MyProject.Engine` — proje belgesi, `EditorSession` komutları, geri al/yinele, Video+Effects birleşimi.
+- `tools\<Ad>Sandbox` — konsol test programları; `Database\*.sql` — idempotent tablo script'leri; `docs\` — biçim belgeleri.
+- **İş mantığı formda olmaz.** Form yalnız komut gönderir ve modeli çizer.
+
+## Kod kuralları
+
+- .NET Framework 4.8, **C# 7.3** (record, switch ifadesi, `using var`, nullable reference types YOK).
+- JSON: Newtonsoft.Json 13.0.3. Çizim: SkiaSharp 3.116.1. Yeni exe'ler `PlatformTarget x64`.
+- Tanımlayıcılar İngilizce, yorumlar Türkçe. Efekt/formül kodunda formülün **gözle ne yaptığını** yorumla (öğrenci öğreniyor).
+- Kaynak dosyalar UTF-8. Dosyaları editör araçlarıyla yaz; PowerShell `Set-Content`/`Out-File` ile kaynak YAZMA (kodlamayı bozar).
+- Yeni proje → hem `MyProject.sln` hem `MyProject.slnx`'e ekle (`dotnet sln ... add`).
+- SQL yalnız `DbConnectionFactory` + `SqlParameter` ile; string birleştirerek SQL **yasak**. Yeni tablo → `Database\*.sql`, `IF NOT EXISTS`.
+- Servisler `DataResult<T>`/`Result` döndürür, kayıt sahipliğini (`CurrentSession.UserId`) serviste kontrol eder,
+  önemli olayları `AuditService.Log` ile kaydeder.
+- Hatalar anlaşılır Türkçe ve makinece okunur olsun: ne yanlış + geçerli değerler/aralık + mümkünse "bunu mu demek istediniz".
+
+## Veri biçimleri (yapay zekâ ve insanlar aynı biçimi kullanır)
+
+- Efekt = tek `.sksl` dosyası. **Biçimin tek tanımı: `docs\EFEKT_YAZMA.md`.**
+- Her JSON'da `schemaVersion`. Zaman dış biçimlerde **tamsayı ms** ve alan adında birim (`startMs`, `decayMs`).
+- Konum/boyut 0–1; piksel parametreleri `@unit px` ve 1080p referanslı.
+- Öğelere kalıcı metin kimliğiyle (`fx_1`), efektlere `code` ile (`shake`, kullanıcınınki `user/<code>`) başvurulur.
+- **Belirlenimlilik:** aynı girdi + ayar + zaman = bayt bayt aynı çıktı. `System.Random` render yolunda YASAK; rastgelelik tohumdan.
+
+## Tuzaklar (hepsi bu projede yaşandı)
+
+- **net48 + ffmpeg stdin:** `Process.StandardInput` ilk yazımda UTF-8 BOM ekler, ham video bozulur. Süreç başlatmadan önce
+  `Console.InputEncoding = new UTF8Encoding(false);`.
+- **ffmpeg stderr** asenkron okunmalı (`BeginErrorReadLine`), yoksa tampon dolar ve süreç kilitlenir.
+- **SkiaSharp 3.116.1:** `SKRuntimeShaderBuilder`'ı dispose etmek bağlı `SKRuntimeEffect`'i de yok eder → sonraki kullanımda
+  `AccessViolationException` (yakalanamaz). Efekt başına tek builder, ömür boyu; yalnız `Build()` çıktısını dispose et.
+- **Skia uniform'ları:** yalnız `SKRuntimeEffect.Uniforms` listesindeki isimleri ata; bildirilmemiş uniform hata verir.
+- **Türkçe Windows:** sayıları `CultureInfo.InvariantCulture` ile ayrıştır/yaz (ondalık virgül); küçük harfe çevirirken
+  `ToLowerInvariant()` (tr-TR'de `"I".ToLower()` = `"ı"`).
+- **SQL harmanlaması `Turkish_CI_AS`:** büyük/küçük harf duyarsız; `LIKE '[a-z]%'` desenleri `COLLATE Latin1_General_BIN` ister.
+- PowerShell 5.1 `Get-Content` BOM'suz UTF-8'i bozuk gösterir; dosya okumak için editör araçlarını kullan.
+
+## Test
+
+- Her katmanın `tools\<Ad>Sandbox` konsolu var: **argümansız** çalışır, her kontrol için `GEÇTİ`/`KALDI` yazar,
+  sonda `TÜM KONTROLLER GEÇTİ`, çıkış kodu 0/1. `check.ps1` hepsini otomatik çalıştırır (`dotnet run --no-build`,
+  çalışma dizini depo kökü olur): göreli yollara güvenme, çıktıyı `%TEMP%\<Ad>Sandbox`'a yaz, kendi dosyalarını
+  `AppDomain.CurrentDomain.BaseDirectory`'den ya da gömülü kaynaktan oku.
+- Görüntü testleri kodlanmış mp4 üzerinde değil, işlenmiş ham kareler/PNG üzerinde yapılır.
+
+## Dokunma
+
+- Hocanın güvenlik/oturum kodu: `PasswordHasher`, `PasswordPolicyValidator`, `AuthService`, `CurrentSession` (görev açıkça istemedikçe).
+  Koddaki "Kılavuz Madde N" atıfları hocanın kılavuzuna aittir; silme.
+- `_PLANLAMA\` başmühendisin planlama klasörüdür: görev promptun aksini söylemedikçe okuma, yalnız kendi görev dosyanın
+  "WORKER RAPORU" bölümünü yaz.
+- `git commit` atma; commit'i inceleme sonrası öğrenci atar.

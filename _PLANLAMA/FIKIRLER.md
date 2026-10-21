@@ -117,7 +117,9 @@ Hedef: bir LLM (Claude vb.) editörü bir insan gibi kullanabilsin.
   (`PlacePack`, `SetParam`), önizlemede görünür, kullanıcı onaylar.
 - **Efekt yazdırma:** "Su altı efekti yap" → LLM SkSL + şema yazar → derlenir; hata olursa hata metni LLM'e geri verilir, düzeltir.
   Skia shader'ı dosya/ağa erişemez → güvenli.
-- **Dış erişim:** `vfxcli` (M2) ve ileride MCP sunucusu → Claude Code gibi ajanlar projeyi doğrudan düzenler, PNG ile kontrol eder.
+- **Dış erişim:** `vfxcli` (artık M1, K-020), proje dosyasının canlı yeniden yüklenmesi (M2) ve MCP sunucusu (M2 sonu/M3;
+  C# SDK net48'de çalışıyor) → Claude Code gibi ajanlar projeyi doğrudan düzenler, PNG ile kontrol eder.
+- **Efekt yazdırma belgesi:** `docs/EFEKT_YAZMA.md` (K-022) — LLM'e verilecek tek belge; asistanın sistem promptu da bu.
 - **Neden şimdiden taban:** komut katmanı ve JSON proje biçimi sonradan eklenirse tüm formların yeniden yazılması gerekir.
 
 ## F-015 · Rounds olay listesinden otomatik kurgu 💡 S (ayrı tut)

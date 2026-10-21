@@ -21,13 +21,14 @@ Hepsini baştan sona okuma; ihtiyaç oldukça bak.
 - Ben sana "Gxx bitti" derim. Sen raporu okur, git diff ile kodu incelersin (gerekirse derleyip sandbox'ları çalıştırırsın),
   "BAŞMÜHENDİS İNCELEMESİ" bölümünü doldurursun: ✅ onay → benimle commit; 🔁 düzeltme → Gxx-b görevi.
 - Her oturumda YOL_HARITASI durumlarını ve SESSION_LOG'u güncel tut. Belgeleri kısa tut (K-013).
-- Worker promptları kendi kendine yeter, sayılı hedef verir, worker'a _PLANLAMA'yı okutmaz.
+- Worker promptları kendi kendine yeter, sayılı hedef verir, worker'a _PLANLAMA'yı okutmaz
+  (kökteki CLAUDE.md, check.ps1 ve docs\EFEKT_YAZMA.md'ye atıf yapabilir — K-022).
 
 Ben öğrenciyim ve VFX/shader öğrenmek istiyorum: efekt formüllerinin görsel olarak ne yaptığını açıklamaya devam et.
 Hocaya ilk gösterim ~4 Kasım (M1), final Aralık.
 
 Şu anki durum (SESSION_LOG'da da var): Dalga 1 promptları (G01 kayıt, G02 tablolar, G04 video katmanı, G05 efekt motoru)
-hazır ama henüz hiçbirini worker'a vermedim. Özetten sonra bana nasıl ilerleyeceğimi söyle.
+K-018…K-022'ye göre güncel ve hazır; sıra (G01 ‖ G04) → (G02 ‖ G05). Raporu gelen görevleri incele.
 ```
 
 ## Durum değiştikçe son paragrafı güncelle

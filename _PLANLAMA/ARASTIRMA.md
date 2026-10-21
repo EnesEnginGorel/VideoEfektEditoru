@@ -84,6 +84,23 @@ Kod: `deneme_kodu/PipelineSpike.cs`. net48 konsol + SkiaSharp 3.116.1 + ffmpeg 8
 - Hata biçimi `error: 34: unknown identifier 'undefinedVar'` → 34 − 31 = kullanıcının 3. satırı. Düzeltme güvenilir.
 - `uFrame`/`uSeed` + `hash12` ile gren derlendi ve çalıştı.
 
+### B-003 · Tek dosya efekt + çözünürlük + builder ömrü spike — 2026-10-22 ✅
+- `/*{ JSON }*/` üst bilgi kodda kalarak derleniyor; hata satırı − prelude (31) = **dosyadaki satır** (üst bilgi dahil). Skia tek hatada
+  birden çok `error: N:` satırı verebilir.
+- Prelude `\n` ile bitmezse son yorum satırı kullanıcının `/*{`'sını yutar → derleme bozulur. Motor sonuna `\n` eklemeli.
+- **Tuzak:** `SKRuntimeShaderBuilder` dispose edilince bağlı `SKRuntimeEffect` de yok oluyor; sonraki kullanımda
+  `AccessViolationException` (yakalanamaz, süreç ölür). Çözüm: efekt başına tek builder, ömür boyu tekrar kullan; yalnız `Build()`
+  çıktısı dispose edilir. 300 karede bellek sabit (~100 MB).
+- Çözünürlük: 1080p render küçültülüp 480p render ile karşılaştırıldı (shake 12 px): `@unit px` ölçekli fark **0.6**, ölçeksiz **14–17**.
+- Sunucu harmanlaması `Turkish_CI_AS`: `LIKE '[a-z]%'` büyük harf ve `ş`'yi de kabul eder → `COLLATE Latin1_General_BIN` gerekli.
+
+### B-004 · Yapay zekâ erişimi araştırması — 2026-10-22 ✅
+- Resmî MCP C# SDK (`ModelContextProtocol` 2.3.0) **netstandard2.0** içeriyor → net48'den kullanılabilir (NuGet nuspec'ten doğrulandı).
+- Ajanla kullanılan editörlerin ortak deseni: komut listesini keşfet → tek/toplu çalıştır → kare render ile doğrula; UI'sız mod +
+  çalışan uygulamaya köprü. Zaman için tamsayı birim + saniye takma adları (kayma olmasın). → K-020, K-021.
+- OpenTimelineIO: JSON, her nesnede şema+sürüm (`"OTIO_SCHEMA": "Clip.1"`), paylaşılan referans yok (tekrar eden öğe = tam kopya),
+  zaman `RationalTime {value, rate}`. Adlarımızı buna yakın tuttuk; ileride dışa aktarma kolay.
+
 ## 5. VFX Factory'den gelen dersler (2026-10-21, kardeş projenin başmühendisinden)
 
 **Zamanlama** (K-010 zarf standardının kaynağı):

@@ -17,6 +17,7 @@
 Sen bu projede WORKER'sın. Başmühendisin hazırladığı tek bir görevi yapacaksın; mimari karar vermeyeceksin.
 
 ## Proje bağlamı ve kurallar (bunlar yeterli; C:\Proje\_PLANLAMA klasörünü OKUMA)
+- Önce C:\Proje\CLAUDE.md dosyasını oku (genel kod kuralları ve tuzaklar). Bu promptla çelişirse bu prompt geçerlidir.
 - Konum: C:\Proje — WinForms, .NET Framework 4.8, SQL Server (SecureUserManagementDB), MyProject.sln
 - Katmanlar: Entities ← Helpers ← DAL ← BLL ← UI. UI yalnızca BLL'yi çağırır.
 - SQL yalnızca DbConnectionFactory + SqlParameter ile; string birleştirerek SQL yasak.
@@ -72,7 +73,7 @@ Kayıt kuralları:
 - git commit ATMA
 
 ## Bitti sayılır
-- [ ] dotnet build C:\Proje\MyProject.sln → 0 hata (başka bir görev aynı anda derliyorsa "dosya kullanımda" hatasında biraz bekleyip tekrar dene)
+- [ ] powershell -NoProfile -ExecutionPolicy Bypass -File C:\Proje\check.ps1 → derleme 0 hata, sandbox'lar GEÇTİ, çıkış kodu 0 (başka bir görev aynı anda derliyorsa "dosya kullanımda" hatasında biraz bekleyip tekrar dene)
 - [ ] LoginForm'da "Hesap oluştur" bağlantısı görünüyor, RegisterForm açılıyor
 - [ ] Geçersiz durumlar anlaşılır Türkçe mesajla reddediliyor: boş alan, geçersiz e-posta, kayıtlı e-posta, parolalar uyuşmuyor, politika ihlali
 - [ ] Geçerli kayıttan sonra aynı e-posta + parola ile giriş yapılabiliyor ve UserMainForm açılıyor (ilk giriş parola değiştirme ekranı ÇIKMAMALI)

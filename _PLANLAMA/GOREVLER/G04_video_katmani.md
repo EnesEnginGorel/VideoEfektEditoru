@@ -18,6 +18,7 @@
 Sen bu projede WORKER'sın. Başmühendisin hazırladığı tek bir görevi yapacaksın; mimari karar vermeyeceksin.
 
 ## Proje bağlamı ve kurallar (bunlar yeterli; C:\Proje\_PLANLAMA klasörünü OKUMA — tek istisna aşağıdaki referans kod)
+- Önce C:\Proje\CLAUDE.md dosyasını oku (genel kod kuralları ve tuzaklar). Bu promptla çelişirse bu prompt geçerlidir.
 - Konum: C:\Proje — WinForms, .NET Framework 4.8, MyProject.sln (+ MyProject.slnx). Mevcut csproj'lar SDK tarzı (bir tanesine bak).
 - C# 7.3 (record, switch ifadesi, "using var", nullable reference types YOK).
 - Kaynak dosyalar UTF-8. Dosya okuma/yazma için editör araçlarını kullan; PowerShell Set-Content/Out-File ile kaynak yazma.
@@ -111,7 +112,7 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
   9. İPTAL TESTİ: FrameWriter'a 10 kare yaz, Finish çağırmadan Dispose → çıktı dosyası diskte YOK.
   10. Toplam süre ve kare/saniye işleme hızını yazar. Sonunda "TÜM KONTROLLER GEÇTİ" ya da hangi kontrolün kaldığını yazar,
      çıkış kodu 0/1.
-  Gereksiz kütüphane yok; sadece konsol çıktısı.
+  Gereksiz kütüphane yok; sadece konsol çıktısı. Argümansız çalışmalı ve kullanıcı girdisi beklememeli (check.ps1 otomatik çağırır).
 
 ## DOKUNMA
 - Mevcut projeler (Entities, Helpers, DAL, BLL, UI) — hiçbirine referans ekleme, değiştirme
@@ -127,7 +128,7 @@ Referans deneme kodu (yalnızca oku, kopyalama, kendi temiz tasarımını yaz): 
 - Önizleme okuma hızı (854x480, ters çevirme dahil, yazma dahil) konsola yazılsın; > 30 kare/sn beklenir (değilse raporla, hata sayılmaz)
 
 ## Bitti sayılır
-- [ ] dotnet build C:\Proje\MyProject.sln → 0 hata (başka bir görev aynı anda derliyorsa "dosya kullanımda" hatasında biraz bekleyip tekrar dene)
+- [ ] powershell -NoProfile -ExecutionPolicy Bypass -File C:\Proje\check.ps1 → derleme 0 hata, sandbox'lar GEÇTİ, çıkış kodu 0 (başka bir görev aynı anda derliyorsa "dosya kullanımda" hatasında biraz bekleyip tekrar dene)
 - [ ] VideoSandbox çalıştırıldı, "TÜM KONTROLLER GEÇTİ", çıkış kodu 0
 - [ ] output.mp4'ten bir kare PNG olarak çıkarılıp bakıldı (ffmpeg -ss 1 -i output.mp4 -frames:v 1 kare.png): renkleri ters, kaymış/bozuk değil
 - [ ] Türkçe Windows'ta ondalık ayrıştırma sorunu yok (InvariantCulture her yerde)

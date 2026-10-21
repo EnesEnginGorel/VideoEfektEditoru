@@ -2,7 +2,7 @@
 
 > Bu belge projenin **tek doğru kaynağıdır**. Bir karar burada yazmıyorsa alınmamıştır.
 > Başmühendis (Opus oturumu) her oturuma bu dosyayı okuyarak başlar.
-> Son güncelleme: 2026-10-21
+> Son güncelleme: 2026-10-22
 
 ---
 
@@ -78,16 +78,21 @@ MyProject.DAL        + EffectDefinitionRepository, EffectPresetRepository, PackR
 MyProject.BLL        + EffectLibraryService, EffectPresetService, PackService
 MyProject.Effects    YENİ — SkiaSharp + efekt motoru. Veritabanını BİLMEZ.
 MyProject.Video      YENİ — ffmpeg süreçleri (okuma/yazma/ffprobe). Efekt BİLMEZ.
-MyProject.UI         + EditorForm, PresetManagerForm, PackEditorForm, RegisterForm (K-009), ShaderEditorForm (Faz 2)
-Database             + CreateEffectTables.sql (+ yerleşik efekt seed'i)
+MyProject.Engine     YENİ (K-020) — ProjectDocument + EditorSession (komutlar, geri al) + Renderer (Video+Effects). UI ve DB BİLMEZ.
+MyProject.UI         + EditorForm, PresetManagerForm, PackEditorForm, RegisterForm (K-009), ShaderEditorForm
+tools/vfxcli         YENİ (K-020, M1) — Engine'in komut satırı yüzü: render, kare PNG, komut listesi, katalog dökümü
+docs/EFEKT_YAZMA.md  Efekt dosya biçiminin tek tanımı (K-019, K-022) — insan ve LLM için
+Database             + CreateEffectTables.sql
 ```
 
-Bağımlılık: `UI → BLL → DAL`, `UI → Effects`, `UI → Video`. `Effects` ve `Video` birbirini tanımaz;
-UI (ya da ileride ince bir `Engine`/`Render` katmanı) ikisini birleştirir: `Video kare verir → Effects işler → Video yazar`.
+Bağımlılık: `UI → BLL → DAL`, `UI → Engine → (Effects, Video)`, `vfxcli → Engine`. `Effects` ve `Video` birbirini tanımaz;
+`Engine` ikisini birleştirir: `Video kare verir → Effects işler → Video yazar`. Engine efekt tanımlarını bir arayüzden
+(`IEffectSource`) alır: yerleşikler gömülü dosyalardan, kullanıcı efektleri BLL'den (UI bağlar). **İş mantığı formda olmaz.**
 
 ### 5.1 Efekt modeli (ÇEKİRDEK KARAR — K-005)
 
-**Her efekt = bir SkSL kodu + bir parametre şeması.** Efekt başına ayrı C# sınıfı yazılmaz.
+**Her efekt = tek bir `.sksl` dosyası** (K-019): başta `/*{ JSON }*/` üst bilgi, uniform satırlarında `// @…` parametre işaretleri,
+sonra kod. Biçimin tam tanımı: `docs/EFEKT_YAZMA.md`. Efekt başına ayrı C# sınıfı yazılmaz.
 Yerleşik efektler (shake, flash, RGB kayma…) ile kullanıcının kendi yazdığı efektler **aynı formattadır**;
 fark sadece `UserId` (yerleşikler için NULL) ve `IsBuiltIn` bayrağıdır.
 Fikir kaynağı: ISF (Interactive Shader Format) — shader + JSON başlık → arayüz otomatik oluşur.
@@ -110,30 +115,18 @@ Bu sayede:
 | `uIntensity` | `float` | Genel şiddet çarpanı (varsayılan 1). Paket içindeki öğe bunu ölçekleyebilir |
 | `uSeed` | `float` | Efekt örneğinin tohumu; rastgelelik yalnız `hash(konum, uFrame, uSeed)` (K-017) |
 | `uFrame` | `float` | Küresel kare numarası (gren/glitch her karede değişsin) |
+| `uScale` | `float` | `uResolution.y / 1080` — koda gömülü piksel sabitlerini çözünürlükten bağımsız yapmak için (K-018) |
 
-> **K-017 güncellemesi:** Parametreler artık JSON'da değil, **shader kodundaki yorum işaretlerinden** okunur:
-> `uniform float amplitude; // @label "Genlik (px)" @min 0 @max 80 @default 12 @desc "..."`, renk için `uniform half3 color; // @color @default #FFF2C0`.
-> JSON yalnız üst bilgi (ad, kategori, açıklama, zarf, blend). Her efektin başına `_prelude.sksl` (hash12, noise2, rotate2, sdCircle, sdRing, sdBox, luma) eklenir;
-> derleme hatası satırı prelude satır sayısı kadar geri kaydırılır. Motor ayrıca efekt başına `Mix` (opaklık) uygular. Aşağıdaki JSON örneği eski biçimdir; güncel biçim G05 promptunda.
+**Parametreler koddan (K-017):** `uniform float amplitude; // @label "Genlik (px)" @unit px @min 0 @max 80 @default 12 @desc "..."`,
+renk: `uniform half3 color; // @color @default #FFF2C0`. `@unit px` olan değer "1080p pikseli"dir; motor shader'a vermeden
+`uScale` ile çarpar (K-018). Üst bilgi (`code`, ad, kategori, açıklama, zarf, blend) dosya başındaki JSON'da. Her efektin başına
+`_prelude.sksl` (hash12, noise2, rotate2, sdCircle, sdRing, sdBox, luma) eklenir; hata satırı prelude satır sayısı kadar geri kaydırılır
+(üst bilgi kodda kaldığı için satırlar kullanıcının dosyasıyla birebir — B-003). Motor efekt başına `Mix` (opaklık) uygular.
 
-Şemadaki her parametre ayrıca `uniform float <ad>;` (ileride `float2`, `half4` renk) olarak eklenir.
-Şemadaki `envelope` nesnesi (`attackMs`, `holdMs`, `decayMs`, `curve`) uniform **olmaz**; motor onunla `uEnv`'i hesaplar.
+Zarf (`attackMs`, `holdMs`, `decayMs`, `curve`) uniform **olmaz**; motor onunla `uEnv`'i hesaplar.
 Böylece shader'lar "zamanı" düşünmez, sadece `uEnv` ile çarpar: shake `p += A·dalga(t)·uEnv`, flash `mix(c, beyaz, uEnv)`.
 `blend`: `normal` (efekt kareyi değiştirir — bozan efektler) | `add` / `screen` (efekt siyah zeminde ışık üretir,
-motor kareye toplar — K-011). Faz 1'de hepsi `normal`; add/screen Faz 2'de overlay'lerle gelir.
-
-**Parametre şeması (JSON) örneği:**
-```json
-{
-  "params": [
-    { "name": "amplitude", "label": "Genlik (px)",    "type": "float", "min": 0, "max": 100, "default": 20 },
-    { "name": "frequency", "label": "Frekans (Hz)",   "type": "float", "min": 0.5, "max": 40, "default": 12 },
-    { "name": "decay",     "label": "Sönüm",          "type": "float", "min": 0, "max": 20, "default": 5 }
-  ],
-  "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 500, "curve": "exp" },
-  "blend": "normal"
-}
-```
+motor kareye toplar — K-011). M1'de hepsi `normal`; add/screen M2'de overlay'lerle gelir.
 
 **Efekt zinciri:** Aynı anda aktif birden çok efekt varsa sırayla uygulanır: kare → efekt1 → ara yüzey → efekt2 → …
 (Her efekt bir öncekinin çıktısını `image` olarak alır.) Performans gerekirse ileride birleştirilir; şimdilik basitlik.
@@ -141,8 +134,9 @@ motor kareye toplar — K-011). Faz 1'de hepsi `normal`; add/screen Faz 2'de ove
 ### 5.2 Veri modeli (taslak v2 — K-006)
 
 ```
-EffectDefinitions  EffectDefinitionId PK, UserId NULL FK→Users (NULL = yerleşik), Name, Category,
-                   SkslCode NVARCHAR(MAX), ParamSchemaJson NVARCHAR(MAX), IsBuiltIn BIT, CreatedAt
+EffectDefinitions  EffectDefinitionId PK, UserId NULL FK→Users (NULL = yerleşik), Code NOT NULL, Name, Category,
+                   SkslCode NVARCHAR(MAX) (= tüm .sksl dosyası, ASIL KAYNAK), DescriptorJson NULL (SkslCode'dan türetilen
+                   önbellek), IsBuiltIn BIT, CreatedAt   + UX (UserId, Code)   (K-019)
 EffectPresets      EffectPresetId PK, UserId FK, EffectDefinitionId FK, Name, ParamValuesJson,
                    DurationMs INT, CreatedAt, UpdatedAt
 Packs              PackId PK, UserId FK, Name, Description, CreatedAt, UpdatedAt
@@ -161,6 +155,25 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
   başlangıcı = `StartMs + OffsetMs`, bitişi = `+ DurationMs`.
 - Ayar değerleri JSON tutulur (şema efekte göre değiştiği için). Tablolar İngilizce adlı (mevcut `Users`, `Roles` ile tutarlı).
 - Silme kuralı: kullanılan bir preset silinirken kullanıcı uyarılır (hangi paketlerde var gösterilir); kararı BLL verir.
+- **Kütüphane ≠ proje (K-021):** DB tabloları *kütüphanedir*. Paket zaman çizgisine bırakılınca içeriği `ProjectDocument`'a
+  **kopyalanır** (`sourcePackId` ile); proje dosyası kendi kendine yeter, kütüphane sonradan değişse de aynı çıktıyı verir.
+
+### 5.2.1 ProjectDocument (K-020, K-021 — ayrıntılı şema G06'da)
+
+```json
+{ "schemaVersion": 1, "fps": 30, "media": { "path": "klip.mp4" },
+  "tracks": [ { "id": "trk_1", "kind": "effects", "items": [
+      { "id": "fx_1", "effect": "shake", "startMs": 3200, "seed": 48211, "intensity": 1, "mix": 1,
+        "params": { "amplitude": 20 }, "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 300, "curve": "exp" },
+        "sourcePackId": 7 } ] } ],
+  "markers": [ { "id": "mk_1", "atMs": 3200, "label": "vuruş" } ] }
+```
+- Her öğenin kalıcı **metin kimliği** (`fx_1`); komutlar ve LLM'ler öğeye bununla başvurur, liste sırasıyla değil.
+- Efekte **`code`** ile başvurulur: yerleşik `"shake"`, kullanıcınınki `"user/<code>"`.
+- Dış biçimlerde (JSON, komut, DB) zaman **tamsayı ms** ve alan adında birim (`startMs`, `decayMs`). Motor içi `double` saniye serbest.
+- Konum/boyut **0–1** (sol üst 0,0); piksel yalnız `@unit px` parametrelerinde ve 1080p referanslı (K-018).
+- Adlar OpenTimelineIO'ya yakın (tracks/items/markers) → ileride OTIO dışa aktarma kolay.
+- Parametre değeri ileride `sayı | {"keys":[…]}` olabilir (keyframe); M1 yalnız sayı/renk okur, bilinmeyen biçimde anlaşılır hata.
 
 ### 5.3 Video hattı (spike ile doğrulandı — K-004)
 
@@ -198,10 +211,15 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
 | K-010 | 2026-10-21 | **Ortak zarf (envelope) standardı:** zarfı motor C#'ta hesaplar, shader'a `uEnv` (0–1) olarak verir. Her efekt `dalga × uEnv × uIntensity` yapısında. Zarf parametreleri: `attackMs`, `holdMs`, `decayMs`, `curve` (exp / linear / smooth). Varsayılan "hızlı başla, yavaş bit": tepe 0 ms'de değil, **33–67 ms**'de. Ses efektleri (Faz 4) aynı zarfı kullanır. | Tüm efektler tutarlı ve profesyonel hisseder; VFX Factory ile ortak dil |
 | K-011 | 2026-10-21 | **Işık overlay'leri siyah zeminde, add/screen karışımıyla** bindirilir; alfa gerekmez. Alfa yalnızca gerçekten opak öğeler (obje, yazı) için (Faz 3). | Alfa yakalama/aktarma kırılgan (VFX Factory tecrübesi); profesyonel overlay paketleri de böyle |
 | K-012 | 2026-10-21 | **VFX Factory köprüsü Faz 2–3'te.** Faz 1'de entegrasyon yok (en fazla teslim bonusu: tek bir flaş overlay'i). Projeye yalnızca **öğrencinin kendi ürettiği** kod/doku/öğe girer; VFX Factory'deki dış referans materyaller (Unity paket dokuları, indirilmiş GIF'ler) **asla** girmez. | Kapsam disiplini + telif |
-| K-014 | 2026-10-21 | **Yerleşik efektler dosya olarak yaşar:** `MyProject.Effects/BuiltIn/<kod>.sksl` + `<kod>.json` (gömülü kaynak). BLL açılışta bunları `EffectDefinitions`'a `Code` ile upsert eder (`IsBuiltIn=1`). SQL içinde shader kodu yok. | Shader'ı düzenlemek = dosyayı düzenlemek; git diff okunur; seed SQL'i şişmez |
+| K-014 | 2026-10-21 | **Yerleşik efektler dosya olarak yaşar:** `MyProject.Effects/BuiltIn/<kod>.sksl` (tek dosya, K-019; gömülü kaynak). BLL açılışta bunları `EffectDefinitions`'a `Code` ile upsert eder (`IsBuiltIn=1`). SQL içinde shader kodu yok. | Shader'ı düzenlemek = dosyayı düzenlemek; git diff okunur; seed SQL'i şişmez |
 | K-015 | 2026-10-21 | **Teknik standartlar:** C# **7.3** (net48 varsayılanı; record, switch ifadesi, `using var`, nullable yok). JSON: **Newtonsoft.Json 13.0.3**. Yeni exe'ler `PlatformTarget x64` (Skia yerel kütüphanesi). Deneme/test konsolları `tools/` altında, sln'de. Takvim gün/hafta değil **dalga** (YOL_HARITASI). M1 ~2026-11-04, final Aralık. | Uyumluluk; LLM hızıyla gün planı anlamsız |
 | K-016 | 2026-10-22 | **Yapay zekâya uygun taban ("AI-ready"):** (1) Her şey metin/veri: efekt = SkSL + JSON, preset/paket = JSON, proje/zaman çizgisi = tek bir `ProjectDocument` JSON'u (DB bunu saklar; kanonik biçim JSON). (2) **Komut katmanı:** kullanıcının her eylemi adlı bir komut + JSON argüman (`AddEffect`, `SetParam`, `PlacePack`, `Export`…) olarak `EditorSession` üzerinden geçer; form yalnızca komut gönderir ve modeli çizer, iş mantığı formda YOK. Bu, ileride hem geri al/yinele'yi hem de yapay zekâ/CLI erişimini bedava verir. (3) Kendini tanıtan veri: şemada efekt ve parametre `description` alanları; hatalar makinece okunur ve açıklayıcı (satır numaralı derleme hatası). (4) Başsız (UI'sız) çalışabilme: Effects/Video zaten UI bilmiyor; M2'de `tools/vfxcli` (render, önizleme PNG, katalog dökümü). (5) Belirlenimlilik (S-006): yapay zekâ çıktısını PNG/özetle doğrulayabilir. Yapay zekâ asistanı/MCP sunucusu kendisi M3+ (F-014). | Öğrencinin isteği; şimdi ucuz, sonradan pahalı. Skia shader'ları dosya/ağ erişemez → yapay zekânın yazdığı efekt güvenli |
 | K-017 | 2026-10-22 | **Parametreler koddan + prelude + tohum:** kullanıcı parametresi = uniform satırı + `// @label @min @max @default @desc` (renk: `half3` + `@color`); `_prelude.sksl` yardımcıları her efektin başına; hata satırı düzeltmesi; standart `uSeed`, `uFrame`; motor tarafı `Mix`; zarf eğrisine `bounce`. Video: sabit fps okuma (VFR), BT.709 renk etiketleri, `-c:a copy`, iptalde yarım dosya silinir. Tablolar: `IsPublic`, `SourceUrl`, `License`, `PackItems.Mix/Seed`. (Hepsi başmühendis tarafından derlenip denendi.) | Başka projenin LLM önerileri değerlendirildi; ucuz ve sonradan pahalı olanlar alındı |
+| K-018 | 2026-10-22 | **Çözünürlükten bağımsızlık:** `@unit px` parametreleri "1080p pikseli"dir; motor `× uResolution.y/1080` ile ölçekler. Standart `uScale` uniform'u koddaki piksel sabitleri için. Belgelerde konum/boyut 0–1. | Önizleme 480p, dışa aktarma 1080p: sabit 12 px'lik shake dışa aktarmada 2,25 kat zayıf görünürdü (önizleme ≠ çıktı) |
+| K-019 | 2026-10-22 | **Tek dosya efekt (ISF tarzı):** `.sksl` = `/*{ JSON üst bilgi }*/` + `// @` işaretli uniform'lar + kod. JSON'da `*/` yasak. DB'de `SkslCode` asıl kaynak, `DescriptorJson` türetilmiş önbellek. Her efektin `Code`'u var (`^[a-z][a-z0-9_]*$`); kullanıcı efektine `user/<code>` ile başvurulur; UX (UserId, Code). | LLM tek dosya yazar, kullanıcı tek kutuya yapıştırır, paylaşım tek dosya; ISF biçimini LLM'ler tanıyor. Spike B-003 |
+| K-020 | 2026-10-22 | **Başsız çekirdek + komut sözleşmesi:** `MyProject.Engine` (UI/DB bilmez) = `ProjectDocument` + `EditorSession` + `Renderer`. Komutlar **kendini tanıtan bir kayıttan** gelir (ad, açıklama, argüman şeması). `Batch` atomiktir ve tek geri alma adımıdır. Geri alma **belge görüntüsüyle** (her komuttan önce JSON kopyası), ters-komut kodu yok. Hatalar `{code, message, hint}` + "bunu mu demek istediniz". Sorgular: `DescribeProject` (metin), `RenderFrame(ms)` (PNG). **`tools/vfxcli` M1'e çekildi.** | LLM'ler WinForms'a tıklayamaz: worker'lar ve ileride öğrencinin LLM'leri her özelliği CLI ile uçtan uca doğrular. Piyasadaki ajan-editörlerin ortak deseni (komut listele → çalıştır/toplu → kare render ile doğrula) |
+| K-021 | 2026-10-22 | **Belge kuralları:** kalıcı metin kimlikleri (`fx_1`); efekte `code` ile başvuru; dış biçimlerde tamsayı ms + birim soneki; her JSON'da `schemaVersion` + yükseltme fonksiyonu; paket projeye **kopyalanır** (`sourcePackId`); tohum oluşturulurken atanır ve saklanır (0 değil); OTIO'ya yakın adlar; parametre değerinde keyframe için yer. | Karışık birim ve sıra-numarasıyla başvuru LLM hatalarının başlıca kaynağı; kendi kendine yeten proje = belirlenimli çıktı; aynı tohumlu iki shake aynı titrer |
+| K-022 | 2026-10-22 | **LLM'e açık depo:** kökte `CLAUDE.md` (kod kuralları, katmanlar, tuzaklar, kontrol komutu) — Claude Code her oturumda kendiliğinden okur; `check.ps1` tek kalite kapısı (derleme + tüm `tools/*Sandbox`); `docs/EFEKT_YAZMA.md` efekt biçiminin tek tanımı. Worker promptları bu üçüne atıf yapabilir (`_PLANLAMA` hâlâ okunmaz, K-013). | Promptlar kısalır ve tekrar etmez; öğrencinin ileride kendi LLM'leri kuralları ve efekt biçimini hazır bulur |
 | K-013 | 2026-10-21 | **Süreç hafif tutulur:** worker promptları kendi kendine yeter ve gereken kuralları içinde taşır; worker `_PLANLAMA`'yı okumaz (yalnız kendi görev dosyası). Hedefler **sayı ile** verilir ("genlik 12 px, 0.3 sn'de sönsün"), "güzel olsun" yasak. Belgeler kısa; çalışan demo önce. | VFX Factory'nin en pahalı dersi: uzun belge + kanıt ritüeli israfı |
 
 ## 7. Açık sorular / riskler
@@ -218,7 +236,7 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
 
 ## 8. Kalite kapıları (her görev için)
 
-1. `dotnet build MyProject.sln` **0 hata** (uyarılar raporda listelenir).
+1. `powershell -File check.ps1` → derleme **0 hata** ve tüm sandbox'lar GEÇTİ (uyarılar raporda listelenir).
 2. Hocanın mevcut akışı bozulmadı: login → admin/user ana form açılıyor.
 3. Yeni SQL yalnızca parametreli. Yeni servis metotlarında sahiplik kontrolü var.
 4. Görev dosyasındaki "Bitti sayılır" maddelerinin hepsi raporda ✅/❌ ile işaretli.

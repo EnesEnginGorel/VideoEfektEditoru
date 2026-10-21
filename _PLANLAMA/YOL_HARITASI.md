@@ -3,7 +3,7 @@
 > Gün/hafta yok; **dalga** var. Bir dalgadaki görevler birbirinden bağımsızdır, aynı anda farklı Sonnet sohbetlerinde
 > yürütülebilir. Bir dalga, öncekinin görevleri ✅ olunca açılır. Görev promptları `GOREVLER/` altında.
 > Durumlar: ⬜ yazılmadı · 📝 prompt hazır · 🔨 worker'da · 🔎 incelemede · ✅ onaylandı · 🔁 düzeltme
-> Son güncelleme: 2026-10-21
+> Son güncelleme: 2026-10-22
 
 ## Kilometre taşları
 
@@ -24,8 +24,9 @@
 | 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | 📝 |
 | 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | 📝 |
 | 2 | G03 | DAL + BLL: efekt tanımı/preset repo+servis, yerleşik efektleri DB'ye senkronlama (K-014) | G02, G05 | ⬜ |
-| 2 | G06 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, sabit bir efekt zinciriyle. **K-016:** model (`ProjectDocument`) + `EditorSession` komut katmanı burada kurulur; form yalnız komut gönderir. Geri kare gezinme için son ~60 kare önbelleği (S-007) | G04, G05 | ⬜ |
-| 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G06 | ⬜ |
+| 2 | G06 | `MyProject.Engine` (UI/DB yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme), `EditorSession` (kendini tanıtan komut kaydı, atomik `Batch`, görüntüyle geri al/yinele, `{code,message,hint}` hataları), `Renderer` (Video+Effects), `IEffectSource`, seed ataması. + **`tools/vfxcli`**: `commands`, `catalog --json`, `apply <proje> <komutlar.json>`, `describe`, `frame <proje> <ms> <png>`, `render <proje> <mp4>` | G04, G05 | ⬜ |
+| 3 | G16 | `EditorForm`: video aç, `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, geri al/yinele düğmeleri; form **yalnız** `EditorSession` komutu gönderir ve belgeyi çizer. Geri kare gezinme için son ~60 kare önbelleği (S-007) | G06 | ⬜ |
+| 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G16 | ⬜ |
 | 3 | G08 | Preset CRUD ekranı (liste, ara, ekle, düzenle, sil, uygula) | G03 | ⬜ |
 | 4 | G09 | Paket CRUD (`Packs` + `PackItems`, sıra, zaman kayması, şiddet) | G08 | ⬜ |
 | 4 | G10 | Zaman çizgisi: paketi saniyeye bırak, işaretler, önizlemede çalışır | G07, G09 | ⬜ |
@@ -35,8 +36,11 @@
 | 5 | G14 | Preset listesinde hareketli önizleme kartları (F-011) | G08 | ⬜ |
 | 6 | G15 | Cilalama + sunum senaryosu + demo videosu + teslim README'si | hepsi | ⬜ |
 
-**Paralel yürütme notu (Dalga 1):** G04 ve G05 ikisi de `MyProject.sln`'ye proje ekler. Önerilen eşleşme:
-**(G02 ‖ G04)** sonra **(G01 ‖ G05)**. Ya da dördü sırayla; her biri kısa.
+**Paralel yürütme notu (Dalga 1):** G04 ve G05 ikisi de `MyProject.sln`'ye proje ekler, aynı anda verilmez. Önerilen eşleşme:
+**(G01 ‖ G04)** sonra **(G02 ‖ G05)**. Ya da dördü sırayla; her biri kısa. Dört prompt da K-018…K-022'ye göre günceldir (2026-10-22).
+
+**Neden vfxcli M1'de (K-020):** worker'lar WinForms'a tıklayamaz; G06'dan sonra her özellik (preset uygula, paketi yerleştir,
+dışa aktar) önce `vfxcli` ile uçtan uca doğrulanır, sonra forma bağlanır. G07–G11 promptları buna göre yazılacak.
 
 **Asla kesilmeyecek:** login/kayıt, G02, G03, G08 (CRUD). Zaman daralırsa kesme sırası: G14 → G12 → G13 → G11'de ses.
 
@@ -52,9 +56,10 @@
 - VFX Factory köprüsü (F-012): flaş/halka overlay'leri, SDF şekiller → SkSL (R-10), ortak paket JSON şeması
 - Proje kaydetme: `Projects`, `TimelineEvents`
 - Paket dışa/içe aktarma `.pkt.json` (F-008)
-- Önizleme kare önbelleği (LRU)
-- `tools/vfxcli`: UI'sız render, önizleme PNG, efekt kataloğu dökümü (K-016) — yapay zekâ ve otomatik test için
-- Geri al / yinele: komut katmanının (K-016) doğal sonucu
+- **Proje dosyası = API:** `.vfxproj` (ProjectDocument JSON) kaydet/aç; dosya diskte değişince editör yeniden yükler
+  (FileSystemWatcher) → Claude Code gibi ajanlar dosyayı düzenler, editör anında gösterir. Kullanıcı efekt klasörü de aynı şekilde
+- **MCP sunucusu (F-014):** resmî C# SDK netstandard2.0 içeriyor (2.3.0, doğrulandı) → net48'de doğrudan `MyProject.Engine`'i kullanır;
+  araçlar = komut kaydı + `describe` + `frame`. M2 sonu (zaman kalırsa), değilse M3
 - Sahne kesmesi algılama (ffmpeg `select='gt(scene,0.4)'`) → kesme noktalarına paket önerisi
 - Paylaşılan preset/paket galerisi: herkese açık/özel, arama, beğeni; roller + işlem kaydı (CRUD ve yetkiyi güçlendirir, F-016)
 
@@ -66,7 +71,8 @@
 - LUT (.cube) desteği
 - Geçiş efektleri (gl-transitions)
 - (Deneysel) düğüm editörü (F-007), GPU önizleme
-- Yapay zekâ asistanı / MCP sunucusu (F-014)
+- Uygulama içi yapay zekâ asistanı (F-014): sistem promptu = `docs/EFEKT_YAZMA.md` + komut kaydı
+- Parametre keyframe'leri (biçimde yeri var, K-021); OpenTimelineIO dışa aktarma (Resolve/Premiere'e aktarım)
 
 ---
 
@@ -75,5 +81,5 @@
 - [ ] Demo akışı baştan sona 2 kez denendi
 - [ ] Test kullanıcıları ve örnek kısa video hazır
 - [ ] `_PLANLAMA/` klasörü **silindi**; teslim zip ile (`.git` verilmez) ya da geçmiş temizlenmiş depo
-- [ ] `tools/` sandbox'ları kalsın mı karar ver (geliştirici araçları; "mühendislik" olarak gösterilebilir)
+- [ ] `tools/` sandbox'ları, `check.ps1`, `CLAUDE.md`, `docs/` kalsın mı karar ver (geliştirici araçları; "mühendislik" olarak gösterilebilir)
 - [ ] `KULLANICILAR_VE_SIFRELER.txt` teslim paketinde var mı/yok mu — hocanın isteğine göre

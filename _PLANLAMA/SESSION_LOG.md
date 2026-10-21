@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 2 — Mimari sağlamlaştırma (LLM'e uygunluk)
+
+- Öğrenci: "Başlamadan sistemi düzgün kuralım; ileride kendi LLM'lerimle editörü kullanacağım." Yapıştırılan öneriler zaten K-017'deydi.
+- Araştırma (B-004): MCP C# SDK netstandard2.0 → net48'de çalışır; ajan-editör deseni (komut listesi → toplu → kare ile doğrula); OTIO.
+- **Kararlar (öğrenci onayladı):** K-018 çözünürlükten bağımsızlık (`@unit px`, `uScale`) — önizleme ≠ çıktı hatası yakalandı;
+  K-019 tek dosya efekt (ISF tarzı üst bilgi); K-020 `MyProject.Engine` + komut sözleşmesi + **vfxcli M1'e**; K-021 belge kuralları
+  (metin kimlik, ms, schemaVersion, paket kopyası, tohum); K-022 `CLAUDE.md` + `check.ps1` + `docs/EFEKT_YAZMA.md`.
+- Spike B-003: üst bilgili derleme + satır eşleme ✅; **SKRuntimeShaderBuilder dispose → AccessViolation** (eski G05 bunu
+  yaptıracaktı); prelude sonu `\n`; çözünürlük farkı 0.6 vs 14–17; SQL `Turkish_CI_AS` → `COLLATE Latin1_General_BIN`.
+- G05 v3 baştan yazıldı; G02 v2 (Code zorunlu, `DescriptorJson`); G01/G04 CLAUDE.md + check.ps1'e bağlandı.
+  Yol haritası: G06 = Engine + vfxcli, EditorForm → yeni G16 (Dalga 3).
+- Başmühendis `CLAUDE.md`, `check.ps1` (derleme 0 hata doğrulandı) ve `docs/EFEKT_YAZMA.md` yazdı (altyapı/belge, uygulama kodu değil).
+
+**Sıradaki adım:** öğrenci (G01 ‖ G04) → (G02 ‖ G05) yürütür; BM raporları inceler, G03 + G06 promptlarını yazar.
+
 ## 2026-10-22 · BM · Oturum 1g — Dış LLM önerileri değerlendirildi
 
 - Başka projedeki bir LLM'in önerileri incelendi; çoğu zaten planda (zarf, komut katmanı, belirlenimlilik, lisans).
