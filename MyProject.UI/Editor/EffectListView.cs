@@ -57,14 +57,16 @@ namespace MyProject.UI.Editor
             _presetApply.Dock = DockStyle.Fill;
             _presetApply.Height = UiTheme.ButtonHeight;
             _presetRow.Dock = DockStyle.Top;
-            _presetRow.ColumnCount = 2;
+            _presetRow.ColumnCount = 3;
             _presetRow.RowCount = 1;
             _presetRow.Height = UiTheme.ButtonHeight + UiTheme.Gap;
+            _presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth / 2));
             _presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             _presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             _presetRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            _presetRow.Controls.Add(_presetPicker, 0, 0);
-            _presetRow.Controls.Add(_presetApply, 1, 0);
+            _presetRow.Controls.Add(MakeRowLabel("Preset:"), 0, 0);
+            _presetRow.Controls.Add(_presetPicker, 1, 0);
+            _presetRow.Controls.Add(_presetApply, 2, 0);
             _presetRow.Visible = false;
 
             _picker.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -81,12 +83,14 @@ namespace MyProject.UI.Editor
             _list.Dock = DockStyle.Fill;
             _list.IntegralHeight = false;
 
-            var top = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 1, Height = UiTheme.ButtonHeight + UiTheme.Gap };
+            var top = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, RowCount = 1, Height = UiTheme.ButtonHeight + UiTheme.Gap };
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth / 2));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             top.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            top.Controls.Add(_picker, 0, 0);
-            top.Controls.Add(_add, 1, 0);
+            top.Controls.Add(MakeRowLabel("Efekt:"), 0, 0);
+            top.Controls.Add(_picker, 1, 0);
+            top.Controls.Add(_add, 2, 0);
 
             var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 3, RowCount = 1, Height = UiTheme.ButtonHeight + UiTheme.Gap };
             for (int i = 0; i < 3; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3f));
@@ -109,6 +113,11 @@ namespace MyProject.UI.Editor
             _up.Click += (s, e) => MoveSelected(-1);
             _down.Click += (s, e) => MoveSelected(1);
             _list.DoubleClick += (s, e) => SeekToSelected();
+        }
+
+        private static Label MakeRowLabel(string text)
+        {
+            return new Label { Text = text, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         }
 
         /// <summary>Metin, true = hata.</summary>

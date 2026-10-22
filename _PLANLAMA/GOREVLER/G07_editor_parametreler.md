@@ -5,7 +5,7 @@
 | Dalga | 4 |
 | Bağımlılık | G16 ✅, G08 ✅, G03 ✅ (commit c965246) |
 | Boyut | orta-büyük |
-| Durum | 📝 prompt hazır |
+| Durum | ✅ |
 
 > M1 akışının "kaydırıcıyla canlı önizleme → preset olarak kaydet" kısmı. G09 (paket ekranı) ile aynı anda yürür.
 
@@ -140,7 +140,22 @@ tek geri alma adımı olduğu; preset neden şiddet/karışım içermiyor).
 **Ne öğrendik?**
 Geri besleme döngüsü: kaydırıcı komut gönderir, komut belgeyi değiştirir, belge değişince panel "yeni değer geldi" diye kendini yeniden kurar, kaydırıcı elimizden kayar. Önlemi: kendi gönderdiğimiz komutun değişim bildirimini yok saymak ve paneli yalnız gerçekten farklı bir değer geldiğinde (seçim, Geri Al, dış değişiklik) yeniden kurmak. Sürükleme tek geri alma adımıdır çünkü motor, aynı öğenin aynı parametresine 1 sn içinde gelen art arda komutları tek adımda birleştirir. Preset şiddet/karışım içermez, çünkü preset "efekt + parametre + zarf"dır; şiddet ve karışım efektin o anki kullanımına (paket öğesine) aittir, aynı preset farklı yerlerde farklı şiddette kullanılabilsin diye.
 
+### G07-b
+
+- **Dar panel:** `ParamPanel.cs` (yalnız yerleşim): panel genişliği < `LabelWidth + 260` ise parametre iki satır (üstte etiket, altta TrackBar + sabit `ButtonWidth*3/4` sayı kutusu; renk satırı aynı mantıkta, zarf girişleri orta sütuna da yayılır). Geniş panelde tek satır düzeni aynen; `OnResize` eşik geçilince değerleri koruyarak yeniden kurar. `ItemInspector`: etiket sütunu küçüldü, kutular satırı doldurur.
+- **Preset/Efekt etiketleri:** `EffectListView`'da "Efekt:" ve "Preset:" etiketleri eklendi.
+- **Yeni kontroller:** EditorUiSandbox 25 (TrackBar en dar 216 ≥ 150, NumericUpDown en dar 76 ≥ 70, Etiket kutusu 193 ≥ 150); PresetUiSandbox 12 (TrackBar 362 ≥ 250, tek satır düzeni korundu).
+- **Hız kapıları:** EditorUiSandbox 6, EffectsSandbox 14, RenderSandbox 15 → `VFX_PERF_STRICT=1` değilse UYARI (KALDI değil), ölçüm yine yazılıyor. CLAUDE.md "Test"e satır eklendi.
+- **Sonuç:** `check.ps1` çıkış 0 (8 sandbox GEÇTİ). `VFX_PERF_STRICT=1` ile EditorUiSandbox tek başına: TÜM KONTROLLER GEÇTİ (78), kare süresi 11,18 ms. editor_params.png yeniden üretildi ve görsel olarak kontrol edildi (`C:\Users\Gly\AppData\Local\Temp\EditorUiSandbox\editor_params.png`). MyProject.UI.exe açık değildi. git commit atılmadı.
+
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G07-b)
+**2026-10-22 · ✅ ONAY (G07-b ile)**
+- İlk tur: mantık doğru (21 tik → tek Geri Al, geri besleme koruması `_executing`, preset uygula/kaydet DB'li testte), ama dar sağ panelde
+  kaydırıcı ~20 px'e sıkışmıştı → G07-b (aynı oturum, high): dar düzende iki satır (kaydırıcı 216 px), "Efekt:/Preset:" etiketleri,
+  hız kapıları VFX_PERF_STRICT'e bağlandı (CLAUDE.md "Test").
+- editor_params.png'ye baktım: Ortak ayarlar, Güç kaydırıcısı geniş, renk satırı, zarf; okunur.
+- BM: check.ps1 (normal) çıkış 0, 8 sandbox. VFX_PERF_STRICT=1 ile render 450 ms/kare çıktı — render kodu 57fe6aa'dan beri DEĞİŞMEDİ;
+  yeniden başlatma sonrası makine yavaş moda geçmiş (i7-14650HX, CPU 2200 MHz raporluyor; yüksek öncelikle de 343 ms). Öğrenciye güç modu soruldu.
+- Not (G10b): ItemInspector Mix 0 iken önizleme efektsiz — doğru; kullanıcıya "Karışım 0 = efekt kapalı" ipucu eklenebilir.
