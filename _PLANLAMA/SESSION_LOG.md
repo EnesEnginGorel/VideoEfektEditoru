@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 3c — Devir (yeni başmühendis)
+
+- Öğrenci yeni başmühendis atıyor. **K-028:** önce backend, form ve editör görsel tasarımı sonra ayrı aşamada; başmühendis worker
+  oturumlarını kendisi açar (Sonnet; G06/G17 high, G03 medium), bağımsız görevler paralel. BASMUHENDIS §2–§3 buna göre güncellendi.
+- YENI_OTURUM_PROMPTU.md baştan yazıldı (okuma sırası, çalışma düzeni, devir notları, İLK İŞ: G06/G17/G03'ü başlat).
+
+**Sıradaki adım:** yeni BM üç worker'ı başlatır, inceler, G18'i yazar.
+
 ## 2026-10-22 · BM · Oturum 3b — Dalga 2 promptları
 
 - Commit `105978d` (Dalga 1). Öğrenci: "form tasarımını sonra yaparız; en önemlisi video efekt editörü" → G01-b iptal, form tasarımı 💤.

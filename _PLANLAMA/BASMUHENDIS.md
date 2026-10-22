@@ -23,21 +23,28 @@ Sunumda: "Video editörü yaptım, özellikle efekt kısmına odaklandım." M1'd
 
 | Rol | Kim | Ne yapar | Ne yapmaz |
 |---|---|---|---|
-| Ürün sahibi / öğrenci | Kullanıcı | Karar verir, test eder, hocaya sunar, görevleri worker'a taşır | — |
-| Başmühendis | Opus (bu belgenin sahibi) | Mimari, karar, görev promptu yazma, inceleme, belgeleri güncel tutma | **Uygulama kodu yazmaz** (spike/deneme hariç) |
-| Worker | Sonnet (ayrı sohbet) | Görev dosyasındaki işi yapar, rapor yazar | Mimari karar vermez, görev dışı dosyaya dokunmaz, `_PLANLAMA/` içinde yalnızca kendi görev dosyasının rapor bölümünü yazar |
+| Ürün sahibi / öğrenci | Kullanıcı | Karar verir, test eder, hocaya sunar | — |
+| Başmühendis | Opus (bu belgenin sahibi) | Mimari, karar, görev promptu yazma, **worker oturumlarını kendisi başlatır** (K-028), inceleme, belgeleri güncel tutma | **Uygulama kodu yazmaz** (spike/deneme hariç) |
+| Worker | Sonnet (başmühendisin açtığı ayrı oturum) | Görev dosyasındaki işi yapar, rapor yazar | Mimari karar vermez, görev dışı dosyaya dokunmaz, `_PLANLAMA/` içinde yalnızca kendi görev dosyasının rapor bölümünü yazar |
 
-## 3. Çalışma modeli
+## 3. Çalışma modeli (K-028'den itibaren)
 
 ```
 Başmühendis ──yazar──▶ GOREVLER/Gxx_ad.md (PROMPT bölümü)
-Öğrenci ──yapıştırır──▶ yeni sohbette Sonnet
-Sonnet ──kod + derleme + test──▶ C:\Proje\...
-Sonnet ──doldurur──▶ GOREVLER/Gxx_ad.md (WORKER RAPORU bölümü)
-Öğrenci ──"Gxx bitti"──▶ Başmühendis
-Başmühendis ──git diff + rapor inceler──▶ ONAY (commit önerir) | DÜZELTME (Gxx-b görevi)
-Başmühendis ──günceller──▶ YOL_HARITASI.md durum, SESSION_LOG.md
+Başmühendis ──start_session──▶ ayrı Claude Code oturumu, model Sonnet, effort medium/high, klasör C:\Proje
+                               (bağımsız görevler aynı anda; kısa başlatma metni aşağıda)
+Sonnet ──kod + derleme + test──▶ C:\Proje\...  ──doldurur──▶ GOREVLER/Gxx_ad.md (WORKER RAPORU)
+Oturum bitince bildirim gelir ──▶ Başmühendis raporu + git diff + check.ps1 ile inceler ──▶ ONAY | DÜZELTME (Gxx-b)
+Başmühendis ──öğrenciye özetler, onay alınca commit──▶ YOL_HARITASI.md + SESSION_LOG.md günceller
 ```
+**Worker başlatma metni** (start_session brief'i; görev dosyası kendi kendine yeter):
+"C:\Proje\_PLANLAMA\GOREVLER\<dosya>.md dosyasını aç. "## PROMPT" başlığı altındaki ``` bloğunun içi senin görevin: onu eksiksiz uygula.
+Aynı dosyadaki "BAŞMÜHENDİS NOTLARI" bölümünü okuma; _PLANLAMA altındaki başka hiçbir dosyayı okuma. İş bitince aynı dosyanın en
+altındaki "WORKER RAPORU" bölümünü doldur. git commit atma."
+- Oturumlar **aynı klasörde** (C:\Proje, worktree yok) çalışır: görevler arası dosya çakışması promptlarda önlenmiştir
+  (ör. Dalga 2: yalnız G03 ve G06 çözüme proje ekler, ikisi de "dotnet sln list" kuralına uyar). Yeni dalgada da böyle planla.
+- Effort: büyük/kritik görev **high** (ör. G06, G17), CRUD/düz görev **medium** (ör. G03). Öğrenci isterse değiştirir.
+- Worker'ın raporuna körü körüne güvenme: hız ölçümleri paralel yükte yanıltır, arayüzü göremez (RISKLER G4, G5).
 
 **Görev promptu kuralları** (başmühendis kendine):
 - Prompt **kendi kendine yeter**: worker bu konuşmayı görmez. Gerekli bağlamı, dosya yollarını, kalıbı içerir.
@@ -226,6 +233,7 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
 | K-025 | 2026-10-22 | **İş parçacığı ve süreç modeli:** tek render iş parçacığı Skia'nın ve kare okuyucunun sahibidir; UI yalnız bitmiş kareyi alır; belge render'a değişmez kopya olarak gider; paylaşılan değişebilir durum yok. Önizleme önbelleği yalnız efektsiz çözülmüş kareleri tutar. Render döngüsünde kare boyutlu `new byte[]` yok (tampon yeniden kullanımı). Tüm ffmpeg süreçleri **Job Object**'e (`KILL_ON_JOB_CLOSE`) bağlıdır. | OpenShot'un çökmelerinin ana kaynağı çok iş parçacıklı önbellek yarışları; LOH parçalanması; yetim ffmpeg (RISKLER D1–D3, D5) |
 | K-026 | 2026-10-22 | **Kayıt ve geri al güvenliği:** atomik kayıt (`.tmp` → doğrula → `File.Replace` + `.bak`); açılışta şema doğrulama; otomatik kayıt da aynı yoldan, kurtarma yalnız önerilir. Geri al birleştirme: aynı hedef + aynı özellik + art arda + ≤ 1 sn → tek adım; geçmiş sınırı 200. | Kdenlive 23.04 bozulmaları ve kurtarma hataları; kaydırıcı başına yüzlerce geri al adımı (RISKLER E1–E3) |
 | K-027 | 2026-10-22 | **BLL → Effects bağımlılığı + paket köprüsü:** BLL, kullanıcı efektini kaydederken `EffectDescriptor.Parse` + `EffectCompiler.Compile`, preseti kaydederken `PresetValues.TryParse` ile doğrular ve DB'ye normalleştirilmiş JSON yazar. `PackService.GetPackPlacementJson` paketi Engine'in `placePack` komut argümanına çevirir (DB ↔ editör tek köprü). Engine DB bilmez, Effects DB bilmez. | Geçersiz efekt/preset veritabanına hiç girmesin; DB ile editör arasında tek, test edilebilir sözleşme |
+| K-028 | 2026-10-22 | **Önce backend, tasarım sonra + başmühendis worker başlatır:** (1) Şimdi zor işler: Engine, video hattı, render, servisler, vfxcli. Login/kayıt formlarının ve video editörünün **görsel tasarımı** sonra ayrı bir aşamada baştan, iyice yapılacak; o zamana kadar formlar yalnız işlevsel/minimal (tasarıma emek harcanmaz, görünüm kusurları 💤). (2) Başmühendis worker oturumlarını kendisi açar (Sonnet, effort medium/high), bağımsız görevleri paralel yürütür, bitince inceler. | Öğrencinin kararı: "en önemlisi video efekt editörü; form tasarımını sonra yaparız"; öğrencinin elle prompt taşıması gereksiz yük |
 | K-013 | 2026-10-21 | **Süreç hafif tutulur:** worker promptları kendi kendine yeter ve gereken kuralları içinde taşır; worker `_PLANLAMA`'yı okumaz (yalnız kendi görev dosyası). Hedefler **sayı ile** verilir ("genlik 12 px, 0.3 sn'de sönsün"), "güzel olsun" yasak. Belgeler kısa; çalışan demo önce. | VFX Factory'nin en pahalı dersi: uzun belge + kanıt ritüeli israfı |
 
 ## 7. Açık sorular / riskler
