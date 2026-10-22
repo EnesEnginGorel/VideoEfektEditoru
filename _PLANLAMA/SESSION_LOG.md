@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 7 — Devir (yeni başmühendis)
+
+- Öğrenci yeni başmühendis atıyor. Hazırlananlar: **G19** promptu (güç kısmadan çıkma + G10b küçükleri), YOL_HARITASI'na G19 ve
+  "sağlamlaştırma günü", BASMUHENDIS §9'a pratik dersler (effort kırpma, ölçmeden teşhis koyma, %TEMP% çakışması, açık exe kilidi,
+  UI sandbox'ında mesaj döngüsü, PNG'ye bakma, ortak dosya kuralı), **YENI_OTURUM_PROMPTU.md baştan yazıldı** (durum M1 ≈ %85, İLK İŞ: G19 → G12 ‖ G14).
+- Devir öncesi kalite kapısı: check.ps1 (normal) çıkış 0, 10 sandbox GEÇTİ; hız yalnız UYARI (1080p render 545 ms/kare, EffectsSandbox 249 sn — güç kısma, G19 düzeltecek).
+
+**Devam (yeni BM'nin ilk işi):** YENI_OTURUM_PROMPTU.md "İLK İŞİN": G19'u başlat (effort'u doğrula) → incele (VFX_PERF_STRICT=1) →
+G12 ‖ G14 promptları → G15 → sağlamlaştırma günü + öğrenciye mimari/efekt özeti → M2.
+
 ## 2026-10-22 · BM · Oturum 6 — G10b, güç kısma kök nedeni (ara kayıt, öğrenci kapatıyor)
 
 - **G10b ✅** (küçük notlarla, G10b görev dosyası): CapCut düzeni, kütüphane paneli, efekt/preset/paket bırakma, video dosyası bırakma.

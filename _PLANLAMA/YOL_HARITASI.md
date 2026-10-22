@@ -3,7 +3,7 @@
 > Gün/hafta yok; **dalga** var. Bir dalgadaki görevler birbirinden bağımsızdır, aynı anda farklı Sonnet sohbetlerinde
 > yürütülebilir. Bir dalga, öncekinin görevleri ✅ olunca açılır. Görev promptları `GOREVLER/` altında.
 > Durumlar: ⬜ yazılmadı · 📝 prompt hazır · 🔨 worker'da · 🔎 incelemede · ✅ onaylandı · 🔁 düzeltme
-> Son güncelleme: 2026-10-22
+> Son güncelleme: 2026-10-22 (akşam, BM devri)
 
 ## Kilometre taşları
 
@@ -35,6 +35,8 @@
 | 4 | G10a | **Zaman çizgisi bileşeni** (K-029): `TimelineView` UserControl — cetvel, oynatma kafası, işaretler, efekt çubukları (satır = zincir sırası), video izi; seç/sürükle/kenar çek/dikey taşı/sil/M, yakınlaştırma, yapışma; bırakma olayı | G07, G09 | ✅ |
 | 4 | G10b | **CapCut düzeni** (K-029): sol kütüphane paneli (Efektler/Presetler/Paketler, arama, sürükle kaynağı), EditorForm yeniden yerleşim, bırak → addEffect/placePack, boş durum metni | G10a | ✅ |
 | 4 | G11 | Dışa aktarma diyaloğu (G18 `Export` üstüne: hedef dosya, çözünürlük, ses, ilerleme, kalan süre, iptal, bitince klasörü aç) | G07 | ✅ |
+| 4 | G19 | **Güç kısmadan çıkma** (B-006, D8): `PowerThrottling` yardımcısı → UI, vfxcli, 10 sandbox, ffmpeg çocukları; uzun koşu testi. + G10b küçükleri: video izinde gerçek ad, boş metin, açılışta ölçeği videoya sığdır. Prompt hazır | G10b | 📝 |
+| — | (M1 sonu) | **Sağlamlaştırma günü** (öğrenci onayı): gerçek telefon klipleri (`testdata\`), uygulamayı elle 2–3 tur baştan sona, gerçek fareyle sürükle-bırak, dışa aktarırken başka pencereye geç, temiz makine kurulumu. + öğrenciye **mimari ve efekt matematiği özeti** | G12, G14, G15 | ⬜ |
 | 5 | G12 | Shader editörü: kullanıcı kendi SkSL'ini yazar; parametreler `@` işaretlerinden otomatik kaydırıcı olur; satır numaralı hata; 64x64 deneme render'ı ile ağırlık uyarısı; kaydeder (F-003, K-017) | G07 | ⬜ |
 | 5 | G13 | +13 yerleşik T1 efekt (KATALOG.md'deki **M1** satırları): zoom punch, exposure pulse, parlaklık/kontrast/doygunluk, ton kaydırma, s-b/sepya, invert, blok glitch, scanline, dalga, vinyet, pikselleştir, film greni, letterbox (her biri tek .sksl, K-019). + **Altın kare testleri:** her efekt sabit test karesi + sabit ayarla render, kayıtlı PNG ile karşılaştırma (tolerans), `--update-golden` modu. G05 biter bitmez başlayabilir; iki worker'a bölünebilir | G05 | ✅ |
 | 5 | G14 | Preset listesinde hareketli önizleme kartları (F-011) | G08 | ⬜ |

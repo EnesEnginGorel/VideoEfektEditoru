@@ -2,7 +2,7 @@
 
 > Bu belge projenin **tek doğru kaynağıdır**. Bir karar burada yazmıyorsa alınmamıştır.
 > Başmühendis (Opus oturumu) her oturuma bu dosyayı okuyarak başlar.
-> Son güncelleme: 2026-10-22
+> Son güncelleme: 2026-10-22 (akşam)
 
 ---
 
@@ -269,3 +269,12 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
 - Görsel hedefler sayıyla: genlik px, süre ms, renk hex. Mümkünse "referans kare/klip" ver (K-013).
 - Bu belge uzarsa kısalt: eski/kapanmış maddeleri tek satıra indir.
 - Kardeş proje: **VFX Factory** (öğrencinin, ayrı başmühendisi var). Ortak dil: dalga × zarf, paket = öğe + zaman kayması + şiddet. Köprü Faz 2–3 (K-012).
+- **Pratik dersler (2026-10-22, 4 dalga boyunca):**
+  - Worker'ı başlattıktan sonra `get_session` ile effort'u doğrula (kırpılıyor; §3). Worker "koşu bitince devam ederim" diye turu bitirebilir:
+    takıldığından şüphelenirsen süreç CPU süresine bak (artmıyorsa kilitlenme) ve worker'a mesajla söyle.
+  - Hız sorununda "makine yavaş" deme — ölç: boyut/zaman taraması, çekirdek bağlama, A/B (B-006: gerçek neden Windows güç kısma).
+  - Paralel check.ps1'ler ortak `%TEMP%\<Ad>Sandbox` klasörlerini siler → sahte KALDI; hız kapıları yalnız `VFX_PERF_STRICT=1` iken kapı.
+  - Öğrenci MyProject.UI.exe'yi açık tutarsa derleme kilitlenir: worker KAPATMAZ, öğrenciye sorulur.
+  - UI sandbox'ları gerçek `Application.Run` mesaj döngüsünde çalışmalı (konsolda await sonrası havuz iş parçacığı → STA hatası/kilitlenme).
+  - UI işini PNG'ye (DrawToBitmap) kendin bakarak onayla; G07'de dar panelde kaydırıcı 20 px'e sıkışmıştı, testler geçiyordu.
+  - Aynı UI dosyasına iki worker: ortak dosya içeriğini iki promptta birebir ver (UiTheme, MainMenuExtras kalıbı), "düzenlemeden hemen önce yeniden oku" kuralı.
