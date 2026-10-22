@@ -32,6 +32,21 @@ namespace MyProject.Video
 
         /// <param name="outWidth">Çıkış kare genişliği (VideoInfo.FitWithin'den, yani görüntü boyutundan verin).</param>
         public FrameReader(string path, int outWidth, int outHeight, FrameRate fps, double startSeconds = 0)
+            : this(path, outWidth, outHeight, fps, startSeconds, null, true)
+        {
+        }
+
+        /// <summary>
+        /// Kaynağın renk matrisi zaten biliniyorsa ffprobe çalıştırmaz (önizlemede her atlamada ~50 ms kazanç).
+        /// sourceColorSpace: ffprobe'un color_space değeri; null/boş = etiketsiz (BT.709 varsayılır).
+        /// Çalışma kopyası hep "bt709" etiketlidir (ImportResult.WorkingInfo.ColorSpace).
+        /// </summary>
+        public FrameReader(string path, int outWidth, int outHeight, FrameRate fps, double startSeconds, string sourceColorSpace)
+            : this(path, outWidth, outHeight, fps, startSeconds, sourceColorSpace, false)
+        {
+        }
+
+        private FrameReader(string path, int outWidth, int outHeight, FrameRate fps, double startSeconds, string sourceColorSpace, bool probeColorSpace)
         {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Video yolu boş olamaz.", "path");
             if (!File.Exists(path)) throw new FileNotFoundException("Video dosyası bulunamadı: " + path, path);
@@ -52,7 +67,8 @@ namespace MyProject.Video
             FrameSizeBytes = (int)bytes;
 
             // Kaynak renk matrisi etiketsizse ffmpeg BT.601 varsayar; HD video için BT.709 doğrusu. Etiketliyse etikete güveniriz.
-            string matrix = VideoInfo.ProbeColorSpace(path) == null ? ":in_color_matrix=bt709" : "";
+            if (probeColorSpace) sourceColorSpace = VideoInfo.ProbeColorSpace(path);
+            string matrix = string.IsNullOrEmpty(sourceColorSpace) ? ":in_color_matrix=bt709" : "";
 
             // fps filtresi kareleri sabit aralığa oturtur; scale boyutu verilen boyuta çeker; setsar=1 kare piksel yapar.
             // Döndürmeyi ffmpeg kendiliğinden uygular (-noautorotate KULLANILMAZ), bu yüzden outWidth/outHeight görüntü boyutudur.

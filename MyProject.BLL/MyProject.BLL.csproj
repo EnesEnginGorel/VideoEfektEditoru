@@ -9,5 +9,11 @@
     <ProjectReference Include="..\MyProject.Entities\MyProject.Entities.csproj" />
     <ProjectReference Include="..\MyProject.Helpers\MyProject.Helpers.csproj" />
     <ProjectReference Include="..\MyProject.DAL\MyProject.DAL.csproj" />
+    <!-- Efekt kodu / preset doğrulaması için (Effects DB bilmez) -->
+    <ProjectReference Include="..\MyProject.Effects\MyProject.Effects.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 </Project>

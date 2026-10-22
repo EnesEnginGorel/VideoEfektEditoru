@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace MyProject.Engine
+{
+    /// <summary>
+    /// Tüm komutların listesi. Her komut: ad + açıklama + argüman şeması + uygulama.
+    /// Argüman doğrulaması şemadan genel olarak yapılır (ArgsValidator); komut gövdeleri yalnız anlamsal kuralları (efekt var mı, aralık, medya süresi) denetler.
+    /// </summary>
+    public static class CommandRegistry
+    {
+        private static readonly List<CommandDef> Defs;
+        private static readonly List<CommandInfo> Infos;
+
+        public static IReadOnlyList<CommandInfo> All { get { return Infos; } }
+
+        /// <summary>Komut listesi JSON olarak (ad, açıklama, argüman şeması): LLM ve "vfxcli commands" için.</summary>
+        public static string ToJson()
+        {
+            var arr = new JArray();
+            foreach (CommandInfo i in Infos)
+                arr.Add(new JObject { ["name"] = i.Name, ["description"] = i.Description, ["argsSchema"] = i.ArgsSchema });
+            return arr.ToString(Formatting.Indented);
+        }
+
+        internal static CommandDef Find(string name)
+        {
+            return Defs.FirstOrDefault(d => d.Info.Name == name);
+        }
+
+        internal static IEnumerable<string> Names { get { return Defs.Select(d => d.Info.Name); } }
+
+        static CommandRegistry()
+        {
+            Defs = new List<CommandDef>();
+
+            Add("setMedia",
+                "Üzerinde çalışılan videoyu ve proje kare hızını ayarlar. Kare hızı kesir olarak verilir (\"30/1\", \"30000/1001\").",
+                S.Obj(new JObject
+                {
+                    ["path"] = S.Str("Video dosyasının yolu."),
+                    ["fps"] = S.Str("Kare hızı, kesir olarak: \"30/1\", \"30000/1001\" (29.97)."),
+                    ["durationMs"] = S.Int("Video süresi, milisaniye.", 1),
+                    ["width"] = S.Int("Görüntü genişliği, piksel (döndürme uygulanmış).", 2),
+                    ["height"] = S.Int("Görüntü yüksekliği, piksel (döndürme uygulanmış).", 2)
+                }, new[] { "path", "fps", "durationMs", "width", "height" }, null),
+                EffectCommands.SetMedia, null);
+
+            Add("addEffect",
+                "Efekt zincirine bir efekt ekler. Eksik parametreler ve zarf efektin varsayılanından doldurulur. Yeni öğenin kimliği (fx_N) sonuçta döner.",
+                S.Obj(EffectCommands.ItemProps(true), new[] { "effect", "startMs" }, null),
+                EffectCommands.AddEffect, null);
+
+            Add("removeItem",
+                "Efekt öğesini siler. Kimliği bir daha kullanılmaz.",
+                S.Obj(new JObject { ["id"] = S.Str("Efekt öğesinin kimliği, ör. \"fx_3\".") }, new[] { "id" }, null),
+                EffectCommands.RemoveItem, null);
+
+            Add("setParam",
+                "Bir efekt öğesinin tek bir parametresini değiştirir (kaydırıcı sürükleme). Sayı parametresi min..max aralığında olmalı; renk \"#RRGGBB\" olmalı.",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Efekt öğesinin kimliği, ör. \"fx_1\"."),
+                    ["name"] = S.Str("Parametre adı, ör. \"amplitude\"."),
+                    ["value"] = S.Any("Yeni değer: sayı ya da \"#RRGGBB\" renk metni.")
+                }, new[] { "id", "name", "value" }, null),
+                EffectCommands.SetParam,
+                a => a["id"] != null && a["name"] != null ? "setParam|" + (string)a["id"] + "|" + (string)a["name"] : null);
+
+            Add("setItem",
+                "Efekt öğesinin ortak alanlarını değiştirir: başlangıç zamanı, şiddet, karışım, tohum, etiket, zarf. Verilmeyen alanlar değişmez; en az bir alan verilmeli.",
+                S.Obj(EffectCommands.SetItemProps(), new[] { "id" }, null),
+                EffectCommands.SetItem,
+                a => a["id"] != null ? "setItem|" + (string)a["id"] : null);
+
+            Add("moveItem",
+                "Efekti zincirde başka sıraya taşır. Sıra efekt zincirinin uygulanma sırasıdır (önce bükme sonra renk ≠ tersi).",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Efekt öğesinin kimliği."),
+                    ["toIndex"] = S.Int("Yeni sıra, 0 tabanlı (0 = zincirin başı).", 0)
+                }, new[] { "id", "toIndex" }, null),
+                EffectCommands.MoveItem, null);
+
+            Add("placePack",
+                "Bir efekt paketini zamana yerleştirir: her öğe atMs + offsetMs anına eklenir. Hepsi ya da hiçbiri eklenir; kimlikler sırayla döner.",
+                S.Obj(new JObject
+                {
+                    ["atMs"] = S.Int("Paketin yerleştirildiği an, milisaniye.", 0),
+                    ["sourcePackId"] = S.Int("Paketin kitaplıktaki numarası (bilgi amaçlı, isteğe bağlı).", 0),
+                    ["items"] = S.Arr(S.Obj(EffectCommands.PackItemProps(), new[] { "effect", "offsetMs" }, null), "Pakettaki efektler.", 1)
+                }, new[] { "atMs", "items" }, null),
+                EffectCommands.PlacePack, null);
+
+            Add("addMarker",
+                "Zaman çizgisine bir işaret (ör. müzikte vuruş anı) ekler. Kimliği (mk_N) sonuçta döner.",
+                S.Obj(new JObject
+                {
+                    ["atMs"] = S.Int("İşaretin anı, milisaniye.", 0),
+                    ["label"] = S.Str("İsteğe bağlı kısa ad.")
+                }, new[] { "atMs" }, null),
+                EffectCommands.AddMarker, null);
+
+            Add("removeMarker",
+                "İşareti siler.",
+                S.Obj(new JObject { ["id"] = S.Str("İşaret kimliği, ör. \"mk_1\".") }, new[] { "id" }, null),
+                EffectCommands.RemoveMarker, null);
+
+            Infos = Defs.Select(d => d.Info).ToList();
+        }
+
+        private static void Add(string name, string description, JObject schema, Action<CommandContext, JObject, string> apply, Func<JObject, string> key)
+        {
+            Defs.Add(new CommandDef
+            {
+                Info = new CommandInfo { Name = name, Description = description, ArgsSchema = schema },
+                Apply = apply,
+                CoalesceKey = key
+            });
+        }
+    }
+}

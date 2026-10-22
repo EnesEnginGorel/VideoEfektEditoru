@@ -149,9 +149,153 @@ geri sarmayı hızlandırır, neden .part dosyası + taşıma).
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Değişen/eklenen dosyalar** (hepsi `C:\Proje` altında; commit atılmadı):
+- Yeni: `MyProject.Video\FfmpegCapabilities.cs`, `ImportPlan.cs`, `MediaImporter.cs` (ImportResult de burada), `tools\VideoSandbox\Program.Import.cs` (adımlar 17–26)
+- Değişen: `MyProject.Video\FrameWriter.cs` (BOM yedeği + `internal static bool SkipStdinBomFix`), `FrameReader.cs` (yeni `sourceColorSpace` ctor'u; eski ctor aynen), `MyProject.Video.csproj` (**Newtonsoft.Json 13.0.3 PackageReference eklendi**: sidecar .json için; görev dosyasında listelenmemişti, tek sebep bu), `tools\VideoSandbox\Program.cs` (sınıf `partial` yapıldı, 17–26 kayıtları eklendi). .sln/.slnx'e dokunmadım.
+
+**Bitti sayılır**
+- ❌ `check.ps1` çıkış 1: derleme aşamasında `tools\LibrarySandbox` (G03'ün yarım işi, CS5001 "Main yok") kırıyor; benim projelerimden hata yok. `dotnet build tools\VideoSandbox` 0 uyarı/0 hata; VideoSandbox tek başına çalıştırıldı → çıkış 0. G03 bitince check.ps1 yeniden denenmeli.
+- ✅ VideoSandbox 0–26 "TÜM KONTROLLER GEÇTİ" (125 kontrol, 18 sn)
+- ✅ hdr_wc.png: `C:\Users\Gly\AppData\Local\Temp\VideoSandbox\hdr_wc.png`. Gerçek klip yok (`C:\Proje\testdata` yok → adım 26 "atlandı", KALDI değil). Görüntü düz doygun KIRMIZI (255,0,0): kaynak, sandbox'ın ürettiği "turuncu 0xFF8000, BT.2020/HLG etiketli" sentetik klip; BT.2020 turuncusu BT.709'a çevrilince gamut dışı kalıp kırpılıyor. Zincir hatasız çalışıyor ve çıktı bt709 etiketli; "renkler doğal mı" yargısı için gerçek HDR telefon klibi gerekir.
+- ✅ Yetim ffmpeg yok (adım 20 içinde ve sonunda `tasklist | grep ffmpeg` boş).
+
+**Ölçümler:** 1080p 10 sn CFR içe aktarma 1,74 sn (hedef <10). Önbellekten açma ~116 ms (hedef <300; içinde iki ffprobe var). A/V farkı 0,0027 sn. Yeni FrameReader ctor'u ilk kareye 64 ms, eski 102 ms.
+
+**Sapmalar/kararlar**
+- G (GOP) = `floor(fps/2)`, spec'teki `round` değil: 25 fps'te round(12,5)=13 kare = 0,52 sn olup "≤0,5 sn" şartını bozuyordu (sessiz.mp4 testi yakaladı).
+- Komuta `-fps_mode cfr` ve `-stats_period 0.1` ekledim (kısa videoda ≥5 farklı ilerleme değeri için).
+- Doğrulamada beklenen kare sayısı kaynağın `format duration`'ından hesaplanıyor; ses akışı görüntüden belirgin uzun olan gerçek kliplerde ±2 sınırı yanlış alarm verebilir (gerçek klip olmadığından denenmedi).
+- BOM testi (24): `Console.InputEncoding = UTF8Encoding(true)` ayarlanabildi, GetPreamble()=3 bayt; yedek `-skip_initial_bytes 3` ile 10/10 kare doğru geldi. BOM'un yedeksiz yolda gerçekten yazıldığını ayrıca ispatlamadım (yalnız yedekli yolun doğru çalıştığı kanıtlı).
+- İptal (20) testi ilerleme %20'yi geçince (0,28'de) iptal etti; ffmpeg süreç sayımı paralel görevlerce yanıltılabilir.
+
+**git status --short** (benimkiler): M MyProject.Video/{FrameReader.cs, FrameWriter.cs, MyProject.Video.csproj}, M tools/VideoSandbox/Program.cs, ?? MyProject.Video/{FfmpegCapabilities,ImportPlan,MediaImporter}.cs, ?? tools/VideoSandbox/Program.Import.cs. Kalanlar G03/G06/başmühendis.
+
+**Ne öğrendik?**
+Çalışma kopyası: telefon videolarının tuhaflıklarını (VFR, döndürme metaverisi, kare olmayan piksel, HDR, 4K) tek seferde temiz bir videoya çevirir; geri kalan kod hep aynı sade girdiyi görür. VFR→CFR kareleri sabit aralığa oturtur (fps filtresi kare tekrarlar ya da atar); yoksa efekt yanlış karede çalışır ve ses kayar. Ton eşleme, HDR'nin geniş parlaklık aralığını önce doğrusal ışığa çevirip Hable eğrisiyle SDR'nin dar aralığına yumuşakça sıkıştırır; yapılmazsa renkler soluk görünür. Kısa GOP: her yarım saniyede bir bağımsız anahtar kare var; geri sarmada en fazla yarım saniyelik kare çözülür, uzun GOP'ta onlarca kare. .part dosyası + taşıma: iş yarım kalırsa (çökme/iptal) dosya hiç ".mp4" adını almaz; aynı sürücüde File.Move anlıktır ve sidecar en son yazılır, böylece önbellekte yarım dosya asla "tamam" sayılmaz.
+
+**VideoSandbox çıktısı, bölüm 17–26 (tamamı):**
+```
+== 17. Plan (saf karar) ==
+    input.mp4: dönüşüm gerekmedi (1280x720, 30/1); yalnız standart çalışma biçimine çevrildi
+  GEÇTİ  input.mp4 -> 30/1, 1280x720, ToneMap false
+  GEÇTİ  input.mp4 ses var
+    vfr.mp4: VFR 21,77 → 24/1; ses yok
+  GEÇTİ  vfr.mp4 -> NearestStandard(avg)
+  GEÇTİ  Reason "VFR" ile başlıyor
+    rot.mp4: döndürme 90°
+  GEÇTİ  rot.mp4 -> 720x1280
+  GEÇTİ  Reason döndürmeyi anlatıyor
+    sar.mp4: SAR 32:27 → kare piksel; ses yok
+  GEÇTİ  sar.mp4 -> 854x480
+    hdr.mp4: HDR (HLG) → SDR; ses yok
+  GEÇTİ  hdr.mp4 -> ToneMap true
+  GEÇTİ  Reason HDR (HLG) diyor
+    uhd.mp4: 3840x2160 → 1920x1080; ses yok
+  GEÇTİ  3840x2160 -> 1920x1080
+    uhd_dikey.mp4: 2160x3840 → 1080x1920; ses yok
+  GEÇTİ  2160x3840 -> 1080x1920
+  GEÇTİ  30000/1001 CFR -> 30000/1001 aynen
+
+== 18. Import + doğrulama + anahtar kareler ==
+    FfmpegCapabilities: zscale=True, tonemap=True, yok-filtre=False
+    ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+  GEÇTİ  HasFilter("zscale") ve ("tonemap") true, olmayan false
+    vfr: VFR 21,77 → 24/1; ses yok  [0.41 sn, önbellek=False]
+      kopya: 320x180 (görünen 320x180), fps=24/1, süre=4.167 sn, kare=100, rot=0, SAR=1:1, yuv420p, renk=bt709/bt709/bt709, ses=yok
+  GEÇTİ  vfr: kopya doğrulamadan geçti (bt709, CFR, rot 0, SAR 1:1, boyut)
+      anahtar kareler: 0.00, 0.50, 1.00, 1.50, 2.00, 2.50, 3.00, 3.50, 4.00
+  GEÇTİ  vfr: anahtar kareler <= 0,5 sn arayla
+    rot: döndürme 90°  [0.87 sn, önbellek=False]
+      kopya: 720x1280 (görünen 720x1280), fps=30/1, süre=5.013 sn, kare=150, rot=0, SAR=1:1, yuv420p, renk=bt709/bt709/bt709, ses=aac
+  GEÇTİ  rot: kopya doğrulamadan geçti (bt709, CFR, rot 0, SAR 1:1, boyut)
+      anahtar kareler: 0.00, 0.50, 1.00, 1.50, 2.00, 2.50, 3.00, 3.50, 4.00, 4.50
+  GEÇTİ  rot: anahtar kareler <= 0,5 sn arayla
+    sar: SAR 32:27 → kare piksel; ses yok  [0.41 sn, önbellek=False]
+      kopya: 854x480 (görünen 854x480), fps=30/1, süre=1.000 sn, kare=30, rot=0, SAR=1:1, yuv420p, renk=bt709/bt709/bt709, ses=yok
+  GEÇTİ  sar: kopya doğrulamadan geçti (bt709, CFR, rot 0, SAR 1:1, boyut)
+      anahtar kareler: 0.00, 0.50
+  GEÇTİ  sar: anahtar kareler <= 0,5 sn arayla
+    hdr: HDR (HLG) → SDR; ses yok  [0.38 sn, önbellek=False]
+      kopya: 640x360 (görünen 640x360), fps=30/1, süre=1.000 sn, kare=30, rot=0, SAR=1:1, yuv420p, renk=bt709/bt709/bt709, ses=yok
+  GEÇTİ  hdr: kopya doğrulamadan geçti (bt709, CFR, rot 0, SAR 1:1, boyut)
+      anahtar kareler: 0.00, 0.50
+  GEÇTİ  hdr: anahtar kareler <= 0,5 sn arayla
+    uhd: 3840x2160 → 1920x1080; ses yok  [0.63 sn, önbellek=False]
+      kopya: 1920x1080 (görünen 1920x1080), fps=30/1, süre=1.000 sn, kare=30, rot=0, SAR=1:1, yuv420p, renk=bt709/bt709/bt709, ses=yok
+  GEÇTİ  uhd: kopya doğrulamadan geçti (bt709, CFR, rot 0, SAR 1:1, boyut)
+      anahtar kareler: 0.00, 0.50
+  GEÇTİ  uhd: anahtar kareler <= 0,5 sn arayla
+    sessiz: ses yok  [0.39 sn, önbellek=False]
+      kopya: 640x360 (görünen 640x360), fps=25/1, süre=2.000 sn, kare=50, rot=0, SAR=1:1, yuv420p, renk=bt709/bt709/bt709, ses=yok
+  GEÇTİ  sessiz: kopya doğrulamadan geçti (bt709, CFR, rot 0, SAR 1:1, boyut)
+      anahtar kareler: 0.00, 0.48, 0.96, 1.44, 1.92
+  GEÇTİ  sessiz: anahtar kareler <= 0,5 sn arayla
+  GEÇTİ  sessiz kopyada ses yok
+  GEÇTİ  vfr kopyası: sabit kare hızı hedefte
+
+== 19. Önbellek ==
+    ikinci Import: FromCache=True, 73 ms (Elapsed 73 ms)
+  GEÇTİ  İkinci Import FromCache = true
+  GEÇTİ  Önbellekten açma < 300 ms
+  GEÇTİ  Aynı kopya yolu
+  GEÇTİ  Önbellekte plan geri geldi
+  GEÇTİ  Sidecar var ve anahtar 16 hex
+    sidecar: {   "schemaVersion": 1,   "pipelineVersion": 1,   "sourcePath": "C:\\Users\\Gly\\AppData\\Local\\Temp\\VideoSandbox\\rot.mp4",   "ffmpegVersion": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",   "createdUtc": "2026-10-22T06:48:47.4541017Z",   "plan": {     "targetFps": "30/1",     "width": 720,     "height": 1280,     "toneMap": false,     "hasAudio": true,     "reason": "döndürme 90°"   } }
+  GEÇTİ  Sidecar sourcePath, ffmpegVersion, pipelineVersion içeriyor
+  GEÇTİ  Yazma zamanı değişince FromCache = false ve yeni yol
+  GEÇTİ  Bozuk sidecar önbellek sayılmaz (yeniden üretildi)
+  GEÇTİ  Önbellekte .part dosyası kalmadı
+
+== 20. İptal ==
+    iptal anındaki ilerleme >= 0.29
+  GEÇTİ  OperationCanceledException fırlatıldı
+  GEÇTİ  Önbellek klasöründe .part/.mp4/.json yok
+  GEÇTİ  Yetim ffmpeg süreci yok
+  GEÇTİ  Önceden iptal edilmiş belirteç -> OperationCanceledException
+
+== 21. İlerleme ==
+    10 rapor, 10 farklı değer; ilk=0.027 son=1.000
+  GEÇTİ  İlerleme azalmıyor
+  GEÇTİ  Son değer 1.0
+  GEÇTİ  En az 5 farklı değer
+    1080p 10 sn CFR içe aktarma süresi: 1.57 sn
+  GEÇTİ  1080p kopya 1920x1080, 300 kare (±2)
+
+== 22. İçe aktarma sonrası A/V senkron ==
+    İlk beyaz kare = 1.0000 sn, ses başlangıcı = 1.0027 sn, fark = 0.0027 sn
+  GEÇTİ  Beyaz kare ve ses başlangıcı bulundu
+  GEÇTİ  |ses - görüntü| <= 0.034 sn
+
+== 23. HDR görsel (yalnız bilgi) ==
+  GEÇTİ  hdr_wc.png yazıldı
+    hdr_wc.png: C:\Users\Gly\AppData\Local\Temp\VideoSandbox\hdr_wc.png  (orta piksel R,G,B = 255,0,0)
+
+== 24. BOM yedeği ==
+    InputEncoding BOM'lu: preamble=3 bayt (BOM yazılırsa yedeğin atlaması gereken bayt sayısı)
+    10/10 kare rengi doğru
+  GEÇTİ  10/10 kare renkleri ±6 doğru (BOM yedeği)
+
+== 25. FrameReader yeni ctor (ffprobe'suz) ==
+    ilk kareye kadar ortalama: eski ctor (ffprobe'lu) 107 ms, yeni ctor 64 ms
+  GEÇTİ  İlk kare iki ctor'da bayt bayt aynı
+  GEÇTİ  Yeni ctor eski ctor'dan hızlı (ffprobe çalışmıyor)
+  GEÇTİ  sourceColorSpace null ile açılıyor
+
+== 26. Gerçek klipler (testdata) ==
+    atlandı: C:\Proje\testdata yok (gerçek klip testi yapılmadı)
+
+Toplam süre: 18.0 sn, geçen kontrol: 125
+TÜM KONTROLLER GEÇTİ
+```
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+**2026-10-22 · ✅ ONAY**
+- `check.ps1` BM tarafından yeniden çalıştırıldı: çıkış 0, VideoSandbox 0–26 GEÇTİ (raporundaki çıkış 1, G03'ün o an yarım sandbox'ındandı).
+- Kod: `.part.mp4` → doğrula → `File.Move` → sidecar en son; hata/iptalde `.part` ve taşınmışsa mp4+sidecar silinir. İlerleme `out_time_us` + `progress=end`.
+- BOM yedeği: `UTF8Encoding(true)` ile 10/10 kare doğru geldi; `-skip_initial_bytes 3` BOM yazılmasaydı kareleri 3 bayt kaydırırdı → test BOM'un
+  gerçekten yazıldığını dolaylı olarak kanıtlıyor. `floor(fps/2)` GOP sapması doğru karar.
+- hdr_wc.png: düz (255,0,0). Hesapla doğrulandı: sentetik turuncu BT.2020/HLG'de G=0.5 → doğrusal ≈0.083; BT.2020→709 matrisinde G709 ≈ −0.03 → 0'a kırpılır.
+  Yani zincir doğru, test görüntüsü kötü seçilmiş. **Doğallık yargısı gerçek HDR telefon klibine kaldı** (`testdata\` hâlâ yok).
+- Not: `FrameWriter.cs` `_ffmpeg =FfmpegProcess` boşluk eksik (kozmetik).

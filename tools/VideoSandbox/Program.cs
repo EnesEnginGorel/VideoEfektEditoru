@@ -12,7 +12,7 @@ namespace VideoSandbox
     /// MyProject.Video için konsol testi. Argümansız çalışır, her kontrol için GEÇTİ/KALDI yazar,
     /// sonda "TÜM KONTROLLER GEÇTİ" (çıkış kodu 0) ya da kalanları listeler (çıkış kodu 1).
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static string _work;
         private static int _passed;
@@ -52,6 +52,16 @@ namespace VideoSandbox
             Step("14. Türkçe yol testi", Step14TurkishPath);
             Step("15. Job Object testi", Step15Job);
             Step("16. A/V senkron testi", Step16Sync);
+            Step("17. Plan (saf karar)", Step17Plan);
+            Step("18. Import + doğrulama + anahtar kareler", Step18Import);
+            Step("19. Önbellek", Step19Cache);
+            Step("20. İptal", Step20Cancel);
+            Step("21. İlerleme", Step21Progress);
+            Step("22. İçe aktarma sonrası A/V senkron", Step22Sync);
+            Step("23. HDR görsel (yalnız bilgi)", Step23HdrPng);
+            Step("24. BOM yedeği", Step24Bom);
+            Step("25. FrameReader yeni ctor (ffprobe'suz)", Step25ReaderCtor);
+            Step("26. Gerçek klipler (testdata)", Step26Real);
             total.Stop();
 
             Console.WriteLine();

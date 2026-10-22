@@ -6,6 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- MediaImporter sidecar (.json) için -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Sandbox, Job Object testi için internal ChildProcessJob'a bakabilsin -->
     <InternalsVisibleTo Include="VideoSandbox" />
   </ItemGroup>

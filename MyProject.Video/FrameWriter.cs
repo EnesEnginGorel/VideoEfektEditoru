@@ -15,6 +15,9 @@ namespace MyProject.Video
         private bool _finished;
         private bool _disposed;
 
+        /// <summary>Yalnız test için: true ise UseStdinWithoutBom çağrılmaz (BOM yedeğini sınamak için).</summary>
+        internal static bool SkipStdinBomFix;
+
         public int Width { get; private set; }
         public int Height { get; private set; }
         public FrameRate Fps { get; private set; }
@@ -68,15 +71,24 @@ namespace MyProject.Video
             string filter = "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuv420p,"
                 + "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";
 
+            // BOM YEDEĞİ: UseStdinWithoutBom WinForms'ta (konsolsuz uygulama) IOException yüzünden uygulanamayabilir.
+            // O zaman .NET stdin yazıcısını Console.InputEncoding ile kurar; bu kodlama BOM'lu UTF-8 ise (makinede
+            // "Beta: UTF-8" açıksa böyle olur) Process.Start akışın başına 3 bayt BOM yazar ve tüm kareler 3 bayt kayar.
+            // Kodlamanın önsözü (preamble) kaç bayt ise ffmpeg'e girişten önce "-skip_initial_bytes" ile o kadar baytı atlatırız.
+            if (!SkipStdinBomFix) FfmpegProcess.UseStdinWithoutBom();
+            int preamble = 0;
+            try { preamble = Console.InputEncoding.GetPreamble().Length; }
+            catch (IOException) { }
+            string skip = preamble > 0 ? " -skip_initial_bytes " + FfmpegProcess.Inv(preamble) : "";
+
             string args = "-v error -y -f rawvideo -pix_fmt bgra -s " + FfmpegProcess.Inv(width) + "x" + FfmpegProcess.Inv(height)
-                + " -r " + fps + " -i pipe:0" + audioInput + audioOptions
+                + " -r " + fps + skip + " -i pipe:0" + audioInput + audioOptions
                 + " -vf " + FfmpegProcess.Quote(filter)
                 + " -c:v libx264 -preset medium -crf " + FfmpegProcess.Inv(crf) + " -pix_fmt yuv420p"
                 + " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv "
                 + FfmpegProcess.Quote(outputPath);
 
-            FfmpegProcess.UseStdinWithoutBom();
-            _ffmpeg = FfmpegProcess.Start(FfmpegLocator.FfmpegPath, args, true, false);
+            _ffmpeg =FfmpegProcess.Start(FfmpegLocator.FfmpegPath, args, true, false);
             // Ham kareler StandardInput (metin yazıcı) değil BaseStream'den yazılır
             _stdin = _ffmpeg.Process.StandardInput.BaseStream;
         }

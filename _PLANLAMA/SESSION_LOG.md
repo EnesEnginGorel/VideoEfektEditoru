@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 4 — Dalga 2 başladı
+
+- Yeni BM devraldı. G06 (Sonnet, high), G17 (Sonnet, high), G03 (Sonnet, medium) worker oturumları aynı anda başlatıldı (C:\Proje, worktree yok) → 🔨.
+- `testdata\` henüz yok: G17 gerçek klip testlerini atlayacak; HDR doğrulaması yalnız sentetik.
+
+- Üçü bitti. BM: `check.ps1` yeniden → çıkış 0 (Effects, Engine 110, Library 69, Video 0–26). Kod incelendi; **üçü ✅** (görev dosyalarında).
+- Uçtan uca köprü (scratch konsol): G03 paket → `GetPackPlacementJson` + `atMs` → G06 `placePack` Ok (4 öğe, `user/<kod>` dahil), DescribeProject doğru.
+- hdr_wc.png düz kırmızı: sentetik test rengi BT.709 gamı dışında (hesapla doğrulandı); doğallık gerçek HDR klibine kaldı.
+
+**Sıradaki adım:** öğrenci onayı → commit; G18 promptu (G06 gerçek API'si: `EditorSession.Snapshot`, `IEffectSource`, `CommandRegistry.ToJson`).
+
 ## 2026-10-22 · BM · Oturum 3c — Devir (yeni başmühendis)
 
 - Öğrenci yeni başmühendis atıyor. **K-028 (düzeltilmiş anlam):** editör ekranları ertelenmez, M1 sırasıyla sade ama tam çalışır

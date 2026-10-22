@@ -154,9 +154,56 @@ tamamı (6. adımdaki JSON dahil), derleme özeti, `git status --short`, sorunla
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Eklenen:** `MyProject.DAL\{SqlLike,EffectDefinitionRepository,EffectPresetRepository,PackRepository}.cs`;
+`MyProject.BLL\{LibraryHelper,EffectLibraryService,EffectPresetService,PackService}.cs`; `tools\LibrarySandbox\{LibrarySandbox.csproj,Program.cs}`.
+**Değişen:** `MyProject.BLL.csproj` (Effects ProjectReference + Newtonsoft.Json 13.0.3), `MyProject.UI.csproj` (PlatformTarget x64),
+`MyProject.UI\Program.cs` (açılışta SyncBuiltIns; hata → MessageHelper.Error, devam), `MyProject.sln` + `MyProject.slnx` (LibrarySandbox eklendi).
+
+**Bitti sayılır**
+- ❌/✅ check.ps1: derleme 0 hata, LibrarySandbox GEÇTİ, VideoSandbox + EffectsSandbox GEÇTİ. **Çıkış kodu 1**: tek kalan `EngineSandbox` (G06'nın yarım
+  sandbox'ı: `EngineSandbox.exe` henüz derlenmemiş, "dosyayı bulamıyor"). Benim işimden kaynaklanmıyor; G06 bitince yeniden çalıştırılmalı.
+- ✅ LibrarySandbox 1–11 (+ek kontroller) "TÜM KONTROLLER GEÇTİ (69)"; ikinci çalıştırmada da geçti, test kullanıcılarında artık efekt kalmadı.
+- ✅ SQL parametreli: DAL'da `+ "` içeren satırlar yalnız sabit `SelectColumns` + sabit WHERE metni birleştirir (kullanıcı verisi hiç birleşmiyor);
+  `$"` içeren SQL satırı yok. LIKE metni `@Search` parametresiyle, `SqlLike.Contains` ile kaçırılarak gider.
+- ✅ Açılışta SyncBuiltIns: `Program.cs` içinde `Application.Run`'dan önce (UI'yı çalıştırmadım, yalnız kod).
+- ✅ `dotnet sln MyProject.sln list`: eklemeden önce 9, sonra 10 proje (G06'nın Engine/EngineSandbox'ı ben bakarken henüz çözümde yoktu; sonradan 12 satır = 10 proje + başlık); hiçbiri silinmedi.
+
+**LibrarySandbox çıktısı (özet; 6. adımdaki JSON dahil, `Formatting.None` üretilir, burada okunur olsun diye girintili basıldı)**
+Tüm adımlar GEÇTİ (1a–1e, 2a–2g, 3a–3b, 4a–4k, 5a–5h, 6a–6i, 7a–7d, 8a–8g, 9 ×5, 10a–10c, 11a–11e, 12). 6. adım JSON'u (Seed'ler rastgele atanır):
+```
+{"sourcePackId":2,"items":[
+ {"effect":"shake","offsetMs":0,"params":{"amplitude":40.0,"frequency":14.0},"envelope":{"attackMs":40,"holdMs":0,"decayMs":300,"curve":"exp"},"intensity":1.0,"mix":1.0,"seed":10770799,"label":"Sert Shake"},
+ {"effect":"flash","offsetMs":0,"params":{"strength":0.85,"color":"#FFF2C0"},"envelope":{"attackMs":33,"holdMs":0,"decayMs":250,"curve":"exp"},"intensity":1.0,"mix":1.0,"seed":12906818,"label":"Flaş beyaz"},
+ {"effect":"shake","offsetMs":250,"params":{"amplitude":40.0,"frequency":14.0},"envelope":{"attackMs":40,"holdMs":0,"decayMs":300,"curve":"exp"},"intensity":0.5,"mix":0.8,"seed":13511649,"label":"Sert Shake"},
+ {"effect":"user/dalga","offsetMs":100,"params":{"genlik":0.8},"envelope":{"attackMs":50,"holdMs":0,"decayMs":400,"curve":"smooth"},"intensity":1.0,"mix":1.0,"seed":777,"label":"Su"}]}
+```
+**Derleme:** `dotnet build MyProject.sln` 0 uyarı / 0 hata (G06 dosyaları henüz çözümde değilken ve sonrasında).
+**git status --short** (benim dosyalarım): M BLL.csproj, UI.csproj, UI/Program.cs, sln, slnx; ?? 4 DAL + 4 BLL dosyası, tools/LibrarySandbox/. (Diğerleri G06/G17'nin.)
+
+**Sapmalar / kararlar (tahmin işaretli)**
+- DAL imzalarına sahiplik için `userId` ekledim: `Delete(id, userId, trans)`, `DeleteItems(packId, userId, trans)`, `DeleteItemsByPreset(presetId, userId, trans)`,
+  `GetPresetNamesUsing(effectId, userId)`, `GetIdsByEffect(effectId, userId)` (savunma derinliği; başkasının preset adları sızmaz). BLL imzaları promptla birebir.
+- `EffectDefinitionRepository.Update` Code'u da günceller (prompt "Code üst bilgiden" diyor); yerleşik senkronu aynı Update'i `UserId = null` ile kullanır.
+- Yerleşik efekti güncelleme/silme girişimi "Yerleşik efektler …" mesajı verir (yerleşik herkese görünür, varlık sızmaz); başkasının kaydı için "Kayıt bulunamadı ya da erişim izniniz yok.".
+- Kullanıcı Seed'i verdiyse 0..16777215 dışı reddedilir (prompt yalnız 0 → rastgele diyordu; **tahmin**).
+- `GetEffectUsage`/`GetPresetUsage` yalnız kullanıcının kendi presetlerini listeler (yerleşik efektte başkalarının presetleri sızmasın).
+- Program.cs'e prompttaki "tek satır" yerine try/catch'li küçük blok koydum (BLL istisna fırlatırsa giriş ekranı yine açılsın).
+- `LibraryHelper` (internal) ortak transaction/audit-kesme/oturum yardımcısı.
+
+**Ne öğrendik?**
+Repository yalnız SQL'i bilir (tek tablo, parametreli sorgu), servis ise kuralları ve iş akışını (doğrulama, sahiplik, audit); böylece SQL ve iş mantığı ayrı ayrı değişebilir.
+Sahiplik hem serviste hem SQL'de (`WHERE UserId = @UserId`) kontrol edilir: servis dostça hata verir, SQL ise servisteki bir unutkanlık olsa bile başkasının satırına dokunulmasını engeller (savunma derinliği).
+Transaction, "paket + öğeleri" ya da "efekt + presetleri + paket öğeleri" gibi çok adımlı yazmaların ya hep ya hiç olmasını sağlar; yarıda hata olursa Rollback ile veri tutarlı kalır
+(bu tablolarda NO ACTION FK olduğundan silme sırasını BLL yönetir). LIKE'ta `%`, `_`, `[` özel karakterlerdir: kaçırmazsak "100%" her şeyi eşler; kaçırıp parametreyle gönderirsek hem doğru sonuç
+hem SQL enjeksiyonuna karşı koruma elde ederiz (`'; DROP TABLE` sadece düz metin olur). Preset JSON'unu normalleştirip (eksikler varsayılanla, değerler aralığa sıkışmış, tam zarf) kaydetmek,
+sonradan efektin varsayılanı değişse bile presetin aynı sesi/görüntüyü vermesini ve her okuyucunun aynı biçimi görmesini sağlar.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+**2026-10-22 · ✅ ONAY**
+- `check.ps1` BM tarafından yeniden çalıştırıldı: çıkış 0, LibrarySandbox 69 GEÇTİ.
+- SQL: DAL'da birleştirme yalnız sabit metinler (`SelectColumns` + sabit WHERE); kullanıcı verisi hep `SqlParameter`. Sahiplik SQL WHERE'de de var.
+  DAL imzalarına `userId` eklenmesi (savunma derinliği) kabul. Program.cs try/catch'li senkron kabul.
+- Uçtan uca köprü (BM): yerleşik + kullanıcı efekti, 3 preset, 4 öğeli paket → `GetPackPlacementJson` → G06 `placePack` Ok (ayrıntı G06 incelemesinde). Test verisi silindi.
+- Not: paket öğesinin tohumu DB'de sabit → aynı paket iki kez yerleştirilirse iki yerleşim aynı titrer (K-021'e uygun; ileride "yerleştirirken tohumu yenile" seçeneği düşünülebilir, FIKIRLER).
