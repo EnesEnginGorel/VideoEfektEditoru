@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows.Forms;
+using MyProject.BLL;
+using MyProject.Entities;
+
+namespace MyProject.UI.Packs
+{
+    /// <summary>
+    /// Kullanıcının paketlerini listeler/arar; ekle, düzenle, kopyala, sil. Tüm kural ve doğrulama PackService'te;
+    /// form yalnız çağırır ve sonucu durum satırında gösterir. Altta seçili paketin öğeleri salt okunur görünür.
+    /// </summary>
+    public class PackManagerForm : Form
+    {
+        private const int SearchDelayMs = 300;
+        private const int DescriptionPreviewChars = 60;
+
+        private readonly PackService _service = new PackService();
+        private readonly TextBox _searchBox = new TextBox();
+        private readonly DataGridView _grid = new DataGridView();
+        private readonly DataGridView _detailGrid = new DataGridView();
+        private readonly Label _emptyLabel = new Label();
+        private readonly Label _statusLabel = new Label();
+        private readonly Timer _searchTimer = new Timer { Interval = SearchDelayMs };
+        private List<Pack> _items = new List<Pack>();
+        private bool _settingSearch;
+        private bool _reloading;
+
+        /// <summary>Silme onayı sorusu. Varsayılan MessageBox; testte değiştirilebilir.</summary>
+        public Func<string, bool> Confirm { get; set; }
+
+        public PackManagerForm()
+        {
+            Text = "Paketlerim";
+            UiTheme.Apply(this);
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2);
+            Confirm = text => MessageBox.Show(this, text, "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+
+            BuildLayout();
+            _searchTimer.Tick += (s, e) => { _searchTimer.Stop(); ReloadList(); };
+            _searchBox.TextChanged += (s, e) =>
+            {
+                if (_settingSearch) return;
+                _searchTimer.Stop();
+                _searchTimer.Start();
+            };
+            _grid.SelectionChanged += (s, e) => { if (!_reloading) ShowDetails(); };
+            Load += (s, e) => ReloadList();
+        }
+
+        /// <summary>Paket listesindeki satır sayısı.</summary>
+        public int RowCount { get { return _grid.Rows.Count; } }
+
+        /// <summary>Seçili paketin öğe tablosundaki satır sayısı.</summary>
+        public int DetailRowCount { get { return _detailGrid.Rows.Count; } }
+
+        /// <summary>Listeyi yeniden okur. search verilirse arama kutusu da o metne ayarlanır.</summary>
+        public void ReloadList(string search = null)
+        {
+            if (search != null)
+            {
+                _settingSearch = true;
+                _searchBox.Text = search;
+                _settingSearch = false;
+            }
+            int keepId = SelectedId();
+            _items = _service.GetPacks(_searchBox.Text);
+
+            _reloading = true;   // satırlar eklenirken Tag henüz yok; ayrıntı tablosu en sonda bir kez yenilenir
+            _grid.Rows.Clear();
+            foreach (var p in _items)
+            {
+                var when = p.UpdatedAt ?? p.CreatedAt;
+                int row = _grid.Rows.Add(p.Name, p.ItemCount, Preview(p.Description), when.ToString("g"));
+                _grid.Rows[row].Tag = p.PackId;
+            }
+            _reloading = false;
+            _emptyLabel.Visible = _items.Count == 0 && string.IsNullOrWhiteSpace(_searchBox.Text);
+            if (keepId != 0) SelectById(keepId);
+            ShowDetails();
+        }
+
+        public void SelectById(int packId)
+        {
+            foreach (DataGridViewRow r in _grid.Rows)
+            {
+                if ((int)r.Tag == packId)
+                {
+                    _grid.ClearSelection();
+                    r.Selected = true;
+                    if (r.Cells.Count > 0) _grid.CurrentCell = r.Cells[0];
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Kopya paket taslağı: öğeleriyle birlikte, ad "&lt;ad&gt; (kopya)"; tohumlar KOPYALANIR (aynı desen). Kayıt edit diyaloğunda olur.</summary>
+        public static Pack BuildCopy(Pack source)
+        {
+            var copy = new Pack { PackId = 0, Name = source.Name + " (kopya)", Description = source.Description };
+            foreach (var it in source.Items)
+            {
+                copy.Items.Add(new PackItem
+                {
+                    EffectPresetId = it.EffectPresetId,
+                    OffsetMs = it.OffsetMs,
+                    Intensity = it.Intensity,
+                    Mix = it.Mix,
+                    Seed = it.Seed
+                });
+            }
+            return copy;
+        }
+
+        /// <summary>Seçili paketin silme akışı (onay → servis). Sonuç durum satırına yazılır.</summary>
+        public Result DeleteSelected()
+        {
+            var p = SelectedPack();
+            if (p == null) return Result.Fail("Önce listeden bir paket seçin.");
+
+            if (!Confirm("'" + p.Name + "' paketi silinsin mi? Presetler silinmez."))
+                return Result.Fail("Silme iptal edildi.");
+
+            var result = _service.DeletePack(p.PackId);
+            SetStatus(result.Message);
+            ReloadList();
+            return result;
+        }
+
+        // ---------- yerleşim ----------
+
+        private void BuildLayout()
+        {
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Gap) };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 60f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 40f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
+
+            var top = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            top.Controls.Add(new Label { Text = "Ara:", AutoSize = false, Width = UiTheme.ButtonWidth / 2, Height = UiTheme.ButtonHeight, TextAlign = System.Drawing.ContentAlignment.MiddleLeft });
+            _searchBox.Width = UiTheme.LabelWidth * 2;
+            top.Controls.Add(_searchBox);
+            top.Controls.Add(MakeButton("Yeni", (s, e) => AddNew()));
+            top.Controls.Add(MakeButton("Düzenle", (s, e) => EditSelected()));
+            top.Controls.Add(MakeButton("Kopyala", (s, e) => CopySelected()));
+            top.Controls.Add(MakeButton("Sil", (s, e) => DeleteSelected()));
+            top.Controls.Add(MakeButton("Yenile", (s, e) => ReloadList()));
+            root.Controls.Add(top, 0, 0);
+
+            ConfigureReadOnlyGrid(_grid);
+            _grid.Columns.Add("name", "Ad");
+            _grid.Columns.Add("count", "Öğe sayısı");
+            _grid.Columns.Add("desc", "Açıklama");
+            _grid.Columns.Add("when", "Güncellenme");
+            _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) EditSelected(); };
+
+            _emptyLabel.Text = "Henüz paketiniz yok — 'Yeni' ile başlayın.";
+            _emptyLabel.Dock = DockStyle.Top;
+            _emptyLabel.Height = _grid.ColumnHeadersHeight + UiTheme.RowHeight;
+            _emptyLabel.Padding = new Padding(0, _grid.ColumnHeadersHeight, 0, 0);   // sütun başlıklarının altında dursun
+            _emptyLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            _emptyLabel.ForeColor = UiTheme.MutedText;
+            _emptyLabel.BackColor = UiTheme.Surface;
+            _emptyLabel.Visible = false;
+            _grid.Controls.Add(_emptyLabel);
+            root.Controls.Add(_grid, 0, 1);
+
+            root.Controls.Add(new Label { Text = "Seçili paketin öğeleri", Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.BottomLeft }, 0, 2);
+
+            ConfigureReadOnlyGrid(_detailGrid);
+            _detailGrid.Columns.Add("preset", "Preset");
+            _detailGrid.Columns.Add("offset", "Gecikme (ms)");
+            _detailGrid.Columns.Add("intensity", "Şiddet");
+            _detailGrid.Columns.Add("mix", "Karışım");
+            root.Controls.Add(_detailGrid, 0, 3);
+
+            _statusLabel.Dock = DockStyle.Fill;
+            _statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            _statusLabel.AutoEllipsis = true;
+            root.Controls.Add(_statusLabel, 0, 4);
+
+            Controls.Add(root);
+        }
+
+        private static void ConfigureReadOnlyGrid(DataGridView grid)
+        {
+            grid.Dock = DockStyle.Fill;
+            grid.ReadOnly = true;
+            grid.AllowUserToAddRows = false;
+            grid.AllowUserToDeleteRows = false;
+            grid.AllowUserToResizeRows = false;
+            grid.MultiSelect = false;
+            grid.RowHeadersVisible = false;
+            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            grid.BackgroundColor = UiTheme.Surface;
+        }
+
+        private static Button MakeButton(string text, EventHandler onClick)
+        {
+            var b = new Button { Text = text, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight };
+            b.Click += onClick;
+            return b;
+        }
+
+        // ---------- eylemler ----------
+
+        private static string Preview(string description)
+        {
+            string text = (description ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+            return text.Length <= DescriptionPreviewChars ? text : text.Substring(0, DescriptionPreviewChars) + "…";
+        }
+
+        private int SelectedId()
+        {
+            if (_grid.SelectedRows.Count == 0 || !(_grid.SelectedRows[0].Tag is int)) return 0;
+            return (int)_grid.SelectedRows[0].Tag;
+        }
+
+        private Pack SelectedPack()
+        {
+            int id = SelectedId();
+            foreach (var p in _items) if (p.PackId == id) return p;
+            return null;
+        }
+
+        /// <summary>Seçili paketin öğelerini alttaki tabloya yazar (seçim yoksa tablo boşalır).</summary>
+        private void ShowDetails()
+        {
+            _detailGrid.Rows.Clear();
+            int id = SelectedId();
+            if (id == 0) return;
+            var r = _service.GetPack(id);
+            if (!r.Success) { SetStatus(r.Message); return; }
+            foreach (var it in r.Data.Items)
+            {
+                _detailGrid.Rows.Add(it.PresetName, it.OffsetMs,
+                    it.Intensity.ToString("0.##", CultureInfo.CurrentCulture), it.Mix.ToString("0.##", CultureInfo.CurrentCulture));
+            }
+        }
+
+        private void SetStatus(string text)
+        {
+            _statusLabel.Text = (text ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+        }
+
+        private void AddNew()
+        {
+            using (var dlg = new PackEditForm())
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SavedPack != null)
+                {
+                    SetStatus("Paket kaydedildi.");
+                    ReloadList();
+                    SelectById(dlg.SavedPack.PackId);
+                }
+            }
+        }
+
+        private void EditSelected()
+        {
+            var p = SelectedPack();
+            if (p == null) { SetStatus("Önce listeden bir paket seçin."); return; }
+            using (var dlg = new PackEditForm(p))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    SetStatus("Paket kaydedildi.");
+                    ReloadList();
+                    SelectById(p.PackId);
+                }
+            }
+        }
+
+        private void CopySelected()
+        {
+            var p = SelectedPack();
+            if (p == null) { SetStatus("Önce listeden bir paket seçin."); return; }
+            var full = _service.GetPack(p.PackId);
+            if (!full.Success) { SetStatus(full.Message); return; }
+
+            using (var dlg = new PackEditForm(BuildCopy(full.Data)))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SavedPack != null)
+                {
+                    SetStatus("Kopya kaydedildi.");
+                    ReloadList();
+                    SelectById(dlg.SavedPack.PackId);
+                }
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _searchTimer.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+}

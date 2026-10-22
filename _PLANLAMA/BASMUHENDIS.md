@@ -44,6 +44,9 @@ altındaki "WORKER RAPORU" bölümünü doldur. git commit atma."
 - Oturumlar **aynı klasörde** (C:\Proje, worktree yok) çalışır: görevler arası dosya çakışması promptlarda önlenmiştir
   (ör. Dalga 2: yalnız G03 ve G06 çözüme proje ekler, ikisi de "dotnet sln list" kuralına uyar). Yeni dalgada da böyle planla.
 - Effort: büyük/kritik görev **high** (ör. G06, G17), CRUD/düz görev **medium** (ör. G03). Öğrenci isterse değiştirir.
+  ⚠️ start_session effort'u BM oturumunun effort'uyla sınırlar ve sessizce kırpar (BM medium iken G06–G18, G13, G16 medium çalıştı).
+  Başlattıktan hemen sonra `get_session` ile doğrula; düşükse `set_session_effort` (yalnız sonraki turdan geçerli) → ilk turu `stop_session`
+  ile durdur ve mesajla yeniden başlat.
 - Worker'ın raporuna körü körüne güvenme: hız ölçümleri paralel yükte yanıltır, arayüzü göremez (RISKLER G4, G5).
 
 **Görev promptu kuralları** (başmühendis kendine):

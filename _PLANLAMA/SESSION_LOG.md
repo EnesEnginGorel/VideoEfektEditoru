@@ -33,7 +33,21 @@
 - Gerçek DB ile scratch deneme: EditorForm() kullanıcı efektini BLL'den alıyor; UserMainForm'da Presetlerim + Video Editörü düğmeleri.
 - Ders: paralel check.ps1'ler ortak %TEMP%\<Ad>Sandbox klasörlerini siliyor → worker raporlarında sahte KALDI. (İleride: sandbox klasörüne süreç kimliği.)
 
-**Sıradaki adım:** öğrenci onayı → Dalga 3 commit → G07 (editörde ParamPanel) ‖ G09 (paket CRUD).
+- Öğrenci onayı → commit `c965246` (Dalga 3). G07 (editörde parametre paneli + preset uygula/kaydet) ve G09 (paket CRUD) yazılıp başlatıldı → 🔨.
+- **Öğrenci yakaladı:** worker'lar "high" istenip **medium** çalışmış. Sebep: start_session effort'u başlatan oturumunkiyle sınırlar (BM medium),
+  sessizce kırpar. Önlem (BASMUHENDIS §3): başlattıktan sonra get_session ile doğrula; gerekirse set_session_effort + (ilk tur sürüyorsa)
+  stop + mesajla yeniden başlat. G07 böyle high'a alındı (doğrulandı); G09 bilinçli medium (CRUD).
+
+- G07 ve G09 bitti. **G09 ✅.** **G07 🔁 → G07-b** (aynı oturuma, high): editor_params.png'de dar sağ panelde kaydırıcı ~20 px'e
+  sıkışmış → ParamPanel'e dar düzen (iki satır); ayrıca hız kapıları yalnız `VFX_PERF_STRICT=1` iken KALDI (bugün 3 kez yük yüzünden boşuna kırıldı:
+  öğrencinin açık MyProject.UI'si + ffmpeg ve paralel worker'lar; RenderSandbox tek başına 56 ms/kare ile geçti).
+
+- **Öğrenci bilgisayarı kapatıyor → ara kayıt commit'i.** G09 ✅ incelenmiş. G07 + G07-b kodu YAZILDI, derleniyor (0 hata/0 uyarı) ama
+  G07-b'nin testleri (check.ps1, EditorUiSandbox 25, PresetUiSandbox yeni kontrol, VFX_PERF_STRICT) ÇALIŞTIRILMADI ve BM incelemesi YAPILMADI.
+  G07 oturumu turun ortasında durduruldu.
+
+**Devam (yeni oturumda ilk iş):** G07 oturumuna (local_c011a41b…) "devam: derle, check.ps1 + VFX_PERF_STRICT=1 EditorUiSandbox, editor_params.png,
+### G07-b notu" mesajı → bitince BM incelemesi (editor_params.png'de kaydırıcı ≥150 px?) → onay → G10 ‖ G11 promptları.
 
 ## 2026-10-22 · BM · Oturum 3c — Devir (yeni başmühendis)
 

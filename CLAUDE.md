@@ -81,6 +81,7 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
   çalışma dizini depo kökü olur): göreli yollara güvenme, çıktıyı `%TEMP%\<Ad>Sandbox`'a yaz, kendi dosyalarını
   `AppDomain.CurrentDomain.BaseDirectory`'den ya da gömülü kaynaktan oku.
 - Görüntü testleri kodlanmış mp4 üzerinde değil, işlenmiş ham kareler/PNG üzerinde yapılır.
+- Hız kontrolleri yalnız `VFX_PERF_STRICT=1` iken kapı; başmühendis boş makinede bu bayrakla çalıştırır.
 
 ## Dokunma
 

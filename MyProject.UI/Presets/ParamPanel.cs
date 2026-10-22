@@ -45,6 +45,13 @@ namespace MyProject.UI.Presets
         private EffectDescriptor _descriptor;
         private bool _binding;
 
+        /// <summary>Dar panelde sayı kutusunun/düğmenin sabit genişliği (düğme genişliğinin dörtte üçü).</summary>
+        private static readonly int NarrowFieldWidth = UiTheme.ButtonWidth * 3 / 4;
+        /// <summary>Kaydırıcıya tanınan en az genişlik: panel LabelWidth + bu değerden darsa satırlar iki satıra bölünür.</summary>
+        private const int MinTrackWidth = 260;
+        private bool _narrow;
+        private int _rowCursor;
+
         /// <summary>Kullanıcı herhangi bir değeri değiştirince (kaydırıcı sürüklerken de) tetiklenir.</summary>
         public event EventHandler ValuesChanged;
 
@@ -81,6 +88,8 @@ namespace MyProject.UI.Presets
         {
             if (descriptor == null) throw new ArgumentNullException("descriptor");
             _descriptor = descriptor;
+            _narrow = IsNarrow();
+            _table.ColumnStyles[2].Width = _narrow ? NarrowFieldWidth : UiTheme.ButtonWidth;
 
             // Değerleri efektin şemasına göre ayrıştır; geçersizse varsayılana dön (kayıtta BLL zaten kesin doğrular).
             PresetValues pv = null;
@@ -96,27 +105,41 @@ namespace MyProject.UI.Presets
             try
             {
                 ClearRows();
-                int row = 0;
+                // Satır imleci: her Add... kullandığı satır kadar ilerletir (dar düzende parametre 2 satır tutar)
+                _rowCursor = 0;
 
                 foreach (var p in descriptor.Params)
                 {
-                    if (p.Type == "color") AddColorRow(row, p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor);
-                    else AddFloatRow(row, p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
-                    row++;
+                    if (p.Type == "color") AddColorRow(_rowCursor, p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor);
+                    else AddFloatRow(_rowCursor, p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
                 }
 
-                AddHeader(row++, "Zarf (ne zaman, ne kadar güçlü)");
+                AddHeader(_rowCursor, "Zarf (ne zaman, ne kadar güçlü)");
                 var env = pv.Envelope ?? descriptor.Meta.Envelope;
-                _attack = AddEnvelopeRow(row++, "Yükseliş (attackMs)", env.AttackMs, "Efektin sıfırdan tepeye çıkma süresi (ms).");
-                _hold = AddEnvelopeRow(row++, "Tutma (holdMs)", env.HoldMs, "Tepe değerde kalma süresi (ms).");
-                _decay = AddEnvelopeRow(row++, "Sönüm (decayMs)", env.DecayMs, "Tepeden sıfıra inme süresi (ms).");
-                _curve = AddCurveRow(row++, env.Curve);
+                _attack = AddEnvelopeRow(_rowCursor, "Yükseliş (attackMs)", env.AttackMs, "Efektin sıfırdan tepeye çıkma süresi (ms).");
+                _hold = AddEnvelopeRow(_rowCursor, "Tutma (holdMs)", env.HoldMs, "Tepe değerde kalma süresi (ms).");
+                _decay = AddEnvelopeRow(_rowCursor, "Sönüm (decayMs)", env.DecayMs, "Tepeden sıfıra inme süresi (ms).");
+                _curve = AddCurveRow(_rowCursor, env.Curve);
             }
             finally
             {
                 ResumeLayout(true);
                 _binding = false;
             }
+        }
+
+        /// <summary>Panel kaydırıcıya yetecek kadar geniş değil mi? (Dar: etiket üstte, kaydırıcı + sayı kutusu altta.)</summary>
+        private bool IsNarrow()
+        {
+            return ClientSize.Width < UiTheme.LabelWidth + MinTrackWidth;
+        }
+
+        /// <summary>Genişlik eşiği geçilince düzeni (tek satır ↔ iki satır) mevcut değerleri koruyarak yeniden kurar.</summary>
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_descriptor == null || _binding || IsNarrow() == _narrow) return;
+            Bind(_descriptor, GetValues());
         }
 
         /// <summary>Tüm değerleri efektin varsayılanına döndürür (ValuesChanged tetiklenir).</summary>
@@ -185,6 +208,7 @@ namespace MyProject.UI.Presets
             var l = new Label { Text = text, Font = UiTheme.HeaderFont, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
             _table.Controls.Add(l, 0, row);
             _table.SetColumnSpan(l, 3);
+            _rowCursor = row + 1;
         }
 
         // ---------- float parametre: etiket + kaydırıcı + sayı kutusu ----------
@@ -236,9 +260,24 @@ namespace MyProject.UI.Presets
                 OnValuesChanged();
             };
 
-            _table.Controls.Add(label, 0, row);
-            _table.Controls.Add(track, 1, row);
-            _table.Controls.Add(num, 2, row);
+            if (_narrow)
+            {
+                // Dar: üstte etiket (tam genişlik), altta kaydırıcı (kalanı doldurur) + sabit genişlikli sayı kutusu
+                _table.Controls.Add(label, 0, row);
+                _table.SetColumnSpan(label, 3);
+                AddRowStyle();
+                _table.Controls.Add(track, 0, row + 1);
+                _table.SetColumnSpan(track, 2);
+                _table.Controls.Add(num, 2, row + 1);
+                _rowCursor = row + 2;
+            }
+            else
+            {
+                _table.Controls.Add(label, 0, row);
+                _table.Controls.Add(track, 1, row);
+                _table.Controls.Add(num, 2, row);
+                _rowCursor = row + 1;
+            }
             _floatRows.Add(fr);
         }
 
@@ -286,9 +325,24 @@ namespace MyProject.UI.Presets
             hexLabel.Padding = new Padding(UiTheme.SmallGap, 0, 0, 0);
             hexLabel.BringToFront();
 
-            _table.Controls.Add(label, 0, row);
-            _table.Controls.Add(holder, 1, row);
-            _table.Controls.Add(pick, 2, row);
+            if (_narrow)
+            {
+                // Dar: üstte etiket, altta örnek + #RRGGBB (kalanı doldurur) + "Seç…" düğmesi
+                _table.Controls.Add(label, 0, row);
+                _table.SetColumnSpan(label, 3);
+                AddRowStyle();
+                _table.Controls.Add(holder, 0, row + 1);
+                _table.SetColumnSpan(holder, 2);
+                _table.Controls.Add(pick, 2, row + 1);
+                _rowCursor = row + 2;
+            }
+            else
+            {
+                _table.Controls.Add(label, 0, row);
+                _table.Controls.Add(holder, 1, row);
+                _table.Controls.Add(pick, 2, row);
+                _rowCursor = row + 1;
+            }
             _colorRows.Add(cr);
         }
 
@@ -315,7 +369,7 @@ namespace MyProject.UI.Presets
             _tips.SetToolTip(num, tip);
             num.ValueChanged += (s, e) => OnValuesChanged();
             _table.Controls.Add(label, 0, row);
-            _table.Controls.Add(num, 2, row);
+            AddInput(num, row);
             return num;
         }
 
@@ -329,8 +383,23 @@ namespace MyProject.UI.Presets
             combo.SelectedIndex = idx >= 0 ? idx : 0;
             combo.SelectedIndexChanged += (s, e) => OnValuesChanged();
             _table.Controls.Add(label, 0, row);
-            _table.Controls.Add(combo, 2, row);
+            AddInput(combo, row);
             return combo;
+        }
+
+        /// <summary>Zarf satırının giriş kutusu: geniş düzende sağ sütunda; dar düzende boş orta sütunu da kullanır.</summary>
+        private void AddInput(Control input, int row)
+        {
+            if (_narrow)
+            {
+                _table.Controls.Add(input, 1, row);
+                _table.SetColumnSpan(input, 2);
+            }
+            else
+            {
+                _table.Controls.Add(input, 2, row);
+            }
+            _rowCursor = row + 1;
         }
 
         protected override void Dispose(bool disposing)

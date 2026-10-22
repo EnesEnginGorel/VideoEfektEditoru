@@ -13,7 +13,7 @@ namespace MyProject.UI.Editor
 {
     /// <summary>
     /// Video efekt editörü ekranı (sade, tam çalışır). İş mantığı yok: her kullanıcı eylemi bir EditorSession komutu,
-    /// form yalnız komut gönderir ve belgeyi çizer. Sağ panelde "Parametreler (yakında)" (G07), altta zaman çizgisi
+    /// form yalnız komut gönderir ve belgeyi çizer. Sağ panelde "Efektler" ve "Parametreler" (ItemInspector) sekmeleri, altta zaman çizgisi
     /// (G10) ve dışa aktarma (G11) için yer bırakıldı.
     /// </summary>
     public class EditorForm : Form
@@ -37,18 +37,20 @@ namespace MyProject.UI.Editor
         private readonly PreviewView _preview = new PreviewView();
         private readonly TransportBar _transport = new TransportBar();
         private readonly EffectListView _effectList = new EffectListView();
+        private readonly ItemInspector _inspector = new ItemInspector();
+        private TabControl _tabs;
 
         private CancellationTokenSource _importCts;
         private bool _importing;
         private string _videoName;
 
         /// <summary>Üretim: yerleşik + kullanıcı efektleri (BLL'den).</summary>
-        public EditorForm() : this(EditorEffectSource.Create())
+        public EditorForm() : this(EditorEffectSource.Create(), new BllEditorLibrary())
         {
         }
 
-        /// <summary>Test/sandbox: veritabanı yok, efekt kaynağı dışarıdan verilir.</summary>
-        public EditorForm(IEffectSource effects)
+        /// <summary>Test/sandbox: efekt kaynağı dışarıdan verilir. library null ise preset özellikleri gizlenir (veritabanı gerekmez).</summary>
+        public EditorForm(IEffectSource effects, IEditorLibrary library = null)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
@@ -60,8 +62,11 @@ namespace MyProject.UI.Editor
 
             _preview.Attach(Player);
             _transport.Attach(Player);
-            _effectList.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs);
+            _effectList.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs, library);
             _effectList.StatusChanged += (text, isError) => ShowStatus(text, isError);
+            _inspector.Attach(Session, effects, library, ShowStatus);
+            _inspector.PresetSaved += (s, e) => _effectList.ReloadPresets();
+            _effectList.SelectedItemChanged += (s, e) => _inspector.SetSelection(_effectList.SelectedItemId);
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
@@ -87,6 +92,9 @@ namespace MyProject.UI.Editor
         public PreviewPlayer Player { get; private set; }
 
         public EffectListView EffectList { get { return _effectList; } }
+        public ItemInspector Inspector { get { return _inspector; } }
+        /// <summary>Sağ paneldeki sekmeler: 0 = Efektler, 1 = Parametreler.</summary>
+        public TabControl Tabs { get { return _tabs; } }
         public PreviewView Preview { get { return _preview; } }
         public TransportBar Transport { get { return _transport; } }
         public ToolStripItem UndoButton { get { return _undoButton; } }
@@ -116,16 +124,12 @@ namespace MyProject.UI.Editor
             var effectsTab = new TabPage("Efektler");
             _effectList.Dock = DockStyle.Fill;
             effectsTab.Controls.Add(_effectList);
-            var paramsTab = new TabPage("Parametreler (yakında)");
-            paramsTab.Controls.Add(new Label
-            {
-                Dock = DockStyle.Fill,
-                Text = "Seçili efektin parametre paneli buraya gelecek.",
-                ForeColor = UiTheme.MutedText,
-                Padding = new Padding(UiTheme.Gap)
-            });
+            var paramsTab = new TabPage("Parametreler");
+            _inspector.Dock = DockStyle.Fill;
+            paramsTab.Controls.Add(_inspector);
             tabs.TabPages.Add(effectsTab);
             tabs.TabPages.Add(paramsTab);
+            _tabs = tabs;
 
             _preview.Dock = DockStyle.Fill;
             var content = new Panel { Dock = DockStyle.Fill };
@@ -147,6 +151,7 @@ namespace MyProject.UI.Editor
         {
             Player.SetDocument(Session.Snapshot());
             _effectList.RefreshList();
+            _inspector.OnDocumentChanged();
             UpdateButtons();
         }
 
@@ -167,6 +172,7 @@ namespace MyProject.UI.Editor
             _redoButton.Enabled = idle && Session.CanRedo;
             _pngButton.Enabled = idle && Session.Document.Media != null;
             _effectList.Enabled = idle;
+            _inspector.Enabled = idle;
             _transport.Enabled = idle;
         }
 

@@ -14,6 +14,7 @@ namespace MyProject.UI
             lblRole.Text = $"Yetki: {CurrentSession.RoleName}";
             MainMenuExtras.AddButton(this, "Presetlerim", (s, e) => new MyProject.UI.Presets.PresetManagerForm().Show());
             MainMenuExtras.AddButton(this, "Video Editörü", (s, e) => new MyProject.UI.Editor.EditorForm().Show());
+            MainMenuExtras.AddButton(this, "Paketlerim", (s, e) => new MyProject.UI.Packs.PackManagerForm().Show());
         }
 
         private void btnChangePassword_Click(object sender, EventArgs e)

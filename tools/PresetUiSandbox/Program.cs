@@ -325,6 +325,25 @@ namespace PresetUiSandbox
             {
                 string path = Path.Combine(dir, "preset_edit.png");
                 Check("10b. preset_edit.png (flash, renk satırlı): " + path, RenderToPng(edit, path, null), path);
+
+                // 12. Geniş düzen değişmedi: PresetEditForm'daki kaydırıcı tek satır düzeninde, ≥ 250 px
+                var tracks = new List<TrackBar>();
+                CollectTrackBars(edit, tracks);
+                int minTrack = int.MaxValue;
+                foreach (var t in tracks) minTrack = Math.Min(minTrack, t.Width);
+                Check("12. PresetEditForm: TrackBar genişliği ≥ 250 px (tek satır düzeni): " + (tracks.Count == 0 ? "kaydırıcı yok" : minTrack + " px"),
+                    tracks.Count > 0 && minTrack >= 250);
+                edit.Close();
+            }
+        }
+
+        private static void CollectTrackBars(Control parent, List<TrackBar> into)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                var t = c as TrackBar;
+                if (t != null) into.Add(t);
+                CollectTrackBars(c, into);
             }
         }
 
