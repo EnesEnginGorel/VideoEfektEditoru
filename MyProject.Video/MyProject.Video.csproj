@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>MyProject.Video</RootNamespace>
+    <AssemblyName>MyProject.Video</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Sandbox, Job Object testi için internal ChildProcessJob'a bakabilsin -->
+    <InternalsVisibleTo Include="VideoSandbox" />
+  </ItemGroup>
+</Project>

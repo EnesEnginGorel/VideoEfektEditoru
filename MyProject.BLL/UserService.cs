@@ -9,7 +9,7 @@ namespace MyProject.BLL
 {
     /// <summary>
     /// Kılavuz Madde 3 ve 7'ye göre:
-    /// Kullanıcı oluşturma yalnızca Admin tarafından yapılır.
+    /// Admin kullanıcı oluşturabilir (geçici parola, Madde 7); kullanıcı da kendi hesabını Register ile açabilir.
     /// Admin kullanıcı oluşturduğunda güvenli rastgele geçici parola üretilir,
     /// e-posta ile iletilir ve kullanıcı ilk girişte parola değiştirmeye zorlanır.
     /// </summary>
@@ -17,6 +17,7 @@ namespace MyProject.BLL
     {
         private readonly UserRepository _userRepo;
         private readonly RoleRepository _roleRepo;
+        private readonly PasswordHistoryRepository _historyRepo = new PasswordHistoryRepository();
         private readonly AuthorizationService _authz;
         private readonly AuditService _audit;
         private readonly IEmailService _emailService;
@@ -106,6 +107,97 @@ namespace MyProject.BLL
             _audit.Log(CurrentSession.UserId, "USER_CREATED", $"Admin yeni kullanıcı oluşturdu: {newUser.Email} (ID: {newUserId})");
 
             return DataResult<string>.Ok(temporaryPassword, "Kullanıcı başarıyla oluşturuldu ve geçici parola e-posta ile iletildi.");
+        }
+
+        /// <summary>
+        /// Kullanıcının giriş ekranından kendi hesabını açması. Yetki kontrolü yoktur (henüz kimse giriş yapmamıştır).
+        /// Rol her zaman "User"dır: kayıt yoluyla Admin olunamaz.
+        /// Veriye dönen Data = yeni kullanıcının UserId'si.
+        /// </summary>
+        public DataResult<int> Register(string email, string firstName, string lastName, DateTime? birthDate, string password, string passwordConfirm)
+        {
+            // 1. Boş alan ve biçim kontrolleri
+            if (string.IsNullOrWhiteSpace(firstName))
+                return DataResult<int>.Fail("Ad alanı boş bırakılamaz.");
+
+            if (string.IsNullOrWhiteSpace(lastName))
+                return DataResult<int>.Fail("Soyad alanı boş bırakılamaz.");
+
+            if (string.IsNullOrWhiteSpace(email))
+                return DataResult<int>.Fail("E-posta adresi boş bırakılamaz.");
+
+            if (!EmailValidator.IsValid(email))
+                return DataResult<int>.Fail("Geçerli bir e-posta adresi giriniz.");
+
+            if (string.IsNullOrWhiteSpace(password))
+                return DataResult<int>.Fail("Parola boş bırakılamaz.");
+
+            if (password != passwordConfirm)
+                return DataResult<int>.Fail("Parolalar birbiriyle uyuşmuyor.");
+
+            // 2. Parola politikası (ad/soyad/doğum yılı içeremez, vb.)
+            var policyResult = PasswordPolicyValidator.Validate(password, firstName.Trim(), lastName.Trim(), birthDate);
+            if (!policyResult.IsValid)
+                return DataResult<int>.Fail("Parola politikası kurallarına uymuyor:\n• " + string.Join("\n• ", policyResult.Errors));
+
+            // 3. Benzersiz e-posta
+            string normalizedEmail = email.Trim().ToLowerInvariant();
+            if (_userRepo.GetByEmail(normalizedEmail) != null)
+                return DataResult<int>.Fail("Bu e-posta adresiyle kayıtlı bir kullanıcı zaten mevcut.");
+
+            // 4. "User" rolünü isimle bul (Id sabit yazılmaz)
+            Role userRole = null;
+            foreach (var role in _roleRepo.GetRoles())
+            {
+                if (string.Equals(role.RoleName, "User", StringComparison.OrdinalIgnoreCase))
+                {
+                    userRole = role;
+                    break;
+                }
+            }
+            if (userRole == null)
+                return DataResult<int>.Fail("Sistemde 'User' rolü tanımlı değil; kayıt yapılamıyor. Lütfen yöneticiye başvurunuz.");
+
+            // 5. PBKDF2 hash
+            var hashResult = PasswordHasher.HashPassword(password);
+
+            var newUser = new User
+            {
+                Email = normalizedEmail,
+                FirstName = firstName.Trim(),
+                LastName = lastName.Trim(),
+                BirthDate = birthDate,
+                PasswordHash = hashResult.Hash,
+                PasswordSalt = hashResult.Salt,
+                PasswordIterations = hashResult.Iterations,
+                RoleId = userRole.RoleId,
+                IsActive = true,
+                MustChangePassword = false, // parolayı kullanıcı kendisi seçti
+                CreatedBy = null            // kendi kendine kayıt
+            };
+
+            // 6. Kullanıcı + ilk parola geçmişi + audit TEK transaction'da: ya hepsi yazılır ya hiçbiri
+            using (var conn = DbConnectionFactory.CreateConnection())
+            {
+                conn.Open();
+                using (var trans = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        int newUserId = _userRepo.InsertUser(newUser, trans);
+                        _historyRepo.AddHistory(newUserId, hashResult.Hash, hashResult.Salt, hashResult.Iterations, trans);
+                        _audit.Log(newUserId, "USER_REGISTERED", $"Kullanıcı kendi hesabını oluşturdu: {normalizedEmail}", trans);
+
+                        trans.Commit();
+                        return DataResult<int>.Ok(newUserId, "Hesabınız oluşturuldu, giriş yapabilirsiniz.");
+                    }
+                    catch (Exception ex)
+                    {
+                        trans.Rollback();
+                        return DataResult<int>.Fail("Kayıt sırasında veritabanı hatası oluştu: " + ex.Message);
+                    }
+                }
+            }
         }
 
         public List<User> GetAllUsers()

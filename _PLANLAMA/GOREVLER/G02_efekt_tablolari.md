@@ -5,7 +5,7 @@
 | Dalga | 1 (bağımsız) |
 | Bağımlılık | — |
 | Boyut | küçük |
-| Durum | 📝 prompt hazır (v2: K-019 — Code zorunlu, DescriptorJson) |
+| Durum | ✅ onaylandı |
 
 > **Öğrenciye:** `PROMPT` bölümündeki ``` içini yeni bir sohbette Sonnet'e yapıştır. Bitince bana "G02 bitti" de.
 
@@ -150,21 +150,62 @@ CASCADE yolu sorunu nedir, neden ayarlar JSON tutuluyor).
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
-
-**Değişen dosyalar:**
+**Değişen dosyalar (hepsi yeni):**
+- `Database\CreateEffectTables.sql`
+- `MyProject.Entities\EffectDefinition.cs`, `EffectPreset.cs`, `Pack.cs`, `PackItem.cs`
 
 **Bitti sayılır:**
+- ✅ CreateEffectTables.sql iki kez hatasız çalıştı; 4 tablo var
+- ✅ CHECK kısıtları ve benzersiz indeksler çalışıyor (12 negatif/pozitif test, hepsi ROLLBACK ile)
+- ✅ `dotnet build MyProject.Entities.csproj` 0 uyarı 0 hata; `check.ps1` çıkış kodu 0 ("TÜM KONTROLLER GEÇTİ", 1 sandbox: VideoSandbox)
+- ✅ 4 entity sınıfı var, sütunlarla uyumlu
 
 **sqlcmd / derleme:**
+- 1. çalıştırma: 4 tablo + `UX_EffectDefinitions_User_Code` + `IX_PackItems_PackId` oluştu. 2. çalıştırma: hiçbir çıktı/hata yok (idempotent). `sys.tables`: AuditLogs, EffectDefinitions, EffectPresets, PackItems, Packs, PasswordHistories, PasswordResetTokens, Roles, Users.
+- Kısıt testleri (BEGIN TRAN … ROLLBACK, test betiği scratchpad'de, projede değil). Hata beklenen ve alınanlar: IsBuiltIn=1 + UserId dolu (`CK_EffectDefinitions_Owner`); Code `Shake2` (büyük harf — `COLLATE` sayesinde yakalandı); Code `şok`; Code `1abc`; aynı (UserId, Code); ikinci yerleşik `shake` (NULL,'shake'); aynı preset adı; OffsetMs<0; Intensity>4; Mix>1; PackItems'ın başvurduğu preset'i silmek (NO ACTION). Başarı beklenen ve alınanlar: kullanıcı `shake` + yerleşik `shake` (NULL) birlikte; aynı preset bir pakette 2 kez; pack silindikten sonra kullanıcı silinince efekt/preset kaskadla gitti. ROLLBACK sonrası tüm tablolar 0 satır, test kullanıcısı kalmadı.
+- Derleme: Entities 0 uyarı/0 hata. `check.ps1`: çıkış 0, yalnızca VideoSandbox çalıştı (74 kontrol geçti).
 
 **git status --short:**
+```
+ M MyProject.BLL/UserService.cs
+ M MyProject.UI/LoginForm.Designer.cs
+ M MyProject.UI/LoginForm.cs
+ M MyProject.UI/MyProject.UI.csproj
+ M MyProject.sln
+ M MyProject.slnx
+ M _PLANLAMA/GOREVLER/G01_kayit_formu.md
+ M _PLANLAMA/GOREVLER/G04_video_katmani.md
+?? Database/CreateEffectTables.sql
+?? MyProject.Entities/EffectDefinition.cs
+?? MyProject.Entities/EffectPreset.cs
+?? MyProject.Entities/Pack.cs
+?? MyProject.Entities/PackItem.cs
+?? MyProject.UI/RegisterForm.Designer.cs
+?? MyProject.UI/RegisterForm.cs
+?? MyProject.Video/
+?? tools/
+```
+(G01/G04 ile ilgili diğer satırlar başka görevlerin çıktısı; bu görev yalnız `Database/CreateEffectTables.sql` ve 4 `MyProject.Entities/*.cs` ekledi.)
 
 **Sorunlar / tahminler:**
+- Sorun yok. Tüm kısıt/indekslere açık isim verildi (DEFAULT'lar dahil: `DF_...`), böylece ileride ALTER/DROP kolay.
+- `EffectPreset.EffectDefinitionId` ve `PackItem.EffectPresetId` FK'leri NO ACTION: efekt/preset silmeden önce bağlı preset/pack öğelerinin kontrolü BLL'ye ait. Test: pack silinip sonra user silinince zincir sorunsuz çalıştı; ama doğrudan `DELETE Users` iken kullanıcının presetini kullanan başka bir kullanıcının paketi varsa (public paylaşım gelirse) engellenir — G03/BLL'de dikkate alınmalı.
+- sqlcmd ile `şok` gibi UTF-8 literal test ederken `-f 65001` gerekti (yalnız test için).
 
 **Ne öğrendik?**
+- Çoka-çok ilişkide ara tablo (PackItems) neden kendi PK'sına sahip: aynı preset aynı pakette farklı zamanlarda (shake@0ms, shake@250ms) birden çok kez geçebiliyor; (PackId, EffectPresetId) birleşik anahtarı bunu yasaklardı. Ayrıca her öğenin kendi Offset/Intensity/Mix/Seed alanı var, yani ilişkinin kendisi veri taşıyor.
+- CASCADE yolu sorunu: SQL Server, bir satıra birden fazla yoldan cascade silme ulaşabiliyorsa (Users→EffectPresets ve Users→EffectDefinitions→EffectPresets) tabloyu oluşturmayı reddeder, çünkü döngü/çift silme belirsizliği olur. Çözüm: bir ucu NO ACTION bırakıp silme sırasını BLL'de yönetmek.
+- Ayarlar neden JSON: her efektin parametreleri farklı (shake'te amplitude, flash'ta renk); her biri için sütun açsak şema her yeni efektte değişirdi. JSON tek sütunda esnek kalır, `schemaVersion` ile sürümlenir, ayrıca yapay zekâ ve insanlar aynı metin biçimini okuyup yazabilir.
+- Turkish_CI_AS harmanlamasında `LIKE '[a-z]%'` büyük harf ve "ş" gibi harfleri de geçirir; kodun gerçekten sadece küçük ASCII olması için `COLLATE Latin1_General_BIN` gerekir.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+**2026-10-22 · Karar: ✅ ONAY**
+
+İncelenen: `Database/CreateEffectTables.sql`, 4 entity, DB'de tablo/kısıt listesi.
+- ✅ İdempotent (tablolar ve indeksler `IF NOT EXISTS`), tüm kısıt ve varsayılanlar adlı (`DF_`, `CK_`, `FK_`, `UQ_`).
+- ✅ K-019: `Code NOT NULL`, `UX (UserId, Code)`, `DescriptorJson` önbellek, BIN harmanlamalı kod kısıtı — `Shake2` ve `şok` gerçekten reddedildi.
+- ✅ CASCADE yolu açıklaması script'te; NO ACTION olan FK'ler için silme sırası G03'te BLL'de yönetilecek.
+- ✅ 12 kısıt testi ROLLBACK ile; DB'de iz bırakılmamış. Entity'ler sütunlarla uyumlu.
+- G03 için not: başka kullanıcının paketinin kullandığı preset (galeri gelince) kullanıcı silmeyi engeller — BLL'de ele alınacak.

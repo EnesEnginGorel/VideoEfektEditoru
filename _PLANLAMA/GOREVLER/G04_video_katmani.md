@@ -5,7 +5,7 @@
 | Dalga | 1 (bağımsız) |
 | Bağımlılık | — |
 | Boyut | orta–büyük |
-| Durum | 📝 prompt hazır (v2: rotasyon/SAR/HDR algısı, rasyonel fps, Job Object, UTF-8, senkron testi — RISKLER A2–A8, B1–B2, C1, D3) |
+| Durum | ✅ onaylandı (2 küçük iyileştirme G17'ye) |
 
 > **Öğrenciye:** `PROMPT` bölümündeki ``` içini yeni bir sohbette Sonnet'e yapıştır. Bitince bana "G04 bitti" de.
 > G05 ile aynı anda yürütme (ikisi de .sln'ye proje ekler). G02 veya G01 ile aynı anda olabilir.
@@ -205,23 +205,198 @@ telefon videosu neden "döndürülmüş" saklanır, 29.97 neden kesir olarak tut
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
-
 **Değişen / eklenen dosyalar:**
+- Yeni `MyProject.Video\` (net48, NuGet yok, proje referansı yok): `MyProject.Video.csproj`, `FfmpegLocator.cs`, `FrameRate.cs`, `FrameSize.cs`, `VideoInfo.cs`, `FfmpegProcess.cs` (internal), `ChildProcessJob.cs` (internal), `FrameReader.cs`, `FrameWriter.cs`
+- Yeni `tools\VideoSandbox\` (net48 exe, x64): `VideoSandbox.csproj`, `Program.cs`
+- Değişen: `MyProject.sln` ve `MyProject.slnx` (iki yeni proje eklendi, `dotnet sln add` ile).
+- `MyProject.Video.csproj` içinde `InternalsVisibleTo VideoSandbox` var (Job Object testi internal `ChildProcessJob.IsAssigned` çağırıyor).
+- Mevcut projelere (Entities/Helpers/DAL/BLL/UI) dokunmadım. Çalışma ağacındaki `UserService.cs`, `LoginForm*`, `MyProject.UI.csproj`, `RegisterForm*`, `G01_kayit_formu.md` değişiklikleri BENİM DEĞİL (aynı anda çalışan G01'in).
 
 **Bitti sayılır:**
+- ✅ `check.ps1` → derleme 0 hata / 0 uyarı, VideoSandbox GEÇTİ, çıkış kodu 0
+- ✅ VideoSandbox "TÜM KONTROLLER GEÇTİ", çıkış kodu 0 (74 kontrol)
+- ✅ `output.mp4`'ten kare PNG çıkarıldı (`%TEMP%\VideoSandbox\kare.png`) ve gözle bakıldı: renkler ters (cyan/magenta/mavi/sarı/yeşil/kırmızı şeritler), kaymış ya da bozuk değil
+- ✅ InvariantCulture her yerde (ayrıştırma ve yazma; `FrameRate`, `VideoInfo`, `FrameReader` `-ss` biçimi, sandbox)
+- ✅ Yeni projeler iki çözümde de var
 
 **VideoSandbox çıktısı:**
+```
+Çalışma klasörü: C:\Users\Gly\AppData\Local\Temp\VideoSandbox
+ffmpeg: C:\Users\Gly\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe
 
-**Derleme:**
+== 0. FrameRate matematiği ve hata mesajları ==
+  GEÇTİ  Parse("30000/1001") Num/Den
+  GEÇTİ  Parse("30") = 30/1
+  GEÇTİ  NearestStandard(29.87) = 30/1
+  GEÇTİ  NearestStandard(23.98) = 24000/1001
+  GEÇTİ  NearestStandard(29.97) = 30000/1001
+  GEÇTİ  FrameIndexAt(1.0) @30000/1001 = 30
+  GEÇTİ  TimeOfFrame(30000) @30000/1001 = 1001 sn
+  GEÇTİ  Geçersiz fps metni FormatException
+  GEÇTİ  Olmayan dosya Probe -> FileNotFoundException
+  GEÇTİ  Tek sayılı boyut FrameWriter -> ArgumentException
+  GEÇTİ  Geçersiz crf -> ArgumentOutOfRangeException
 
-**git status --short:**
+== 1. Test videosu üret (1280x720, 30 fps, 5 sn, ses) ==
+  GEÇTİ  input.mp4 oluştu
+
+== 2. Probe: boyut, fps, süre, kare sayısı, ses ==
+    Probe: 1280x720, fps=30/1 (30.000), süre=5.000 sn, kare=150, ses=True (aac)
+  GEÇTİ  Boyut 1280x720
+  GEÇTİ  Fps 30/1
+  GEÇTİ  Süre ~5 sn
+  GEÇTİ  Kare sayısı 150
+  GEÇTİ  Ses var, aac
+  GEÇTİ  VFR değil
+  GEÇTİ  Rotasyon 0, SAR 1:1, görünen 1280x720
+  GEÇTİ  HDR değil, pix_fmt yuv420p
+
+== 3. FitWithin(854,480) ==
+    FitWithin(854,480) = 854x480
+  GEÇTİ  1280x720 -> 854x480
+  GEÇTİ  Büyütmez: FitWithin(4000,3000) = 1280x720
+  GEÇTİ  Sonuç hep çift ve kutuya sığar
+
+== 4. Oku -> ters çevir -> yaz (ses kopyalanır) ==
+  GEÇTİ  FrameSizeBytes = w*h*4
+  GEÇTİ  Okuma sırasında ffmpeg hatası yok
+  GEÇTİ  FramesRead = FramesWritten
+    İşleme hızı (854x480, oku+ters çevir+yaz): 150 kare, 0.50 sn = 302.5 kare/sn
+  GEÇTİ  150 kare işlendi (±1)
+
+== 5. output.mp4 doğrulaması ==
+    output.mp4: 854x480, fps=30/1, süre=5.000, kare=150, ses=True (aac), pix_fmt=yuv420p, renk=bt709/bt709/bt709
+  GEÇTİ  Boyut 854x480
+  GEÇTİ  Kare sayısı girdiyle aynı (±1)
+  GEÇTİ  Süre ±0.1 sn
+  GEÇTİ  Ses var (aac, kopya)
+  GEÇTİ  BT.709 etiketli, yuv420p
+  GEÇTİ  kare.png çıkarıldı
+
+== 6. startSeconds=2.0 ile okuma ==
+    startSeconds=2.0: ilk kare 107 ms'de geldi, toplam 90 kare = 3.00 sn
+  GEÇTİ  Yaklaşık 3 sn'lik kare (90 ±2)
+
+== 7. Renk testi (BT.709, turuncu 255,128,0) ==
+    Giriş okuma (R,G,B) = 251,126,0  (beklenen 255,128,0)
+  GEÇTİ  Giriş okuma R 255 ±6
+  GEÇTİ  Giriş okuma G 128 ±6
+  GEÇTİ  Giriş okuma B 0 ±6
+    Yaz+oku (R,G,B) = 250,125,0
+  GEÇTİ  Yaz+oku R 255 ±6
+  GEÇTİ  Yaz+oku G 128 ±6
+  GEÇTİ  Yaz+oku B 0 ±6
+  GEÇTİ  Etiketsiz kaynak (color_space bilinmiyor)
+    Etiketsiz kaynak okuma (R,G,B) = 250,125,0
+  GEÇTİ  Etiketsiz R 255 ±6
+  GEÇTİ  Etiketsiz G 128 ±6
+  GEÇTİ  Etiketsiz B 0 ±6
+
+== 8. VFR testi ==
+    VFR: fps(avg)=675/31 (21.77), süre=4.133, kare=90, IsVariableFrameRate=True
+  GEÇTİ  IsVariableFrameRate = true
+    fps=30 ile okunan kare: 125 (beklenen ~124.0)
+  GEÇTİ  Sabit fps okumada kare sayısı = süre x 30 (±2)
+
+== 9. İptal testi (yarım dosya silinir) ==
+  GEÇTİ  Yarım çıktı dosyası diskte yok
+  GEÇTİ  İkinci Dispose güvenli
+  GEÇTİ  FrameReader iki kez Dispose güvenli
+
+== 10. Rotasyon testi (dikey telefon videosu) ==
+    rot.mp4: kodlanmış 1280x720, Rotation=90, görünen 720x1280
+  GEÇTİ  Kodlanmış boyut 1280x720
+  GEÇTİ  Rotation = 90
+  GEÇTİ  Görünen boyut 720x1280
+  GEÇTİ  FitWithin(854,480) = 270x480
+  GEÇTİ  Kare bayt sayısı 270*480*4
+  GEÇTİ  Kare sayısı 150 (±1)
+  GEÇTİ  İlk kare boş değil
+
+== 11. SAR testi ==
+    sar.mp4: SAR=32:27, kodlanmış 720x480, görünen 854x480
+  GEÇTİ  SAR "32:27"
+  GEÇTİ  Görünen 854x480
+  GEÇTİ  FitWithin(854,480) = 854x480
+
+== 12. FPS testi (30000/1001 korunur) ==
+    ntsc.mp4: fps=30000/1001, kare=60
+  GEÇTİ  Probe fps tam 30000/1001
+  GEÇTİ  60 kare
+  GEÇTİ  r_frame_rate gerçekten 30000/1001 (ffprobe ham)
+
+== 13. HDR algı testi ==
+    hdr.mp4: transfer=arib-std-b67, pix_fmt=yuv420p10le, IsHdr=True
+  GEÇTİ  IsHdr = true
+  GEÇTİ  ColorTransfer = arib-std-b67
+  GEÇTİ  PixelFormat = yuv420p10le
+  GEÇTİ  input.mp4 HDR değil
+
+== 14. Türkçe yol testi ==
+  GEÇTİ  Probe başarılı, Path aynen geri okunuyor
+  GEÇTİ  FrameReader Türkçe yoldan ilk kareyi okudu
+  GEÇTİ  Türkçe adlı çıktı + ses kaynağı yazıldı
+
+== 15. Job Object testi ==
+  GEÇTİ  FrameReader'ın ffmpeg süreci Job Object içinde
+  GEÇTİ  Job Object hatası yok
+
+== 16. A/V senkron testi ==
+    İlk beyaz kare = 1.0000 sn, ses başlangıcı = 1.0026 sn, fark = 0.0026 sn
+  GEÇTİ  Beyaz kare bulundu
+  GEÇTİ  Ses başlangıcı bulundu
+  GEÇTİ  |ses - görüntü| <= 0.034 sn
+
+Toplam süre: 4.6 sn, geçen kontrol: 74
+TÜM KONTROLLER GEÇTİ
+```
+Önizleme hızı: 854x480, oku + ters çevir + yaz = **~300 kare/sn** (hedef > 30).
+
+**Derleme:** `dotnet build MyProject.sln` → 0 hata, 0 uyarı (check.ps1 içinde). `check.ps1` çıkış kodu 0: "SONUC: TUM KONTROLLER GECTI (1 sandbox)". Çalışma sırasında G01 de aynı çözümde değişiklik yapıyordu; "dosya kullanımda" sorunu yaşanmadı.
+
+**git status --short:** (commit atılmadı)
+```
+ M MyProject.BLL/UserService.cs          <- G01 (benim değil)
+ M MyProject.UI/LoginForm.Designer.cs    <- G01
+ M MyProject.UI/LoginForm.cs             <- G01
+ M MyProject.UI/MyProject.UI.csproj      <- G01
+ M MyProject.sln                         <- benim (Video + VideoSandbox)
+ M MyProject.slnx                        <- benim
+ M _PLANLAMA/GOREVLER/G01_kayit_formu.md <- G01
+?? MyProject.UI/RegisterForm.Designer.cs <- G01
+?? MyProject.UI/RegisterForm.cs          <- G01
+?? MyProject.Video/                      <- benim
+?? tools/                                <- benim (tools\VideoSandbox)
+```
+(Bu rapor yazılırken G04 dosyası da değişmiş durumda.) Çalışma sonunda yetim ffmpeg süreci yok.
 
 **Sorunlar / tahminler:**
+1. **`FrameRate.NearestStandard` spec çelişkisi:** Metin "listedeki en yakın" diyor ama örnek 29.87 → 30/1 istiyor. Mutlak uzaklıkla 29.87'ye 30000/1001 (29.97, fark 0.10) 30'dan (fark 0.13) yakındır. Testin beklediği sonucu veren kural uyguladım: NTSC kesirleri (23.976/29.97/59.94) yalnız 0.05 fps içindeyse seçilir, yoksa en yakın TAM sayılı hız (24/25/30/50/60). 23.98 → 24000/1001, 29.87 → 30/1, 29.97 → 30000/1001.
+2. **ffmpeg 8.1'de renk etiketi tuzağı:** `-color_primaries/-color_trc` çıktı seçenekleri tek başına işe yaramadı; kare özellikleri kodlayıcı seçeneklerini eziyor, ffprobe primaries/transfer'i "unknown" gösterdi (yalnız `color_space=bt709` doğruydu). Çözüm: FrameWriter filtre zincirine `setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv` eklendi; sandbox 5. adımda etiketleri denetliyor. Yazılan dosyada üçü de bt709, range tv.
+3. **Fps seçimi:** `VideoInfo.Fps` sabit hızlı videoda `r_frame_rate` (tam kesir), değişken hızlıda `avg_frame_rate`. Spec "avg_frame_rate" diyordu ama fark ≤ 0.01 iken ikisi aynı değerdir; mp4'te avg bazen tuhaf kesir (ör. 2997/100) verebildiği için r tercih edildi. VFR örneğinde avg = 675/31 (21.77); çağıran sabit hız seçmeli (`FrameRate.NearestStandard` ya da kullanıcı).
+4. **Etiketsiz kaynak BT.709:** FrameReader kurulurken ek bir ffprobe (`color_space`) çalıştırıyor (~50 ms); etiketsizse `in_color_matrix=bt709`, etiketliyse ffmpeg'in kendi etiketine güvenilir. Sandbox bunun gerçekten gerektiğini doğruluyor (etiketsiz akışta bayrak olmadan R=239/G=121/B=6, bayrakla 251/126/0 okundu). Her seek'te yeniden FrameReader açılacaksa bu ek ffprobe maliyeti not edilmeli (istenirse `VideoInfo` ya da matris bilgisi ctor'a parametre olarak verilebilir).
+5. **Renk hassasiyeti:** Turuncu (255,128,0) giriş okumada 251,126,0; yaz+oku sonrası 250,125,0. ±6 sınırı içinde ama sınıra yakın (tv aralığı + 4:2:0 kantizasyon kaybı; lavfi `color` kaynağı da zaten kendi dönüşümüyle ~4 sapma getiriyor). Gerçek kayıp tekrarlı yazma/okumada birikir; efekt hattı tek geçiş.
+6. **Console.InputEncoding:** Spec'teki gibi BOM'suz UTF-8 ayarlanıyor; konsolu olmayan WinForms'ta ayar IOException verebilir, yakalanıyor ve ham kareler yine `BaseStream`'den yazıldığı için etkilenmez. Yan etki: .NET, konsolun giriş kod sayfasını (65001) değiştirir.
+7. **SAR + rotasyon:** Spec'e uygun olarak önce döndürme sonra SAR genişliğe uygulanıyor. Hem döndürülmüş hem kare olmayan pikselli video fiziksel olarak başka bir sonuç isteyebilir; telefon videolarında SAR zaten 1:1 olduğu için sandbox'ta bu kombinasyon test edilmedi.
+8. **Test kapsamı dışı:** 1080p tampon yeniden kullanımı (yalnız 854x480 ve küçük kareler denendi), çok uzun video, ses kaynağı mp3/opus iken `-c:a aac` yolu (yalnız aac→copy denendi). VFR testi kısa; `fps` filtresi kare tekrarı/atlamasını sayıyla (125 ≈ 124) doğruladı, kare içeriğiyle değil.
+9. FrameWriter, çıktı klasörü yoksa `Directory.CreateDirectory` ile oluşturuyor (spec'te yoktu); `Finish` hata verirse de yarım dosya Dispose'ta silinir.
 
 **Ne öğrendik?**
+Pipe (boru) ile ham kare aktarımı: ffmpeg videoyu çözüp kareleri sıkıştırmadan stdout'a "bayt akışı" olarak yazıyor, biz de her kareyi tam boyda okuyup değiştiriyoruz; BGRA'da her piksel 4 bayt (mavi, yeşil, kırmızı, alfa), yani 854x480 bir kare 854·480·4 ≈ 1,6 MB, 1080p ise 8,3 MB. stderr'i asenkron okumalıyız çünkü okunmayan hata mesajları borunun tamponunu doldurur ve ffmpeg yazarken kilitlenir; .NET'in StandardInput'u ilk yazımda akışın başına 3 baytlık UTF-8 BOM koyar, bu da ham videoyu 3 bayt kaydırıp kareleri bozar, bu yüzden BOM'suz kodlama seçtik. Boyutlar çift olmalı çünkü yuv420p renk bilgisini 2x2 piksel bloklarında paylaşır, tek sayı bu bloğu bozar. VFR (değişken kare hızı) telefon videolarında kareler eşit aralıklı gelmez, biz `fps` filtresiyle onları sabit aralığa oturtup efektlerin zamanlamasını kaymaz yapıyoruz. BT.601 ile BT.709, RGB'den YUV'a çevirirken kullanılan iki ayrı formül; yazarken bir diğerini kullanıp etiketi yanlış koyarsak renkler hafif kayar, bu yüzden dönüşümü ve etiketleri açıkça BT.709 yaptık (ffmpeg 8'de etiketi kareye `setparams` ile de yazmak gerekti). Telefon videosu "yan" kodlanıp "döndür" yan verisi taşır, ffmpeg bunu otomatik uygular ama ffprobe kodlanmış boyutu verir, biz de `DisplayWidth/Height` ile görünen boyutu hesaplıyoruz. 29,97'yi 30000/1001 kesri olarak tutarız çünkü ondalık yaklaşım her karede küçük hata biriktirip saatte yaklaşık 3,6 sn kaydırır. Job Object, çocuk süreçleri uygulamaya bağlayan bir Windows mekanizmasıdır; uygulama çökse bile Windows ffmpeg'i öldürür, yetim süreç kalmaz.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+**2026-10-22 · Karar: ✅ ONAY** (iki küçük iyileştirme G17'ye taşındı)
+
+İncelenen: tüm `MyProject.Video` kodu, `check.ps1` yeniden çalıştırıldı (74/74 ✅), ek olarak **WinForms (konsolsuz) exe** ile yazma+okuma denendi.
+- ✅ stderr asenkron, Dispose idempotent, iptalde yarım dosya siliniyor, ham akışlarda `BaseStream`, InvariantCulture, tırnaklı yollar.
+- ✅ Job Object x64 struct düzeni doğru; `IsProcessInJob` testi var. Rotasyon/SAR/HDR/rasyonel fps spec'e uygun.
+- ✅ Worker'ın iki sapması doğru karar: `NearestStandard` kuralı (benim spec'im çelişkiliydi) ve ffmpeg 8'de `setparams` ile renk etiketi.
+- ⚠️ **BOM yedeği (G17'ye):** WinForms'ta `Console.InputEncoding` ayarlanamıyor (yakalanıyor); bu makinede kodlama windows-1254
+  (BOM'suz) olduğu için kareler doğru (denendi, 10/10). Ama "Beta: UTF-8" açık bir makinede varsayılan BOM'lu UTF-8 olur ve kareler
+  3 bayt kayar. Çözüm: `Console.InputEncoding.GetPreamble().Length > 0` ise ffmpeg girişine `-skip_initial_bytes <n>`; test:
+  `Console.InputEncoding = Encoding.UTF8` zorlanıp yazma+okuma.
+- ⚠️ **Fazladan ffprobe (G17'ye):** `FrameReader` her açılışta `ProbeColorSpace` çağırıyor (~50 ms); her atlamada tekrarlanır.
+  Çalışma kopyası hep BT.709 etiketli olacağı için ctor'a renk uzayı/`VideoInfo` verilebilen bir aşırı yükleme.
+- Bilgi: önizleme okuma+yazma 854x480'de ~300 kare/sn.

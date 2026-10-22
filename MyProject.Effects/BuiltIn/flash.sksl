@@ -1,0 +1,23 @@
+/*{
+  "schemaVersion": 1,
+  "code": "flash",
+  "name": "Flaş",
+  "category": "Darbe",
+  "description": "Ekranı bir anlığına flaş rengiyle aydınlatır, hızla söner.",
+  "blend": "normal",
+  "envelope": { "attackMs": 33, "holdMs": 0, "decayMs": 250, "curve": "exp" }
+}*/
+// Flash (parlama): görüntüyü flaş rengine doğru karıştırır.
+// Görsel: tepe anında ekran 'strength' oranında flaş rengine yaklaşır, uEnv ile söner.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;  // @label "Güç" @min 0 @max 1 @default 0.85 @desc "Tepe anında görüntünün flaş rengine ne kadar yaklaşacağı."
+uniform half3 color;     // @color @label "Renk" @default #FFF2C0 @desc "Flaşın rengi; sıcak beyaz doğal görünür."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float k = clamp(strength * uEnv * uIntensity, 0.0, 1.0);
+    c.rgb = mix(c.rgb, color, half(k));
+    return c;
+}

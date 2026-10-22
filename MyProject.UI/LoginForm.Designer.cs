@@ -22,6 +22,7 @@ namespace MyProject.UI
             this.chkShowPassword = new System.Windows.Forms.CheckBox();
             this.btnLogin = new System.Windows.Forms.Button();
             this.lnkForgotPassword = new System.Windows.Forms.LinkLabel();
+            this.lnkRegister = new System.Windows.Forms.LinkLabel();
             this.SuspendLayout();
             // 
             // lblEmail
@@ -95,13 +96,26 @@ namespace MyProject.UI
             this.lnkForgotPassword.TabStop = true;
             this.lnkForgotPassword.Text = "Şifremi Unuttum?";
             this.lnkForgotPassword.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.lnkForgotPassword_LinkClicked);
-            // 
+            //
+            // lnkRegister
+            //
+            this.lnkRegister.AutoSize = true;
+            this.lnkRegister.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(162)));
+            this.lnkRegister.Location = new System.Drawing.Point(45, 245);
+            this.lnkRegister.Name = "lnkRegister";
+            this.lnkRegister.Size = new System.Drawing.Size(81, 17);
+            this.lnkRegister.TabIndex = 7;
+            this.lnkRegister.TabStop = true;
+            this.lnkRegister.Text = "Hesap oluştur";
+            this.lnkRegister.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.lnkRegister_LinkClicked);
+            //
             // LoginForm
-            // 
+            //
             this.AcceptButton = this.btnLogin;
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(460, 290);
+            this.Controls.Add(this.lnkRegister);
             this.Controls.Add(this.lnkForgotPassword);
             this.Controls.Add(this.btnLogin);
             this.Controls.Add(this.chkShowPassword);
@@ -126,5 +140,6 @@ namespace MyProject.UI
         private System.Windows.Forms.CheckBox chkShowPassword;
         private System.Windows.Forms.Button btnLogin;
         private System.Windows.Forms.LinkLabel lnkForgotPassword;
+        private System.Windows.Forms.LinkLabel lnkRegister;
     }
 }

@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 3 — Dalga 1 incelemesi
+
+- G01, G02, G04, G05 worker'larda bitti (G01 ‖ G04, sonra G02 ‖ G05). BM: dört rapor + kod incelendi, `check.ps1` yeniden
+  çalıştırıldı (derleme 0 hata, VideoSandbox 74/74, EffectsSandbox 73/73), DB tabloları sorgulandı, sheet.png'ye bakıldı.
+- **Dördü de ✅.** Ek doğrulamalar: WinForms (konsolsuz) exe ile FrameWriter/Reader (10/10 kare doğru); Login/Register formları
+  ekran dışı çizildi → RegisterForm'da etiketler kutulara biniyor → **G01-b** (küçük). Shader dosyaları promptla birebir aynı.
+- Hız: worker 100 ms/kare ölçmüştü, boş makinede **15 ms/kare** (hedef < 33) → paralel yük yanıltmış (RISKLER G4).
+- Yeni risk D7: WinForms'ta BOM önlemi `Console.InputEncoding`'e dayanamaz (UTF-8 beta açık makinede kareler kayar) → G17'ye.
+  G17'ye ayrıca `FrameReader` fazladan ffprobe; G06'ya `TryParse`, rasyonel fps, tohum sınırı, `PeekPixels` dispose notları.
+- DB'de G01 test kullanıcısı kaldı (`g01.test.5f7573@example.com`, UserId 8) — öğrenci karar verecek.
+
+**Sıradaki adım:** commit → öğrenci G01-b'yi verir (+ formları elle dener); BM Dalga 2 promptlarını yazar: G03, G06, G17.
+
 ## 2026-10-22 · BM · Oturum 2b — Risk araştırması
 
 - Commit `4c90cd3` (K-018…K-022). Öğrenci: "Başlamadan önce çıkabilecek sorunları araştır, hazır olalım."

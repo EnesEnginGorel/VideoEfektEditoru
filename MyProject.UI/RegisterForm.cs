@@ -1,0 +1,73 @@
+using System;
+using System.Windows.Forms;
+using MyProject.BLL;
+using MyProject.Helpers;
+
+namespace MyProject.UI
+{
+    public partial class RegisterForm : Form
+    {
+        private readonly UserService _userService;
+
+        /// <summary>Başarılı kayıttan sonra kaydolan (normalize edilmiş) e-posta; LoginForm okur.</summary>
+        public string RegisteredEmail { get; private set; }
+
+        public RegisterForm()
+        {
+            InitializeComponent();
+            _userService = new UserService();
+        }
+
+        private void chkShowPassword_CheckedChanged(object sender, EventArgs e)
+        {
+            char c = chkShowPassword.Checked ? '\0' : '*';
+            txtPassword.PasswordChar = c;
+            txtPasswordConfirm.PasswordChar = c;
+        }
+
+        // "Belirtmek istemiyorum" işaretliyse tarih seçici kapanır ve doğum tarihi NULL gider
+        private void chkNoBirthDate_CheckedChanged(object sender, EventArgs e)
+        {
+            dtpBirthDate.Enabled = !chkNoBirthDate.Checked;
+        }
+
+        private void btnSave_Click(object sender, EventArgs e)
+        {
+            DateTime? birthDate = chkNoBirthDate.Checked ? (DateTime?)null : dtpBirthDate.Value.Date;
+
+            btnSave.Enabled = false;
+            try
+            {
+                var result = _userService.Register(
+                    txtEmail.Text,
+                    txtFirstName.Text,
+                    txtLastName.Text,
+                    birthDate,
+                    txtPassword.Text,
+                    txtPasswordConfirm.Text);
+
+                if (!result.Success)
+                {
+                    MessageHelper.Warning(result.Message);
+                    btnSave.Enabled = true;
+                    return;
+                }
+
+                RegisteredEmail = txtEmail.Text.Trim().ToLowerInvariant();
+                this.DialogResult = DialogResult.OK;
+                this.Close();
+            }
+            catch (Exception ex)
+            {
+                MessageHelper.Error("Hata: " + ex.Message);
+                btnSave.Enabled = true;
+            }
+        }
+
+        private void btnCancel_Click(object sender, EventArgs e)
+        {
+            this.DialogResult = DialogResult.Cancel;
+            this.Close();
+        }
+    }
+}

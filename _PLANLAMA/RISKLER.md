@@ -44,6 +44,7 @@
 | D4 | Skia builder dispose → `AccessViolation` | **B-003'te bulundu** | Efekt başına tek builder | G05 | ✅ |
 | D5 | Önizleme önbelleği eski kareyi gösterir (parametre değişti, kare değişmedi) | genel | Önbellek yalnız **efektsiz çözülmüş kareleri** tutar; efektler her çizimde yeniden uygulanır (480p ≈ 10 ms) | G16 | 🗓 |
 | D6 | WinForms GDI/Bitmap sızıntısı, titreme | genel | `SKControl` + tek yeniden kullanılan bitmap; `Invalidate` ile çizim | G16 | 🗓 |
+| D7 | **WinForms'ta BOM önlemi işlemez:** konsolsuz uygulamada `Console.InputEncoding` ayarlanamaz; "Beta: UTF-8" açık makinede varsayılan kodlama BOM'lu UTF-8 olur → dışa aktarılan kareler 3 bayt kayar | **G04 incelemesi** (bu makinede 1254, sorun yok; denendi) | Önsöz (preamble) uzunluğu > 0 ise ffmpeg'e `-skip_initial_bytes <n>`; zorlanmış UTF-8 ile test | G17 | 📌 |
 
 ## E. Proje belgesi, geri al, kayıt
 
@@ -73,6 +74,8 @@
 | G1 | **"Baştan yeniden yazma" ve tahmin kayması:** 4 hafta denen iş 1 yıl+ sürdü | Olive 0.2 ("The Rewrite") | Dikey dilim: önce uçtan uca ince yol (G06 vfxcli: video → efekt → mp4), sonra genişlet. Kapsam FIKIRLER'e (K-013) | ✅ |
 | G2 | Worker arayüzü test edemiyor | — | vfxcli (K-020) | ✅ |
 | G3 | Gerçek dünya videosu olmadan "çalışıyor" sanmak | genel | **Öğrenciden test klipleri** (aşağıda); her video görevi bunlarla da denenir | 👀 |
+| G4 | Paralel worker'lar varken hız ölçümü yanıltır (G05: worker 100 ms, tekrar 15 ms/kare) | **Dalga 1** | Hız hedefleri başmühendis incelemesinde boş makinede yeniden ölçülür; worker ölçümü yalnız bilgi | ✅ |
+| G5 | Worker arayüzü göremiyor → görünüm hataları kaçar (G01: etiketler kutuya biniyor) | **Dalga 1** | UI görevlerinde ekran dışı çizim → PNG (`DrawToBitmap`) zorunlu doğrulama adımı | 📌 |
 
 ### Öğrenciden istenen test klipleri → `C:\Proje\testdata\` (mp4'ler git'e girmez)
 1. `telefon_dikey.mp4` — telefonla **dikey** çekilmiş 10–20 sn (rotasyon + büyük ihtimalle VFR)

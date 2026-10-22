@@ -1,0 +1,31 @@
+// ===== Hazır yardımcılar (motor her efektin başına ekler) =====
+// hash: (x,y) -> [0,1) sözde rastgele sayı. Aynı girdi = aynı çıktı (belirlenimli).
+float hash12(float2 p) {
+    float3 p3 = fract(float3(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+// value noise: komşu ızgara noktalarının hash'ini yumuşakça karıştırır -> pürüzsüz rastgele dalgalanma
+float noise2(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + float2(1.0, 0.0));
+    float c = hash12(i + float2(0.0, 1.0));
+    float d = hash12(i + float2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+// vektörü a radyan döndür
+float2 rotate2(float2 v, float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+// SDF: noktanın şekil kenarına işaretli uzaklığı (<0 içeride)
+float sdCircle(float2 p, float r) { return length(p) - r; }
+float sdRing(float2 p, float r, float w) { return abs(length(p) - r) - w; }
+float sdBox(float2 p, float2 b) { float2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+// algısal parlaklık (Rec.709)
+half luma(half3 c) { return dot(c, half3(0.2126, 0.7152, 0.0722)); }
+// ===== Yardımcılar sonu =====

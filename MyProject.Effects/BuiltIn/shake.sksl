@@ -1,0 +1,29 @@
+/*{
+  "schemaVersion": 1,
+  "code": "shake",
+  "name": "Sarsıntı",
+  "category": "Darbe",
+  "description": "Görüntüyü sönümlü bir titreşimle sarsar; darbe ve patlama anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 300, "curve": "exp" }
+}*/
+// Shake (sarsıntı): görüntüyü zarfla sönen bir titreşimle kaydırır.
+// Görsel: tepe anında görüntü 'amplitude' piksel kadar sağa-sola/yukarı-aşağı titrer, uEnv düştükçe durulur.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 80 @default 12 @desc "Tepe anındaki en büyük kayma (1080p pikseli)."
+uniform float frequency;   // @label "Frekans (Hz)" @min 1 @max 40 @default 14 @desc "Saniyedeki salınım sayısı; yüksek = sert titreme."
+
+half4 main(float2 p) {
+    float a = amplitude * uEnv * uIntensity;
+    // x ve y farklı frekans + faz: daire çizmek yerine düzensiz, "el kamerası" gibi titrer
+    float2 off = float2(sin(6.2831853 * frequency * uTime),
+                        sin(6.2831853 * frequency * 1.37 * uTime + 1.7)) * a;
+    // Kaydırınca kenarda boşluk görünmesin diye görüntüyü tam o kadar büyüt
+    float2 c = uResolution * 0.5;
+    float s = 1.0 + 2.0 * a / min(uResolution.x, uResolution.y);
+    return image.eval(c + (p - c) / s + off);
+}

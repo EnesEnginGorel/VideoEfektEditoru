@@ -5,7 +5,7 @@
 | Dalga | 1 (bağımsız) |
 | Bağımlılık | — |
 | Boyut | orta–büyük |
-| Durum | 📝 prompt hazır (v3: K-018 çözünürlük, K-019 tek dosya, K-021 tohum/birim; builder dispose tuzağı) |
+| Durum | ✅ onaylandı |
 
 > **Öğrenciye:** `PROMPT` bölümündeki ``` içini yeni bir sohbette Sonnet'e yapıştır. Bitince bana "G05 bitti" de.
 > G04 ile aynı anda yürütme (ikisi de .sln'ye proje ekler). G01 veya G02 ile aynı anda olabilir.
@@ -325,25 +325,206 @@ shake'te neden büyütme var, @unit px neden 1080p'ye göre ölçekleniyor, beli
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
-
 **Değişen / eklenen dosyalar:**
+- Yeni `MyProject.Effects\` (net48 sınıf kitaplığı): `MyProject.Effects.csproj`, `EnvelopeSpec.cs`, `EffectParam.cs`, `EffectMeta.cs`, `EffectDescriptor.cs` (+`DescriptorResult`), `PresetValues.cs` (+`PresetParseResult`), `EffectCompiler.cs` (+`CompileResult`, `CompileError`), `CompiledEffect.cs`, `EffectInstance.cs`, `EffectChain.cs`, `BuiltInEffects.cs` (+`BuiltInEffect`), `EffectFormatException.cs`, `TextHelp.cs` (iç yardımcı: Levenshtein, sayı yazımı, renk).
+- Gömülü kaynaklar `MyProject.Effects\BuiltIn\`: `_prelude.sksl`, `shake.sksl`, `flash.sksl`, `rgbsplit.sksl` (prompttaki metinlerle aynı, değiştirmedim).
+- Yeni `tools\EffectsSandbox\` (`EffectsSandbox.csproj`, `Program.cs`; x64 konsol).
+- `MyProject.sln` ve `MyProject.slnx`: iki yeni proje eklendi (sandbox `tools` klasörü altında).
+- Başka hiçbir dosyaya dokunmadım (docs, CLAUDE.md, check.ps1, mevcut projeler, commit yok).
 
 **Bitti sayılır:**
+- ✅ `check.ps1` → derleme 0 hata / 0 uyarı, 2 sandbox (EffectsSandbox + VideoSandbox) GEÇTİ, çıkış kodu 0
+- ✅ EffectsSandbox: "TÜM KONTROLLER GEÇTİ" (73 kontrol), çıkış kodu 0
+- ✅ sheet.png'yi açıp baktım (görüntü okuyabiliyorum): t=0.00/0.05/0.10 temiz; t=0.15'te sıcak beyazımsı flaş; 0.20–0.35'te kırmızı/yeşil renk saçakları ve kayma; 0.40'ta daha hafif sekerek sönen ikinci sarsıntı; 0.75'te tamamen sakin. frame_03 (t=0.15) ayrıca tam boyutta incelendi: flaş + RGB saçak + sarsıntı birlikte görünüyor.
+- ✅ Yeni projeler iki çözüm dosyasında da var
+- ✅ Shader/prelude dosyaları prompttaki metinle aynı
+- ⚠️ Hız hedefi (< 33 ms/kare) AŞILDI: 854x480, 4 efekt ≈ 100 ms/kare. Prompt "hata sayılmaz, raporla" dediği için kontrol GEÇTİ sayıldı; ayrıntı aşağıda "Sorunlar".
 
 **EffectsSandbox çıktısı:**
+```
+Çalışma klasörü: C:\Users\Gly\AppData\Local\Temp\EffectsSandbox
 
-**sheet.png yolu:**
+== 1. Yerleşik efektler: derleme, uniform listesi, parametreler ==
+  Prelude: 31 satır, '\n' ile bitiyor: True
+  GEÇTİ  Prelude satır sayısı dosyadan hesaplandı (31)  [satır=31]
+  GEÇTİ  3 yerleşik efekt yüklendi (_prelude hariç)  [flash, rgbsplit, shake]
+  GEÇTİ  flash: derlendi
+    uniform'lar: uEnv, uIntensity, strength, color
+    param strength: float [0..1] default=0.85 unit=- label="Güç"
+    param color: color [0..0] default=#FFF2C0 unit=- label="Renk"
+  GEÇTİ  rgbsplit: derlendi
+    uniform'lar: uEnv, uIntensity, shift, angle
+    param shift: float [0..60] default=10 unit=px label="Kayma (px)"
+    param angle: float [0..360] default=0 unit=- label="Açı (°)"
+  GEÇTİ  shake: derlendi
+    uniform'lar: uResolution, uTime, uEnv, uIntensity, amplitude, frequency
+    param amplitude: float [0..80] default=12 unit=px label="Genlik (px)"
+    param frequency: float [1..40] default=14 unit=- label="Frekans (Hz)"
+  GEÇTİ  shake: 2 float, amplitude unit=px
+  GEÇTİ  shake: amplitude 0..80 default 12; frequency 1..40 default 14
+  GEÇTİ  flash: 1 float + 1 color (#FFF2C0)
+  GEÇTİ  rgbsplit: 2 float, shift unit=px
+  GEÇTİ  Meta: shake zarfı 40/0/300 exp
+  GEÇTİ  ToJson: code=shake, 2 parametre, kod metni yok
+    shake.ToJson():
+      { "schemaVersion": 1, "code": "shake", "name": "Sarsıntı", "category": "Darbe",
+        "description": "...", "blend": "normal",
+        "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 300, "curve": "exp" },
+        "params": [ { "name": "amplitude", "label": "Genlik (px)", "type": "float", "min": 0.0, "max": 80.0, "default": 12.0, "unit": "px", "description": "..." },
+                    { "name": "frequency", "label": "Frekans (Hz)", "type": "float", "min": 1.0, "max": 40.0, "default": 14.0, "description": "..." } ] }
+      (konsolda girintili tam JSON basılıyor; burada kısaltıldı)
 
-**Derleme:**
+== 2. Ayrıştırıcı ve preset testleri ==
+  GEÇTİ  (a) @min/@max'sız float → 0..1, default=0
+  GEÇTİ  (a) @label "Çubuk" okundu (Türkçe karakter)
+  GEÇTİ  (b) float2 → tip hatası  [Satır 2: 'pos' parametresinin tipi (float2) henüz desteklenmiyor. Desteklenen: float, half3/float3 + @color]
+  GEÇTİ  (b) hata satır numarası içeriyor (Satır 2)
+  GEÇTİ  (c) "@default 0,5" → hata  [Satır 2: 'k' için @default değeri '0,5' geçerli bir sayı değil. Ondalık ayırıcı virgül değil NOKTA olmalı (ör. 0.5).]
+  GEÇTİ  (d) üst bilgisiz → anlaşılır hata  [Efekt dosyası /*{ ... }*/ üst bilgisiyle başlamalı. Örnek: ...]
+  GEÇTİ  (e) code "Shake!" → code hatası  [Üst bilgi: 'code' ("Shake!") geçersiz. Küçük harfle başlamalı; yalnız a-z, 0-9 ve _ içermeli (ör. "shake", "film_grain").]
+  GEÇTİ  (f) 'amplitud' → Warnings'te 'amplitude' önerisi  [bilinmeyen parametre 'amplitud' — bunu mu demek istediniz: 'amplitude'?]
+  GEÇTİ  (f) bilinmeyen parametre sessizce değer atamadı (amplitude default 12)
+  GEÇTİ  Preset: değerler min..max'a sıkıştırılır (80 ve 1)  [80,1]
+  GEÇTİ  Preset: zarf eksik alanları efektin üst bilgisinden (40/0/500/exp)
+  GEÇTİ  Preset: üst bilgi nesnesi ortak değil (Clone)
+  GEÇTİ  Preset: renk okundu, strength default 0.85
+  GEÇTİ  Preset: geçersiz renk → default + uyarı  ['color' geçerli bir renk değil ("kırmızı"); varsayılan #FFF2C0 kullanıldı. Biçim: "#RRGGBB".]
+  GEÇTİ  Preset: animasyonlu değer → anlaşılır hata  [Parametre 'amplitude': animasyonlu değer henüz desteklenmiyor; düz bir sayı verin.]
+  GEÇTİ  Preset.Parse hata varsa EffectFormatException fırlatır
+  GEÇTİ  Preset: schemaVersion 2 → desteklenmeyen sürüm
+  GEÇTİ  Preset: schemaVersion yoksa 1 sayılır
+  GEÇTİ  Preset: ToJson → Parse gidiş-dönüş eşit
+  GEÇTİ  Efekt: schemaVersion 2 → desteklenmeyen sürüm
+  GEÇTİ  Efekt: blend "add" (henüz yok) → hata
+  GEÇTİ  Efekt: @mn yazım hatası → '@min' önerisi  [Satır 2: 'k' parametresinde bilinmeyen işaret '@mn' — bunu mu demek istediniz: '@min'? Geçerli işaretler: ...]
+  GEÇTİ  Efekt: UTF-8 BOM'lu dosya okunur
+  GEÇTİ  Efekt: u+Büyük standart uniform'lar ve shader parametre sayılmaz
+
+== 3. Zarf tablosu ==
+  GEÇTİ  exp 40/0/300  t=0 ms → 0.00000 (beklenen 0)
+  GEÇTİ  exp 40/0/300  t=20 ms → 0.75000 (beklenen 0.75)
+  GEÇTİ  exp 40/0/300  t=40 ms → 1.00000 (beklenen 1)
+  GEÇTİ  exp 40/0/300  t=190 ms → 0.09091 (beklenen 0.0909)
+  GEÇTİ  exp 40/0/300  t=339 ms → 0.00016 (<0.002)
+  GEÇTİ  exp 40/0/300  t=340 ms → 0.00000 (beklenen 0)
+  GEÇTİ  t<0 → 0
+  GEÇTİ  linear x=0.5 → 0.5  [0.5]
+  GEÇTİ  smooth x=0.5 → 0.5  [0.5]
+  GEÇTİ  bounce x=1/3 → 0.2075 (±0.001)  [0.2075]
+  GEÇTİ  bounce x=0.5 → 0 (±0.001)  [0]
+  GEÇTİ  hold aralığında 1 (t=70 ms)
+  GEÇTİ  TotalMs = A+H+D
+  GEÇTİ  Bilinmeyen curve → exp gibi
+  GEÇTİ  Clone bağımsız kopya
+
+== 4. Hata satırı düzeltme ==
+    Ham Skia hatası: error: 34: unknown identifier 'undefinedVar' ⏎   return undefinedVar; ⏎          ^^^^^^^^^^^^ ⏎ 1 error
+  GEÇTİ  (a) küçük dosya: Success=false, Errors içinde Line == 3  [Satır 3: unknown identifier 'undefinedVar']
+    shake.sksl 21. satır (özgün): float a = amplitude * uEnv * uIntensity;
+  GEÇTİ  shake.sksl 21. satırı main'in ilk satırı  [    float a = amplitude * uEnv * uIntensity;]
+  GEÇTİ  (b) shake.sksl 21. satır bozuk → Errors içinde Line == 21  [Satır 21: unknown identifier 'undefinedVar' | Satır 24: unknown identifier 'a' | Satır 27: unknown identifier 'a' | Satır 28: unknown identifier 's' | Satır 28: unknown identifier 'off']
+  GEÇTİ  Geçerli kod derlenir
+  GEÇTİ  Birden çok hata satırı → hepsi listelenir, Line > 0  [Satır 4: expected expression, but found ';']
+
+== 5. "Darbe" zinciri: 16 kare + kontak sayfası ==
+    Kaynağa göre ort. mutlak fark (kare başına): 0.0 0.0 0.0 78.1 32.0 14.7 7.2 3.2 10.3 1.9 2.2 0.0 0.0 0.0 0.0 0.0
+  GEÇTİ  t=0.00 ve 0.05: efekt yok (çıktı = girdi)  [0, 0]
+  GEÇTİ  t=0.15 civarı en güçlü (fark t=0.10'dan ve 0.40'tan büyük)  [78.1 vs 10.3]
+  GEÇTİ  t=0.40 civarı ikinci, daha hafif sarsıntı (0 < fark < t=0.15)  [10.3]
+  GEÇTİ  t=0.75: tamamen sakin (çıktı = girdi)  [0]
+  GEÇTİ  16 kare + sheet.png yazıldı
+    sheet.png: C:\Users\Gly\AppData\Local\Temp\EffectsSandbox\sheet.png
+
+== 6. Mix ==
+  GEÇTİ  Mix=0 → çıktı girdiyle bayt bayt aynı
+  GEÇTİ  Mix=1 → çıktı girdiden farklı  [ort. fark 101.6]
+  GEÇTİ  Mix=0.5 → fark Mix=1'in yaklaşık yarısı  [51.0 ≈ 50.8]
+
+== 7. Belirlenimlilik (SHA-256) ==
+  GEÇTİ  İki ayrı zincir, 16 kare → SHA-256 özetleri aynı  [ilk özet EFBED194FA60… / EFBED194FA60…]
+  GEÇTİ  Farklı zamanlar farklı çıktı verir (özetler tek değil)  [9 farklı özet]
+
+== 8. Çözünürlükten bağımsızlık (480p ↔ 1080p) ==
+  GEÇTİ  t=0.03 sn: 480p sonucu ≈ 1080p sonucunun küçültülmüşü, fark 0.68 < 2.0
+  GEÇTİ  t=0.05 sn: 480p sonucu ≈ 1080p sonucunun küçültülmüşü, fark 0.61 < 2.0
+  GEÇTİ  t=0.08 sn: 480p sonucu ≈ 1080p sonucunun küçültülmüşü, fark 0.64 < 2.0
+    (ölçeksiz amplitude kaynak: 12 px 1080p'de, 5.33 px 480p'de)
+
+== 9. Dayanıklılık: 300 kare + dispose güvenliği ==
+  GEÇTİ  300 kare, aynı CompiledEffect'lerle, çökme yok
+  GEÇTİ  Bellek 100. ve 300. karede ±50 MB içinde  [30 MB → 31 MB]
+  GEÇTİ  40 derle/çiz/dispose döngüsü + çift dispose + sonraki efekt: çökme yok
+  GEÇTİ  Efekt başladığı an (uEnv=0) çıktı = girdi
+
+== 10. Hız ==
+    854x480, 4 efekt aktif, 60 kare: ortalama 100.00 ms/kare (hedef < 33 ms)
+  GEÇTİ  Hız ölçüldü (hedef < 33 ms/kare; aşılırsa yalnız raporlanır, hata sayılmaz)  [100.00 ms/kare — HEDEFİ AŞTI]
+    tek başına shake: 30.32 ms/kare
+    tek başına flash: 15.20 ms/kare
+    tek başına rgbsplit: 28.26 ms/kare
+    efektsiz (yalnız kopya): 1.32 ms/kare
+
+Geçen: 73, kalan: 0 (19.1 sn)
+TÜM KONTROLLER GEÇTİ
+```
+(Not: bu bloktaki "…" ve "(kısaltıldı)" işaretli yerler yalnız bu rapor için kısaltıldı; konsolda tam metin basılıyor. Sayısal satırlar `check.ps1` içindeki son çalıştırmayla aynıdır; hız satırları o çalıştırmadan.)
+
+**sheet.png yolu:** `C:\Users\Gly\AppData\Local\Temp\EffectsSandbox\sheet.png` (kareler: `...\EffectsSandbox\darbe\frame_00.png` … `frame_15.png`, kaynak: `...\source.png`). Sandbox her çalıştırmada klasörü siler/yeniden üretir.
+
+**Derleme:** `dotnet build MyProject.sln` → 0 Hata, 0 Uyarı (check.ps1 içinde). `check.ps1` çıkış kodu 0, "TUM KONTROLLER GECTI (2 sandbox)".
 
 **git status --short:**
+```
+ M MyProject.BLL/UserService.cs
+ M MyProject.UI/LoginForm.Designer.cs
+ M MyProject.UI/LoginForm.cs
+ M MyProject.UI/MyProject.UI.csproj
+ M MyProject.sln
+ M MyProject.slnx
+ M _PLANLAMA/GOREVLER/G01_kayit_formu.md
+ M _PLANLAMA/GOREVLER/G02_efekt_tablolari.md
+ M _PLANLAMA/GOREVLER/G04_video_katmani.md
+?? Database/CreateEffectTables.sql
+?? MyProject.Effects/
+?? MyProject.Entities/EffectDefinition.cs
+?? MyProject.Entities/EffectPreset.cs
+?? MyProject.Entities/Pack.cs
+?? MyProject.Entities/PackItem.cs
+?? MyProject.UI/RegisterForm.Designer.cs
+?? MyProject.UI/RegisterForm.cs
+?? MyProject.Video/
+?? tools/
+```
+Benim değişikliklerim: `MyProject.Effects/`, `tools/` (içindeki `EffectsSandbox/`), `MyProject.sln`, `MyProject.slnx`, bu görev dosyası. `Database/CreateEffectTables.sql`, `MyProject.Entities/Effect*.cs|Pack*.cs`, `G02_...md` başka bir görevin (G02) çıktısı; `MyProject.Video/`, `tools/VideoSandbox`, G04 dosyası G04'ten; Login/Register/UserService G01'den.
 
 **Sorunlar / tahminler:**
+1. **HIZ HEDEFİ AŞILDI (≈ 100 ms/kare, hedef < 33).** 854x480'de tek efekt: shake ≈ 30 ms, rgbsplit ≈ 28 ms, flash ≈ 15 ms; zincirin bayt kopyası + boş geçiş ≈ 1,3 ms. Yani maliyet bizim C# kodunda değil, Skia'nın CPU (raster) üzerinde SkSL shader çalıştırmasında (~40–70 ns/piksel). Yapılanlar zaten doğru: tek builder, tampon yeniden kullanımı, kare başına yalnız shader Build/Dispose. Gerçek zamanlı 480p önizleme için seçenekler (karar başmühendisin): (a) önizlemeyi daha küçük çözünürlükte çizmek (ör. 640x360 ≈ %56 piksel), (b) ağır efektleri önizlemede yarı hızda çizmek / kareyi atlamak, (c) yatay şeritlere bölüp paralel çizmek — CLAUDE.md "Skia yalnız render iş parçacığında" dediği için yapmadım, (d) GPU (GRContext) arka ucu. Dışa aktarma (1080p) için yaklaşık 2,25× daha yavaş olur (4 efekt ≈ 225 ms/kare; 10 sn'lik 30 fps video ≈ 70 sn) — kabul edilebilir ama not düşüyorum. Makineye bağlı bir ölçüm; başka bilgisayarda farklı çıkabilir.
+2. **Ek katı kurallar (prompt/doc'a ek, isteğe bağlı gevşetilebilir):** üst bilgide docs §3'te "zorunlu" yazan `name`, `category`, `description`, `blend`, `envelope` eksikse hata veriyorum (yalnız `code` değil); `@default`, `@min..@max` dışındaysa hata; bilinmeyen `@etiket` (ör. `@mn`) "@min mi demek istediniz" önerisiyle hata; renk parametresine `@min/@max/@unit` hata; iki kez tanımlı parametre hata. Gerekçe: G12 shader editörü ve yapay zekâ için sessizce yok sayılan yazım hatası en kötü sonuç.
+3. **PresetValues.Parse istisna fırlatabilir** (prompt "hata" dedi ama imza `PresetValues` döndürüyor): geçersizse `EffectFormatException` (Errors listeli) atar; istisnasız eşdeğeri `PresetValues.TryParse` → `PresetParseResult {Success, Values, Errors}`. UI/Engine `TryParse`'ı tercih etmeli. Sıkıştırılan değer ve bilinmeyen alanlar da `Warnings`'e yazılır.
+4. **CompiledEffect.Dispose yalnız builder'ı dispose eder** (efekti ayrıca dispose ETMEZ; builder onu da yok ediyor). 40 derle/dispose + çift Dispose testi çökmeden geçti. `Native` dispose sonrası null olur.
+5. **Örnekleme:** `image` shader'ı prompttaki gibi `ToShader(Clamp, Clamp)` (varsayılan = en yakın komşu); çözünürlük testi 0,61–0,68 (başmühendis ölçümü ≈ 0,6 ile uyumlu). Alt piksel kaymalarında doğrusal örnekleme daha yumuşak olabilir; ölçüm yapmadan değiştirmedim.
+6. `uSeed` `(float)Seed` olarak verilir: 2^24'ten büyük tohumlar float'ta yuvarlanır (belirlenimli kalır ama yakın tohumlar aynılaşabilir). Engine tohumları küçük (örn. < 1 000 000) üretmeli.
+7. Hata satırı testi (b): Skia, 21. satırdaki tanımsız ad yüzünden sonraki satırlarda zincirleme hatalar da veriyor (24, 27, 28); hepsi doğru dosya satırlarına çevriliyor, Line == 21 mevcut.
+8. Test görüntüsündeki "MathFX" yazısı kontak sayfasında etiketle çakışmasın diye etiketleri hücrenin sol ALT köşesine koydum.
+9. `check.ps1` sırasında G02/G04 dosyaları çalışma ağacında vardı; çakışma/kilit sorunu yaşamadım.
 
 **Ne öğrendik?**
+Zarf neden motor tarafında: "ne zaman ve ne kadar güçlü" sorusu her efekt için aynıdır (vuruş, sönüm); bunu bir kez C#'ta hesaplayıp shader'a `uEnv` olarak verince shader yalnız "nasıl görünür" kısmını yazar ve `uEnv * uIntensity` ile çarpar; `uEnv = 0` iken görüntü kendiliğinden değişmez. Parametreler neden koddan okunur: kaydırıcı aralığı, varsayılan ve açıklama shader'ın yanında durduğu için dosya tek başına yeter, arayüz ve yapay zekâ aynı kaynaktan beslenir, ikisi birbirinden kopamaz. Ping-pong yüzey: zincirde bir efekt A'dan okuyup B'ye yazar, sonraki B'den okuyup A'ya; aynı yüzeye hem okuyup hem yazsak yarı güncellenmiş pikselleri okurduk. `image.eval` piksel koordinatı alır çünkü shader'a verilen görüntü doku değil, ekranla aynı boyutlu bir yüzeydir; `p` zaten piksel konumudur, kaydırmak için yalnız toplarız. Shake'te büyütme: kareyi kaydırınca bir kenarda boşluk açılır; görüntüyü tam kayma miktarı kadar büyütünce kenar hep dolu kalır. `@unit px` 1080p'ye göre ölçeklenir çünkü 12 piksellik sarsıntı 480p'de 1080p'dekinden 2,25 kat daha büyük görünürdü; kare yüksekliği/1080 ile çarpınca önizleme ve dışa aktarma aynı görünür (ölçümle: fark 0,6 ve ölçeksiz olsaydı ~15). Belirlenimlilik ve tohum: aynı girdi + ayar + zaman her seferinde aynı kareyi vermeli ki önizleme dışa aktarmayla, yarınki render bugünküyle birebir eşleşsin; bu yüzden rastgelelik `System.Random` ile değil, konum + kare + tohumdan türeyen `hash12` ile üretilir ve testte iki ayrı zincirin SHA-256 özetleri aynı çıkar.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+**2026-10-22 · Karar: ✅ ONAY**
+
+İncelenen: `EffectChain`, `CompiledEffect`, `EffectCompiler`, csproj'lar; shader dosyaları promptla **birebir aynı** (betikle karşılaştırıldı);
+`System.Random` yok; `check.ps1` yeniden çalıştırıldı (73/73 ✅); `sheet.png`'ye bakıldı.
+- ✅ Builder tuzağı doğru çözülmüş: efekt başına tek builder, `CompiledEffect.Dispose` yalnız builder'ı bırakıyor; önceki `image` shader'ı dispose.
+- ✅ Yalnız bildirilen uniform'lar atanıyor; `@unit px` × (h/1080); Mix motor tarafında (SrcOver + alfa); ping-pong doğru (2/3/4 efekt).
+- ✅ Prelude satır sayısı dosyadan, sonuna `
+`; çoklu hata satırları dosya satırına çevriliyor.
+- ✅ sheet.png hedeflerle uyumlu: 0,15'te sıcak flaş, 0,20–0,35 renk saçakları, 0,40 hafif sekmeli ikinci sarsıntı, 0,45+ sakin.
+- ✅ Ek katı doğrulamalar (zorunlu üst bilgi alanları, `@mn` → "@min mi?") kabul: G12 ve yapay zekâ için doğru yön.
+- **Hız:** worker 100 ms/kare ölçtü; başmühendis tekrarında **15 ms/kare** (4 efekt, 854x480; shake 4,3 / flash 2,4 / rgbsplit 4,5).
+  Fark, dört worker'ın aynı anda derleme/ffmpeg çalıştırmasından. **Hedef karşılandı.** Ders: paralel görev varken hız ölçümü güvenilmez.
+- G06 için notlar: `PresetValues.TryParse` kullanılsın; `EffectChain.Fps = FrameRate.Value`; tohumlar < 2^24 (float);
+  `input.PeekPixels()` dönen `SKPixmap` dispose edilmiyor (küçük, finalizer'a kalıyor) → G06'da `using` ile düzeltilecek.

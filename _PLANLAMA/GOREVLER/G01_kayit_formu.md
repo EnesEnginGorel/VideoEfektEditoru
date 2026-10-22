@@ -5,7 +5,7 @@
 | Dalga | 1 (bağımsız) |
 | Bağımlılık | — |
 | Boyut | küçük–orta |
-| Durum | 📝 prompt hazır |
+| Durum | ✅ onaylandı (küçük görünüm düzeltmesi G01-b) |
 
 > **Öğrenciye:** `PROMPT` bölümündeki ``` içini yeni bir sohbette Sonnet'e yapıştır. Bitince bana "G01 bitti" de.
 
@@ -103,23 +103,56 @@ neden rolü isimle bulduk).
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
-
 **Değişen dosyalar:**
+- MyProject.BLL\UserService.cs — `Register` metodu, `_historyRepo` alanı, sınıf XML yorumu güncellendi
+- MyProject.UI\RegisterForm.cs + RegisterForm.Designer.cs (yeni)
+- MyProject.UI\LoginForm.cs + LoginForm.Designer.cs — `lnkRegister` ("Hesap oluştur", 45,245; "Şifremi Unuttum?" ile aynı hizada solda)
+- MyProject.UI\MyProject.UI.csproj — RegisterForm girdileri
 
 **Bitti sayılır:**
+- ✅ check.ps1 → 0 hata, çıkış 0 (tools\ altında henüz sandbox yok)
+- ⚠️ "Hesap oluştur" bağlantısı / RegisterForm açılışı: kod ve designer yazıldı, derleniyor; arayüzde GÖZLE doğrulanmadı (öğrenci bakacak)
+- ✅ Reddedilen durumlar (gerçek DB'ye karşı Register çağrısıyla): boş ad, geçersiz e-posta, parolalar uyuşmuyor, politika ihlali, kayıtlı e-posta (büyük harfli da yakalandı) — hepsi anlaşılır Türkçe mesaj
+- ✅ Geçerli kayıttan sonra `AuthService.Login` başarılı, MustChangePassword=False, rol User (UserMainForm açılışı arayüzde denenmedi; ilk giriş parola ekranı çıkmaz çünkü bayrak 0)
+- ✅ DB: Users RoleId=User, MustChangePassword=0, IsActive=1, CreatedBy=NULL; PasswordHistories 1 satır; AuditLogs USER_REGISTERED 1 satır
+- ⚠️ Admin CreateUserForm akışı: kodu değiştirilmedi, elle denenmedi
 
-**Derleme:**
+**Derleme:** `Oluşturma başarılı oldu. 0 Uyarı 0 Hata`; SONUC: TUM KONTROLLER GECTI (0 sandbox), çıkış 0.
 
-**git status --short:**
+**git status --short:** (commit atılmadı) değişen: UserService.cs, LoginForm.cs, LoginForm.Designer.cs, MyProject.UI.csproj; yeni: RegisterForm.cs, RegisterForm.Designer.cs, bu görev dosyası.
 
 **Sorunlar / tahminler:**
+- Audit kaydını da aynı transaction'a koydum (`_audit.Log(..., trans)`); böylece log yazılamazsa kayıt da geri alınır. Prompt yalnızca kullanıcı+geçmişi şart koşuyordu.
+- Doğrulama sırası: ad, soyad, e-posta, parola boş, uyuşma, politika, benzersiz e-posta, rol. Politika ad/soyad Trim edilmiş haliyle çağrılıyor.
+- "Hesabınız oluşturuldu" bilgisini LoginForm gösteriyor (RegisterForm kapanınca); servis mesajı aynı.
+- Test için `g01.test.5f7573@example.com` (UserId 8, parola Xk9#mQ2vLp) kullanıcısı DB'de KALDI; silmedim (veri silme kararı öğrencinin). Geçici test betiği projenin dışındaydı, projeye geçici kod eklenmedi.
+- Politika şu an en az 6 karakter istiyor (PasswordPolicyValidator'dan geliyor, dokunmadım).
 
 **Öğrencinin elle test adımları:**
+1. Uygulamayı aç; giriş ekranında sol altta "Hesap oluştur" görünüyor mu, "Şifremi Unuttum?" ile üst üste binmiyor mu?
+2. Tıkla: form açılır. Boş bırakıp Kaydet → uyarı. Geçersiz e-posta, uyuşmayan parola, zayıf parola ("abc") dene → mesajlar.
+3. "Belirtmek istemiyorum" işaretle → tarih seçici pasif olmalı; yeni kullanıcı DB'de BirthDate NULL olmalı.
+4. "Şifreyi Göster" iki parola kutusunu birlikte açıp kapatmalı.
+5. Geçerli kayıt → bilgi kutusu, form kapanır, e-posta kutusu dolu, imleç parolada. Giriş yap → doğrudan UserMainForm (parola değiştirme ekranı çıkmamalı).
+6. Aynı e-postayla tekrar kaydol → "zaten mevcut" uyarısı.
+7. Admin ile giriş → Kullanıcı ekle → geçici parola üretilir; o kullanıcıyla ilk girişte parola değiştirme zorunlu olmalı.
+8. (İsteğe bağlı) Kayıt olan kullanıcı parolasını değiştirirken ilk parolasını yeniden girmeyi dene → "son 3 parola" uyarısı vermeli.
 
 **Ne öğrendik?**
+Kullanıcı satırı ile parola geçmişi (ve audit) iki ayrı yazma işlemidir; biri başarılı öteki hatalı olursa tutarsız veri kalır. Tek bağlantıda açılan transaction ile ya hepsi yazılır ya Rollback ile hiçbiri. İlk parolayı da geçmişe yazdık, çünkü "son 3 parola" kuralı yalnızca geçmiş tablosuna bakar; yazmasaydık kullanıcı ilk parolasına ilk değişiminde geri dönebilirdi. Rolü Id yerine "User" adıyla bulduk, çünkü Id veritabanına göre değişebilir; sabit "2" yanlış rolü (hatta Admin'i) verebilirdi. Kayıt metodu rolü dışarıdan almadığı için kayıt yoluyla Admin olunamaz.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+**2026-10-22 · Karar: ✅ ONAY** (G01-b küçük görünüm düzeltmesiyle)
+
+İncelenen: `git diff` (UserService, LoginForm, csproj) + RegisterForm kodu; derleme `check.ps1` ✅; formlar ekran dışında çizilip PNG olarak bakıldı.
+- ✅ Katman kuralı: form yalnız `UserService.Register`'ı çağırıyor; doğrulama, politika, benzersizlik serviste.
+- ✅ Rol adıyla bulunuyor (Id sabit değil); kayıtla Admin olunamıyor (rol parametresi yok).
+- ✅ Kullanıcı + ilk parola geçmişi + audit tek transaction (audit'i de içeri alması iyi karar).
+- ✅ E-posta `ToLowerInvariant` (Türkçe I tuzağına düşmemiş); hocanın güvenlik kodlarına dokunulmamış.
+- ✅ LoginForm: "Hesap oluştur" ve "Şifremi Unuttum?" aynı hizada, çakışma yok.
+- ⚠️ RegisterForm: etiket ile kutu arası 3 px (LoginForm'da 6 px); çizimde etiketler kutunun üst kenarına biniyor → **G01-b**.
+- Not: `RegisteredEmail` UI'da da küçük harfe çevriliyor (iş kuralı tekrarı, zararsız). DB'de test kullanıcısı kaldı:
+  `g01.test.5f7573@example.com` (UserId 8) — öğrenci karar verecek.
+- Öğrenci elle test etmeli: rapordaki 8 adım (özellikle 5 ve 7).

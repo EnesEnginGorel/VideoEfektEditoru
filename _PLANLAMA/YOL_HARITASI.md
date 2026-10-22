@@ -19,13 +19,14 @@
 
 | Dalga | Görev | Konu | Bağımlı | Durum |
 |---|---|---|---|---|
-| 1 | G01 | Kayıt formu (K-009) | — | 📝 |
-| 1 | G02 | Efekt tabloları SQL + Entities | — | 📝 |
-| 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | 📝 |
-| 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | 📝 |
+| 1 | G01 | Kayıt formu (K-009) | — | ✅ |
+| 1 | G02 | Efekt tabloları SQL + Entities | — | ✅ |
+| 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | ✅ |
+| 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | ✅ |
+| — | (ertelendi) | Login/Kayıt formlarının görsel tasarımı: öğrenci sonra baştan tasarlayacak (bilinen: kayıt formunda etiketler kutulara biniyor). Öncelik video efekt editörü | — | 💤 |
 | 2 | G03 | DAL + BLL: efekt tanımı/preset repo+servis, yerleşik efektleri DB'ye senkronlama (K-014) | G02, G05 | ⬜ |
-| 2 | G06 | `MyProject.Engine` (UI/DB yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme), `EditorSession` (kendini tanıtan komut kaydı, atomik `Batch`, görüntüyle geri al/yinele, `{code,message,hint}` hataları), `Renderer` (Video+Effects), `IEffectSource`, seed ataması, `TimeMap` (K-024), atomik kayıt + geri al birleştirme (K-026), tek render iş parçacığı (K-025). + **`tools/vfxcli`**: `commands`, `catalog --json`, `apply <proje> <komutlar.json>`, `describe`, `frame <proje> <ms> <png>`, `render <proje> <mp4>` | G04, G05 | ⬜ |
-| 2 | G17 | **İçe aktarma çalışma kopyası** (K-023, `MyProject.Video`): `MediaImporter` — VFR→CFR, rotasyon, SAR, HDR→SDR (`zscale`+`tonemap`), kısa GOP, AAC 48 kHz; önbellek + ilerleme + iptal; açılışta ffmpeg yetenek kontrolü (`zscale`). Öğrencinin gerçek telefon klipleriyle (RISKLER "test klipleri") doğrulanır | G04 | ⬜ |
+| 2 | G06 | (G05 incelemesinden: `PresetValues.TryParse`, `EffectChain.Fps = FrameRate.Value`, tohum < 2^24, `PeekPixels` dispose) `MyProject.Engine` (UI/DB yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme), `EditorSession` (kendini tanıtan komut kaydı, atomik `Batch`, görüntüyle geri al/yinele, `{code,message,hint}` hataları), `Renderer` (Video+Effects), `IEffectSource`, seed ataması, `TimeMap` (K-024), atomik kayıt + geri al birleştirme (K-026), tek render iş parçacığı (K-025). + **`tools/vfxcli`**: `commands`, `catalog --json`, `apply <proje> <komutlar.json>`, `describe`, `frame <proje> <ms> <png>`, `render <proje> <mp4>` | G04, G05 | ⬜ |
+| 2 | G17 | **İçe aktarma çalışma kopyası** (K-023, `MyProject.Video`): `MediaImporter` — VFR→CFR, rotasyon, SAR, HDR→SDR (`zscale`+`tonemap`), kısa GOP, AAC 48 kHz; önbellek + ilerleme + iptal; açılışta ffmpeg yetenek kontrolü (`zscale`). Öğrencinin gerçek telefon klipleriyle (RISKLER "test klipleri") doğrulanır. + G04 incelemesinden: BOM yedeği (`-skip_initial_bytes`, RISKLER D7), `FrameReader`'a renk uzayı verilebilen aşırı yükleme (fazladan ffprobe yok) | G04 | ⬜ |
 | 3 | G16 | `EditorForm`: video aç (G17 çalışma kopyası), `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, geri al/yinele düğmeleri; form **yalnız** `EditorSession` komutu gönderir ve belgeyi çizer. Render iş parçacığı (K-025); son ~60 **efektsiz** kare önbelleği (RISKLER D5) | G06, G17 | ⬜ |
 | 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G16 | ⬜ |
 | 3 | G08 | Preset CRUD ekranı (liste, ara, ekle, düzenle, sil, uygula) | G03 | ⬜ |

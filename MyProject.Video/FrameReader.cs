@@ -1,0 +1,114 @@
+using System;
+using System.Globalization;
+using System.IO;
+
+namespace MyProject.Video
+{
+    /// <summary>
+    /// Videoyu ffmpeg ile kare kare, ham BGRA bayt olarak okur (ffmpeg stdout -> boru -> bu sınıf).
+    /// Kareler SABİT kare hızında gelir: değişken kare hızlı (VFR) videoda da n. kare = start + n*Den/Num sn.
+    /// </summary>
+    public sealed class FrameReader : IDisposable
+    {
+        private readonly FfmpegProcess _ffmpeg;
+        private readonly Stream _stdout;
+        private bool _disposed;
+
+        public FrameRate Fps { get; private set; }
+        public int Width { get; private set; }
+        public int Height { get; private set; }
+
+        /// <summary>Bir karenin bayt sayısı: genişlik * yükseklik * 4 (B, G, R, A).</summary>
+        public int FrameSizeBytes { get; private set; }
+
+        public long FramesRead { get; private set; }
+        public double StartSeconds { get; private set; }
+
+        /// <summary>ffmpeg'in şimdiye kadar yazdığı hata metni.</summary>
+        public string LastError { get { return _ffmpeg.Stderr; } }
+
+        /// <summary>Test/tanı için: ffmpeg sürecinin kimliği.</summary>
+        public int ProcessId { get { return _ffmpeg.Process.Id; } }
+
+        /// <param name="outWidth">Çıkış kare genişliği (VideoInfo.FitWithin'den, yani görüntü boyutundan verin).</param>
+        public FrameReader(string path, int outWidth, int outHeight, FrameRate fps, double startSeconds = 0)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Video yolu boş olamaz.", "path");
+            if (!File.Exists(path)) throw new FileNotFoundException("Video dosyası bulunamadı: " + path, path);
+            if (outWidth < 1 || outHeight < 1)
+                throw new ArgumentOutOfRangeException("outWidth", "Çıkış boyutu en az 1x1 olmalı (verilen: " + outWidth + "x" + outHeight + ").");
+            if (!fps.IsValid)
+                throw new ArgumentException("Kare hızı geçersiz (" + fps + "). Örnek: new FrameRate(30, 1) ya da FrameRate.Parse(\"30000/1001\").", "fps");
+            if (startSeconds < 0 || double.IsNaN(startSeconds) || double.IsInfinity(startSeconds))
+                throw new ArgumentOutOfRangeException("startSeconds", "Başlangıç saniyesi 0 ya da daha büyük olmalı (verilen: " + startSeconds.ToString(CultureInfo.InvariantCulture) + ").");
+
+            long bytes = (long)outWidth * outHeight * 4;
+            if (bytes > int.MaxValue) throw new ArgumentOutOfRangeException("outWidth", "Kare çok büyük: " + outWidth + "x" + outHeight + ".");
+
+            Width = outWidth;
+            Height = outHeight;
+            Fps = fps;
+            StartSeconds = startSeconds;
+            FrameSizeBytes = (int)bytes;
+
+            // Kaynak renk matrisi etiketsizse ffmpeg BT.601 varsayar; HD video için BT.709 doğrusu. Etiketliyse etikete güveniriz.
+            string matrix = VideoInfo.ProbeColorSpace(path) == null ? ":in_color_matrix=bt709" : "";
+
+            // fps filtresi kareleri sabit aralığa oturtur; scale boyutu verilen boyuta çeker; setsar=1 kare piksel yapar.
+            // Döndürmeyi ffmpeg kendiliğinden uygular (-noautorotate KULLANILMAZ), bu yüzden outWidth/outHeight görüntü boyutudur.
+            string filter = "fps=" + fps + ",scale=" + FfmpegProcess.Inv(outWidth) + ":" + FfmpegProcess.Inv(outHeight)
+                + ":flags=bilinear" + matrix + ",setsar=1";
+
+            // -ss girişten ÖNCE: hızlı arama ve kare olarak tam doğru. -nostdin: ffmpeg konsoldan tuş beklemesin.
+            string seek = startSeconds > 0
+                ? "-ss " + startSeconds.ToString("0.######", CultureInfo.InvariantCulture) + " "
+                : "";
+            string args = "-nostdin -v error " + seek + "-i " + FfmpegProcess.Quote(path)
+                + " -an -sn -dn -vf " + FfmpegProcess.Quote(filter) + " -f rawvideo -pix_fmt bgra pipe:1";
+
+            _ffmpeg = FfmpegProcess.Start(FfmpegLocator.FfmpegPath, args, false, true);
+            // Ham kare akışı: metin okuyucu değil BaseStream
+            _stdout = _ffmpeg.Process.StandardOutput.BaseStream;
+        }
+
+        /// <summary>n. karenin saniyesi (başlangıç saniyesi dahil değil: yalnız n * Den / Num).</summary>
+        public double TimeOfFrame(long frameIndex)
+        {
+            return Fps.TimeOfFrame(frameIndex);
+        }
+
+        /// <summary>
+        /// Tamponu tam bir kareyle doldurur. Akış bittiyse (ya da son kare yarımsa) false döner.
+        /// Tamponu ÇAĞIRAN verir ve tekrar kullanır: kare başına new byte[] büyük nesne yığınını parçalar.
+        /// </summary>
+        public bool ReadFrame(byte[] buffer)
+        {
+            if (_disposed) throw new ObjectDisposedException("FrameReader");
+            if (buffer == null) throw new ArgumentNullException("buffer");
+            if (buffer.Length < FrameSizeBytes)
+                throw new ArgumentException("Tampon çok küçük: " + buffer.Length + " bayt, en az " + FrameSizeBytes
+                    + " gerekir (" + Width + "x" + Height + "x4).", "buffer");
+
+            // Boru kısmi okuma verebilir; kare dolana kadar döngü
+            int read = 0;
+            while (read < FrameSizeBytes)
+            {
+                int n = _stdout.Read(buffer, read, FrameSizeBytes - read);
+                if (n <= 0) return false;
+                read += n;
+            }
+
+            FramesRead++;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+
+            try { _stdout.Dispose(); } catch (IOException) { }
+            _ffmpeg.Dispose(); // çalışıyorsa öldürür
+        }
+    }
+}

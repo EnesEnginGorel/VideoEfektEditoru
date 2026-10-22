@@ -113,6 +113,20 @@ namespace MyProject.UI
             }
         }
 
+        private void lnkRegister_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+        {
+            using (var registerForm = new RegisterForm())
+            {
+                if (registerForm.ShowDialog(this) == DialogResult.OK)
+                {
+                    MessageHelper.Info("Hesabınız oluşturuldu, giriş yapabilirsiniz.");
+                    txtEmail.Text = registerForm.RegisteredEmail;
+                    txtPassword.Clear();
+                    txtPassword.Focus();
+                }
+            }
+        }
+
         private void lnkForgotPassword_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
             using (var forgotForm = new ForgotPasswordForm(txtEmail.Text.Trim()))
