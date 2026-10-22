@@ -46,6 +46,7 @@ namespace VfxCli
 
         private static int Main(string[] argv)
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = Utf8NoBom;
             try
             {

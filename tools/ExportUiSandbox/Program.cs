@@ -46,6 +46,7 @@ namespace ExportUiSandbox
         [STAThread]
         private static int Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = new UTF8Encoding(false);
             // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);

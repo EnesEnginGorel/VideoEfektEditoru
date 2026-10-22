@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 8 — G19, G12 ‖ G14
+
+- Yeni BM devraldı. **G19** başlatıldı (Sonnet, medium — get_session ile doğrulandı) → **✅**: BM strict koşusu çıkış 0, 109 sn; 1080p 3 efekt
+  51,7 ms/kare, uzun koşu oranı 0,99; EffectsSandbox 249 → 37 sn. editor_layout.png'de video izi gerçek ad. RISKLER D8 ✅.
+- **G12** (Efektlerim CRUD + ShaderEditorForm + `EffectTrial` 64/128 eğimli 1080p ağırlık tahmini + `vfxcli check-effect` + `UserEffectSource.Replace`,
+  ShaderUiSandbox) ve **G14** (Presetlerim kart ızgarası, `ThumbnailRenderer` kendi iş parçacığı + son istek kazanır, düzenlemede canlı önizleme) yazıldı.
+  Çakışma önlemi: ortak `SampleFrame.cs` iki promptta birebir; UiTheme yalnız ekleme; dosya kümeleri ayrık.
+
 ## 2026-10-22 · BM · Oturum 7 — Devir (yeni başmühendis)
 
 - Öğrenci yeni başmühendis atıyor. Hazırlananlar: **G19** promptu (güç kısmadan çıkma + G10b küçükleri), YOL_HARITASI'na G19 ve

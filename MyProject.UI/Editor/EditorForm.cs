@@ -425,6 +425,8 @@ namespace MyProject.UI.Editor
                 }
 
                 _videoName = Path.GetFileName(path);
+                _timeline.MediaDisplayName = _videoName;
+                _timeline.FitToMedia();
                 UpdateTitle();
                 string warn = result.Warnings.Count > 0 ? " Uyarı: " + result.Warnings[0] : "";
                 ShowStatus("Video açıldı: " + _videoName + " (" + info.DisplayWidth + "x" + info.DisplayHeight + ", " + info.Fps + " fps)." + warn, result.Warnings.Count > 0);

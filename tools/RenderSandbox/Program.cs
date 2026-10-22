@@ -44,6 +44,7 @@ namespace RenderSandbox
 
         private static int Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = new UTF8Encoding(false);
             _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RenderSandbox");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
@@ -656,6 +657,37 @@ namespace RenderSandbox
             try { return JArray.Parse(text); } catch (Exception) { return null; }
         }
 
+        /// <summary>
+        /// Uzun koşu: 150 kare art arda. Windows güç kısması (EcoQoS) birkaç saniye sonra devreye girip kareleri 5–7 kat
+        /// yavaşlatırdı; ilk 30 ile son 30 karenin ortalaması arasındaki oran ≤ 1.5 olmalı.
+        /// </summary>
+        private static void T15b_LongRun(ProjectDocument doc, Media hd, byte[] input)
+        {
+            var output = new byte[input.Length];
+            var ms = new double[150];
+            using (var r = new Renderer(Effects))
+            {
+                r.Prepare(doc);
+                r.RenderFrame(input, output, hd.Width, hd.Height, 5); // ısınma
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    var sw = Stopwatch.StartNew();
+                    r.RenderFrame(input, output, hd.Width, hd.Height, 5 + (i % 40));
+                    sw.Stop();
+                    ms[i] = sw.Elapsed.TotalMilliseconds;
+                }
+            }
+            double first = 0, last = 0;
+            for (int i = 0; i < 30; i++) { first += ms[i]; last += ms[ms.Length - 1 - i]; }
+            first /= 30; last /= 30;
+            double ratio = last / first;
+            Console.WriteLine("   uzun koşu (150 kare): ilk 30 = " + Inv(first) + " ms, son 30 = " + Inv(last) + " ms, oran = " + Inv(ratio));
+            // Oran yalnız VFX_PERF_STRICT=1 iken kapı; yoksa aşım uyarı olarak yazılır
+            bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+            if (ratio > 1.5 && !strict) Console.WriteLine("   UYARI (süreç kısılıyor olabilir): oran " + Inv(ratio) + " > 1.5");
+            Check("uzun koşu oranı " + Inv(ratio) + " (sınır 1.5)", !strict || ratio <= 1.5);
+        }
+
         private static void T15_Performance()
         {
             Section("15) Başarım (bilgi): 1920x1080, 3 efekt");
@@ -678,6 +710,7 @@ namespace RenderSandbox
                 if (ms > 150 && !strict) Console.WriteLine("   UYARI (yavaş, makine yüklü olabilir): " + Inv(ms) + " ms/kare > 150");
                 Check("ms/kare " + Inv(ms) + " (sınır 150)", p.ActiveItemCount == 3 && (!strict || ms <= 150));
             }
+            T15b_LongRun(doc, hd, input);
             string mp4 = System.IO.Path.Combine(_dir, "hd_export.mp4");
             ExportResult e = RenderService.Export(doc, Effects, new ExportOptions { OutputPath = mp4 }, null, CancellationToken.None);
             Console.WriteLine("   1080p Export (okuma + efekt + x264 + ses): " + Inv(e.FramesPerSecond) + " kare/sn");

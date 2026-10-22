@@ -57,6 +57,7 @@ namespace MyProject.Video
             }
 
             ChildProcessJob.Assign(process); // başarısızsa yalnız ChildProcessJob.LastError'a yazılır
+            PowerThrottling.DisableFor(process); // ffmpeg çocuğu da arka planda kısılmasın (başarısızsa yok sayılır)
 
             // stderr ASENKRON okunmalı: okunmazsa boru tamponu dolar ve ffmpeg yazarken kilitlenir
             process.BeginErrorReadLine();

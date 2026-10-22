@@ -13,5 +13,6 @@
     <ProjectReference Include="..\..\MyProject.DAL\MyProject.DAL.csproj" />
     <ProjectReference Include="..\..\MyProject.Entities\MyProject.Entities.csproj" />
     <ProjectReference Include="..\..\MyProject.Helpers\MyProject.Helpers.csproj" />
+    <ProjectReference Include="..\..\MyProject.Video\MyProject.Video.csproj" />
   </ItemGroup>
 </Project>

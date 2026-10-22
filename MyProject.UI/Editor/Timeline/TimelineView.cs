@@ -21,6 +21,7 @@ namespace MyProject.UI.Editor
     {
         public const double MinPixelsPerSecond = 10;
         public const double MaxPixelsPerSecond = 1000;
+        public const double MinFitPixelsPerSecond = 40;
         private const double ZoomStep = 1.25;
         private const int HandleWidth = 6;      // çubuğun sağ kenarındaki uzatma tutamağı
         private const int SnapPixels = 8;       // yapışma mesafesi
@@ -103,6 +104,34 @@ namespace MyProject.UI.Editor
         public event EventHandler<TimelineDropEventArgs> DropRequested;
 
         public string SelectedItemId { get { return _selectedId; } }
+
+        /// <summary>Video izinde gösterilecek ad (kullanıcının seçtiği dosya). Boşsa çalışma kopyasının dosya adı.</summary>
+        public string MediaDisplayName
+        {
+            get { return _mediaDisplayName; }
+            set
+            {
+                if (_mediaDisplayName == value) return;
+                _mediaDisplayName = value;
+                Invalidate();
+            }
+        }
+        private string _mediaDisplayName;
+
+        /// <summary>Tüm videoyu görünür alana sığdıracak ölçek: genişlik / süre, ama en az 40 px/sn (300 ms'lik efekt ≥ 12 px) ve 10..1000 aralığında.</summary>
+        public static double FitPixelsPerSecond(int widthPx, long durationMs)
+        {
+            double fit = durationMs > 0 ? widthPx / (durationMs / 1000.0) : 100;
+            return Math.Max(MinFitPixelsPerSecond, Math.Max(MinPixelsPerSecond, Math.Min(MaxPixelsPerSecond, fit)));
+        }
+
+        /// <summary>Ölçeği videonun tamamı görünsün diye ayarlar ve başa kaydırır (video açılınca çağrılır).</summary>
+        public void FitToMedia()
+        {
+            if (_session == null || _session.Document.Media == null) return;
+            PixelsPerSecond = FitPixelsPerSecond(CanvasWidth, _session.Document.Media.DurationMs);
+            ScrollMs = 0;
+        }
 
         public double PixelsPerSecond
         {
@@ -824,7 +853,7 @@ namespace MyProject.UI.Editor
                 }
 
             if (count == 0)
-                TextRenderer.DrawText(g, "Efekt eklemek için sağdaki listeyi kullanın ya da kütüphaneden buraya sürükleyin.", UiTheme.BodyFont,
+                TextRenderer.DrawText(g, "Soldaki kütüphaneden bir efekti buraya sürükleyin ya da çift tıklayın.", UiTheme.BodyFont,
                     new Rectangle(UiTheme.Gap, lanesTop, cw - UiTheme.Gap * 2, LaneHeight), UiTheme.TimelineRulerText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -927,7 +956,7 @@ namespace MyProject.UI.Editor
             int x1 = XAtMs(media.DurationMs);
             Rectangle bar = new Rectangle(x0, footerTop + UiTheme.SmallGap / 2, Math.Max(MinBarWidth, x1 - x0), UiTheme.RowHeight - UiTheme.SmallGap);
             using (var b = new SolidBrush(UiTheme.TimelineVideoBar)) g.FillRectangle(b, bar);
-            string file = string.IsNullOrEmpty(media.Path) ? "video" : System.IO.Path.GetFileName(media.Path);
+            string file = !string.IsNullOrEmpty(MediaDisplayName) ? MediaDisplayName : string.IsNullOrEmpty(media.Path) ? "video" : System.IO.Path.GetFileName(media.Path);
             Rectangle tr = new Rectangle(Math.Max(bar.Left, 0) + UiTheme.SmallGap, bar.Top, Math.Max(0, Math.Min(bar.Right, cw) - Math.Max(bar.Left, 0) - UiTheme.SmallGap), bar.Height);
             TextRenderer.DrawText(g, file, UiTheme.BodyFont, tr, UiTheme.TimelineBarText,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);

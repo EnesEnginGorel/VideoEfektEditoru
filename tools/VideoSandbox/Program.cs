@@ -25,6 +25,7 @@ namespace VideoSandbox
 
         private static int Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             try { Console.OutputEncoding = new UTF8Encoding(false); }
             catch (IOException) { }
 
@@ -62,6 +63,7 @@ namespace VideoSandbox
             Step("24. BOM yedeği", Step24Bom);
             Step("25. FrameReader yeni ctor (ffprobe'suz)", Step25ReaderCtor);
             Step("26. Gerçek klipler (testdata)", Step26Real);
+            Step("27. Güç kısmasından çıkma (EcoQoS)", Step27PowerThrottling);
             total.Stop();
 
             Console.WriteLine();
@@ -366,6 +368,17 @@ namespace VideoSandbox
                 writer.Finish();
             }
             Check("Türkçe adlı çıktı + ses kaynağı yazıldı", File.Exists(trOut) && VideoInfo.Probe(trOut).HasAudio);
+        }
+
+        private static void Step27PowerThrottling()
+        {
+            Check("DisableForCurrentProcess true (Win11)", PowerThrottling.DisableForCurrentProcess(), PowerThrottling.LastError);
+            using (var reader = new FrameReader(_input, 320, 180, _inputInfo.Fps))
+            {
+                // FfmpegProcess.Start zaten çağırdı; ayrıca elle de çağrılabilir olmalı
+                Process child = Process.GetProcessById(reader.ProcessId);
+                Check("ffmpeg çocuğu için DisableFor true", PowerThrottling.DisableFor(child), PowerThrottling.LastError);
+            }
         }
 
         private static void Step15Job()

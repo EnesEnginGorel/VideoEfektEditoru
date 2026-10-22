@@ -11,6 +11,7 @@ namespace MyProject.UI
         [STAThread]
         static void Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 

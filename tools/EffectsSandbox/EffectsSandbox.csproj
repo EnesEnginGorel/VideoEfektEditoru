@@ -15,5 +15,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\MyProject.Effects\MyProject.Effects.csproj" />
+    <ProjectReference Include="..\..\MyProject.Video\MyProject.Video.csproj" />
   </ItemGroup>
 </Project>

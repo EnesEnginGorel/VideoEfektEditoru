@@ -130,6 +130,7 @@ namespace TimelineSandbox
         [STAThread]
         private static int Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = new UTF8Encoding(false);
             // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -155,6 +156,7 @@ namespace TimelineSandbox
                 Test11Error();
                 Test12Images();
                 Test13Perf();
+                Test14FitAndName();
             }
             catch (Exception ex)
             {
@@ -377,6 +379,29 @@ namespace TimelineSandbox
                 Check("alt sınır 10", w.Timeline.PixelsPerSecond == 10);
                 w.Timeline.Wheel(mx, 50, -120);
                 Check("alt sınırda uzaklaşma sınırı aşmaz", w.Timeline.PixelsPerSecond == 10);
+            }
+        }
+
+        // ---------------------------------------------------------------- 14) sığdırma + video adı (G19)
+
+        private static void Test14FitAndName()
+        {
+            Section("14) Video adı ve ölçeği videoya sığdırma");
+            using (var w = new World())
+            {
+                w.Timeline.MediaDisplayName = "tatil.mp4";
+                Check("MediaDisplayName saklanır", w.Timeline.MediaDisplayName == "tatil.mp4");
+                w.Timeline.PixelsPerSecond = 500;
+                w.Timeline.ScrollMs = 3000;
+                w.Timeline.FitToMedia();
+                Application.DoEvents();
+                int right = w.Timeline.XAtMs(12000);
+                Check("12 sn'lik video sığar: bitiş x=" + right + " ≤ " + w.Timeline.ClientSize.Width + ", başa kaydırıldı (" + w.Timeline.ScrollMs + ")",
+                    w.Timeline.ScrollMs == 0 && right <= w.Timeline.ClientSize.Width && right > w.Timeline.ClientSize.Width / 2);
+                Check("300 ms'lik efekt ≥ 12 px (ölçek " + w.Timeline.PixelsPerSecond.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " px/sn)",
+                    w.Timeline.PixelsPerSecond * 0.3 >= 12);
+                Check("çok uzun video: en az 40 px/sn", TimelineView.FitPixelsPerSecond(1000, 600000) == 40);
+                Check("çok kısa video: en çok 1000 px/sn", TimelineView.FitPixelsPerSecond(1000, 100) == 1000);
             }
         }
 

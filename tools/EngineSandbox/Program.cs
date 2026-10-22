@@ -22,6 +22,7 @@ namespace EngineSandbox
 
         private static int Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             _outDir = Path.Combine(Path.GetTempPath(), "EngineSandbox");
             if (Directory.Exists(_outDir)) Directory.Delete(_outDir, true);

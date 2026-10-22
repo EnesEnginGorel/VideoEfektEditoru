@@ -30,6 +30,7 @@ namespace EffectsSandbox
 
         private static int Main(string[] args)
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             try { Console.OutputEncoding = new UTF8Encoding(false); }
             catch (IOException) { }
 

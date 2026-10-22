@@ -33,6 +33,7 @@ namespace LibrarySandbox
 
         private static int Main()
         {
+            MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = new UTF8Encoding(false);
 
             try
