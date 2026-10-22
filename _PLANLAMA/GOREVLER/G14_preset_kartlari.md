@@ -209,9 +209,63 @@ Bu dosyanın en altındaki "WORKER RAPORU"nu doldur: eklenen/değişen dosyalar,
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Durum: ✅ tamamlandı** (commit atılmadı).
+
+### Dosyalar
+- Yeni: `MyProject.Engine\Render\SampleFrame.cs` (görevdeki içerik birebir; G12 bu dosyayı benden önce yazmamıştı), `MyProject.Engine\Render\ThumbnailRenderer.cs`,
+  `MyProject.UI\Presets\PresetCard.cs`, `MyProject.UI\Presets\ThumbBitmap.cs` (BGRA → Bitmap, LockBits tek kopya).
+- Değişen: `MyProject.UI\Presets\PresetManagerForm.cs` (tablo → FlowLayoutPanel kart ızgarası), `PresetEditForm.cs` (320x180 canlı önizleme),
+  `MyProject.UI\UiTheme.cs` (yalnız ekleme: ThumbWidth/Height, PreviewThumbWidth/Height, CardTextLineHeight),
+  `tools\PresetUiSandbox\Program.cs` + `.csproj` (Engine referansı, kontroller 13a–13n; Cleanup'a kullanıcı efektleri silme eklendi).
+
+### Bitti sayılır
+- ✅ check.ps1 → çıkış 0 (11 sandbox, ShaderUiSandbox dahil). Daha önce G12'nin yarım ShaderUiSandbox'ı yüzünden derleme düşmüştü; G12 düzeltince geçti. Ara bir koşuda VideoSandbox "Yetim ffmpeg süreci yok" ile KALDI verdi (paralel görev ffmpeg çalıştırıyordu); tam check.ps1'de geçti.
+- ✅ PresetUiSandbox 30/30 GEÇTİ (eski 1–12 değişmeden; yeni 13a, b, c, d, e, f, f2, g, h, i, j, k, l, m, n, n2). Birden fazla koşuda (DB temizliği dahil) geçti.
+- ✅ PNG'ler (kendim baktım): `C:\Users\Gly\AppData\Local\Temp\PresetUiSandbox\preset_cards.png` — 7 kart, "UI Flaş Sıcak" seçili (mavi), "UI Bozuk Efektli" hata kartı (siyah kutuda kırmızı "bilinmeyen efekt 'user/uibozuk'."); küçük resimler 160x90 ezilmeden, uzun ad "UI Çok Uzun Bir Preset A…" diye kesiliyor.
+  `...\preset_edit_preview.png` — sağda 320x180 önizleme dolu ve flaşın solmaya başladığı efektli bir karede; kaydırıcılar sol sütunda 356 px (test 12 geçiyor).
+- ✅ grep: `Presets\` altında `Color.FromArgb` / `new Font(` yok; UI'da `SK...` türü yok.
+- ✅ 13i süresi: 16 yerleşik efektin durağan küçük resimleri toplam **246 ms** (ilk derlemeler dahil; kapı < 1500, VFX_PERF_STRICT=1 ile ayrıca koşturulmadı).
+
+### Test çıktısı özeti
+13a SampleFrame belirlenimli, (0,0)≈#1E3A6E · 13b invert farkı 0.00, flash +109 parlaklık · 13c shake/filmgrain bayt bayt aynı (durağan+döngü) ·
+13d shake döngüsü 10 kare (40+0+300+300=640 ms → round(9.6)), aralık 67, son kare = örnek · 13e 20 istek → Ready 2 kez, sonuncusu amplitude 20 ·
+13f/f2 hata → Frames boş, Error dolu, iş parçacığı yaşıyor · 13g Dispose 0 ms · 13h hepsi "ThumbnailRender" iş parçacığında ·
+13j 3 kart/arama/küçük resim · 13k hover → IsAnimating, kare ilerliyor, çıkınca durur · 13l tek/çift tık, Enter, ←, silme iptali · 13m 10 hızlı değişiklik → 1 istek.
+
+### Tahmin yürüttüğüm / belirsiz noktalar
+- Testler için `PresetManagerForm`'a public `RunEditDialog` (diyalog kancası) ve `Cards`, `PresetEditForm`'a `PreviewFrameIndex`, `PresetCard`'a `SimulateClick/SimulateDoubleClick` ekledim (prompt yalnız Confirm kancasından söz ediyordu).
+- Hata kartı: küçük resim yerine hata metninin ilk cümlesi, tamamı tooltip'te. Hata kartı testi için sandbox, kullanıcıya SQL ile bozuk SkSL'li bir efekt satırı ekliyor (Cleanup siliyor).
+- ThumbnailRenderer efekt bilinmiyorsa kendi "bilinmeyen efekt ..." metnini üretir (EditorSession'ın "bulunamadı" metni testin beklediği "bilinmeyen" kelimesini içermiyordu).
+- Önbellek anahtarı: presetId|efektId|json uzunluğu|json.GetHashCode (süreç içi; kalıcı değil). Döngü baytları form önbelleğinde (LRU 8); kart Bitmap'leri yalnız fare üstündeyken kurar, çıkınca bırakır (bellek iki kat tutulmasın).
+- Engine'de Renderer/PreviewPlayer/EditorSession'a dokunmadım; eksik bir şey çıkmadı.
+- Kaydırıcı sürüklenirken "tek istek" 200 ms debounce'tan geliyor; çizici tarafındaki "son kazanır" ek güvence.
+
+### git status --short (bu görevin dosyaları; diğerleri G12/başmühendis)
+```
+ M MyProject.UI/Presets/PresetEditForm.cs
+ M MyProject.UI/Presets/PresetManagerForm.cs
+ M MyProject.UI/UiTheme.cs            (G12 de ekledi; ikisi çakışmadı)
+ M tools/PresetUiSandbox/PresetUiSandbox.csproj
+ M tools/PresetUiSandbox/Program.cs
+?? MyProject.Engine/Render/SampleFrame.cs
+?? MyProject.Engine/Render/ThumbnailRenderer.cs
+?? MyProject.UI/Presets/PresetCard.cs
+?? MyProject.UI/Presets/ThumbBitmap.cs
+```
+
+### Ne öğrendik?
+Küçük resimleri ayrı bir render iş parçacığında çizmemizin nedeni, Skia nesnelerinin ve derlenmiş shader'ların tek bir iş parçacığına ait olması: arayüz iş parçacığını çizimle meşgul etmeyiz, kartlar akıcı kalır ve editörün önizleme iş parçacığıyla hiçbir şey paylaşılmadığı için kilit/çökme riski olmaz. "Son istek kazanır" kuyruğu, kaydırıcı sürüklenirken yüzlerce eski isteğin boşuna çizilmesini önler: aynı anahtarlı bekleyen istek yenisiyle değişir, yalnız en güncel değer çizilir. Küçük resmi zarfın tepe anında (attackMs) alırız, çünkü zarf orada 1'dir — efekt en güçlü hâlindedir ve kart efekti en iyi orada anlatır; sıfır anında hiçbir şey görünmezdi. fps'i "1000/1" yapınca kare dizini doğrudan milisaniyeye eşit olur: "tepe anı 40. ms" demek "40. kare" demektir, kesirli fps yuvarlaması ya da kayma karışmaz ve aynı istek bayt bayt aynı kareyi verir.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G14-b)
+**2026-10-22 · ✅ ONAY**
+- BM koşusu (G12 ile aynı, strict): check.ps1 çıkış 0, 11 sandbox; PresetUiSandbox GEÇTİ, 13i 16 durağan küçük resim 233 ms (< 1500).
+- Kod: ThumbnailRenderer PreviewPlayer kalıbında (kendi iş parçacığı, Renderer orada kurulur ve bırakılır, dinleyici istisnası yutulur,
+  (Key, Loop) başına son istek kazanır, fps 1000/1 → kare = ms); iç tamponlar yeniden kullanılıyor, sonuç kareleri istek başına bir kez.
+  SampleFrame promptla birebir (G12 dokunmadı); UiTheme eklemeleri çakışmadı.
+- PNG'ler: preset_cards (7 kart, seçili mavi, hata kartı kırmızı metin, uzun ad "…", küçük resimler 160x90 ezilmemiş), preset_edit_preview (320x180 dolu).
+- Notlar: shake'in durağanı tepe anında neredeyse örnek kare gibi (kayma zamana bağlı; hareket fareyle görünür — kabul). Düzenleme penceresinde
+  önizlemenin altı boş (görsel tasarım aşaması). Sandbox hata kartı için DB'ye bozuk efekt satırı ekliyor ve temizliyor.
+- Elle (sağlamlaştırma günü): 30+ presetle fareyle gezinme akıcı mı, GDI nesne sayısı aç-kapa sonrası sabit mi.
+- Sonra: editör kütüphane panelindeki kartlara aynı küçük resimler (ThumbnailRenderer hazır) — G15 ya da M2.

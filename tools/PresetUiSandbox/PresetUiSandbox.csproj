@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\MyProject.BLL\MyProject.BLL.csproj" />
     <ProjectReference Include="..\..\MyProject.DAL\MyProject.DAL.csproj" />
     <ProjectReference Include="..\..\MyProject.Effects\MyProject.Effects.csproj" />
+    <ProjectReference Include="..\..\MyProject.Engine\MyProject.Engine.csproj" />
     <ProjectReference Include="..\..\MyProject.Entities\MyProject.Entities.csproj" />
     <ProjectReference Include="..\..\MyProject.Helpers\MyProject.Helpers.csproj" />
   </ItemGroup>

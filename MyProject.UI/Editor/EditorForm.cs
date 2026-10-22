@@ -3,9 +3,12 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.Entities;
+using MyProject.UI.Effects;
 using MyProject.Engine.Render;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -45,6 +48,7 @@ namespace MyProject.UI.Editor
         private readonly Label _emptyLabel = new Label();
         private readonly IEditorLibrary _library;
         private TabControl _tabs;
+        private readonly List<ShaderEditorForm> _shaderEditors = new List<ShaderEditorForm>();
 
         private CancellationTokenSource _importCts;
         private bool _importing;
@@ -75,6 +79,9 @@ namespace MyProject.UI.Editor
             _inspector.PresetSaved += (s, e) => { _effectList.ReloadPresets(); _libraryPanel.Reload(); };
             _libraryPanel.Attach(effects, library);
             _libraryPanel.Activated += (s, e) => PlaceFromLibrary(e.Data, _transport.PlayheadMs, null);
+            _libraryPanel.NewEffectRequested += (s, e) => OpenShaderEditor(EffectTemplates.NewEffectText(UserCodes()), null);
+            _libraryPanel.EditEffectRequested += (s, effectRef) => EditEffectCode(effectRef);
+            _libraryPanel.CopyEffectRequested += (s, effectRef) => CopyEffectCode(effectRef);
             _effectList.SelectedItemChanged += (s, e) => _inspector.SetSelection(_effectList.SelectedItemId);
             // Zaman çizgisi ↔ liste seçim senkronu: olaylar yalnız kimlik gerçekten değişince tetiklendiği için döngü olmaz
             _timeline.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs);
@@ -112,6 +119,10 @@ namespace MyProject.UI.Editor
         /// <summary>Sağ paneldeki sekmeler: 0 = Parametreler (varsayılan), 1 = Liste.</summary>
         public TabControl Tabs { get { return _tabs; } }
         public LibraryPanel Library { get { return _libraryPanel; } }
+        /// <summary>Editörün efekt kaynağı (kullanıcı efektleri kaydedilince kendiliğinden güncellenir).</summary>
+        public IEffectSource EffectSource { get { return _effects; } }
+        /// <summary>En son açılan shader editörü penceresi (yoksa null).</summary>
+        public ShaderEditorForm LastShaderEditor { get { return _shaderEditors.LastOrDefault(); } }
         /// <summary>Önizleme boşken görünen yönlendirme metni (görünmüyorsa null).</summary>
         public string EmptyPreviewText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
         public PreviewView Preview { get { return _preview; } }
@@ -352,8 +363,62 @@ namespace MyProject.UI.Editor
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            // Presetlerim/Paketlerim ekranlarında değişiklik olmuş olabilir: editöre dönünce kütüphane yenilenir
-            if (!_importing) _libraryPanel.Reload();
+            // Presetlerim/Paketlerim/Efektlerim ekranlarında değişiklik olmuş olabilir: editöre dönünce kütüphane yenilenir
+            if (!_importing)
+            {
+                if (_library != null) EditorEffectSource.ReloadUserEffects();
+                _libraryPanel.Reload();
+            }
+        }
+
+        // ---------------------------------------------------------------- Shader editörü (kendi efektini yaz)
+
+        /// <summary>Kullanıcının efekt kodları ("user/" öneksiz): yeni şablonun çakışmayan kodu için.</summary>
+        private IEnumerable<string> UserCodes()
+        {
+            return _effects.Codes.Where(c => c.StartsWith("user/", StringComparison.Ordinal)).Select(c => c.Substring("user/".Length)).ToList();
+        }
+
+        private void EditEffectCode(string effectRef)
+        {
+            EffectDefinition def = FindEffectRow(effectRef);
+            if (def == null) return;
+            if (def.IsBuiltIn) { ShowStatus("Yerleşik efektler değiştirilemez; 'Kopyasını düzenle…' ile kendi sürümünüzü yazın.", true); return; }
+            OpenShaderEditor(def.SkslCode, def.EffectDefinitionId);
+        }
+
+        private void CopyEffectCode(string effectRef)
+        {
+            EffectDefinition def = FindEffectRow(effectRef);
+            if (def == null) return;
+            OpenShaderEditor(EffectTemplates.CopyText(def.SkslCode, UserCodes()), null);
+        }
+
+        private EffectDefinition FindEffectRow(string effectRef)
+        {
+            if (_library == null) return null;
+            EffectDefinition def;
+            try { def = _library.FindEffect(effectRef); }
+            catch (Exception ex) { ShowStatus("Efekt okunamadı: " + ex.Message, true); return null; }
+            if (def == null) ShowStatus("'" + effectRef + "' efekti kütüphanede bulunamadı (silinmiş olabilir).", true);
+            return def;
+        }
+
+        private void OpenShaderEditor(string code, int? effectId)
+        {
+            var editor = new ShaderEditorForm(code, effectId);
+            editor.Saved += (s, e) =>
+            {
+                // Kullanıcı efektlerini yeniden yükle (kilitsiz anlık görüntü değişimi), kütüphaneyi tazele,
+                // belgede bu efekti kullanan öğeler varsa önizlemeyi yeni kodla yeniden hazırla (EffectCache SkSL özetine bakar)
+                EditorEffectSource.ReloadUserEffects();
+                _libraryPanel.Reload();
+                Player.SetDocument(Session.Snapshot());
+                ShowStatus("Efekt kaydedildi: " + e.EffectRef, false);
+            };
+            editor.FormClosed += (s, e) => _shaderEditors.Remove(editor);
+            _shaderEditors.Add(editor);
+            editor.Show(this);
         }
 
         private void UpdateTitle()

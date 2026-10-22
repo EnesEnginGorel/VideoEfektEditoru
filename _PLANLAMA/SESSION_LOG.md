@@ -12,6 +12,12 @@
 - **G12** (Efektlerim CRUD + ShaderEditorForm + `EffectTrial` 64/128 eğimli 1080p ağırlık tahmini + `vfxcli check-effect` + `UserEffectSource.Replace`,
   ShaderUiSandbox) ve **G14** (Presetlerim kart ızgarası, `ThumbnailRenderer` kendi iş parçacığı + son istek kazanır, düzenlemede canlı önizleme) yazıldı.
   Çakışma önlemi: ortak `SampleFrame.cs` iki promptta birebir; UiTheme yalnız ekleme; dosya kümeleri ayrık.
+- Commit `4eb01ab` (G19). G12 ‖ G14 başlatıldı (ikisi Sonnet high, doğrulandı) → ikisi **✅**: BM strict check.ps1 çıkış 0, 11 sandbox, 118 sn;
+  ağırlık tahmini/gerçek 1080p 0,84–0,95; PNG'ler düzgün. Ortak dosyalar çakışmadı. Notlar: "Genlik (px) (px)", OnActivated'da önizleme yenilenmiyor,
+  kategori listesi tutarsız → G15.
+
+**Devam:** G15 (cilalama + sunum senaryosu + README; yukarıdaki 3 not + kütüphane kartlarına küçük resim) → sağlamlaştırma günü (öğrenciyle) +
+mimari/efekt özeti → M2 planı.
 
 ## 2026-10-22 · BM · Oturum 7 — Devir (yeni başmühendis)
 

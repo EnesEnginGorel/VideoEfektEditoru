@@ -247,9 +247,80 @@ neden kaydırıldığı; kaydedilen efektin editöre kilitsiz "anlık görüntü
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Sonuç:** prompttaki her madde yapıldı. `check.ps1` çıkış 0 (11 sandbox: eski 10 + ShaderUiSandbox). ShaderUiSandbox 31 kontrol GEÇTİ; DB'li kısım iki ayrı koşuda geçti (kendi koşum + check.ps1 içindeki koşu; her koşu başta ve sonda test kullanıcısının verisini siler). Commit atılmadı.
+
+### Dosyalar
+- **Yeni (Engine):** `MyProject.Engine\Render\EffectTrial.cs` (Check, RenderPreview, EffectProblem, EffectTrialResult). `SampleFrame.cs` G14 tarafından önceden yazılmıştı, içeriği promptla aynıydı → dokunmadım.
+- **Değişen (Engine):** `IEffectSource.cs` — `UserEffectSource.Replace` (değişmez `Snapshot` + `volatile` tek referans atama; kilitsiz).
+- **vfxcli:** `tools\vfxcli\Program.cs` (`check-effect`), `docs\VFXCLI.md` (tablo satırı + "Efekti yazarken kontrol et" bölümü, geçerli/hatalı örnek).
+- **Yeni (UI, `MyProject.UI\Effects\`):** `ShaderEditorForm.cs`, `EffectManagerForm.cs`, `CodeEditorBox.cs` (RichTextBox + satır numarası sütunu, Tab = 4 boşluk), `EffectTemplates.cs` (şablon + yerleşik kopya metni; docs'tan okumaz).
+- **Değişen (UI):** `UiTheme.cs` (yalnız EKLEDİM: ShaderPreviewWidth/Height, GutterWidth, ErrorListHeight, CodeTabSpaces, GutterBackground, GutterText; G14'ün bloğuna dokunmadım), `UserMainForm.cs` / `AdminMainForm.cs` (tek satır "Efektlerim"), `Editor\EditorEffectSource.cs` (UserEffectSource'ları zayıf başvuruyla tutar, `ReloadUserEffects()`), `Editor\EditorForm.cs` (olaylar, `OpenShaderEditor`, `EffectSource`, `LastShaderEditor`; `OnActivated`'da kullanıcı efektleri de yeniden okunur), `Editor\EditorLibraryBridge.cs` (`IEditorLibrary.FindEffect`), `Editor\Library\LibraryPanel.cs` (+ Yeni efekt… düğmesi, sağ tık menüsü, `NewEffectRequested/EditEffectRequested/CopyEffectRequested`, test kancaları).
+- **Testler:** yeni `tools\ShaderUiSandbox\` (sln + slnx'e eklendi, `dotnet sln list` ile doğrulandı; vfxcli'ye ProjectReference verdim ki `vfxcli.exe` çıktı klasörüne kopyalansın), `tools\EditorUiSandbox\Program.cs` (sahte kütüphaneye `FindEffect`).
+- `MyProject.UI.csproj`'a dokunmadım (yeni dosyalar kendiliğinden derlendi).
+
+### Bitti sayılır
+- [x] check.ps1 → çıkış 0, 11 sandbox
+- [x] ShaderUiSandbox 1–13 GEÇTİ; ikinci koşuda da (DB temizliği)
+- [x] Tahmin / gerçek 1080p (aşağıda sayılarla)
+- [x] PNG'ler bakıldı (aşağıda)
+- [x] grep `MyProject.UI\Effects\`: `Color.FromArgb` / `new Font(` / `SqlCommand` yok
+- [x] vfxcli check-effect örnekleri (aşağıda)
+
+### Ağırlık ölçümü (boş olmayan makinede: G14 de çalışıyordu)
+| efekt | Ms64 | Ms128 | tahmin 1080p | gerçek 1080p | oran |
+|---|---|---|---|---|---|
+| shake | 0.0 (≈0.03) | 0.2 | 19.6 ms | 20.5 ms | **0.96** |
+| vignette | – | – | 24.8 ms | 26.9 ms | **0.92** |
+| blockglitch | – | – | 48.4 ms | 50.0 ms | **0.97** |
+| 400 döngülü (test 5) | 6.6 | 26.6 | 3374 ms → "ağır" | – | invert tahmini 11.3 ms (≈300×) |
+
+Hepsi 0.5–2× içinde (`VFX_PERF_STRICT` olmadan uyarı olurdu, şimdi gerekmedi). Şablon efekti: tahmin 15.2 ms "hafif".
+
+### PNG'ler (kendim baktım)
+- `C:\Users\Gly\AppData\Local\Temp\ShaderUiSandbox\shader_editor.png`, `...\shader_editor_error.png`, ayrıca `...\effect_manager.png`.
+- Gördüğüm: 22 satırlık kod numaralı ve hizalı okunuyor, önizleme 320x180 kesilmeden dalgalı örnek kareyi gösteriyor, sağda zaman kaydırıcısı + "Genlik" kaydırıcısı + zarf alanları ve üstte "hafif · ~15 ms/kare 1080p" etiketi var; hiçbir metin kesik değil (yalnız çok uzun kod satırları sözcük kaydırma olmadığı için yatay kayıyor, istenen buydu). Hata PNG'sinde etiket kırmızı "hatalı · 1 hata", alt listede "20 · Derleme · unknown identifier 'undefinedThing'" ve durum satırında aynı hata görünüyor; hatalı derlemede son iyi önizleme ekranda kalıyor.
+
+### vfxcli check-effect
+Geçerli (çıkış 0): `{"ok":true,"code":"benim_efektim","name":"Benim efektim","params":[{"name":"amplitude","label":"Genlik (px)","min":0.0,"max":80.0,"default":20.0,"unit":"px"}],"estimate1080pMs":15.2,"estimate480pMs":3.0,"weight":"hafif","weightText":"Tahmini 1080p: 15 ms/kare (480p önizleme ≈ 3,0 ms). 10 sn'lik 30 fps klip ≈ 5 sn'de dışa aktarılır."}`
+Hatalı (çıkış 1): `{"ok":false,"errors":[{"code":"COMPILE_ERROR","line":20,"message":"unknown identifier 'undefinedThing'","hint":"docs\\EFEKT_YAZMA.md §9"}]}`. Olmayan dosya: çıkış 2.
+
+### `git status --short` (benim olmayanlar G14: Presets\*, ThumbnailRenderer.cs, PresetUiSandbox, SampleFrame.cs)
+```
+ M MyProject.Engine/IEffectSource.cs        ?? MyProject.Engine/Render/EffectTrial.cs
+ M MyProject.UI/AdminMainForm.cs            ?? MyProject.UI/Effects/
+ M MyProject.UI/Editor/EditorEffectSource.cs ?? tools/ShaderUiSandbox/
+ M MyProject.UI/Editor/EditorForm.cs        (G14) ?? SampleFrame.cs, ThumbnailRenderer.cs, Presets/PresetCard.cs, ThumbBitmap.cs
+ M MyProject.UI/Editor/EditorLibraryBridge.cs   (G14) M Presets/PresetEditForm.cs, PresetManagerForm.cs, tools/PresetUiSandbox/*
+ M MyProject.UI/Editor/Library/LibraryPanel.cs
+ M MyProject.UI/UiTheme.cs, UserMainForm.cs, MyProject.sln, MyProject.slnx, docs/VFXCLI.md
+ M tools/EditorUiSandbox/Program.cs, tools/vfxcli/Program.cs
+```
+
+### Belirsiz kalıp tahmin yürüttüğüm noktalar
+1. **ParamPanel etiketi çift birim:** ParamPanel `@unit px` olan parametrenin etiketine " (px)" ekliyor; şablondaki `@label "Genlik (px)"` (docs'taki yazım) ekranda "Genlik (px) (px)" çıkıyor (yerleşik shake'te de aynı). ParamPanel G14'ün alanı, dokunmadım; ya docs/şablon "birimsiz etiket" olmalı ya ParamPanel.
+2. **Kayıtta hata satırı:** BLL mesajı "• Satır N: …" kalıbında; bunu `Satır` numarası ayrıştırarak listeye koydum, tür "Kayıt/Derleme/Üst bilgi".
+3. **Zarf/değer koruma:** Derleme sonrası panel yeniden kurulurken aynı adlı+aynı türlü parametre değerleri korunuyor; zarf (attack/hold/decay/curve) yalnız üst bilgideki zarf değişmediyse korunuyor, değiştiyse yeni başlıktaki alınıyor ve zaman kaydırıcısı tepe anına (attackMs) gidiyor.
+4. **Üst bilgi hata satırı:** `EffectDescriptor.Parse` hataları metin; "Satır N:" ile başlıyorsa Line dolduruldu, başlamıyorsa (ör. `code` eksik) Line = 0.
+5. **Editör `OnActivated`:** Efektlerim'de silinen/düzenlenen efektler editöre yansısın diye (DB'li kurucuyla) kullanıcı efektleri her etkinleşmede yeniden okunuyor (kütüphane zaten her seferinde yenileniyordu).
+6. Çok ağır efektte (`Ms64 > 250`) Estimated1080pMs, yalnız 64x64 ölçümünden kaba üst-ölçek (alt sınır) olarak dolduruluyor; Ms128 = 0.
+7. check.ps1 sırasında "UYARI (yavaş): hueshift 50.27 ms/kare" çıktı (RenderSandbox/EffectsSandbox, KALDI sayılmaz; bu görevle ilgisiz, G14 paralel çalışıyordu). Ayrıca G14 ile eşzamanlı check çalıştırmadım (sahte KALDI görmedim).
+
+### Ne öğrendik?
+Bir shader her piksel için ayrı çalıştığından maliyeti piksel sayısıyla doğrusal büyür; ama 64x64 gibi küçük karede çizim kurulumu ve kopyalama gibi **sabit ek yük** baskındır ve ölçümü yanıltır (shake: 64'te ≈ 0.03 ms, 1080p'de ≈ 20 ms). Bu yüzden iki boyut ölçüp (64² ve 128²) eğimi alıyoruz: fark alınınca sabit yük birbirini götürür, geriye "piksel başına maliyet" kalır ve 1080p'ye `Ms64 + eğim·(1920·1080 − 64²)` ile uzatılır (testte gerçek ölçümle 0.92–0.97 oranında tuttu). Derleme hatasının satır numarası kaymasının nedeni, motorun her efektin başına yardımcı kütüphaneyi (prelude) eklemesidir: Skia hatayı birleşik metindeki satırla bildirir, derleyici prelude'ün satır sayısını çıkarıp hatayı kullanıcının dosyasındaki satıra çevirir. Kaydedilen efekt editöre kilit kullanmadan yansır: `UserEffectSource` içindeki sözlük+liste değişmez bir "anlık görüntü"dür; kayıt olunca yenisi yanda kurulup tek referans atamasıyla yerine geçer, önizleme iş parçacığı aynı anda okusa bile ya eski ya yeni listeyi bütün görür, ve `EffectCache` anahtarına SkSL özeti girdiği için kod değişince efekt otomatik yeniden derlenir.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G12-b)
+**2026-10-22 · ✅ ONAY**
+- BM koşusu, boş makine, `VFX_PERF_STRICT=1`: check.ps1 çıkış 0, **11 sandbox**, 118 sn. ShaderUiSandbox GEÇTİ.
+  Ağırlık tahmini / gerçek 1080p: shake 18,0/21,5 (0,84), vignette 25,4/26,9 (0,94), blockglitch 46,5/49,1 (0,95); 400 döngülü 3351 ms "ağır".
+- Kod: `EffectTrial` her çağrıda Skia nesnesini kurar-bırakır (iş parçacığından bağımsız), istisna sızmaz; `UserEffectSource.Replace` değişmez
+  Snapshot + volatile tek atama; EditorEffectSource zayıf başvurulu kaynak listesi; Saved → Reload + Player.SetDocument. vfxcli check-effect satırlı JSON.
+- PNG'ler: shader_editor (satır numaraları, örnek karede dalga, "hafif · ~14 ms/kare 1080p"), shader_editor_error (kırmızı "hatalı · 1 hata",
+  "20 · Derleme · unknown identifier"), effect_manager (liste düzgün). Kesik metin yok.
+- Küçük notlar (G15 / sağlamlaştırma): (1) "Genlik (px) (px)": ParamPanel `@unit px` için etikete birim ekliyor, docs/şablon etiketi de içeriyor →
+  tek yerde karar (ParamPanel, etikette birim varsa eklemesin). (2) EditorForm.OnActivated her etkinleşmede kullanıcı efektlerini DB'den okuyor ama
+  Player.SetDocument çağırmıyor → Efektlerim'de değişen kod editör önizlemesine bir sonraki belge değişikliğinde yansır. (3) Kategori listesi
+  tutarsızlığı (EFEKT_YAZMA §3 ≠ kütüphane grupları) duruyor.
+- Elle (sağlamlaştırma günü): editör → "+ Yeni efekt…" → kaydet → kütüphane → zaman çizgisine sürükle → kodu değiştir → önizleme değişti.

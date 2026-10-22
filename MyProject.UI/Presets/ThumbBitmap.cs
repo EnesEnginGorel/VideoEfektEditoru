@@ -1,0 +1,34 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace MyProject.UI.Presets
+{
+    /// <summary>ThumbnailRenderer'ın verdiği ham BGRA baytlarını Bitmap'e çevirir. YALNIZ UI iş parçacığında çağrılır.</summary>
+    internal static class ThumbBitmap
+    {
+        /// <summary>LockBits ile tek kopya. Dönen Bitmap'i çağıran bırakır (GDI sızıntısı olmasın).</summary>
+        public static Bitmap FromBgra(byte[] bgra, int width, int height)
+        {
+            if (bgra == null) throw new ArgumentNullException("bgra");
+            if (width <= 0 || height <= 0 || bgra.Length < width * height * 4)
+                throw new ArgumentException("Tampon en az " + width + "x" + height + "x4 bayt olmalı.", "bgra");
+
+            // Kareler opak: Premultiplied ile Straight aynı görünür; PArgb çizimi daha hızlıdır
+            var bmp = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+            BitmapData data = bmp.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                int rowBytes = width * 4;
+                for (int y = 0; y < height; y++)
+                    Marshal.Copy(bgra, y * rowBytes, data.Scan0 + y * data.Stride, rowBytes);
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+            return bmp;
+        }
+    }
+}

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.SqlClient;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -12,6 +13,8 @@ using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.DAL;
 using MyProject.Effects;
+using MyProject.Engine;
+using MyProject.Engine.Render;
 using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.UI.Presets;
@@ -104,7 +107,7 @@ namespace PresetUiSandbox
                 new[] { new SqlParameter("@Email", email) }));
         }
 
-        /// <summary>Yalnız iki test kullanıcısının verisi: PackItems → Packs → Presets (kullanıcıların kendisi kalır).</summary>
+        /// <summary>Yalnız iki test kullanıcısının verisi: PackItems → Packs → Presets → kullanıcı efektleri (kullanıcıların kendisi kalır).</summary>
         private static void Cleanup()
         {
             string users = "(SELECT UserId FROM Users WHERE Email IN (@A, @B))";
@@ -112,7 +115,8 @@ namespace PresetUiSandbox
             {
                 "DELETE FROM PackItems WHERE PackId IN (SELECT PackId FROM Packs WHERE UserId IN " + users + ");",
                 "DELETE FROM Packs WHERE UserId IN " + users + ";",
-                "DELETE FROM EffectPresets WHERE UserId IN " + users + ";"
+                "DELETE FROM EffectPresets WHERE UserId IN " + users + ";",
+                "DELETE FROM EffectDefinitions WHERE UserId IN " + users + ";"
             };
             foreach (string q in sql)
                 DbConnectionFactory.ExecuteNonQuery(q, new[] { new SqlParameter("@A", EmailA), new SqlParameter("@B", EmailB) });
@@ -338,6 +342,369 @@ namespace PresetUiSandbox
                 Check("12. PresetEditForm: TrackBar genişliği ≥ 250 px (tek satır düzeni): " + (tracks.Count == 0 ? "kaydırıcı yok" : minTrack + " px"),
                     tracks.Count > 0 && minTrack >= 250);
                 edit.Close();
+            }
+
+            RunThumbnailChecks();
+            RunCardChecks(userA);
+        }
+
+        // ---------- G14: küçük resimler (ThumbnailRenderer + SampleFrame) ----------
+
+        /// <summary>ThumbnailRenderer'ı sonuçları toplayarak sarar; Ready olayının geldiği iş parçacığı adını da kaydeder.</summary>
+        private sealed class ThumbHarness : IDisposable
+        {
+            public readonly ThumbnailRenderer Renderer;
+            private readonly object _lock = new object();
+            private readonly List<ThumbnailResult> _results = new List<ThumbnailResult>();
+            private readonly List<string> _threadNames = new List<string>();
+            private int _counter;
+
+            public ThumbHarness()
+            {
+                Renderer = new ThumbnailRenderer(new BuiltInEffectSource());
+                Renderer.Ready += (s, r) =>
+                {
+                    lock (_lock) { _results.Add(r); _threadNames.Add(Thread.CurrentThread.Name); }
+                };
+            }
+
+            public int CountFor(string key)
+            {
+                lock (_lock) return _results.Count(r => r.Key == key);
+            }
+
+            public ThumbnailResult Last(string key)
+            {
+                lock (_lock) return _results.LastOrDefault(r => r.Key == key);
+            }
+
+            public List<string> ThreadNames { get { lock (_lock) return new List<string>(_threadNames); } }
+
+            public bool WaitFor(string key, int countAtLeast, int timeoutMs = 15000)
+            {
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < timeoutMs)
+                {
+                    if (CountFor(key) >= countAtLeast) return true;
+                    Thread.Sleep(2);
+                }
+                return false;
+            }
+
+            /// <summary>İsteği verir, sonucunu bekler. Her çağrı kendi anahtarını kullanır.</summary>
+            public ThumbnailResult Render(string effectRef, JObject values, bool loop, int w = 160, int h = 90)
+            {
+                string key = "t" + (++_counter);
+                Renderer.Request(new ThumbnailRequest { Key = key, EffectRef = effectRef, Values = values, Loop = loop, Width = w, Height = h });
+                return WaitFor(key, 1) ? Last(key) : null;
+            }
+
+            public void Dispose() { Renderer.Dispose(); }
+        }
+
+        private static byte[] Sample(int w, int h)
+        {
+            var b = new byte[w * h * 4];
+            SampleFrame.Fill(b, w, h);
+            return b;
+        }
+
+        /// <summary>İki karenin B,G,R kanallarındaki ortalama mutlak farkı (alfa sayılmaz).</summary>
+        private static double MeanAbsDiff(byte[] a, byte[] b)
+        {
+            double sum = 0; long n = 0;
+            for (int i = 0; i < a.Length; i += 4)
+                for (int c = 0; c < 3; c++) { sum += Math.Abs(a[i + c] - b[i + c]); n++; }
+            return sum / n;
+        }
+
+        private static double MeanAbsDiffToInverse(byte[] frame, byte[] sample)
+        {
+            double sum = 0; long n = 0;
+            for (int i = 0; i < frame.Length; i += 4)
+                for (int c = 0; c < 3; c++) { sum += Math.Abs(frame[i + c] - (255 - sample[i + c])); n++; }
+            return sum / n;
+        }
+
+        private static double MeanBrightness(byte[] f)
+        {
+            double sum = 0; long n = 0;
+            for (int i = 0; i < f.Length; i += 4) { sum += (f[i] + f[i + 1] + f[i + 2]) / 3.0; n++; }
+            return sum / n;
+        }
+
+        private static bool SameBytes(byte[] a, byte[] b)
+        {
+            return a != null && b != null && a.Length == b.Length && a.SequenceEqual(b);
+        }
+
+        private static void RunThumbnailChecks()
+        {
+            const int W = 160, H = 90;
+
+            // a. SampleFrame belirlenimli; (0,0) piksel ≈ #1E3A6E
+            byte[] s1 = Sample(W, H), s2 = Sample(W, H);
+            Check("13a. SampleFrame 160x90 iki kez bayt bayt aynı; (0,0) ≈ #1E3A6E (±3)",
+                SameBytes(s1, s2) && Math.Abs(s1[2] - 0x1E) <= 3 && Math.Abs(s1[1] - 0x3A) <= 3 && Math.Abs(s1[0] - 0x6E) <= 3 && s1[3] == 255,
+                "R=" + s1[2] + " G=" + s1[1] + " B=" + s1[0]);
+
+            using (var t = new ThumbHarness())
+            {
+                // b. invert ≈ 255 − örnek; flash belirgin parlak
+                var inv = t.Render("invert", null, false);
+                var fl = t.Render("flash", null, false);
+                bool invOk = inv != null && inv.Error == null && inv.Frames.Count == 1;
+                bool flOk = fl != null && fl.Error == null && fl.Frames.Count == 1;
+                double dInv = invOk ? MeanAbsDiffToInverse(inv.Frames[0], s1) : 999;
+                double dFlash = flOk ? MeanBrightness(fl.Frames[0]) - MeanBrightness(s1) : 0;
+                Check("13b. invert durağanı ≈ 255 − örnek (ort. fark " + dInv.ToString("F2", CultureInfo.InvariantCulture) + " < 3); flash parlaklık farkı "
+                    + dFlash.ToString("F1", CultureInfo.InvariantCulture) + " > 30",
+                    invOk && flOk && dInv < 3 && dFlash > 30, (inv != null ? inv.Error : "yok") + " | " + (fl != null ? fl.Error : "yok"));
+
+                // c. belirlenimlilik
+                bool det = true;
+                string why = "";
+                foreach (string code in new[] { "shake", "filmgrain" })
+                {
+                    var r1 = t.Render(code, null, false);
+                    var r2 = t.Render(code, null, false);
+                    var l1 = t.Render(code, null, true);
+                    var l2 = t.Render(code, null, true);
+                    bool same = r1 != null && r2 != null && r1.Error == null && SameBytes(r1.Frames[0], r2.Frames[0]);
+                    for (int i = 0; same && l1 != null && l2 != null && i < l1.Frames.Count; i++) same = SameBytes(l1.Frames[i], l2.Frames[i]);
+                    if (!same) { det = false; why += code + " "; }
+                }
+                Check("13c. Aynı istek iki kez → bayt bayt aynı (shake + filmgrain, durağan ve döngü)", det, why);
+
+                // d. shake döngüsü
+                EnvelopeSpec env = DescriptorOf("shake").Meta.Envelope;
+                long length = Math.Min(env.AttackMs + env.HoldMs + env.DecayMs + 300, 2000);
+                int expectedFrames = Math.Max(6, (int)Math.Round(length * 15 / 1000.0, MidpointRounding.AwayFromZero));
+                var loop = t.Render("shake", null, true);
+                var still = t.Render("shake", null, false);
+                bool dOk = loop != null && still != null && loop.Error == null && still.Error == null;
+                bool count = dOk && loop.Frames.Count == expectedFrames && loop.FrameIntervalMs == 67;
+                bool firstDiffers = dOk && MeanAbsDiff(loop.Frames[0], still.Frames[0]) > 0.5;
+                double lastDiff = dOk ? MeanAbsDiff(loop.Frames[loop.Frames.Count - 1], s1) : 999;
+                Check("13d. shake döngüsü: " + expectedFrames + " kare, aralık 67 ms; ilk kare ≠ tepe karesi; son kare ≈ örnek (fark " + lastDiff.ToString("F2", CultureInfo.InvariantCulture) + ")",
+                    count && firstDiffers && lastDiff < 1,
+                    dOk ? "kare=" + loop.Frames.Count + " aralık=" + loop.FrameIntervalMs : "sonuç yok");
+
+                // h. Ready iş parçacığı (13e'den önce, aynı harness'ta çalışan istekler üzerinden)
+                List<string> names = t.ThreadNames;
+                Check("13h. Ready olayı 'ThumbnailRender' iş parçacığında (UI iş parçacığında değil); " + names.Count + " olayın hepsi",
+                    names.Count > 0 && names.All(n => n == "ThumbnailRender") && Thread.CurrentThread.Name != "ThumbnailRender");
+            }
+
+            // e. son kazanır (taze çizici: ilk istek derleme yüzünden yavaş, kalanlar birleşir)
+            using (var t = new ThumbHarness())
+            {
+                for (int i = 1; i <= 20; i++)
+                {
+                    t.Renderer.Request(new ThumbnailRequest
+                    {
+                        Key = "same", EffectRef = "shake", Loop = false, Width = W, Height = H,
+                        Values = JObject.Parse("{\"params\":{\"amplitude\":" + i + "},\"envelope\":{}}")
+                    });
+                }
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 5000 && t.Renderer.PendingCount > 0) Thread.Sleep(5);
+                Thread.Sleep(100);
+                int arrived = t.CountFor("same");
+                var lastResult = t.Last("same");
+                var reference = t.Render("shake", JObject.Parse("{\"params\":{\"amplitude\":20},\"envelope\":{}}"), false);
+                Check("13e. Aynı Key ile 20 istek → Ready " + arrived + " kez (≤ 3); sonuncusu en son değerle (amplitude 20) çizilmiş",
+                    arrived >= 1 && arrived <= 3 && lastResult != null && reference != null && lastResult.Error == null
+                    && SameBytes(lastResult.Frames[0], reference.Frames[0]),
+                    "Ready=" + arrived);
+            }
+
+            // f. hata sızmaz, iş parçacığı yaşar
+            using (var t = new ThumbHarness())
+            {
+                var bad = t.Render("yok_boyle", null, false);
+                var good = t.Render("invert", null, false);
+                Check("13f. Bilinmeyen efekt: Frames boş, Error \"bilinmeyen\" içerir; ardından geçerli istek çizildi",
+                    bad != null && bad.Frames.Count == 0 && bad.Error != null && bad.Error.Contains("bilinmeyen")
+                    && good != null && good.Error == null && good.Frames.Count == 1,
+                    bad != null ? bad.Error : "sonuç yok");
+                var badParam = t.Render("shake", JObject.Parse("{\"params\":{\"amplitude\":99999}}"), false);
+                Check("13f2. Aralık dışı parametre: Error dolu, Frames boş, istisna sızmadı",
+                    badParam != null && badParam.Frames.Count == 0 && !string.IsNullOrEmpty(badParam.Error), badParam != null ? badParam.Error : "sonuç yok");
+            }
+
+            // g. Dispose
+            {
+                var t = new ThumbHarness();
+                t.Render("invert", null, false);
+                var sw = Stopwatch.StartNew();
+                t.Dispose();
+                long ms = sw.ElapsedMilliseconds;
+                bool noThrow = true;
+                try { t.Renderer.Request(new ThumbnailRequest { Key = "x", EffectRef = "invert", Width = W, Height = H }); }
+                catch (Exception) { noThrow = false; }
+                Check("13g. Dispose " + ms + " ms (≤ 1000); iş parçacığı durdu; sonra Request istisna fırlatmaz",
+                    ms <= 1000 && t.Renderer.IsStopped && noThrow);
+            }
+
+            // i. hız
+            using (var t = new ThumbHarness())
+            {
+                var codes = BuiltInEffects.LoadAll().Select(e => e.Code).ToList();
+                var sw = Stopwatch.StartNew();
+                bool all = true;
+                foreach (string code in codes)
+                {
+                    var r = t.Render(code, null, false);
+                    if (r == null || r.Error != null) { all = false; Console.WriteLine("         " + code + ": " + (r == null ? "sonuç yok" : r.Error)); }
+                }
+                long total = sw.ElapsedMilliseconds;
+                bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+                Console.WriteLine("         " + codes.Count + " yerleşik efektin durağan küçük resmi: " + total + " ms (ilk derlemeler dahil)");
+                Check("13i. " + codes.Count + " yerleşik efektin durağanı hatasız; toplam " + total + " ms" + (strict ? " (< 1500, kapı)" : " (bilgi; kapı VFX_PERF_STRICT=1)"),
+                    all && (!strict || total < 1500));
+            }
+        }
+
+        // ---------- G14: kart ızgarası ve canlı önizleme (gerçek DB) ----------
+
+        /// <summary>Mesaj döngüsünü döndürerek koşul sağlanana ya da süre dolana kadar bekler.</summary>
+        private static bool Pump(Func<bool> condition, int timeoutMs)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                Application.DoEvents();
+                if (condition()) return true;
+                Thread.Sleep(10);
+            }
+            Application.DoEvents();
+            return condition();
+        }
+
+        /// <summary>Formu görünmez ama gerçekten gösterir (mesaj döngüsü ve tutamaç olsun).</summary>
+        private static void ShowHidden(Form form)
+        {
+            form.StartPosition = FormStartPosition.Manual;
+            form.ShowInTaskbar = false;
+            form.Opacity = 0;
+            form.Show();
+            IntPtr handle = form.Handle;
+            form.PerformLayout();
+            Application.DoEvents();
+        }
+
+        private static void RunCardChecks(int userA)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "PresetUiSandbox");
+            Directory.CreateDirectory(dir);
+
+            // j. 3 preset → 3 kart; arama; tüm kartlarda durağan küçük resim
+            using (var mgr = new PresetManagerForm())
+            {
+                ShowHidden(mgr);
+                bool three = mgr.RowCount == 3;
+                var sw = Stopwatch.StartNew();
+                bool stills = Pump(() => mgr.Cards.All(c => c.HasStill), 5000);
+                long stillMs = sw.ElapsedMilliseconds;
+                mgr.ReloadList("sert");
+                bool one = mgr.RowCount == 1;
+                mgr.ReloadList("");
+                bool back = mgr.RowCount == 3 && Pump(() => mgr.Cards.All(c => c.HasStill), 5000);
+                Check("13j. 3 preset → 3 kart; \"sert\" → 1 kart; tüm kartlarda küçük resim (" + stillMs + " ms)",
+                    three && stills && one && back, "kart=" + mgr.RowCount + " resim=" + stills);
+
+                // k. fare üstüne gelince oynar, çıkınca durur
+                PresetCard card = mgr.Cards[0];
+                card.SimulateHover(true);
+                bool animating = Pump(() => card.IsAnimating && card.ShownFrameIndex > 0, 3000);
+                int shown = card.ShownFrameIndex;
+                card.SimulateHover(false);
+                bool stopped = !card.IsAnimating && card.ShownFrameIndex == 0 && card.HasStill;
+                Check("13k. Fare üstünde döngü oynar (kare " + shown + "'e ilerledi); fare çıkınca durur ve durağana döner",
+                    animating && stopped, "oynuyor=" + animating + " durdu=" + stopped);
+
+                // l. seçim + sil + çift tık + klavye
+                var cards = mgr.Cards;
+                cards[1].SimulateClick();
+                bool selected = cards[1].Selected && !cards[0].Selected;
+                Func<string, bool> oldConfirm = mgr.Confirm;
+                mgr.Confirm = t => false;
+                var cancelled = mgr.DeleteSelected();
+                bool noDelete = !cancelled.Success && mgr.RowCount == 3;
+                mgr.Confirm = oldConfirm;
+
+                string opened = null;
+                mgr.RunEditDialog = dlg => { opened = dlg.PresetName; return DialogResult.Cancel; };
+                cards[2].SimulateDoubleClick();
+                bool dbl = opened != null && opened == cards[2].PresetName && cards[2].Selected;
+
+                var keyDown = typeof(Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                keyDown.Invoke(cards[2], new object[] { new KeyEventArgs(Keys.Left) });
+                bool arrow = cards[1].Selected && !cards[2].Selected;
+                opened = null;
+                keyDown.Invoke(cards[1], new object[] { new KeyEventArgs(Keys.Enter) });
+                bool enter = opened != null && opened == cards[1].PresetName;
+                Check("13l. Tek tık seçer; silme iptalinde kart kalır; çift tık ve Enter düzenlemeyi açar; ← seçimi gezdirir",
+                    selected && noDelete && dbl && arrow && enter,
+                    "seç=" + selected + " iptal=" + noDelete + " çift=" + dbl + " ok=" + arrow + " enter=" + enter);
+            }
+
+            // m. PresetEditForm canlı önizleme
+            var existing = FindByName(userA, "UI Sert Shake");
+            using (var edit = new PresetEditForm(existing))
+            {
+                ShowHidden(edit);
+                bool first = Pump(() => edit.PreviewHasFrames, 3000);
+                int baseline = edit.PreviewRequestCount;
+                edit.Panel.GetNumeric("amplitude").Value = 10;
+                bool requested = Pump(() => edit.PreviewRequestCount > baseline, 1000) && edit.PreviewHasFrames;
+                Pump(() => false, 500);   // bekleyen istek bitsin
+                int before = edit.PreviewRequestCount;
+                for (int i = 0; i < 10; i++) edit.Panel.GetNumeric("amplitude").Value = 20 + i;   // 10 hızlı değişiklik
+                Pump(() => false, 1200);
+                int burst = edit.PreviewRequestCount - before;
+                Check("13m. Canlı önizleme: ilk döngü geldi; değer değişince istek arttı; 10 hızlı değişiklik → " + burst + " istek (≤ 3)",
+                    first && requested && burst >= 1 && burst <= 3 && edit.PreviewHasFrames,
+                    "ilk=" + first + " istek=" + requested + " patlama=" + burst);
+            }
+
+            // n. PNG'ler: ≥ 6 kart, biri seçili, biri hata kartı
+            MakePreset("UI Mono", "mono");
+            MakePreset("UI Vinyet", "vignette");
+            MakePreset("UI Çok Uzun Bir Preset Adı Kesilip Üç Nokta Almalı", "pixelate");
+            int broken = Convert.ToInt32(DbConnectionFactory.ExecuteScalar(
+                "INSERT INTO EffectDefinitions (UserId, Code, Name, Category, SkslCode, IsBuiltIn, IsPublic) OUTPUT INSERTED.EffectDefinitionId VALUES (@U, 'uibozuk', N'UI Bozuk Efekt', N'Genel', N'bozuk dosya', 0, 0);",
+                new[] { new SqlParameter("@U", userA) }));
+            DbConnectionFactory.ExecuteNonQuery(
+                "INSERT INTO EffectPresets (UserId, EffectDefinitionId, Name, ParamValuesJson) VALUES (@U, @E, N'UI Bozuk Efektli', N'{\"schemaVersion\":1}');",
+                new[] { new SqlParameter("@U", userA), new SqlParameter("@E", broken) });
+
+            using (var mgr = new PresetManagerForm())
+            {
+                mgr.ClientSize = new Size(960, 640);
+                string path = Path.Combine(dir, "preset_cards.png");
+                bool rendered = RenderToPng(mgr, path, () =>
+                {
+                    Pump(() => mgr.RowCount >= 7 && mgr.Cards.All(c => c.HasStill || c.HasError), 8000);
+                    mgr.SelectById(FindByName(userA, "UI Flaş Sıcak").EffectPresetId);
+                    Application.DoEvents();
+                });
+                int errorCards = mgr.Cards.Count(c => c.HasError);
+                int selectedCards = mgr.Cards.Count(c => c.Selected);
+                Check("13n. preset_cards.png: " + mgr.RowCount + " kart (≥ 6), " + selectedCards + " seçili, " + errorCards + " hata kartı: " + path,
+                    rendered && mgr.RowCount >= 6 && selectedCards == 1 && errorCards == 1, path);
+            }
+            using (var edit = new PresetEditForm(FindByName(userA, "UI Flaş Sıcak")))
+            {
+                string path = Path.Combine(dir, "preset_edit_preview.png");
+                bool rendered = RenderToPng(edit, path, () =>
+                {
+                    Pump(() => edit.PreviewHasFrames, 5000);
+                    // Döngünün ilk karesi efektsizdir: efekt görünen bir kareye gelinceye kadar bekle (PNG efekti göstersin)
+                    Pump(() => edit.PreviewFrameIndex >= 1, 2000);
+                });
+                Check("13n2. preset_edit_preview.png (önizleme dolu): " + path, rendered && edit.PreviewHasFrames, path);
             }
         }
 

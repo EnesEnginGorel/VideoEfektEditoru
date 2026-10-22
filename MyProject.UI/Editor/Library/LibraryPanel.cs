@@ -58,6 +58,12 @@ namespace MyProject.UI.Editor
         private readonly Dictionary<string, Section> _sections = new Dictionary<string, Section>();
         private readonly ToolTip _tip = new ToolTip();
 
+        private readonly Button _newEffectButton = new Button { Text = "+ Yeni efekt…", Dock = DockStyle.Top, Height = UiTheme.ButtonHeight, Visible = false };
+        private readonly ContextMenuStrip _effectMenu = new ContextMenuStrip();
+        private readonly ToolStripMenuItem _editMenuItem = new ToolStripMenuItem("Kodu düzenle…");
+        private readonly ToolStripMenuItem _copyMenuItem = new ToolStripMenuItem("Kopyasını düzenle…");
+        private string _menuEffectRef;
+
         private IEffectSource _effects;
         private IEditorLibrary _library;
         private int _downIndex = -1;
@@ -72,6 +78,58 @@ namespace MyProject.UI.Editor
             AddSection(TabPresets, "Presetler");
             AddSection(TabPacks, "Paketler");
             Controls.Add(_tabs);
+
+            // Efekt yazma: "+ Yeni efekt…" ve efekt kartı sağ tık menüsü. Panel DB bilmez; yalnız olay çıkarır, işi form yapar.
+            _newEffectButton.Click += (s, e) => RequestNewEffect();
+            _sections[TabEffects].Page.Controls.Add(_newEffectButton);   // son eklenen Top en üstte durur
+            _effectMenu.Items.Add(_editMenuItem);
+            _effectMenu.Items.Add(_copyMenuItem);
+            _editMenuItem.Click += (s, e) => RequestEdit(_menuEffectRef);
+            _copyMenuItem.Click += (s, e) => RequestCopy(_menuEffectRef);
+        }
+
+        /// <summary>"+ Yeni efekt…" düğmesine basıldı.</summary>
+        public event EventHandler NewEffectRequested;
+
+        /// <summary>Kullanıcı efekti kartında "Kodu düzenle…"; değer "user/&lt;code&gt;".</summary>
+        public event EventHandler<string> EditEffectRequested;
+
+        /// <summary>Yerleşik efekt kartında "Kopyasını düzenle…"; değer "shake" gibi yerleşik kod.</summary>
+        public event EventHandler<string> CopyEffectRequested;
+
+        /// <summary>Düğme/menüyle aynı yol (test kancası). Kütüphane yoksa (DB'siz kurucu) hiçbir şey yapmaz ve false döner.</summary>
+        public bool RequestNewEffect()
+        {
+            if (_library == null) return false;
+            var handler = NewEffectRequested;
+            if (handler != null) handler(this, EventArgs.Empty);
+            return handler != null;
+        }
+
+        public bool RequestEdit(string effectRef)
+        {
+            if (_library == null || effectRef == null) return false;
+            var handler = EditEffectRequested;
+            if (handler != null) handler(this, effectRef);
+            return handler != null;
+        }
+
+        public bool RequestCopy(string effectRef)
+        {
+            if (_library == null || effectRef == null) return false;
+            var handler = CopyEffectRequested;
+            if (handler != null) handler(this, effectRef);
+            return handler != null;
+        }
+
+        /// <summary>"+ Yeni efekt…" düğmesi görünüyor mu? (Kütüphane yoksa gizli.)</summary>
+        public bool NewEffectButtonVisible { get { return _newEffectButton.Visible; } }
+
+        /// <summary>Efekt kartının sağ tık menüsünde çıkan başlık ("Kodu düzenle…" | "Kopyasını düzenle…"); menü yoksa null.</summary>
+        public string EffectMenuTextFor(string effectRef)
+        {
+            if (_library == null || effectRef == null) return null;
+            return effectRef.StartsWith("user/", StringComparison.Ordinal) ? _editMenuItem.Text : _copyMenuItem.Text;
         }
 
         /// <summary>Çift tık: karttaki öğeyi oynatma kafasına ekle.</summary>
@@ -91,6 +149,7 @@ namespace MyProject.UI.Editor
         /// <summary>Üç listeyi kaynaktan yeniden okur; arama metinleri korunur.</summary>
         public void Reload()
         {
+            _newEffectButton.Visible = _library != null;
             LoadEffects();
             LoadPresets();
             LoadPacks();
@@ -338,7 +397,11 @@ namespace MyProject.UI.Editor
                 _downPoint = e.Location;
             };
             s.List.MouseMove += (sender, e) => OnListMouseMove(s, e);
-            s.List.MouseUp += (sender, e) => _downIndex = -1;
+            s.List.MouseUp += (sender, e) =>
+            {
+                _downIndex = -1;
+                if (e.Button == MouseButtons.Right && s.Key == TabEffects) ShowEffectMenu(s, e.Location);
+            };
             s.List.MouseDoubleClick += (sender, e) =>
             {
                 int index = s.List.IndexFromPoint(e.Location);
@@ -353,6 +416,22 @@ namespace MyProject.UI.Editor
             s.Page.Controls.Add(s.Search);
             _tabs.TabPages.Add(s.Page);
             _sections[key] = s;
+        }
+
+        /// <summary>Sağ tıklanan efekt kartını seçer; kullanıcı efektiyse "Kodu düzenle…", yerleşikse "Kopyasını düzenle…" gösterir.</summary>
+        private void ShowEffectMenu(Section s, Point where)
+        {
+            if (_library == null) return;
+            int index = s.List.IndexFromPoint(where);
+            if (index < 0) return;
+            var entry = (Entry)s.List.Items[index];
+            if (entry.IsHeader || entry.Data == null || entry.Data.EffectRef == null) return;
+            s.List.SelectedIndex = index;
+            _menuEffectRef = entry.Data.EffectRef;
+            bool isUser = _menuEffectRef.StartsWith("user/", StringComparison.Ordinal);
+            _editMenuItem.Visible = isUser;
+            _copyMenuItem.Visible = !isUser;
+            _effectMenu.Show(s.List, where);
         }
 
         private void OnListMouseMove(Section s, MouseEventArgs e)
@@ -415,7 +494,7 @@ namespace MyProject.UI.Editor
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tip.Dispose();
+            if (disposing) { _tip.Dispose(); _effectMenu.Dispose(); }
             base.Dispose(disposing);
         }
     }

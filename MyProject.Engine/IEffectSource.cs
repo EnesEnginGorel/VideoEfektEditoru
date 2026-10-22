@@ -42,27 +42,49 @@ namespace MyProject.Engine
     /// <summary>Kullanıcının kendi efektleri (ileride BLL verir): kodları "user/&lt;code&gt;".</summary>
     public sealed class UserEffectSource : IEffectSource
     {
-        private readonly Dictionary<string, EffectDescriptor> _byCode = new Dictionary<string, EffectDescriptor>(StringComparer.Ordinal);
-        private readonly List<string> _codes = new List<string>();
+        /// <summary>Değişmez anlık görüntü: sözlük + kod listesi birlikte değişir. Okuyan tek referansı alır, yarım durum görmez.</summary>
+        private sealed class Snapshot
+        {
+            public readonly Dictionary<string, EffectDescriptor> ByCode = new Dictionary<string, EffectDescriptor>(StringComparer.Ordinal);
+            public readonly List<string> Codes = new List<string>();
+
+            public Snapshot(IEnumerable<EffectDescriptor> descriptors)
+            {
+                foreach (EffectDescriptor d in descriptors)
+                {
+                    string code = "user/" + d.Meta.Code;
+                    if (ByCode.ContainsKey(code)) continue;
+                    ByCode[code] = d;
+                    Codes.Add(code);
+                }
+            }
+        }
+
+        private volatile Snapshot _snapshot;
 
         public UserEffectSource(IEnumerable<EffectDescriptor> descriptors)
         {
-            foreach (EffectDescriptor d in descriptors)
-            {
-                string code = "user/" + d.Meta.Code;
-                if (_byCode.ContainsKey(code)) continue;
-                _byCode[code] = d;
-                _codes.Add(code);
-            }
+            _snapshot = new Snapshot(descriptors);
+        }
+
+        /// <summary>
+        /// Efekt listesini yenisiyle değiştirir (kullanıcı yeni efekt kaydedince ya da kodunu değiştirince).
+        /// Yeni anlık görüntü yanda kurulur, TEK referans atamasıyla yürürlüğe girer: önizleme iş parçacığı Resolve'u aynı anda
+        /// çağırsa bile kilit gerekmez ve eski ya da yeni listeyi bütün olarak görür, yarım listeyi görmez.
+        /// </summary>
+        public void Replace(IEnumerable<EffectDescriptor> descriptors)
+        {
+            if (descriptors == null) throw new ArgumentNullException("descriptors");
+            _snapshot = new Snapshot(descriptors);
         }
 
         public EffectDescriptor Resolve(string effectRef)
         {
             EffectDescriptor d;
-            return effectRef != null && _byCode.TryGetValue(effectRef, out d) ? d : null;
+            return effectRef != null && _snapshot.ByCode.TryGetValue(effectRef, out d) ? d : null;
         }
 
-        public IReadOnlyList<string> Codes { get { return _codes; } }
+        public IReadOnlyList<string> Codes { get { return _snapshot.Codes; } }
     }
 
     /// <summary>Kaynakları sırayla arar (önce yerleşik, sonra kullanıcı gibi).</summary>

@@ -73,6 +73,23 @@ namespace MyProject.UI
         public const int CardHeight = 44;
         public const int CardStripWidth = 6;
 
+        // Preset kartları (G14): küçük resim 16:9; canlı önizleme küçük resmin iki katı
+        public const int ThumbWidth = 160;
+        public const int ThumbHeight = 90;
+        public const int PreviewThumbWidth = 320;
+        public const int PreviewThumbHeight = 180;
+        /// <summary>Preset kartının altındaki bir metin satırının yüksekliği (ad, efekt adı).</summary>
+        public const int CardTextLineHeight = 20;
+
+        // Shader editörü (G12): örnek kare önizlemesi 16:9; kod kutusunun sol kenar sütunu (satır numaraları)
+        public const int ShaderPreviewWidth = 320;
+        public const int ShaderPreviewHeight = 180;
+        public const int GutterWidth = 48;
+        public const int ErrorListHeight = 160;
+        public const int CodeTabSpaces = 4;
+        public static readonly Color GutterBackground = SystemColors.ControlLight;
+        public static readonly Color GutterText = SystemColors.GrayText;
+
         /// <summary>Formu temaya getirir; alt kontroller yazı tipini ve rengi miras alır.</summary>
         public static void Apply(Control root)
         {

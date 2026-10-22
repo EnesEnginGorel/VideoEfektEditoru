@@ -511,6 +511,11 @@ namespace EditorUiSandbox
                 return DataResult<EffectPreset>.Fail("sahte kütüphane kaydetmez");
             }
 
+            public EffectDefinition FindEffect(string effectRef)
+            {
+                return null;
+            }
+
             // Sahte paket: shake@0, flash@0, shake@250 (sourcePackId 99)
             public IList<PackChoice> GetPacks()
             {

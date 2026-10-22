@@ -33,6 +33,7 @@ namespace VfxCli
         {
             new[] { "commands", "                                   Proje komutlarının listesi (ad, açıklama, argüman şeması) — JSON" },
             new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON" },
+            new[] { "check-effect <dosya.sksl>", "                  Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer — JSON" },
             new[] { "import <video>", "                             Videoyu çalışma kopyasına çevirir (önbellekli)" },
             new[] { "new <proje.vfxproj> <video> [--force]", "      Videoyu içe aktarıp boş proje oluşturur" },
             new[] { "apply <proje> <komut.json|-> [--dry-run]", "   Komut(lar)ı uygular ve projeyi kaydeder (- = stdin)" },
@@ -42,7 +43,7 @@ namespace VfxCli
             new[] { "help", "                                       Bu liste" }
         };
 
-        private static readonly string[] Commands = { "commands", "catalog", "import", "new", "apply", "describe", "frame", "render", "help" };
+        private static readonly string[] Commands = { "commands", "catalog", "check-effect", "import", "new", "apply", "describe", "frame", "render", "help" };
 
         private static int Main(string[] argv)
         {
@@ -67,6 +68,7 @@ namespace VfxCli
                 {
                     case "commands": return CmdCommands(Parse(rest, 0, 0));
                     case "catalog": return CmdCatalog(Parse(rest, 0, 0));
+                    case "check-effect": return CmdCheckEffect(Parse(rest, 1, 1));
                     case "import": return CmdImport(Parse(rest, 1, 1));
                     case "new": return CmdNew(Parse(rest, 2, 2, "force"));
                     case "apply": return CmdApply(Parse(rest, 2, 2, "dry-run"));
@@ -102,6 +104,61 @@ namespace VfxCli
         private static int CmdCatalog(Args a)
         {
             Console.Out.WriteLine(EffectCatalog.ToJson(OpenEffects(a)));
+            return 0;
+        }
+
+        /// <summary>
+        /// Kullanıcının yazdığı tek .sksl dosyasını dener (uygulamadaki Shader editörünün Derle düğmesiyle aynı kod: EffectTrial).
+        /// Çıkış: 0 geçerli, 1 hatalı efekt, 2 kullanım hatası (dosya yok).
+        /// </summary>
+        private static int CmdCheckEffect(Args a)
+        {
+            string path = a.Positional[0];
+            if (!File.Exists(path))
+                throw new UsageException("Efekt dosyası bulunamadı: " + path, "yolu kontrol edin (örn. vfxcli check-effect efektlerim\\benim_efektim.sksl)");
+
+            EffectTrialResult r = EffectTrial.Check(File.ReadAllText(path, Utf8NoBom));
+            var o = new JObject { ["ok"] = r.Ok };
+            if (!r.Ok)
+            {
+                var errors = new JArray();
+                foreach (EffectProblem p in r.Problems)
+                {
+                    errors.Add(new JObject
+                    {
+                        ["code"] = p.Kind == "compile" ? "COMPILE_ERROR" : "INVALID_EFFECT_FILE",
+                        ["line"] = p.Line,
+                        ["message"] = p.Message,
+                        ["hint"] = "docs\\EFEKT_YAZMA.md §9"
+                    });
+                }
+                o["errors"] = errors;
+                Console.Out.WriteLine(o.ToString(Formatting.Indented));
+                return 1;
+            }
+
+            o["code"] = r.Descriptor.Meta.Code;
+            o["name"] = r.Descriptor.Meta.Name;
+            var ps = new JArray();
+            foreach (MyProject.Effects.EffectParam p in r.Descriptor.Params)
+            {
+                var po = new JObject { ["name"] = p.Name, ["label"] = p.Label };
+                if (p.Type == "color") po["default"] = p.DefaultColor;
+                else
+                {
+                    po["min"] = p.Min;
+                    po["max"] = p.Max;
+                    po["default"] = p.Default;
+                    if (p.Unit != null) po["unit"] = p.Unit;
+                }
+                ps.Add(po);
+            }
+            o["params"] = ps;
+            o["estimate1080pMs"] = Math.Round(r.Estimated1080pMs, 1);
+            o["estimate480pMs"] = Math.Round(r.Estimated480pMs, 1);
+            o["weight"] = r.Weight;
+            o["weightText"] = r.WeightText;
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
             return 0;
         }
 

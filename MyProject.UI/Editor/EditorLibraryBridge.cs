@@ -43,6 +43,8 @@ namespace MyProject.UI.Editor
         IList<PackChoice> GetPacks();
         /// <summary>placePack komutunun argümanları, atMs HARİÇ (çağıran ekler): {"sourcePackId":..,"items":[..]}.</summary>
         DataResult<JObject> GetPackPlacement(int packId);
+        /// <summary>"shake" ya da "user/&lt;code&gt;" başvurusunun efekt satırı (kodu/kimliği için); yoksa null.</summary>
+        EffectDefinition FindEffect(string effectRef);
     }
 
     /// <summary>Gerçek köprü: BLL servisleriyle konuşur (UI'da SQL/DAL yok).</summary>
@@ -51,6 +53,11 @@ namespace MyProject.UI.Editor
         private readonly EffectPresetService _presets = new EffectPresetService();
         private readonly EffectLibraryService _effects = new EffectLibraryService();
         private readonly PackService _packs = new PackService();
+
+        public EffectDefinition FindEffect(string effectRef)
+        {
+            return _effects.GetEffects().FirstOrDefault(d => RefOf(d) == effectRef);
+        }
 
         public IList<PackChoice> GetPacks()
         {

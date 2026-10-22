@@ -8,6 +8,7 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 |---|---|
 | `vfxcli commands` | Proje komutları (ad, açıklama, argüman şeması) — JSON dizi |
 | `vfxcli catalog` | Efektler ve parametre aralıkları — JSON dizi |
+| `vfxcli check-effect <dosya.sksl>` | Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer (Shader editöründeki Derle ile aynı kod); JSON |
 | `vfxcli import <video>` | Videoyu çalışma kopyasına çevirir (önbellekli); `{"workingCopyPath",...}` |
 | `vfxcli new <proje.vfxproj> <video> [--force]` | import + boş proje + `setMedia`; dosya varsa `--force` ister |
 | `vfxcli apply <proje> <komut.json\|-> [--dry-run]` | Komut ya da komut DİZİSİ (atomik) uygular, kaydeder; `-` = stdin (UTF-8) |
@@ -42,3 +43,12 @@ vfxcli apply proje.vfxproj komut.json --effects-dir efektlerim   # {"command":"a
 vfxcli frame proje.vfxproj --at 600 --out k.png --effects-dir efektlerim
 ```
 Derlenmeyen efekt `COMPILE_ERROR` verir; mesajdaki satır numarası KENDİ dosyanın satırıdır.
+
+### Efekti yazarken kontrol et: `check-effect`
+```
+vfxcli check-effect efektlerim\benim_efektim.sksl
+```
+Geçerliyse çıkış 0 ve `{"ok":true,"code":"benim_efektim","name":...,"params":[...],"estimate1080pMs":85.2,"estimate480pMs":17.0,"weight":"orta","weightText":"..."}`.
+Hatalıysa çıkış 1 ve `{"ok":false,"errors":[{"code":"COMPILE_ERROR","line":12,"message":"...","hint":"docs\\EFEKT_YAZMA.md §9"}]}`;
+`code` `COMPILE_ERROR` (SkSL derlenmedi) ya da `INVALID_EFFECT_FILE` (üst bilgi/parametre hatası) olur, `line` KENDİ dosyanın satırıdır (0 = satıra bağlanamadı).
+Dosya yoksa çıkış 2. `weight`: hafif (≤ 40 ms/kare, 1080p) · orta (≤ 120) · ağır · çok ağır.

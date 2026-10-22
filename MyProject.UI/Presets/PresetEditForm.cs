@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Effects;
+using MyProject.Engine.Render;
 using MyProject.Entities;
+using MyProject.UI.Editor;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Presets
@@ -29,6 +33,20 @@ namespace MyProject.UI.Presets
         private readonly bool _isExisting;
         private bool _loading;
 
+        // Canlı önizleme: kendi ThumbnailRenderer'ı (kendi iş parçacığı); kaydırıcı değişince 200 ms sonra yeni döngü istenir
+        private const int PreviewDebounceMs = 200;
+        private const string PreviewKey = "preview";
+        private readonly PictureBox _previewBox = new PictureBox();
+        private readonly Label _previewNote = new Label();
+        private readonly Timer _debounceTimer = new Timer { Interval = PreviewDebounceMs };
+        private readonly Timer _frameTimer = new Timer();
+        private readonly ThumbnailRenderer _thumbs;
+        private readonly object _latestLock = new object();
+        private ThumbnailResult _latest;                 // render iş parçacığından gelen son sonuç (UI boşaltır)
+        private List<Bitmap> _frames = new List<Bitmap>();
+        private int _frameIndex;
+        private int _previewRequests;
+
         /// <summary>Başarılı kayıttan sonra veritabanındaki hâli.</summary>
         public EffectPreset SavedPreset { get; private set; }
 
@@ -44,9 +62,16 @@ namespace MyProject.UI.Presets
             Text = _isExisting ? "Preset düzenle" : "Yeni preset";
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.SidePanelWidth * 2);
+            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2 + UiTheme.PreviewThumbWidth + 2 * UiTheme.Gap, UiTheme.SidePanelWidth * 2);
 
             BuildLayout();
+
+            _thumbs = new ThumbnailRenderer(EditorEffectSource.Create());
+            _thumbs.Ready += OnPreviewReady;   // render iş parçacığında tetiklenir
+            HandleCreated += (s, e) => DrainLatest();
+            _debounceTimer.Tick += (s, e) => { _debounceTimer.Stop(); RequestPreview(); };
+            _frameTimer.Tick += (s, e) => ShowNextFrame();
+            _panel.ValuesChanged += (s, e) => SchedulePreview();
 
             _effectBox.DropDownStyle = ComboBoxStyle.DropDownList;
             _loading = true;
@@ -73,6 +98,15 @@ namespace MyProject.UI.Presets
         public string PresetName { get { return _nameBox.Text; } set { _nameBox.Text = value; } }
         public ComboBox EffectBox { get { return _effectBox; } }
         public ParamPanel Panel { get { return _panel; } }
+
+        /// <summary>Önizlemede oynayan kare var mı.</summary>
+        public bool PreviewHasFrames { get { return _frames.Count > 0; } }
+
+        /// <summary>Şimdiye kadar çizim iş parçacığına verilen önizleme isteği sayısı (debounce sonrası).</summary>
+        public int PreviewRequestCount { get { return _previewRequests; } }
+
+        /// <summary>Önizlemede şu an gösterilen döngü karesinin sırası (test için).</summary>
+        public int PreviewFrameIndex { get { return _frameIndex; } }
 
         /// <summary>Verilen kodlu efekti seçer (ParamPanel o efektin varsayılanlarıyla kurulur). Bulunamazsa false.</summary>
         public bool SelectEffectByCode(string code)
@@ -157,7 +191,26 @@ namespace MyProject.UI.Presets
             root.Controls.Add(buttons, 0, 4);
             root.SetColumnSpan(buttons, 2);
 
-            Controls.Add(root);
+            // Sağda canlı önizleme: kaydırıcılar oynadıkça efekt örnek karede döngüde oynar
+            var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+            outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            outer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.PreviewThumbWidth + 2 * UiTheme.Gap));
+            outer.Controls.Add(root, 0, 0);
+
+            var side = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, UiTheme.Gap, UiTheme.Gap, UiTheme.Gap) };
+            side.Controls.Add(new Label { Text = "Önizleme", Font = UiTheme.BoldFont, AutoSize = false, Width = UiTheme.PreviewThumbWidth, Height = UiTheme.RowHeight, TextAlign = ContentAlignment.MiddleLeft });
+            _previewBox.Size = new Size(UiTheme.PreviewThumbWidth, UiTheme.PreviewThumbHeight);
+            _previewBox.BackColor = UiTheme.PreviewBackground;
+            _previewBox.SizeMode = PictureBoxSizeMode.Normal;
+            side.Controls.Add(_previewBox);
+            _previewNote.AutoSize = false;
+            _previewNote.Width = UiTheme.PreviewThumbWidth;
+            _previewNote.Height = UiTheme.RowHeight * 2;
+            _previewNote.ForeColor = UiTheme.MutedText;
+            side.Controls.Add(_previewNote);
+            outer.Controls.Add(side, 1, 0);
+
+            Controls.Add(outer);
             CancelButton = cancel;
         }
 
@@ -194,6 +247,101 @@ namespace MyProject.UI.Presets
             }
             _statusLabel.Text = item.Definition.Description;
             _panel.Bind(parsed.Descriptor, values);
+            SchedulePreview();
+        }
+
+        // ---------- canlı önizleme ----------
+
+        private void SchedulePreview()
+        {
+            // Her değişiklik sayacı yeniden başlatır: kaydırıcı sürüklenirken tek istek (200 ms durgunluktan sonra) gider
+            _debounceTimer.Stop();
+            _debounceTimer.Start();
+        }
+
+        private void RequestPreview()
+        {
+            var item = _effectBox.SelectedItem as EffectItem;
+            if (item == null) return;
+            _previewRequests++;
+            _thumbs.Request(new ThumbnailRequest
+            {
+                Key = PreviewKey,
+                // Yerleşik "shake", kullanıcının efekti "user/<code>" (EditorLibraryBridge ile aynı kural)
+                EffectRef = item.Definition.UserId == null ? item.Definition.Code : "user/" + item.Definition.Code,
+                Values = _panel.GetValues(),
+                Loop = true,
+                Width = UiTheme.PreviewThumbWidth,
+                Height = UiTheme.PreviewThumbHeight
+            });
+        }
+
+        /// <summary>RENDER iş parçacığında çağrılır: sonucu bırakır, UI iş parçacığına BeginInvoke ile haber verir.</summary>
+        private void OnPreviewReady(object sender, ThumbnailResult r)
+        {
+            lock (_latestLock) _latest = r;
+            try
+            {
+                if (IsDisposed || !IsHandleCreated) return;   // tutamaç oluşunca HandleCreated boşaltır
+                BeginInvoke(new Action(DrainLatest));
+            }
+            catch (InvalidOperationException) { /* form kapanıyor ya da kapanmış (ObjectDisposedException da buradan geçer) */ }
+        }
+
+        private void DrainLatest()
+        {
+            if (IsDisposed) return;
+            ThumbnailResult r;
+            lock (_latestLock) { r = _latest; _latest = null; }
+            if (r == null || r.Key != PreviewKey) return;
+
+            if (r.Error != null)
+            {
+                // Eski döngü oynamaya devam eder; hata altta yazar
+                _previewNote.Text = r.Error;
+                return;
+            }
+            _previewNote.Text = string.Empty;
+
+            // Yeni döngü hazır olunca değiştirilir: titreme/boş kare yok
+            var fresh = new List<Bitmap>(r.Frames.Count);
+            foreach (byte[] f in r.Frames) fresh.Add(ThumbBitmap.FromBgra(f, r.Width, r.Height));
+            List<Bitmap> old = _frames;
+            _frames = fresh;
+            _frameIndex = 0;
+            _previewBox.Image = _frames[0];
+            DisposeFrames(old);
+            _frameTimer.Interval = Math.Max(15, r.FrameIntervalMs);
+            _frameTimer.Start();
+        }
+
+        private void ShowNextFrame()
+        {
+            if (_frames.Count == 0) return;
+            _frameIndex = (_frameIndex + 1) % _frames.Count;
+            _previewBox.Image = _frames[_frameIndex];
+        }
+
+        private static void DisposeFrames(List<Bitmap> frames)
+        {
+            foreach (Bitmap b in frames) b.Dispose();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _debounceTimer.Stop();
+                _frameTimer.Stop();
+                _debounceTimer.Dispose();
+                _frameTimer.Dispose();
+                _thumbs.Ready -= OnPreviewReady;
+                _thumbs.Dispose();   // render iş parçacığı ≤ 1 sn'de durur
+                _previewBox.Image = null;
+                DisposeFrames(_frames);
+                _frames = new List<Bitmap>();
+            }
+            base.Dispose(disposing);
         }
 
         private void OnSaveClicked()
