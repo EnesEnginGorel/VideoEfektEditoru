@@ -5,15 +5,42 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 6 — G10b, güç kısma kök nedeni (ara kayıt, öğrenci kapatıyor)
+
+- **G10b ✅** (küçük notlarla, G10b görev dosyası): CapCut düzeni, kütüphane paneli, efekt/preset/paket bırakma, video dosyası bırakma.
+  Test koşusunda STA hatası + kilitlenme → kök neden: konsol sandbox'ında mesaj döngüsü yok; sandbox'lar Application.Run içine alındı,
+  UI sandbox'larına "istisnada pencere açma, KALDI" işleyicisi.
+- **"Makine yavaş" teşhisi YANLIŞTI** (öğrenci itiraz etti, haklıydı): Windows 11 güç kısma (EcoQoS) penceresiz arka plan sürecini ~7 kat yavaşlatıyor;
+  SetProcessInformation(ProcessPowerThrottling) ile 1080p 159 → 21 ms (ARASTIRMA B-006, RISKLER D8).
+
+**Devam (yeni oturumda ilk iş):**
+1. Öğrenciye sor/başlat: **G19** — güç kısmadan çıkma yardımcısı (MyProject.Video, Win32; başarısızsa sessiz) → MyProject.UI Program.Main, vfxcli Main,
+   tüm tools\*Sandbox Main, FfmpegProcess.Start ile ffmpeg çocukları. Test: RenderSandbox VFX_PERF_STRICT=1 ile 1080p < 60 ms. Effort medium. (Prompt henüz YAZILMADI.)
+2. G10b küçük notları (video izi görünen adı, eski boş metin, otomatik yakınlaştırma) → G19 ile birlikte ya da ayrı küçük görev.
+3. check.ps1'i (G19 sonrası) VFX_PERF_STRICT=1 ile yeniden çalıştır.
+4. Sonra M1 kalanı: G12 (shader editörü) ‖ G14 (preset kartları) → G15 → sağlamlaştırma günü + öğrenciye mimari/efekt özeti → M2.
+
 ## 2026-10-22 · BM · Oturum 5 — G07 onayı, K-029 (CapCut düzeni), G10a ‖ G11
 
 - G07-b bitti → **G07 ✅** (dar panelde kaydırıcı 216 px, Efekt/Preset etiketleri, hız kapıları `VFX_PERF_STRICT`). check.ps1 (normal) çıkış 0, 8 sandbox.
-  Commit `fc904f7`. Yeniden başlatma sonrası makine yavaş: render 450 ms/kare (önce 56; kod değişmedi) → öğrenciye güç modu soruldu.
+  Commit `fc904f7`. Render 450 ms/kare (önce 56; kod değişmedi) — ~~makine yavaş moda geçti~~ YANLIŞ TEŞHİS; gerçek neden Windows güç kısma (B-006, D8).
 - Öğrenci: "tasarım sonra ama özellikler hazır olsun; diğer editörlere benzesin; katman + sürükle-bırak?" → **K-029**: CapCut düzeni
   (sol kütüphane, orta önizleme, sağ Parametreler, alt katmanlı zaman çizgisi), fare eylemleri mevcut komutlara eşlenir, Engine değişmez.
   G10 → **G10a** (TimelineView) + **G10b** (kütüphane paneli + düzen). G10a ‖ G11 (dışa aktarma diyaloğu) başlatıldı; ikisi de high (doğrulandı).
 
-**Sıradaki adım:** G10a + G11 incelemesi (PNG'ler, editörde sürükle → tek Ctrl+Z, gerçek klip dışa aktarma) → G10b promptu.
+- G10a + G11 bitti → **ikisi ✅** (check.ps1 çıkış 0, 10 sandbox; timeline.png'de zarf eğrileri, kategori renkleri; export_dialog.png düzgün).
+  Commit `132174c`. **G10b** (kütüphane paneli, CapCut yerleşimi, efekt/preset/paket bırakma, video dosyası bırakma, boş durum) yazıldı ve
+  başlatıldı (high, doğrulandı).
+
+- G10b'nin check.ps1 koşusunda EditorUiSandbox.exe işlenmemiş istisna PENCERESİ açtı (öğrencinin ekranında): "DragDrop kaydı yapılamadı … STA".
+  AllowDrop'lu kontrolün tutamağı STA olmayan iş parçacığında oluşuyor (büyük olasılıkla sandbox'ta await sonrası, konsolda
+  WindowsFormsSynchronizationContext yok). G10b'ye: kök neden + sandbox düzeltmesi + uygulama kodunda aynı risk taraması + tüm UI sandbox'larına
+  "istisnada pencere açma, KALDI yazıp çık" işleyicisi.
+- Öğrenci kabul etti: (1) M1 bitince M2'den önce **sağlamlaştırma günü** (gerçek telefon klipleri, uçtan uca 2–3 tur, temiz makine kurulumu);
+  (2) öğrenciye **mimari + efekt matematiği özeti** (hocanın sorularına hazırlık). M2 tahmini: 4–6 aktif gün (~15–20 görev).
+
+**Sıradaki adım:** G10b incelemesi (editor_layout.png, gerçek DoDragDrop elle) → M1 kalanı: G12 (shader editörü), G14 (preset kartları), G15 (sunum)
+→ sağlamlaştırma günü + özet → M2.
 
 ## 2026-10-22 · BM · Oturum 4 — Dalga 2 başladı
 

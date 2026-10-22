@@ -113,6 +113,17 @@ Kod: `deneme_kodu/PipelineSpike.cs`. net48 konsol + SkiaSharp 3.116.1 + ffmpeg 8
 - OpenTimelineIO: JSON, her nesnede şema+sürüm (`"OTIO_SCHEMA": "Clip.1"`), paylaşılan referans yok (tekrar eden öğe = tam kopya),
   zaman `RationalTime {value, rate}`. Adlarımızı buna yakın tuttuk; ileride dışa aktarma kolay.
 
+### B-006 · "Makine yavaşladı" değil: Windows güç kısma (EcoQoS) — 2026-10-22 ✅
+- Belirti: yeniden başlatma sonrası 1080p render 56 → 450 ms/kare; 720p normal; değerler koşudan koşuya 50–300 ms oynuyor. BM önce "makine yavaş modda"
+  dedi — **yanlıştı**; öğrenci "bilgisayar aynı durumda" diye itiraz etti, ölçümle doğrulandı.
+- Ölçüm (scratch bench, Renderer.RenderFrame, shake): boyut taraması 1280x720…2048x1024 → aynı süreçte birkaç saniye sonra her boyut ~7,5 kat yavaşlıyor
+  (1800x1012 ilk ölçüm 18 ms, ikinci 136 ms). P-çekirdeklere bağlayınca 3,5 kat, E-çekirdeklerde daha erken. İşlemci boşta %109 performans (kısılmamış).
+  Yanında WMI örnekleyici çalışırken baştan sona hızlı (10 ms/Mpx). Süreç `SetProcessInformation(ProcessPowerThrottling, ControlMask=EXECUTION_SPEED,
+  StateMask=0)` ile kısmadan çıkınca: **1080p 20,7 ms, sabit** (aynı anda normal koşu 159 ms).
+- Sonuç: Windows 11, penceresiz/arka plan, tek iş parçacığı yoğun süreçleri verimlilik moduna alıyor. Etkilenenler: tüm *Sandbox konsolları, vfxcli,
+  ffmpeg çocukları ve kullanıcı başka pencereye geçince editörün dışa aktarması. Önlem → G19 (RISKLER D8).
+- Ders: hız sorunu "makine" diye geçiştirilmez; boyut/zaman taraması + çekirdek bağlama + kontrollü A/B ile kök neden bulunur.
+
 ## 5. VFX Factory'den gelen dersler (2026-10-21, kardeş projenin başmühendisinden)
 
 **Zamanlama** (K-010 zarf standardının kaynağı):

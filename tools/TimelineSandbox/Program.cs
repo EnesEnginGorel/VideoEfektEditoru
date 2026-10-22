@@ -131,6 +131,9 @@ namespace TimelineSandbox
         private static int Main()
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
             Application.EnableVisualStyles();
             _dir = Path.Combine(Path.GetTempPath(), "TimelineSandbox");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
@@ -442,7 +445,7 @@ namespace TimelineSandbox
                 Check("eklenen öğe satır 1'e girdi", added != null && form.Session.Document.EffectsTrack.Items.IndexOf(added) == 1);
 
                 Drop(form.Timeline, new TimelineDropData { Kind = TimelineDropKind.Pack, PackId = 1, Title = "Paket" }, x, y);
-                Check("Paket bırakma: belge değişmedi, durumda 'yakında'", form.Session.Document.EffectsTrack.Items.Count == count + 1 && form.StatusText.Contains("yakında"));
+                Check("Paket bırakma (kütüphanesiz mod): belge değişmedi, durumda 'Kütüphane'", form.Session.Document.EffectsTrack.Items.Count == count + 1 && form.StatusText.Contains("Kütüphane"));
             }
         }
 

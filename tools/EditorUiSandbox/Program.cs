@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Text;
 using System.Threading;
@@ -42,10 +43,46 @@ namespace EditorUiSandbox
             public FrameRate Fps;
         }
 
+        /// <summary>Test formu: engelleyici hata penceresi (MessageBox) açmaz, KALDI yazar. Sessiz asılmayı önler.</summary>
+        private sealed class TestEditorForm : EditorForm
+        {
+            public TestEditorForm(IEffectSource effects, IEditorLibrary library = null) : base(effects, library) { }
+
+            protected override void ShowBlockingError(string message)
+            {
+                _failed++;
+                Console.WriteLine("  KALDI  engelleyici hata penceresi açılacaktı: " + message);
+            }
+        }
+
         [STAThread]
         private static int Main()
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
+
+            // Testler gerçek bir mesaj döngüsünün içinde çalışır (uygulamadaki gibi): "await" sonrası devam, havuz iş parçacığına değil
+            // UI (STA) iş parçacığına döner. Konsolda döngü yoksa devam havuzda sürer ve ilk kez gösterilen bir kontrolün tutamağı
+            // (AllowDrop → OLE) STA dışında yaratılıp "DragDrop kaydı yapılamadı" hatası verir.
+            // Bekçi: bir adım sessizce asılırsa (ör. modal pencere) check.ps1 sonsuza dek beklemesin
+            var watchdog = new System.Threading.Timer(_ =>
+            {
+                Console.WriteLine("KALDI  zaman aşımı: EditorUiSandbox 10 dakikada bitmedi (bir adım asılı kalmış olabilir)");
+                Environment.Exit(1);
+            }, null, TimeSpan.FromMinutes(10), System.Threading.Timeout.InfiniteTimeSpan);
+            int exit = 1;
+            using (var host = new Form { Opacity = 0, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000) })
+            {
+                host.Shown += (s, e) => host.BeginInvoke(new Action(() => { exit = RunAll(); host.Close(); }));
+                Application.Run(host);
+            }
+            return exit;
+        }
+
+        private static int RunAll()
+        {
             _dir = Path.Combine(Path.GetTempPath(), "EditorUiSandbox");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
             Directory.CreateDirectory(_dir);
@@ -59,6 +96,7 @@ namespace EditorUiSandbox
                 RunPlayerTests(landscape, portrait);
                 RunFormTests(landscape);
                 RunInspectorTests(landscape);
+                RunLayoutTests();
                 RunLibraryTests();
             }
             catch (Exception ex)
@@ -378,7 +416,7 @@ namespace EditorUiSandbox
             string video = Path.Combine(_dir, "yatay_src.mp4");
 
             Section("9) Form + OpenVideoAsync");
-            var form = new EditorForm(Effects)
+            var form = new TestEditorForm(Effects)
             {
                 ShowInTaskbar = false,
                 StartPosition = FormStartPosition.Manual,
@@ -425,6 +463,7 @@ namespace EditorUiSandbox
             Section("12) Efekt seçici: rgbsplit + Ekle → startMs = oynatma kafası");
             form.Player.Seek(31);
             Pump(() => form.Player.CurrentFrame == 31, 2000);
+            form.Tabs.SelectedIndex = 1; // Liste sekmesi (Ekle düğmesi görünür olmalı)
             form.EffectList.SelectEffect("rgbsplit");
             form.EffectList.AddButton.PerformClick();
             Application.DoEvents();
@@ -469,6 +508,27 @@ namespace EditorUiSandbox
             public DataResult<EffectPreset> SaveItemAsPreset(EffectItem item, string name)
             {
                 return DataResult<EffectPreset>.Fail("sahte kütüphane kaydetmez");
+            }
+
+            // Sahte paket: shake@0, flash@0, shake@250 (sourcePackId 99)
+            public IList<PackChoice> GetPacks()
+            {
+                return new List<PackChoice> { new PackChoice { PackId = 99, Name = "Sahte Darbe", ItemCount = 3, TotalMs = 590 } };
+            }
+
+            public DataResult<JObject> GetPackPlacement(int packId)
+            {
+                if (packId != 99) return DataResult<JObject>.Fail("sahte paket yok: " + packId);
+                return DataResult<JObject>.Ok(new JObject
+                {
+                    ["sourcePackId"] = 99,
+                    ["items"] = new JArray
+                    {
+                        new JObject { ["effect"] = "shake", ["offsetMs"] = 0, ["label"] = "Sahte Darbe" },
+                        new JObject { ["effect"] = "flash", ["offsetMs"] = 0, ["label"] = "Sahte Darbe" },
+                        new JObject { ["effect"] = "shake", ["offsetMs"] = 250, ["label"] = "Sahte Darbe" }
+                    }
+                });
             }
         }
 
@@ -518,7 +578,7 @@ namespace EditorUiSandbox
             Console.WriteLine();
             Console.WriteLine("=== C) Parametreler sekmesi (ekran dışı, DB'siz) ===");
             string video = Path.Combine(_dir, "yatay_src.mp4");
-            var form = new EditorForm(Effects, new FakeLibrary())
+            var form = new TestEditorForm(Effects, new FakeLibrary())
             {
                 ShowInTaskbar = false,
                 StartPosition = FormStartPosition.Manual,
@@ -535,7 +595,7 @@ namespace EditorUiSandbox
                 ["params"] = new JObject { ["strength"] = 0.85, ["color"] = "#FFFFFF" },
                 ["envelope"] = new JObject { ["attackMs"] = 33, ["holdMs"] = 0, ["decayMs"] = 250, ["curve"] = "exp" }
             });
-            form.Tabs.SelectedIndex = 1;
+            form.Tabs.SelectedIndex = 0; // Parametreler
             Application.DoEvents();
 
             Section("15) fx_2 seç → başlık ve ParamPanel satırları");
@@ -628,7 +688,7 @@ namespace EditorUiSandbox
                 string.Equals((string)Item(form, "fx_2").Params["color"], "#FFFFFF", StringComparison.OrdinalIgnoreCase));
 
             Section("21) Sahte kütüphane: preset uygula");
-            form.Tabs.SelectedIndex = 0;
+            form.Tabs.SelectedIndex = 1; // Liste
             form.Player.Seek(31);
             Pump(() => form.Player.CurrentFrame == 31, 2000);
             Check("preset listesinde 1 satır (" + form.EffectList.PresetPicker.Items.Count + ")", form.EffectList.PresetPicker.Items.Count == 1);
@@ -644,7 +704,7 @@ namespace EditorUiSandbox
             Check("yeni öğe otomatik seçildi (" + form.EffectList.SelectedItemId + ")", applied != null && form.EffectList.SelectedItemId == applied.Id && form.Inspector.ItemId == applied.Id);
 
             // PNG: Parametreler sekmesi açık, fx_2 seçili
-            form.Tabs.SelectedIndex = 1;
+            form.Tabs.SelectedIndex = 0;
             form.EffectList.SelectById("fx_2");
             Application.DoEvents();
             Section("25) Dar panelde kullanılabilir boyutlar");
@@ -666,6 +726,218 @@ namespace EditorUiSandbox
             Console.WriteLine("   PNG: " + pngParams);
 
             form.Close();
+            Application.DoEvents();
+        }
+
+        // ---------------------------------------------------------------- E) Düzen + kütüphane paneli + bırakma (DB'siz)
+
+        private static EditorForm NewOffscreenForm(IEditorLibrary library)
+        {
+            var form = new TestEditorForm(Effects, library)
+            {
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-32000, -32000)
+            };
+            form.Show();
+            Application.DoEvents();
+            return form;
+        }
+
+        private static Rectangle InForm(EditorForm form, Control c)
+        {
+            return form.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+        }
+
+        /// <summary>Zaman çizgisine, TimelineSandbox'taki gibi, OnDragDrop ile kütüphane verisi bırakır (gerçek imleç yok).</summary>
+        private static void DropOnTimeline(TimelineView t, TimelineDropData data, long atMs, int lane)
+        {
+            int x = t.XAtMs(atMs);
+            int y = t.HeaderHeight + t.LaneHeight * lane + 5;
+            var obj = new DataObject();
+            obj.SetData(typeof(TimelineDropData), data);
+            Point screen = t.PointToScreen(new Point(x, y));
+            var args = new DragEventArgs(obj, 0, screen.X, screen.Y, DragDropEffects.Copy, DragDropEffects.Copy);
+            System.Reflection.BindingFlags f = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(TimelineView).GetMethod("OnDragEnter", f).Invoke(t, new object[] { args });
+            typeof(TimelineView).GetMethod("OnDragOver", f).Invoke(t, new object[] { args });
+            typeof(TimelineView).GetMethod("OnDragDrop", f).Invoke(t, new object[] { args });
+            Application.DoEvents();
+        }
+
+        /// <summary>Forma dosya bırakır (Explorer'dan sürükleme): FileDrop verisiyle OnDragDrop.</summary>
+        private static void DropFileOnForm(EditorForm form, string path)
+        {
+            var obj = new DataObject(DataFormats.FileDrop, new[] { path });
+            var args = new DragEventArgs(obj, 0, 0, 0, DragDropEffects.Copy, DragDropEffects.Copy);
+            System.Reflection.BindingFlags f = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(Control).GetMethod("OnDragDrop", f).Invoke(form, new object[] { args });
+            Application.DoEvents();
+        }
+
+        private static void SavePng(EditorForm form, string pngPath)
+        {
+            Application.DoEvents();
+            using (var bmp = new Bitmap(form.Width, form.Height))
+            {
+                form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                bmp.Save(pngPath, ImageFormat.Png);
+            }
+        }
+
+        private static void RunLayoutTests()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== E) CapCut düzeni, kütüphane paneli, bırakma (ekran dışı, DB'siz) ===");
+            string video = Path.Combine(_dir, "yatay_src.mp4");
+
+            // Video açık form
+            EditorForm form = NewOffscreenForm(new FakeLibrary());
+            Task open = form.OpenVideoAsync(video);
+            Pump(() => open.IsCompleted, 30000);
+            Execute(form, "addEffect", new JObject { ["effect"] = "shake", ["startMs"] = 500, ["seed"] = 4242 });
+            Execute(form, "addEffect", new JObject { ["effect"] = "flash", ["startMs"] = 1000 });
+            form.Timeline.PixelsPerSecond = 100;
+            form.Timeline.ScrollMs = 0;
+
+            Section("26) Düzen: kütüphane solda, parametreler sağda, zaman çizgisi altta; 1280x800'de taşma yok");
+            Application.DoEvents();
+            Rectangle lib = InForm(form, form.Library), tabs = InForm(form, form.Tabs), prev = InForm(form, form.Preview), tl = InForm(form, form.Timeline);
+            Rectangle tr = InForm(form, form.Transport);
+            Console.WriteLine("   (ölçüm) istemci " + form.ClientSize.Width + "x" + form.ClientSize.Height + " · kütüphane " + lib + " · önizleme " + prev + " · sağ " + tabs + " · zaman çizgisi " + tl);
+            Check("kütüphane solda, önizleme ortada, sağ sekmeler sağda (" + lib.Right + " ≤ " + prev.Left + ", " + prev.Right + " ≤ " + tabs.Left + ")",
+                lib.Left <= 1 && lib.Right <= prev.Left && prev.Right <= tabs.Left && tabs.Right >= form.ClientSize.Width - 1);
+            Check("zaman çizgisi altta, tam genişlik, önizleme + oynatma çubuğunun altında",
+                tl.Top >= tr.Bottom - 1 && tl.Top >= prev.Bottom - 1 && tl.Left <= 1 && tl.Right >= form.ClientSize.Width - 1);
+            Check("sağ sekmeler 'Parametreler' (varsayılan) ve 'Liste'", form.Tabs.TabPages.Count == 2 && form.Tabs.SelectedIndex == 0
+                && form.Tabs.TabPages[0].Text == "Parametreler" && form.Tabs.TabPages[1].Text == "Liste");
+            bool inside = true;
+            string outside = "";
+            foreach (Control c in new Control[] { form.Library, form.Tabs, form.Preview, form.Transport, form.Timeline })
+            {
+                Rectangle r = InForm(form, c);
+                if (!new Rectangle(Point.Empty, form.ClientSize).Contains(r)) { inside = false; outside += c.GetType().Name + " " + r + "; "; }
+            }
+            Check("ana bölgelerin hiçbiri form dışına taşmıyor " + outside, inside);
+            var sizes = new List<Control>();
+            CollectControls(form.Library, sizes);
+            CollectControls(form.Tabs, sizes);
+            bool childrenInside = true;
+            foreach (Control c in sizes)
+            {
+                if (!c.Visible || c is TabPage && c != ((TabControl)c.Parent).SelectedTab) continue;
+                Rectangle r = InForm(form, c);
+                if (r.Width > 0 && r.Height > 0 && !new Rectangle(Point.Empty, form.ClientSize).Contains(r)) { childrenInside = false; Console.WriteLine("   taşan: " + c.GetType().Name + " " + r); }
+            }
+            Check("kütüphane ve sağ panelin görünür alt kontrolleri de form içinde", childrenInside);
+            Check("video açık: boş durum metni gizli", form.EmptyPreviewText == null);
+
+            Section("27) Efektler sekmesi: 16 yerleşik efekt, gruplar, Türkçe harf duyarsız arama");
+            IList<string> titles = form.Library.VisibleTitles("efektler");
+            IList<string> groups = form.Library.VisibleGroups("efektler");
+            Console.WriteLine("   gruplar: " + string.Join(", ", groups));
+            Check("16 efekt kartı (" + titles.Count + ")", titles.Count == 16);
+            Check("gruplar sırayla Darbe, Renk, Bozulma, Doku, Çerçeve", string.Join(",", groups) == "Darbe,Renk,Bozulma,Doku,Çerçeve");
+            form.Library.SetSearch("efektler", "SARS");
+            IList<string> sars = form.Library.VisibleTitles("efektler");
+            Check("\"SARS\" → Sarsıntı (" + string.Join("|", sars) + ")", sars.Count == 1 && sars[0] == "Sarsıntı");
+            form.Library.SetSearch("efektler", "dalg");
+            IList<string> dalg = form.Library.VisibleTitles("efektler");
+            Check("\"dalg\" → Dalga (" + string.Join("|", dalg) + ")", dalg.Count == 1 && dalg[0] == "Dalga");
+            form.Library.SetSearch("efektler", "FLAS");
+            Check("\"FLAS\" → Flaş (ş/s farkı da önemsiz)", form.Library.VisibleTitles("efektler").Contains("Flaş"));
+            form.Library.SetSearch("efektler", "");
+            Check("arama silinince 16 kart geri geldi", form.Library.VisibleTitles("efektler").Count == 16);
+            Check("Presetler: sahte kütüphanedeki 'Sahte Dalga'; Paketler: 'Sahte Darbe'",
+                form.Library.VisibleTitles("presetler").Contains("Sahte Dalga") && form.Library.VisibleTitles("paketler").Contains("Sahte Darbe"));
+
+            Section("28) Efekt kartına çift tık → addEffect, startMs = oynatma kafası; tek Geri Al");
+            form.Player.Seek(31);
+            Pump(() => form.Player.CurrentFrame == 31, 2000);
+            int n0 = form.Session.Document.EffectsTrack.Items.Count;
+            bool activated = form.Library.ActivateTitle("efektler", "Vinyet");
+            Application.DoEvents();
+            EffectItem vig = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == "vignette");
+            Check("vignette eklendi, startMs 1033 (" + (vig == null ? "yok" : vig.StartMs.ToString(CultureInfo.InvariantCulture)) + ")", activated && vig != null && vig.StartMs == 1033);
+            Check("yeni öğe seçildi (" + form.EffectList.SelectedItemId + ")", vig != null && form.EffectList.SelectedItemId == vig.Id);
+            form.UndoButton.PerformClick();
+            Application.DoEvents();
+            Check("TEK Geri Al → öğe sayısı eski değere döndü", form.Session.Document.EffectsTrack.Items.Count == n0);
+
+            Section("29) Preset bırak (satır 0) → amplitude 30, zarf presetten, öğe sıra 0");
+            TimelineDropData presetData = form.Library.DataFor("Sahte Dalga");
+            Check("DataFor: Kind Preset, PresetId 1", presetData != null && presetData.Kind == TimelineDropKind.Preset && presetData.PresetId == 1);
+            DropOnTimeline(form.Timeline, presetData, 2500, 0);
+            EffectItem wave = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == "wave");
+            Check("wave eklendi: startMs 2500, amplitude 30, etiket = preset adı",
+                wave != null && wave.StartMs == 2500 && Math.Abs((double)wave.Params["amplitude"] - 30) < 0.001 && wave.Label == "Sahte Dalga");
+            Check("satır = bırakılan satır (0)", wave != null && form.Session.Document.EffectsTrack.Items.IndexOf(wave) == 0);
+            TimelineDropData effData = form.Library.DataFor("Pozlama Vuruşu");
+            DropOnTimeline(form.Timeline, effData, 1800, 1);
+            EffectItem expo = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == effData.EffectRef);
+            Check("efekt bırakma da çalışır: startMs 1800, sıra 1", expo != null && expo.StartMs == 1800 && form.Session.Document.EffectsTrack.Items.IndexOf(expo) == 1);
+
+            Section("30) Paket bırak (2000 ms) → 3 öğe, sourcePackId, TEK Geri Al hepsini kaldırır");
+            int before = form.Session.Document.EffectsTrack.Items.Count;
+            long rev = form.Session.Revision;
+            DropOnTimeline(form.Timeline, form.Library.DataFor("Sahte Darbe"), 2000, 0);
+            List<EffectItem> placed = form.Session.Document.EffectsTrack.Items.Where(i => i.SourcePackId.HasValue).ToList();
+            Check("3 öğe eklendi (" + placed.Count + "), tek belge sürümü (" + rev + " → " + form.Session.Revision + ")",
+                placed.Count == 3 && form.Session.Document.EffectsTrack.Items.Count == before + 3 && form.Session.Revision == rev + 1);
+            Check("startMs 2000 / 2000 / 2250 (" + string.Join("/", placed.Select(p => p.StartMs)) + "), sourcePackId 99",
+                placed.Count == 3 && placed[0].StartMs == 2000 && placed[1].StartMs == 2000 && placed[2].StartMs == 2250 && placed.All(p => p.SourcePackId == 99));
+            Check("durum çubuğu: " + form.StatusText, form.StatusText.Contains("Sahte Darbe paketi 2.000 sn'ye yerleştirildi (3 efekt)"));
+            form.UndoButton.PerformClick();
+            Application.DoEvents();
+            Check("TEK Geri Al → paket öğeleri gitti", form.Session.Document.EffectsTrack.Items.Count == before && !form.Session.Document.EffectsTrack.Items.Any(i => i.SourcePackId.HasValue));
+
+            Section("33a) editor_layout.png");
+            form.Tabs.SelectedIndex = 0;
+            form.Library.SelectTab("efektler");
+            form.EffectList.SelectById("fx_2");
+            string layoutPng = Path.Combine(_dir, "editor_layout.png");
+            ShowFrameAndCapture(form, 31, layoutPng);
+            Check("PNG yazıldı: " + layoutPng, File.Exists(layoutPng));
+            Console.WriteLine("   PNG: " + layoutPng);
+
+            Section("(ek) Karışım 0 ipucu");
+            form.Inspector.MixBox.Value = 0m;
+            Application.DoEvents();
+            Check("Karışım 0 → 'Karışım 0 = efekt görünmez' ipucu görünür", form.Inspector.MixHintVisible);
+            form.Inspector.MixBox.Value = 1m;
+            Application.DoEvents();
+            Check("Karışım 1 → ipucu gizli", !form.Inspector.MixHintVisible);
+
+            form.Close();
+            Application.DoEvents();
+
+            // Videosuz form
+            EditorForm empty = NewOffscreenForm(new FakeLibrary());
+            empty.Timeline.PixelsPerSecond = 100;
+
+            Section("31) Video yokken bırakma → belge değişmedi, 'Önce bir video açın'");
+            Check("boş durum metni görünür: " + empty.EmptyPreviewText, empty.EmptyPreviewText == "Başlamak için Video Aç… ya da bir video dosyasını buraya sürükle");
+            long erev = empty.Session.Revision;
+            empty.Library.ActivateTitle("efektler", "Vinyet");
+            Check("çift tık: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
+            DropOnTimeline(empty.Timeline, empty.Library.DataFor("Sahte Darbe"), 1000, 0);
+            Check("paket bırakma: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
+
+            Section("33b) editor_empty.png");
+            string emptyPng = Path.Combine(_dir, "editor_empty.png");
+            SavePng(empty, emptyPng);
+            Check("PNG yazıldı: " + emptyPng, File.Exists(emptyPng));
+            Console.WriteLine("   PNG: " + emptyPng);
+
+            Section("32) Video dosyası sürükle-bırak: .txt reddedilir, .mp4 açılır");
+            string txt = Path.Combine(_dir, "not.txt");
+            File.WriteAllText(txt, "video degil");
+            DropFileOnForm(empty, txt);
+            Check("'.txt' → açılmadı, durumda açıklama: " + empty.StatusText, empty.Session.Document.Media == null && !empty.IsImporting && empty.StatusText.Contains(".mp4"));
+            DropFileOnForm(empty, video);
+            Check("'.mp4' → video açıldı (≤ 30 sn)", Pump(() => empty.Session.Document.Media != null && !empty.IsImporting, 30000));
+            Check("açılınca boş durum metni gizlendi", empty.EmptyPreviewText == null);
+            empty.Close();
             Application.DoEvents();
         }
 
@@ -763,7 +1035,7 @@ namespace EditorUiSandbox
             Check("GetPresets kaydedileni döner (EffectRef shake)", mine != null && mine.EffectRef == "shake");
 
             string video = Path.Combine(_dir, "yatay_src.mp4");
-            var form = new EditorForm(Effects, lib)
+            var form = new TestEditorForm(Effects, lib)
             {
                 ShowInTaskbar = false,
                 StartPosition = FormStartPosition.Manual,
@@ -779,6 +1051,7 @@ namespace EditorUiSandbox
             Check("preset seçicide kayıtlı preset var", chosen >= 0);
             if (chosen >= 0)
             {
+                form.Tabs.SelectedIndex = 1; // Liste sekmesi (Uygula düğmesi görünür olmalı)
                 form.EffectList.PresetPicker.SelectedIndex = chosen;
                 form.EffectList.PresetApplyButton.PerformClick();
                 Application.DoEvents();
@@ -790,12 +1063,33 @@ namespace EditorUiSandbox
 
             // Arayüzden kaydetme akışı: ad sorusu sahte, sonuç durum çubuğunda
             form.Inspector.AskName = suggestion => "Arayüzden " + suggestion;
-            form.Tabs.SelectedIndex = 1;
+            form.Tabs.SelectedIndex = 0;
             Application.DoEvents();
             form.Inspector.SavePresetButton.PerformClick();
             Application.DoEvents();
             Check("Preset olarak kaydet düğmesi → durum çubuğu: " + form.StatusText, form.StatusText.Contains("kaydedildi"));
             Check("kaydedilen preset listeye geldi (" + form.EffectList.PresetPicker.Items.Count + " preset)", form.EffectList.PresetPicker.Items.Count == 2);
+            Check("kütüphane panelinin Presetler sekmesinde de var", form.Library.VisibleTitles("presetler").Contains("Editörden Shake") && form.Library.VisibleTitles("presetler").Any(t => t.StartsWith("Arayüzden")));
+
+            Section("34) Gerçek paket: PackService ile 2 öğeli paket → GetPacks → Paketler sekmesi → bırak → placePack");
+            DataResult<Pack> pk = new PackService().SavePack(new Pack { Name = "Editör Paketi" }, new List<PackItem>
+            {
+                new PackItem { EffectPresetId = saved.Data.EffectPresetId, OffsetMs = 0 },
+                new PackItem { EffectPresetId = saved.Data.EffectPresetId, OffsetMs = 250 }
+            });
+            Check("(hazırlık) paket kaydedildi: " + pk.Message, pk.Success);
+            PackChoice choice = lib.GetPacks().FirstOrDefault(p => p.Name == "Editör Paketi");
+            Check("GetPacks paketi döner: ItemCount 2, TotalMs 590 (250 + 40+0+300)", choice != null && choice.ItemCount == 2 && choice.TotalMs == 590);
+            form.Library.Reload();
+            Check("Paketler sekmesinde görünüyor", form.Library.VisibleTitles("paketler").Contains("Editör Paketi"));
+            TimelineDropData packData = form.Library.DataFor("Editör Paketi");
+            int itemsBefore = form.Session.Document.EffectsTrack.Items.Count;
+            form.Timeline.PixelsPerSecond = 100;
+            form.Timeline.ScrollMs = 0;
+            DropOnTimeline(form.Timeline, packData, 1000, 0);
+            List<EffectItem> realPlaced = form.Session.Document.EffectsTrack.Items.Where(i => choice != null && i.SourcePackId == choice.PackId).ToList();
+            Check("placePack Ok: 2 öğe, startMs 1000/1250, sourcePackId = paket (" + string.Join("/", realPlaced.Select(p => p.StartMs)) + "), durum: " + form.StatusText,
+                realPlaced.Count == 2 && form.Session.Document.EffectsTrack.Items.Count == itemsBefore + 2 && realPlaced[0].StartMs == 1000 && realPlaced[1].StartMs == 1250);
 
             form.Close();
             Application.DoEvents();

@@ -47,9 +47,11 @@ namespace ExportUiSandbox
         private static int Main()
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
             Application.EnableVisualStyles();
             // Konsol uygulamasında Progress<T> UI iş parçacığına dönebilsin
-            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
 
             _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ExportUiSandbox");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);

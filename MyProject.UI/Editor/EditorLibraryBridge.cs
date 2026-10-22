@@ -5,6 +5,7 @@ using MyProject.BLL;
 using MyProject.Effects;
 using MyProject.Engine;
 using MyProject.Entities;
+using MyProject.UI.Packs;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
@@ -22,11 +23,26 @@ namespace MyProject.UI.Editor
         public override string ToString() { return Name + " · " + EffectRef; }
     }
 
+    /// <summary>Kütüphanedeki bir paket (kart için özet): kaç öğe, ne kadar sürer.</summary>
+    public sealed class PackChoice
+    {
+        public int PackId;
+        public string Name;
+        public int ItemCount;
+        /// <summary>Paketin başından en geç biten öğenin bitişine kadar süre (ms).</summary>
+        public long TotalMs;
+
+        public override string ToString() { return Name; }
+    }
+
     /// <summary>Editör ile kütüphane (veritabanı) arasındaki köprü. Formlar yalnız bunu bilir; sandbox sahte sürümünü verir.</summary>
     public interface IEditorLibrary
     {
         IList<PresetChoice> GetPresets();
         DataResult<EffectPreset> SaveItemAsPreset(EffectItem item, string name);
+        IList<PackChoice> GetPacks();
+        /// <summary>placePack komutunun argümanları, atMs HARİÇ (çağıran ekler): {"sourcePackId":..,"items":[..]}.</summary>
+        DataResult<JObject> GetPackPlacement(int packId);
     }
 
     /// <summary>Gerçek köprü: BLL servisleriyle konuşur (UI'da SQL/DAL yok).</summary>
@@ -34,6 +50,38 @@ namespace MyProject.UI.Editor
     {
         private readonly EffectPresetService _presets = new EffectPresetService();
         private readonly EffectLibraryService _effects = new EffectLibraryService();
+        private readonly PackService _packs = new PackService();
+
+        public IList<PackChoice> GetPacks()
+        {
+            var result = new List<PackChoice>();
+            List<EffectPreset> allPresets = _presets.GetPresets();
+            foreach (Pack p in _packs.GetPacks())
+            {
+                long total = 0;
+                DataResult<Pack> full = _packs.GetPack(p.PackId);
+                if (full.Success)
+                {
+                    var pairs = new List<KeyValuePair<int, string>>();
+                    foreach (PackItem item in full.Data.Items)
+                    {
+                        EffectPreset preset = allPresets.FirstOrDefault(x => x.EffectPresetId == item.EffectPresetId);
+                        pairs.Add(new KeyValuePair<int, string>(item.OffsetMs, preset != null ? preset.ParamValuesJson : null));
+                    }
+                    total = PackTiming.TotalMs(pairs);
+                }
+                result.Add(new PackChoice { PackId = p.PackId, Name = p.Name, ItemCount = p.ItemCount, TotalMs = total });
+            }
+            return result;
+        }
+
+        public DataResult<JObject> GetPackPlacement(int packId)
+        {
+            DataResult<string> json = _packs.GetPackPlacementJson(packId);
+            if (!json.Success) return DataResult<JObject>.Fail(json.Message);
+            try { return DataResult<JObject>.Ok(JObject.Parse(json.Data)); }
+            catch (Exception ex) { return DataResult<JObject>.Fail("Paket yerleşimi okunamadı: " + ex.Message); }
+        }
 
         public IList<PresetChoice> GetPresets()
         {

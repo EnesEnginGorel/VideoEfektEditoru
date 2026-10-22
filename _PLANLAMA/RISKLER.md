@@ -45,6 +45,7 @@
 | D5 | Önizleme önbelleği eski kareyi gösterir (parametre değişti, kare değişmedi) | genel | Önbellek yalnız **efektsiz çözülmüş kareleri** tutar; efektler her çizimde yeniden uygulanır (480p ≈ 10 ms) | G16 | 🗓 |
 | D6 | WinForms GDI/Bitmap sızıntısı, titreme | genel | `SKControl` + tek yeniden kullanılan bitmap; `Invalidate` ile çizim | G16 | 🗓 |
 | D7 | **WinForms'ta BOM önlemi işlemez:** konsolsuz uygulamada `Console.InputEncoding` ayarlanamaz; "Beta: UTF-8" açık makinede varsayılan kodlama BOM'lu UTF-8 olur → dışa aktarılan kareler 3 bayt kayar | **G04 incelemesi** (bu makinede 1254, sorun yok; denendi) | Önsöz (preamble) uzunluğu > 0 ise ffmpeg'e `-skip_initial_bytes <n>`; zorlanmış UTF-8 ile test | G17 | 📌 |
+| D8 | **Windows güç kısma (EcoQoS) arka plan sürecini ~7 kat yavaşlatır:** penceresiz/arka plandaki tek iş parçacıklı yoğun süreç (sandbox konsolları, vfxcli, kullanıcı başka pencereye geçince dışa aktarma, ffmpeg çocukları) birkaç saniye sonra kısılır; 1080p shake 21 → 159 ms/kare. Boyuttan değil SÜREDEN bağımsız eşik gibi görünür (ilk ölçüm hızlı, sonrakiler yavaş). Yanında başka etkinlik varsa (WMI örnekleyici) kısılmaz → değişken, yanıltıcı ölçüm | **BM ölçümü B-006** (bu makine, Win11, i7-14650HX) | `SetProcessInformation(ProcessPowerThrottling, EXECUTION_SPEED, state 0)` ile süreç kısmadan çıkar (ölçüldü: sürekli 21 ms). Uygulama, vfxcli, sandbox'lar ve ffmpeg çocuk süreçleri için | G19 | 📌 |
 
 ## E. Proje belgesi, geri al, kayıt
 

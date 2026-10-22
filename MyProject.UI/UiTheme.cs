@@ -38,7 +38,26 @@ namespace MyProject.UI
         public static readonly Color TimelineCategoryFrame = Color.FromArgb(40, 120, 170);      // Çerçeve
         public static readonly Color TimelineCategoryOther = Color.FromArgb(110, 110, 120);
 
+        // Kütüphane paneli (G10b): seçili kart rengi
+        public static readonly Color CardSelectedBackground = SystemColors.Highlight;
+        public static readonly Color CardSelectedText = SystemColors.HighlightText;
+
+        /// <summary>Efekt kategorisinin rengi (zaman çizgisi çubuğu ve kütüphane kartı aynı rengi kullanır).</summary>
+        public static Color CategoryColor(string category)
+        {
+            switch (category)
+            {
+                case "Darbe": return TimelineCategoryPulse;
+                case "Renk": return TimelineCategoryColor;
+                case "Bozulma": return TimelineCategoryDistortion;
+                case "Doku": return TimelineCategoryTexture;
+                case "Çerçeve": return TimelineCategoryFrame;
+                default: return TimelineCategoryOther;
+            }
+        }
+
         // Yazı tipleri
+        public static readonly Font BoldFont = new Font("Segoe UI", 9f, FontStyle.Bold);
         public static readonly Font BodyFont = new Font("Segoe UI", 9f);
         public static readonly Font HeaderFont = new Font("Segoe UI", 11f, FontStyle.Bold);
         public static readonly Font MonoFont = new Font("Consolas", 9f);
@@ -51,6 +70,8 @@ namespace MyProject.UI
         public const int RowHeight = 28;
         public const int LabelWidth = 140;
         public const int SidePanelWidth = 320;
+        public const int CardHeight = 44;
+        public const int CardStripWidth = 6;
 
         /// <summary>Formu temaya getirir; alt kontroller yazı tipini ve rengi miras alır.</summary>
         public static void Apply(Control root)

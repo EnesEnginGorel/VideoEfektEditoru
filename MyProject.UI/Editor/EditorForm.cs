@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using MyProject.Engine;
+using MyProject.Entities;
 using MyProject.Engine.Render;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -13,8 +14,8 @@ namespace MyProject.UI.Editor
 {
     /// <summary>
     /// Video efekt editörü ekranı (sade, tam çalışır). İş mantığı yok: her kullanıcı eylemi bir EditorSession komutu,
-    /// form yalnız komut gönderir ve belgeyi çizer. Sağ panelde "Efektler" ve "Parametreler" (ItemInspector) sekmeleri, altta zaman çizgisi
-    /// (G10) ve dışa aktarma (G11) için yer bırakıldı.
+    /// form yalnız komut gönderir ve belgeyi çizer. Düzen (CapCut/Resolve/Premiere ortak 4 bölgesi): solda kütüphane (LibraryPanel),
+    /// ortada önizleme + oynatma çubuğu, sağda "Parametreler" (ItemInspector) ve "Liste" sekmeleri, altta zaman çizgisi.
     /// </summary>
     public class EditorForm : Form
     {
@@ -40,6 +41,9 @@ namespace MyProject.UI.Editor
         private readonly TimelineView _timeline = new TimelineView();
         private readonly EffectListView _effectList = new EffectListView();
         private readonly ItemInspector _inspector = new ItemInspector();
+        private readonly LibraryPanel _libraryPanel = new LibraryPanel();
+        private readonly Label _emptyLabel = new Label();
+        private readonly IEditorLibrary _library;
         private TabControl _tabs;
 
         private CancellationTokenSource _importCts;
@@ -56,6 +60,7 @@ namespace MyProject.UI.Editor
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            _library = library;
             Session = new EditorSession(ProjectDocument.CreateEmpty(new FrameRate(30, 1)), effects);
             Player = new PreviewPlayer(effects);
 
@@ -67,14 +72,16 @@ namespace MyProject.UI.Editor
             _effectList.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs, library);
             _effectList.StatusChanged += (text, isError) => ShowStatus(text, isError);
             _inspector.Attach(Session, effects, library, ShowStatus);
-            _inspector.PresetSaved += (s, e) => _effectList.ReloadPresets();
+            _inspector.PresetSaved += (s, e) => { _effectList.ReloadPresets(); _libraryPanel.Reload(); };
+            _libraryPanel.Attach(effects, library);
+            _libraryPanel.Activated += (s, e) => PlaceFromLibrary(e.Data, _transport.PlayheadMs, null);
             _effectList.SelectedItemChanged += (s, e) => _inspector.SetSelection(_effectList.SelectedItemId);
             // Zaman çizgisi ↔ liste seçim senkronu: olaylar yalnız kimlik gerçekten değişince tetiklendiği için döngü olmaz
             _timeline.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs);
             _timeline.StatusChanged += (text, isError) => ShowStatus(text, isError);
             _timeline.SelectedItemChanged += (s, e) => _effectList.SelectById(_timeline.SelectedItemId);
             _effectList.SelectedItemChanged += (s, e) => _timeline.SelectById(_effectList.SelectedItemId);
-            _timeline.DropRequested += OnTimelineDrop;
+            _timeline.DropRequested += (s, e) => PlaceFromLibrary(e.Data, e.AtMs, e.Lane);
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
@@ -102,8 +109,11 @@ namespace MyProject.UI.Editor
 
         public EffectListView EffectList { get { return _effectList; } }
         public ItemInspector Inspector { get { return _inspector; } }
-        /// <summary>Sağ paneldeki sekmeler: 0 = Efektler, 1 = Parametreler.</summary>
+        /// <summary>Sağ paneldeki sekmeler: 0 = Parametreler (varsayılan), 1 = Liste.</summary>
         public TabControl Tabs { get { return _tabs; } }
+        public LibraryPanel Library { get { return _libraryPanel; } }
+        /// <summary>Önizleme boşken görünen yönlendirme metni (görünmüyorsa null).</summary>
+        public string EmptyPreviewText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
         public PreviewView Preview { get { return _preview; } }
         public TransportBar Transport { get { return _transport; } }
         public TimelineView Timeline { get { return _timeline; } }
@@ -129,37 +139,67 @@ namespace MyProject.UI.Editor
 
             _statusStrip.Items.AddRange(new ToolStripItem[] { _statusLabel, _progress, _cancelLabel, _renderLabel });
 
-            // Sağ panel: efektler + G07'nin geleceği "Parametreler" sekmesi
+            // Sağ panel: parametreler (varsayılan) + belgedeki efektlerin sıralı listesi
             var tabs = new TabControl { Dock = DockStyle.Right, Width = UiTheme.SidePanelWidth };
-            var effectsTab = new TabPage("Efektler");
-            _effectList.Dock = DockStyle.Fill;
-            effectsTab.Controls.Add(_effectList);
             var paramsTab = new TabPage("Parametreler");
             _inspector.Dock = DockStyle.Fill;
             paramsTab.Controls.Add(_inspector);
-            tabs.TabPages.Add(effectsTab);
+            var listTab = new TabPage("Liste");
+            _effectList.Dock = DockStyle.Fill;
+            listTab.Controls.Add(_effectList);
             tabs.TabPages.Add(paramsTab);
+            tabs.TabPages.Add(listTab);
             _tabs = tabs;
 
+            // Orta: önizleme (video yokken üstünde yönlendirme metni) + oynatma çubuğu
+            _emptyLabel.Text = "Başlamak için Video Aç… ya da bir video dosyasını buraya sürükle";
+            _emptyLabel.Dock = DockStyle.Fill;
+            _emptyLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            _emptyLabel.Font = UiTheme.HeaderFont;
+            _emptyLabel.ForeColor = UiTheme.MutedText;
+            _emptyLabel.BackColor = UiTheme.PreviewBackground;
             _preview.Dock = DockStyle.Fill;
-            var content = new Panel { Dock = DockStyle.Fill };
-            content.Controls.Add(_preview);   // Fill önce
-            content.Controls.Add(tabs);
-
+            var previewHost = new Panel { Dock = DockStyle.Fill };
+            previewHost.Controls.Add(_preview);
+            previewHost.Controls.Add(_emptyLabel);
             _transport.Dock = DockStyle.Bottom;
+            var center = new Panel { Dock = DockStyle.Fill };
+            center.Controls.Add(previewHost);
+            center.Controls.Add(_transport);
 
-            // Zaman çizgisi önizlemenin altında, TransportBar'ın üstünde; Splitter ile büyütülebilir
+            // Üst bölge: sol kütüphane | orta | sağ sekmeler. Dock sırası: Fill ilk eklenir, sonradan eklenen kenar önce yer alır;
+            // her Splitter, boyutlandırdığı panelin hemen içinde durur.
+            _libraryPanel.Dock = DockStyle.Left;
+            _libraryPanel.Width = UiTheme.SidePanelWidth;
+            var leftSplitter = new Splitter { Dock = DockStyle.Left, Width = UiTheme.SmallGap, MinSize = UiTheme.SidePanelWidth / 2 };
+            var rightSplitter = new Splitter { Dock = DockStyle.Right, Width = UiTheme.SmallGap, MinSize = UiTheme.SidePanelWidth / 2 };
+            var upper = new Panel { Dock = DockStyle.Fill };
+            upper.Controls.Add(center);
+            upper.Controls.Add(rightSplitter);
+            upper.Controls.Add(tabs);
+            upper.Controls.Add(leftSplitter);
+            upper.Controls.Add(_libraryPanel);
+
+            // Alt: zaman çizgisi tam genişlik; Splitter ile yüksekliği ayarlanır
             _timeline.Dock = DockStyle.Bottom;
             _timeline.Height = UiTheme.RowHeight * 8;
             var timelineSplitter = new Splitter { Dock = DockStyle.Bottom, Height = UiTheme.SmallGap, MinSize = UiTheme.RowHeight * 4 };
 
-            // Dock sırası: Fill ilk eklenir, kenar kontrolleri sonra
-            Controls.Add(content);
+            Controls.Add(upper);
             Controls.Add(timelineSplitter);
             Controls.Add(_timeline);
-            Controls.Add(_transport);
             Controls.Add(_statusStrip);
             Controls.Add(_toolStrip);
+
+            // Video dosyası forma / önizlemeye sürüklenebilir: bırakmayı kabul eden her kontrol aynı yola gider
+            AllowDrop = true;
+            foreach (Control c in new Control[] { center, previewHost, _preview, _preview.Surface, _emptyLabel })
+            {
+                c.AllowDrop = true;
+                c.DragEnter += (s, e) => AcceptVideoFile(e);
+                c.DragOver += (s, e) => AcceptVideoFile(e);
+                c.DragDrop += (s, e) => DropVideoFile(e);
+            }
         }
 
         // ---------------------------------------------------------------- Belge değişimi
@@ -194,23 +234,126 @@ namespace MyProject.UI.Editor
             _inspector.Enabled = idle;
             _transport.Enabled = idle;
             _timeline.Enabled = idle;
+            // Üst üste bindirmek yerine biri gösterilir (SKControl'ün üstüne çizilen etiket yazdırma/ekran görüntüsünde kayboluyordu)
+            bool noVideo = Session.Document.Media == null;
+            _emptyLabel.Visible = noVideo;
+            _preview.Visible = !noVideo;
         }
 
-        /// <summary>Kütüphaneden zaman çizgisine bırakılan öğe: efekt → addEffect; preset/paket bağlantısı G10b'de.</summary>
-        private void OnTimelineDrop(object sender, TimelineDropEventArgs e)
+        /// <summary>
+        /// Kütüphane öğesini belgeye koyar (çift tık: oynatma kafasına; bırakma: bırakılan ana/satıra). Hepsi tek EditorSession komutu:
+        /// efekt/preset → addEffect, paket → placePack (hepsi ya da hiçbiri → tek Geri Al).
+        /// </summary>
+        private void PlaceFromLibrary(TimelineDropData data, long atMs, int? lane)
         {
-            if (e.Data.Kind != TimelineDropKind.Effect)
+            if (data == null) return;
+            if (Session.Document.Media == null) { ShowStatus("Önce bir video açın.", true); return; }
+
+            string command;
+            JObject args;
+            string okText;
+            switch (data.Kind)
             {
-                ShowStatus("Preset ve paket bırakma yakında.", false);
-                return;
+                case TimelineDropKind.Effect:
+                    command = "addEffect";
+                    args = new JObject { ["effect"] = data.EffectRef, ["startMs"] = atMs };
+                    okText = "'" + data.Title + "' " + Seconds(atMs) + " sn'ye eklendi.";
+                    break;
+
+                case TimelineDropKind.Preset:
+                    PresetChoice preset = FindPreset(data.PresetId);
+                    if (preset == null) return;
+                    command = "addEffect";
+                    args = EffectListView.PresetArgs(preset, atMs);   // Liste sekmesindeki Uygula ile aynı kod yolu
+                    okText = "'" + preset.Name + "' preseti " + Seconds(atMs) + " sn'ye eklendi.";
+                    break;
+
+                case TimelineDropKind.Pack:
+                    if (_library == null) { ShowStatus("Kütüphane bu modda kapalı: paket yerleştirilemez.", true); return; }
+                    DataResult<JObject> placement;
+                    try { placement = _library.GetPackPlacement(data.PackId); }
+                    catch (Exception ex) { ShowStatus("Paket okunamadı: " + ex.Message, true); return; }
+                    if (!placement.Success) { ShowStatus(placement.Message, true); return; }
+                    command = "placePack";
+                    args = (JObject)placement.Data.DeepClone();
+                    args["atMs"] = atMs;   // paket öğeleri belgenin SONUNA eklenir; satır (lane) yok sayılır
+                    lane = null;
+                    int count = args["items"] is JArray ? ((JArray)args["items"]).Count : 0;
+                    okText = data.Title + " paketi " + Seconds(atMs) + " sn'ye yerleştirildi (" + count + " efekt)";
+                    break;
+
+                default:
+                    return;
             }
-            if (Session.Document.Media == null) { ShowStatus("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
-            var args = new JObject { ["effect"] = e.Data.EffectRef, ["startMs"] = e.AtMs };
-            if (e.Lane < Session.Document.EffectsTrack.Items.Count) args["index"] = e.Lane;
-            CommandResult result = Session.Execute("addEffect", args);
+
+            // Bırakılan satır zincirde varsa öğe o sıraya girer (yoksa sona)
+            if (lane.HasValue && lane.Value < Session.Document.EffectsTrack.Items.Count) args["index"] = lane.Value;
+            CommandResult result = Session.Execute(command, args);
             if (!result.Ok) { ShowStatus(EffectListView.ErrorText(result), true); return; }
             if (result.CreatedIds.Count > 0) _effectList.SelectById(result.CreatedIds[0]);
-            ShowStatus("'" + e.Data.EffectRef + "' zaman çizgisine eklendi.", false);
+            ShowStatus(okText, false);
+        }
+
+        private PresetChoice FindPreset(int presetId)
+        {
+            if (_library == null) { ShowStatus("Kütüphane bu modda kapalı: preset eklenemedi.", true); return null; }
+            try
+            {
+                foreach (PresetChoice p in _library.GetPresets()) if (p.PresetId == presetId) return p;
+            }
+            catch (Exception ex)
+            {
+                ShowStatus("Presetler okunamadı: " + ex.Message, true);
+                return null;
+            }
+            ShowStatus("Preset bulunamadı (silinmiş olabilir); kütüphane listesi yenilendi.", true);
+            _libraryPanel.Reload();
+            return null;
+        }
+
+        private static string Seconds(long ms)
+        {
+            return (ms / 1000.0).ToString("0.000", CultureInfo.InvariantCulture);
+        }
+
+        // ---------------------------------------------------------------- Video dosyası sürükle-bırak
+
+        private static readonly string[] VideoExtensions = { ".mp4", ".mov", ".mkv", ".avi" };
+
+        private static string[] FilesOf(DragEventArgs e)
+        {
+            if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return null;
+            return e.Data.GetData(DataFormats.FileDrop) as string[];
+        }
+
+        private static void AcceptVideoFile(DragEventArgs e)
+        {
+            e.Effect = FilesOf(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        private async void DropVideoFile(DragEventArgs e)
+        {
+            string[] files = FilesOf(e);
+            if (files == null || files.Length == 0) return;
+            string path = files[0];
+            string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+            if (Array.IndexOf(VideoExtensions, ext) < 0)
+            {
+                ShowStatus("'" + Path.GetFileName(path) + "' açılamadı: desteklenen video türleri " + string.Join(", ", VideoExtensions) + ".", true);
+                return;
+            }
+            await OpenVideoAsync(path);   // hata fırlatmaz: durum çubuğuna yazar
+        }
+
+        protected override void OnDragEnter(DragEventArgs e) { base.OnDragEnter(e); AcceptVideoFile(e); }
+        protected override void OnDragOver(DragEventArgs e) { base.OnDragOver(e); AcceptVideoFile(e); }
+        protected override void OnDragDrop(DragEventArgs e) { base.OnDragDrop(e); DropVideoFile(e); }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            // Presetlerim/Paketlerim ekranlarında değişiklik olmuş olabilir: editöre dönünce kütüphane yenilenir
+            if (!_importing) _libraryPanel.Reload();
         }
 
         private void UpdateTitle()

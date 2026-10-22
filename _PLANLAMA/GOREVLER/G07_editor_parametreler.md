@@ -157,5 +157,5 @@ Geri besleme döngüsü: kaydırıcı komut gönderir, komut belgeyi değiştiri
   hız kapıları VFX_PERF_STRICT'e bağlandı (CLAUDE.md "Test").
 - editor_params.png'ye baktım: Ortak ayarlar, Güç kaydırıcısı geniş, renk satırı, zarf; okunur.
 - BM: check.ps1 (normal) çıkış 0, 8 sandbox. VFX_PERF_STRICT=1 ile render 450 ms/kare çıktı — render kodu 57fe6aa'dan beri DEĞİŞMEDİ;
-  yeniden başlatma sonrası makine yavaş moda geçmiş (i7-14650HX, CPU 2200 MHz raporluyor; yüksek öncelikle de 343 ms). Öğrenciye güç modu soruldu.
+  ilk teşhis "makine yavaş moda geçti" YANLIŞTI → gerçek neden Windows güç kısma (EcoQoS) arka plan sürecini kısıyor (ARASTIRMA B-006, RISKLER D8; düzeltme G19).
 - Not (G10b): ItemInspector Mix 0 iken önizleme efektsiz — doğru; kullanıcıya "Karışım 0 = efekt kapalı" ipucu eklenebilir.

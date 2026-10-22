@@ -283,15 +283,21 @@ namespace MyProject.UI.Editor
             if (preset == null) { Report("Önce listeden bir preset seçin.", true); return; }
             if (_session.Document.Media == null) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
             long start = _playheadMs();
+            Run("addEffect", PresetArgs(preset, start), "'" + preset.Name + "' preseti " + Seconds(start) + " sn'de eklendi.");
+        }
+
+        /// <summary>Presetten addEffect argümanları: efekt + parametre + zarf presetten, etiket = preset adı. Uygula düğmesi ve kütüphaneden bırakma aynı yolu kullanır.</summary>
+        public static JObject PresetArgs(PresetChoice preset, long startMs)
+        {
             var args = new JObject
             {
                 ["effect"] = preset.EffectRef,
-                ["startMs"] = start,
+                ["startMs"] = startMs,
                 ["params"] = preset.Params != null ? (JObject)preset.Params.DeepClone() : new JObject(),
                 ["label"] = preset.Name
             };
             if (preset.Envelope != null) args["envelope"] = (JObject)preset.Envelope.DeepClone();
-            Run("addEffect", args, "'" + preset.Name + "' preseti " + Seconds(start) + " sn'de eklendi.");
+            return args;
         }
 
         private void RemoveSelected()

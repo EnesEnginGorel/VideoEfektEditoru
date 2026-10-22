@@ -42,6 +42,9 @@ namespace PresetUiSandbox
         private static int Main()
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
             Application.EnableVisualStyles();
 
             try { DbConnectionFactory.ExecuteScalar("SELECT 1;"); }

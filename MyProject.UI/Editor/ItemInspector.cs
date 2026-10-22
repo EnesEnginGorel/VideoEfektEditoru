@@ -29,6 +29,7 @@ namespace MyProject.UI.Editor
         private readonly NumericUpDown _start = new NumericUpDown();
         private readonly NumericUpDown _intensity = new NumericUpDown();
         private readonly NumericUpDown _mix = new NumericUpDown();
+        private readonly Label _mixHint = new Label();
         private readonly NumericUpDown _seed = new NumericUpDown();
         private readonly Button _newSeed = new Button();
         private readonly TextBox _label = new TextBox();
@@ -96,6 +97,7 @@ namespace MyProject.UI.Editor
             AddRow(common, "Başlangıç ms", _start, null);
             AddRow(common, "Şiddet", _intensity, null);
             AddRow(common, "Karışım", _mix, null);
+            AddHintRow(common, _mixHint);
             AddRow(common, "Tohum", _seed, _newSeed);
             AddRow(common, "Etiket", _label, null);
 
@@ -491,6 +493,24 @@ namespace MyProject.UI.Editor
             t.Controls.Add(l, 0, row);
             t.SetColumnSpan(l, 3);
         }
+
+        /// <summary>Karışım 0 iken görünen ipucu satırı: kullanıcı "efekt neden görünmüyor" diye şaşırmasın.</summary>
+        private void AddHintRow(TableLayoutPanel t, Label hint)
+        {
+            int row = t.RowCount++;
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            hint.Text = "Karışım 0 = efekt görünmez";
+            hint.ForeColor = UiTheme.Danger;
+            hint.Dock = DockStyle.Fill;
+            hint.AutoSize = true;
+            hint.Visible = false;
+            t.Controls.Add(hint, 0, row);
+            t.SetColumnSpan(hint, 3);
+            _mix.ValueChanged += (s, e) => hint.Visible = _mix.Value == 0;
+        }
+
+        /// <summary>Karışım ipucu görünüyor mu (test).</summary>
+        public bool MixHintVisible { get { return _mixHint.Visible; } }
 
         private void AddRow(TableLayoutPanel t, string text, Control input, Control extra)
         {
