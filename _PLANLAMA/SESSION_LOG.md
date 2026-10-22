@@ -21,7 +21,19 @@
 - G18 bitti → BM incelemesi ✅: check.ps1 çıkış 0 (5 sandbox, RenderSandbox 52); PNG'ler gözle aynı; vfxcli elle (Türkçe yol, 29.97 fps 1080p) tam akış.
   Hız boş makinede: 1080p 3 efekt 58 ms/kare, 1080p export ~12 kare/sn → M1 için kabul; 480p önizleme G16'da ölçülecek.
 
-**Sıradaki adım:** öğrenci onayı → G18 commit → G16 (en geç 27–28 Ekim) ‖ G13 ‖ G08 promptları.
+- Commit `57fe6aa` (G18). Dalga 3 promptları yazıldı ve üçü aynı anda başlatıldı → 🔨:
+  **G16** (PreviewPlayer: tek render iş parçacığı, 60 efektsiz kare önbelleği, kare düşürme; EditorForm + PreviewView/TransportBar/
+  EffectListView UserControl'leri; EditorUiSandbox ekran dışı PNG), **G13** (13 efekt, formül ve sayılarla; 16 efekte altın kare
+  testi, `--update-golden`), **G08** (PresetManagerForm/PresetEditForm + G07'de yeniden kullanılacak ParamPanel; PresetUiSandbox).
+- Çakışma önlemi: `UiTheme.cs` ve `MainMenuExtras.cs` içeriği G16 ve G08 promptlarında BİREBİR aynı (ilk yazan oluşturur);
+  UI csproj'a yalnız G16 dokunur (formlar Designer'sız); ana formlara her görev tek satır.
+
+- Üçü bitti → BM: check.ps1 çıkış 0 (7 sandbox). **G16 ✅** (480p 3 efekt 10,7 ms/kare; editor.png düzgün), **G08 ✅** (PNG'ler düzgün),
+  **G13 ✅ G13-b ile**: vinyet formülü promptumda yanlıştı (köşe ≈2) → düzeltildi; 1080p hız kapısı 100 ms + uyarı (titreklik).
+- Gerçek DB ile scratch deneme: EditorForm() kullanıcı efektini BLL'den alıyor; UserMainForm'da Presetlerim + Video Editörü düğmeleri.
+- Ders: paralel check.ps1'ler ortak %TEMP%\<Ad>Sandbox klasörlerini siliyor → worker raporlarında sahte KALDI. (İleride: sandbox klasörüne süreç kimliği.)
+
+**Sıradaki adım:** öğrenci onayı → Dalga 3 commit → G07 (editörde ParamPanel) ‖ G09 (paket CRUD).
 
 ## 2026-10-22 · BM · Oturum 3c — Devir (yeni başmühendis)
 

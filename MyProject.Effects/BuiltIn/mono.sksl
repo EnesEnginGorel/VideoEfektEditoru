@@ -1,0 +1,24 @@
+/*{
+  "schemaVersion": 1,
+  "code": "mono",
+  "name": "Siyah-Beyaz / Sepya",
+  "category": "Renk",
+  "description": "Görüntüyü siyah-beyaza çevirir; sepya artırılırsa eski fotoğraf gibi sıcak bir tona boyar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" }
+}*/
+// Siyah-beyaz: her pikselin "algısal parlaklığı" (luma) bulunur; renk gider, yalnız aydınlık kalır.
+// Sepya: bu gri, sıcak bir tonla (kahverengimsi krem) çarpılır; koyular kahve, açıklar krem olur.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float sepia;    // @label "Sepya" @min 0 @max 1 @default 0 @desc "0 = saf siyah-beyaz, 1 = tamamen sepya tonu."
+uniform half3 tone;     // @color @label "Sepya Rengi" @default #FFE2B8 @desc "Gri tonların boyanacağı sıcak renk."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    half y = luma(c.rgb);                                     // gri seviye
+    half3 sb = mix(half3(y), half3(y) * tone, half(sepia));   // gri ↔ griyi tonla çarpılmış hali
+    c.rgb = mix(c.rgb, sb, half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}

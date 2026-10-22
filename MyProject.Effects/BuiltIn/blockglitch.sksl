@@ -1,0 +1,41 @@
+/*{
+  "schemaVersion": 1,
+  "code": "blockglitch",
+  "name": "Blok Glitch",
+  "category": "Bozulma",
+  "description": "Görüntünün yatay şeritleri rastgele yana kayar ve kırmızı/mavi kanallar ayrışır; bozuk sinyal görünümü.",
+  "blend": "normal",
+  "envelope": { "attackMs": 33, "holdMs": 200, "decayMs": 150, "curve": "linear" }
+}*/
+// Blok glitch: görüntü yatay şeritlere bölünür. Her şerit, her "desen adımında" zar atar:
+// zar 'probability'den küçükse şerit yana kayar ve R/G/B kanalları biraz farklı yerlerden okunur (renk ayrışması).
+// Desen adımı saniyede 'speed' kez değişir; rastgelelik yalnız hash'ten gelir (aynı seed + zaman = aynı glitch).
+uniform shader image;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uSeed;
+uniform float stripHeight;   // @label "Şerit Yüksekliği (px)" @unit px @min 4 @max 200 @default 40 @desc "Her glitch şeridinin yüksekliği."
+uniform float maxShift;      // @label "En Büyük Kayma (px)" @unit px @min 0 @max 200 @default 60 @desc "Şeritlerin yana kayabileceği en büyük uzaklık."
+uniform float speed;         // @label "Hız (desen/sn)" @min 1 @max 30 @default 12 @desc "Saniyede kaç kez yeni bir glitch deseni çıkar."
+uniform float probability;   // @label "Olasılık" @min 0 @max 1 @default 0.35 @desc "Bir şeridin kayma olasılığı; 1 = hepsi kayar."
+uniform float channelSplit;  // @label "Kanal Ayrışması (px)" @unit px @min 0 @max 40 @default 8 @desc "Kayan şeritte kırmızı ve mavi kanalın birbirinden uzaklığı."
+
+half4 main(float2 p) {
+    float strip = floor(p.y / stripHeight);       // bu piksel kaçıncı şeritte
+    float pat = floor(uTime * speed);             // hangi desen adımındayız (zamanla değişir)
+    float r = hash12(float2(strip, pat) + uSeed * 0.137);   // bu şerit için zar
+
+    if (r >= probability) return image.eval(p);   // zar tutmadı: şerit yerinde kalır (ucuz yol)
+
+    float power = uEnv * uIntensity;
+    // r zaten 0..probability arasında düzgün dağılır; r/probability ile yeniden 0..1 yapıp kayma yönü ve miktarı (-1..1) × en büyük kayma
+    // (ikinci bir hash çağrısı yerine aynı zarı yeniden kullanmak 1080p'de yaklaşık ms kazandırır; rastgelelik yine yalnız hash'ten)
+    float dx = (r / probability - 0.5) * 2.0 * maxShift * power;
+    float sp = channelSplit * power;
+
+    half4 c = image.eval(p + float2(dx, 0.0));
+    c.r = image.eval(p + float2(dx + sp, 0.0)).r;   // kırmızı bir yana
+    c.b = image.eval(p + float2(dx - sp, 0.0)).b;   // mavi öbür yana
+    return c;
+}

@@ -1,0 +1,27 @@
+/*{
+  "schemaVersion": 1,
+  "code": "scanline",
+  "name": "Tarama Çizgileri",
+  "category": "Doku",
+  "description": "Görüntünün üzerine eski CRT ekranlardaki gibi ince yatay koyu çizgiler çizer; isteğe bağlı aşağı kayar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" }
+}*/
+// Tarama çizgileri: sin() dalgası satırlara göre 0..1 arasında gidip gelir; dalganın tepesinde satır koyulaşır.
+// 'spacing' bir dalganın (bir koyu-açık çiftinin) yüksekliğidir. 'scroll' ile çizgiler yavaşça aşağı akar.
+uniform shader image;
+uniform float uTime;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float spacing;    // @label "Aralık (px)" @unit px @min 2 @max 20 @default 4 @desc "Bir çizgi ile sonrakinin arası."
+uniform float darkness;   // @label "Koyuluk" @min 0 @max 1 @default 0.35 @desc "Çizgilerin ne kadar koyu olacağı."
+uniform float scroll;     // @label "Kayma (px/sn)" @min 0 @max 200 @default 0 @desc "Çizgilerin saniyede aşağı kayma hızı; 0 = durağan."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    // 0..1 arası dalga: satır konumu (+ kayma) / aralık × π (yarım tur = bir çizgi)
+    float s = 0.5 + 0.5 * sin((p.y + scroll * uTime * uScale) * 3.14159265 / spacing);
+    c.rgb *= half(1.0 - darkness * uEnv * uIntensity * s);   // dalga yüksekse karart
+    return c;
+}

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>PresetUiSandbox</RootNamespace>
+    <AssemblyName>PresetUiSandbox</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\MyProject.UI\MyProject.UI.csproj" />
+    <ProjectReference Include="..\..\MyProject.BLL\MyProject.BLL.csproj" />
+    <ProjectReference Include="..\..\MyProject.DAL\MyProject.DAL.csproj" />
+    <ProjectReference Include="..\..\MyProject.Effects\MyProject.Effects.csproj" />
+    <ProjectReference Include="..\..\MyProject.Entities\MyProject.Entities.csproj" />
+    <ProjectReference Include="..\..\MyProject.Helpers\MyProject.Helpers.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>

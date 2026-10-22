@@ -1,0 +1,22 @@
+/*{
+  "schemaVersion": 1,
+  "code": "exposure",
+  "name": "Pozlama Vuruşu",
+  "category": "Darbe",
+  "description": "Görüntü bir anda parlar ve eski ışığına döner; flaştan farklı olarak renkleri beyaza değil kendi tonunda aydınlatır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 33, "holdMs": 0, "decayMs": 300, "curve": "exp" }
+}*/
+// Pozlama vuruşu: her rengi (1 + gain) ile çarpar; kamera ışığı bir an fazla açmış gibi parlar.
+// Açık renkler 1'i aşınca beyaza kırpılır ("patlar"), koyu bölgeler yalnız biraz aydınlanır.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float gain;   // @label "Parlama" @min 0 @max 3 @default 0.8 @desc "Tepe anında renklerin kaç kat daha parlak olacağı (0.8 = %80 fazla)."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float k = 1.0 + gain * uEnv * uIntensity;          // çarpan: 1 = değişiklik yok
+    c.rgb = clamp(c.rgb * half(k), half(0.0), half(1.0));   // 0..1 dışına taşanı kırp
+    return c;
+}

@@ -1,0 +1,26 @@
+/*{
+  "schemaVersion": 1,
+  "code": "zoompunch",
+  "name": "Zoom Vuruşu",
+  "category": "Darbe",
+  "description": "Görüntü bir anda merkeze doğru yakınlaşır ve geri çekilir; vuruş ve vurgu anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 250, "curve": "exp" }
+}*/
+// Zoom vuruşu: p'yi merkeze doğru böldükçe görüntü büyür (içeri zıplama).
+// Her piksel, merkezden daha yakın bir noktanın rengini alır; bölen 1'den büyüdükçe yakınlaşma artar.
+// uEnv tepedeyken yakınlaşma 'scale' kadar (0.15 = %15), sönünce bölen 1'e döner ve görüntü eski haline gelir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float scale;   // @label "Yakınlaşma" @min 0 @max 0.5 @default 0.15 @desc "Tepe anında görüntünün ne kadar büyüyeceği; 0.15 = %15."
+uniform float cx;      // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Yakınlaşmanın yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;      // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Yakınlaşmanın dikey merkezi; 0 üst kenar, 1 alt kenar."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;           // yakınlaşma merkezi (piksel)
+    float z = 1.0 + scale * uEnv * uIntensity;         // bölen: 1 = değişiklik yok
+    // Merkezden uzaklığı z'ye bölmek = merkeze yaklaşıp oradan örneklemek = görüntü büyür
+    return image.eval(c + (p - c) / z);
+}

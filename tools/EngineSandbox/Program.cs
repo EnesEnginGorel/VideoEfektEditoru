@@ -507,12 +507,12 @@ namespace EngineSandbox
             Section("17) Efekt kataloğu");
             string json = EffectCatalog.ToJson(new BuiltInEffectSource());
             JArray arr = JArray.Parse(json);
-            Check("3 efekt", arr.Count == 3, "sayı " + arr.Count);
+            Check("16 efekt", arr.Count == 16, "sayı " + arr.Count);
             Check("her birinde params ve description", arr.All(e => e["params"] is JArray && ((JArray)e["params"]).Count > 0 && !string.IsNullOrWhiteSpace((string)e["description"])));
-            Check("kodlar shake, flash, rgbsplit", new[] { "shake", "flash", "rgbsplit" }.All(c => arr.Any(e => (string)e["code"] == c)));
+            Check("16 yerleşik kod listede", new[] { "shake", "flash", "rgbsplit", "zoompunch", "exposure", "colorgrade", "hueshift", "mono", "invert", "blockglitch", "scanline", "wave", "vignette", "pixelate", "filmgrain", "letterbox" }.All(c => arr.Any(e => (string)e["code"] == c)));
 
             var composite = new CompositeEffectSource(new BuiltInEffectSource(), new UserEffectSource(new MyProject.Effects.EffectDescriptor[0]));
-            Check("Composite: Resolve ve Codes", composite.Resolve("shake") != null && composite.Resolve("user/x") == null && composite.Codes.Count == 3);
+            Check("Composite: Resolve ve Codes", composite.Resolve("shake") != null && composite.Resolve("user/x") == null && composite.Codes.Count == 16);
         }
 
         private static void T18_ResultJson()

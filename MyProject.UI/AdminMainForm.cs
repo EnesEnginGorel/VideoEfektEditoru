@@ -11,6 +11,8 @@ namespace MyProject.UI
             InitializeComponent();
             lblWelcome.Text = $"Hoş Geldiniz, {CurrentSession.FullName}";
             lblEmail.Text = $"E-Posta: {CurrentSession.Email} (Rol: {CurrentSession.RoleName})";
+            MainMenuExtras.AddButton(this, "Presetlerim", (s, e) => new MyProject.UI.Presets.PresetManagerForm().Show());
+            MainMenuExtras.AddButton(this, "Video Editörü", (s, e) => new MyProject.UI.Editor.EditorForm().Show());
         }
 
         private void btnUserManagement_Click(object sender, EventArgs e)

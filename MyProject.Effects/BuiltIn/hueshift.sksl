@@ -1,0 +1,46 @@
+/*{
+  "schemaVersion": 1,
+  "code": "hueshift",
+  "name": "Ton Kaydırma",
+  "category": "Renk",
+  "description": "Tüm renkleri renk çemberi üzerinde döndürür: kırmızı yeşile, mavi sarıya kayar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 100, "holdMs": 1000, "decayMs": 300, "curve": "smooth" }
+}*/
+// Ton kaydırma: renk çemberinde (kırmızı→sarı→yeşil→camgöbeği→mavi→mor→kırmızı) belirli bir açı kadar dönmek.
+// Parlaklık ve doygunluk aynı kalır, yalnız "hangi renk" değişir; 180° = her renk tam karşıtına geçer.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+// NOT: parametre adı 'degrees' olamaz; SkSL'de 'degrees()' yerleşik fonksiyon (radyan→derece) ve ad çakışır.
+uniform float hueDegrees;   // @label "Kaydırma (°)" @min -180 @max 180 @default 90 @desc "Renk çemberinde dönülecek açı; eksi değer ters yöne döner."
+
+// RGB → HSV'nin ton (h) kısmı; yanında en büyük kanal (v) ve canlılık (d = en büyük − en küçük) döner.
+//   h: renk çemberindeki konum 0..1 (kırmızı 0, yeşil 1/3, mavi 2/3). d = 0 ise renk gridir, ton anlamsızdır.
+//   Doygunluk s = d / v olurdu; aşağıda yalnız s·v = d gerektiği için bölme hiç yapılmaz.
+// (Dallanmasız biçim: kanalları büyükten küçüğe sıralayan mix/step hileleriyle tonu bulur.)
+float3 rgb2hue(float3 c) {
+    float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    float4 q = mix(float4(c.bg, K.wz), float4(c.gb, K.xy), step(c.b, c.g));   // yeşil mi mavi mi büyük?
+    float4 r = mix(float4(q.xyw, c.r), float4(c.r, q.yzx), step(q.x, c.r));   // kırmızı en büyük mü?
+    float d = r.x - min(r.w, r.y);                                           // en büyük − en küçük = renk canlılığı
+    return float3(abs(r.z + (r.w - r.y) / (6.0 * d + 1.0e-10)), r.x, d);      // ton, parlaklık (v), canlılık (d)
+}
+
+// HSV → RGB: tonu 6 dilime böler; her dilimde kanallardan biri sabit, biri artar/azalır.
+// t (0..1), her kanalın ton çemberindeki "üçgen dalgası"dır. Kanal = en küçük + canlılık × t
+// (v·(1 − s + s·t) açılımı: v − d + d·t, çünkü v·s = d).
+float3 hue2rgb(float h, float v, float d) {
+    float3 t = clamp(abs(fract(h + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    return (v - d) + d * t;
+}
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float shift = hueDegrees / 360.0 * uEnv * uIntensity;   // çember üzerinde kayma (1 = tam tur)
+    if (abs(shift) < 0.00001) return c;                  // kayma yoksa dönüşüm yuvarlama hatası da eklemesin: girdi aynen
+    float3 hvd = rgb2hue(float3(c.rgb));
+    // tonu ekle; fract ile 1'i geçeni başa sar (mod 1). Parlaklık ve canlılık aynen korunur
+    c.rgb = half3(hue2rgb(hvd.x + shift, hvd.y, hvd.z));
+    return c;
+}

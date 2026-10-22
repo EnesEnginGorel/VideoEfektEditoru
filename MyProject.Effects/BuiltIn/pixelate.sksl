@@ -1,0 +1,22 @@
+/*{
+  "schemaVersion": 1,
+  "code": "pixelate",
+  "name": "Pikselleştir",
+  "category": "Bozulma",
+  "description": "Görüntüyü büyük kare bloklara indirger; sansür ve retro oyun görünümü verir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 66, "holdMs": 300, "decayMs": 250, "curve": "smooth" }
+}*/
+// Pikselleştirme: her pikselin konumu blok boyuna bölünüp aşağı yuvarlanır (floor), sonra blok boyuyla geri çarpılır.
+// Böylece bir bloktaki tüm pikseller aynı noktadan (bloğun ortasından) renk alır: görüntü büyük karelere dönüşür.
+// Efekt güçlenirken blok boyu 1'den 'blockSize'a doğru büyür.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float blockSize;   // @label "Blok Boyu (px)" @unit px @min 2 @max 120 @default 24 @desc "Tepe anındaki kare bloğun kenar uzunluğu."
+
+half4 main(float2 p) {
+    float b = mix(1.0, blockSize, clamp(uEnv * uIntensity, 0.0, 1.0));   // 1 = normal, blockSize = tam pikselleşme
+    if (b < 1.5) return image.eval(p);                                   // blok 1-2 pikselden küçükse fark görünmez: girdi aynen
+    return image.eval((floor(p / b) + 0.5) * b);                         // bloğun merkezinden örnekle
+}

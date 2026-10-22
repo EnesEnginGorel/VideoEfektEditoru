@@ -1,0 +1,25 @@
+/*{
+  "schemaVersion": 1,
+  "code": "wave",
+  "name": "Dalga",
+  "category": "Bozulma",
+  "description": "Görüntüyü suyun altındaymış gibi yatay yönde dalgalandırır; rüya ve geçiş sahneleri için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 100, "holdMs": 600, "decayMs": 300, "curve": "smooth" }
+}*/
+// Dalga: her satır, kendi yüksekliğine bağlı bir sin() değeri kadar yana kayar.
+// Satırdan satıra kayma değiştiği için dikey çizgiler yılan gibi kıvrılır. Zaman fazı ilerletir: dalga akar.
+uniform shader image;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amplitude;    // @label "Genlik (px)" @unit px @min 0 @max 80 @default 15 @desc "Satırların yana en çok kayma miktarı."
+uniform float wavelength;   // @label "Dalga Boyu (px)" @unit px @min 20 @max 1000 @default 200 @desc "Bir tam dalganın dikey yüksekliği."
+uniform float speed;        // @label "Hız (tur/sn)" @min 0 @max 10 @default 2 @desc "Dalganın saniyede kaç tur aktığı."
+
+half4 main(float2 p) {
+    // p.y / wavelength = kaçıncı dalgadayız; speed·uTime = zamanla ilerleyen faz; 2π = bir tam sin turu
+    float phase = 6.2831853 * (p.y / wavelength + speed * uTime);
+    p.x += amplitude * uEnv * uIntensity * sin(phase);
+    return image.eval(p);
+}

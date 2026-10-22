@@ -1,0 +1,22 @@
+/*{
+  "schemaVersion": 1,
+  "code": "invert",
+  "name": "Negatif",
+  "category": "Renk",
+  "description": "Renkleri tersine çevirir (negatif film gibi); kısa sürerse negatif flaş etkisi verir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 33, "holdMs": 66, "decayMs": 150, "curve": "linear" }
+}*/
+// Negatif: her kanal 1 − değer olur. Siyah beyaza, kırmızı camgöbeğine döner.
+// 'amount' 0.5 iken her renk gridir (ara değerde ters ve düz tam dengelenir).
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;   // @label "Miktar" @min 0 @max 1 @default 1 @desc "1 = tam negatif; ara değerler düz ile ters görüntüyü karıştırır."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float k = clamp(amount * uEnv * uIntensity, 0.0, 1.0);
+    c.rgb = mix(c.rgb, half3(1.0) - c.rgb, half(k));   // 0 = olduğu gibi, 1 = ters
+    return c;
+}

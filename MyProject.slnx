@@ -6,9 +6,11 @@
   <Project Path="MyProject.Helpers/MyProject.Helpers.csproj" />
   <Project Path="MyProject.DAL/MyProject.DAL.csproj" />
   <Folder Name="/tools/">
+    <Project Path="tools/EditorUiSandbox/EditorUiSandbox.csproj" />
     <Project Path="tools/EffectsSandbox/EffectsSandbox.csproj" />
     <Project Path="tools/EngineSandbox/EngineSandbox.csproj" />
     <Project Path="tools/LibrarySandbox/LibrarySandbox.csproj" />
+    <Project Path="tools/PresetUiSandbox/PresetUiSandbox.csproj" />
     <Project Path="tools/RenderSandbox/RenderSandbox.csproj" />
     <Project Path="tools/vfxcli/vfxcli.csproj" />
     <Project Path="tools/VideoSandbox/VideoSandbox.csproj" />

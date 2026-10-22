@@ -1,0 +1,30 @@
+/*{
+  "schemaVersion": 1,
+  "code": "vignette",
+  "name": "Vinyet",
+  "category": "Çerçeve",
+  "description": "Kenarları ve köşeleri karartarak bakışı kare merkezine toplar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" }
+}*/
+// Vinyet: merkezden uzaklık d bulunur (merkez 0, köşe tam 1). d, 'radius - softness' ile 'radius' arasındayken
+// smoothstep 0'dan 1'e yumuşakça çıkar; bu değer kadar renk karartılır. İçerisi (merkez) hiç etkilenmez.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;   // @label "Güç" @min 0 @max 2 @default 0.8 @desc "Köşelerin ne kadar kararacağı; 1 ve üstü köşeyi tamamen siyah yapar."
+uniform float radius;     // @label "Yarıçap" @min 0.2 @max 1.5 @default 0.75 @desc "Kararmanın bittiği uzaklık; küçüldükçe karanlık merkeze yaklaşır."
+uniform float softness;   // @label "Yumuşaklık" @min 0.05 @max 1 @default 0.45 @desc "Aydınlıktan karanlığa geçişin genişliği."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float2 uv = p / uResolution;                                          // 0..1
+    // merkezden uzaklık; x, en/boy oranıyla genişletilir ki vinyet yuvarlak olsun.
+    // Köşenin uzaklığına bölünür: merkez tam 0, köşe tam 1.
+    float a = uResolution.x / uResolution.y;
+    float d = length((uv - 0.5) * float2(a, 1.0)) / length(float2(a, 1.0) * 0.5);
+    float v = smoothstep(radius - softness, radius, d);                   // 0 = merkez, 1 = dış
+    c.rgb *= half(1.0 - clamp(strength * v * uEnv * uIntensity, 0.0, 1.0));
+    return c;
+}

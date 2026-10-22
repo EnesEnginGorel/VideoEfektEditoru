@@ -1,0 +1,28 @@
+/*{
+  "schemaVersion": 1,
+  "code": "colorgrade",
+  "name": "Parlaklık / Kontrast / Doygunluk",
+  "category": "Renk",
+  "description": "Parlaklığı, kontrastı ve renk doygunluğunu ayarlar; zarf süresince yumuşakça devreye girer ve çıkar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" }
+}*/
+// Renk düzeltme: üç klasik ayar tek adımda.
+//  - kontrast: renkleri gri orta noktadan (0.5) uzağa iter; koyular koyulaşır, açıklar açılır.
+//  - parlaklık: her renge aynı miktar ekler; görüntü topyekûn açılır / kararır.
+//  - doygunluk: rengi kendi gri tonu (luma) ile karıştırır; 0 = siyah-beyaz, 1 = aynen, 2 = çok canlı.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float brightness;   // @label "Parlaklık" @min -0.5 @max 0.5 @default 0.05 @desc "Tüm renklere eklenen miktar; eksi değer karartır."
+uniform float contrast;     // @label "Kontrast" @min 0 @max 2 @default 1.15 @desc "1 = değişmez; büyükse koyu ile açık arasındaki fark artar."
+uniform float saturation;   // @label "Doygunluk" @min 0 @max 2 @default 1.2 @desc "0 = siyah-beyaz, 1 = değişmez, 2 = çok canlı renkler."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    half3 g = (c.rgb - half(0.5)) * half(contrast) + half(0.5) + half(brightness);   // kontrast + parlaklık
+    g = mix(half3(luma(g)), g, half(saturation));                                    // doygunluk: gri ↔ renk
+    g = clamp(g, half(0.0), half(1.0));
+    c.rgb = mix(c.rgb, g, half(clamp(uEnv * uIntensity, 0.0, 1.0)));                 // zarf kadar uygula
+    return c;
+}

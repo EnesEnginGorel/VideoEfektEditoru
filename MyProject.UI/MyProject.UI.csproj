@@ -85,6 +85,11 @@
     <ProjectReference Include="..\MyProject.Entities\MyProject.Entities.csproj" />
     <ProjectReference Include="..\MyProject.Helpers\MyProject.Helpers.csproj" />
     <ProjectReference Include="..\MyProject.BLL\MyProject.BLL.csproj" />
+    <ProjectReference Include="..\MyProject.Engine\MyProject.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp.Views.WindowsForms" Version="3.116.1" />
   </ItemGroup>
 
   <ItemGroup>

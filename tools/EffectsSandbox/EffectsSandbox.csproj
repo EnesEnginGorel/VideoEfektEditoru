@@ -9,6 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Altın kareler çıktı klasörüne golden\ olarak kopyalanır; test BaseDirectory\golden'dan okur -->
+    <None Update="golden\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\MyProject.Effects\MyProject.Effects.csproj" />
   </ItemGroup>
 </Project>

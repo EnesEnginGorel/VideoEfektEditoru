@@ -1,0 +1,29 @@
+/*{
+  "schemaVersion": 1,
+  "code": "filmgrain",
+  "name": "Film Greni",
+  "category": "Doku",
+  "description": "Görüntüye her karede değişen ince film tanesi gürültüsü ekler; sinema ve eski film hissi verir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" }
+}*/
+// Film greni: her gren hücresine (size boyunda kare) hash ile -0.5..0.5 arası rastgele sayı verilir.
+// Sayı her karede değişir (uFrame), ama aynı kare + aynı tohumda hep aynıdır.
+// Gren orta tonlarda güçlüdür, saf siyah ve beyazda zayıftır (ağırlık = 4·y·(1−y), y=0.5'te 1).
+uniform shader image;
+uniform float uFrame;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;   // @label "Miktar" @min 0 @max 0.5 @default 0.08 @desc "Grenin şiddeti; yüksek değer kumlu, gürültülü görüntü verir."
+uniform float size;     // @label "Boyut (px)" @unit px @min 1 @max 6 @default 1.5 @desc "Bir gren tanesinin kenar uzunluğu."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    // aynı hücredeki pikseller aynı sayıyı alır; kare numarası hücreyi kaydırır → her karede yeni desen
+    float n = hash12(floor(p / size) + float2(uFrame * 17.0, uSeed)) - 0.5;
+    float y = luma(c.rgb);
+    float w = 4.0 * y * (1.0 - y);                       // orta tonda 1, siyah/beyazda 0
+    c.rgb = clamp(c.rgb + half(n * 2.0 * amount * w * uEnv * uIntensity), half(0.0), half(1.0));
+    return c;
+}

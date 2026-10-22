@@ -165,3 +165,27 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 - [ ] Güç `uEnv * uIntensity` ile çarpılıyor; `uEnv = 0` → görüntü değişmiyor
 - [ ] Rastgelelik yalnız `hash12`/`noise2` + `uSeed`/`uFrame`
 - [ ] Döngüler sabit sınırlı, yardımcı adları yeniden tanımlanmamış
+- [ ] Parametre adı SkSL yerleşik fonksiyonuyla çakışmıyor (ör. `degrees`, `radians`, `sin`, `step`, `mix` yasak: "symbol already defined" hatası verir)
+
+## 11. Yerleşik efektler
+
+`MyProject.Effects\BuiltIn\<code>.sksl` — örnek olarak okunabilir; her birinin başında formülün gözle ne yaptığı yazılıdır.
+
+| code | Ad | Ne yapar |
+|---|---|---|
+| `shake` | Sarsıntı | Görüntüyü sönümlü bir titreşimle sarsar. |
+| `flash` | Flaş | Ekranı bir anlığına flaş rengine boyar, hızla söner. |
+| `rgbsplit` | RGB Ayrışması | Kırmızı/yeşil/mavi kanalları birbirinden ayırır (renkli kenar saçaklanması). |
+| `zoompunch` | Zoom Vuruşu | Görüntü merkeze doğru bir anda yakınlaşıp geri çekilir. |
+| `exposure` | Pozlama Vuruşu | Renkleri çarparak bir an parlatır; açık yerler beyaza patlar. |
+| `colorgrade` | Parlaklık / Kontrast / Doygunluk | Üç klasik renk ayarını tek adımda uygular. |
+| `hueshift` | Ton Kaydırma | Tüm renkleri renk çemberinde döndürür (parlaklık ve doygunluk aynı kalır). |
+| `mono` | Siyah-Beyaz / Sepya | Griye çevirir; sepya artınca sıcak kahverengi tona boyar. |
+| `invert` | Negatif | Renkleri tersine çevirir (negatif flaş). |
+| `blockglitch` | Blok Glitch | Yatay şeritler rastgele yana kayar, kırmızı/mavi kanallar ayrışır. |
+| `scanline` | Tarama Çizgileri | Eski CRT ekran gibi ince yatay koyu çizgiler ekler. |
+| `wave` | Dalga | Satırları sin dalgasıyla yana kaydırıp görüntüyü sudaymış gibi dalgalandırır. |
+| `vignette` | Vinyet | Kenar ve köşeleri karartıp bakışı merkeze toplar. |
+| `pixelate` | Pikselleştir | Görüntüyü büyük kare bloklara indirger. |
+| `filmgrain` | Film Greni | Her karede değişen ince film tanesi gürültüsü ekler. |
+| `letterbox` | Sinema Bandı | Üst ve alta bant çekerek geniş perde sinema oranı verir. |

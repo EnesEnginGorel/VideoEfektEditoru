@@ -1,0 +1,30 @@
+/*{
+  "schemaVersion": 1,
+  "code": "letterbox",
+  "name": "Sinema Bandı",
+  "category": "Çerçeve",
+  "description": "Üstten ve alttan kayan siyah bantlarla görüntüyü geniş perde sinema oranına getirir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 400, "holdMs": 3000, "decayMs": 400, "curve": "smooth" }
+}*/
+// Sinema bandı: hedef en/boy oranına ulaşmak için kare yüksekliğinin ne kadarının örtülmesi gerektiği hesaplanır.
+// Örnek: 16:9 kare 2.39 oranına inerse üstten ve alttan yaklaşık %12,8'er bant gerekir. Zarf bandı 0'dan hedefe büyütür.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float aspect;   // @label "En/Boy Oranı" @min 1.5 @max 3 @default 2.39 @desc "Hedef sinema oranı; 2.39 klasik geniş perde."
+uniform half3 color;    // @color @label "Bant Rengi" @default #000000 @desc "Bantların rengi; genelde siyah."
+
+half4 main(float2 p) {
+    float2 uv = p / uResolution;
+    // görünecek yükseklik = genişlik / oran; geri kalanı ikiye bölünüp üst ve alta bant olur (oran kareden genişse > 0)
+    float target = max(0.0, (1.0 - (uResolution.x / aspect) / uResolution.y) / 2.0);
+    float band = target * uEnv * uIntensity;           // bandın şu anki kalınlığı (kare yüksekliğine oran)
+    if (uv.y < band || uv.y > 1.0 - band) {
+        half4 c = image.eval(p);
+        c.rgb = color;
+        return c;
+    }
+    return image.eval(p);
+}
