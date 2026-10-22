@@ -48,6 +48,9 @@ namespace EditorUiSandbox
         {
             public TestEditorForm(IEffectSource effects, IEditorLibrary library = null) : base(effects, library) { }
 
+            /// <summary>Pencere etkinleşmesini taklit eder (gerçek odak olmadan OnActivated yolunu çalıştırır).</summary>
+            public void RaiseActivated() { OnActivated(EventArgs.Empty); }
+
             protected override void ShowBlockingError(string message)
             {
                 _failed++;
@@ -481,6 +484,57 @@ namespace EditorUiSandbox
             int pw = 0, ph = 0;
             if (saved) using (var img = Image.FromFile(full)) { pw = img.Width; ph = img.Height; }
             Check("PNG 1280x720 (bulunan " + pw + "x" + ph + ")", pw == 1280 && ph == 720);
+
+            Section("13b) Home / End kısayolu (G20)");
+            form.ActiveControl = form.Timeline; // odak yazı kutusunda değil (orada Home/End satır başı/sonu içindir)
+            form.Player.Seek(60);
+            Pump(() => form.Player.CurrentFrame == 60, 2000);
+            long lastFrame = form.Player.FrameCount - 1;
+            bool endHandled = form.Transport.HandleKey(Keys.End);
+            Check("End işlendi ve istenen kare hemen son kare (" + form.Player.TargetFrame + " = " + lastFrame + ")", endHandled && form.Player.TargetFrame == lastFrame);
+            Check("End → çizilen kare de son kareye geldi", Pump(() => form.Player.CurrentFrame == lastFrame, 3000));
+            bool homeHandled = form.Transport.HandleKey(Keys.Home);
+            Check("Home işlendi ve istenen kare hemen 0", homeHandled && form.Player.TargetFrame == 0);
+            Check("Home → çizilen kare de 0'a geldi", Pump(() => form.Player.CurrentFrame == 0, 3000));
+            Check("oynatma kafası ms'i istenen kareyi gösteriyor (" + form.Transport.PlayheadMs + " ms)", form.Transport.PlayheadMs == 0);
+
+            Section("13c) Pencere etkinleşince kullanıcı efektleri yalnız DEĞİŞTİYSE yeniden hazırlanır (G20)");
+            {
+                string template = MyProject.UI.Effects.EffectTemplates.NewEffectText(null);
+                var userSource = new UserEffectSource(new[] { MyProject.Effects.EffectDescriptor.Parse(template).Descriptor });
+                var f2 = new TestEditorForm(new CompositeEffectSource(Effects, userSource))
+                {
+                    ShowInTaskbar = false,
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(-32000, -32000)
+                };
+                f2.Show();
+                Application.DoEvents();
+                int n0 = f2.Player.DocumentUpdates;
+                f2.RaiseActivated();
+                f2.RaiseActivated();
+                Check("efektler değişmedi: iki etkinleşmede SetDocument çağrılmadı (" + (f2.Player.DocumentUpdates - n0) + ")", f2.Player.DocumentUpdates == n0);
+
+                string edited = template.Replace("benim_efektim", "ikinci_efekt");
+                userSource.Replace(new[] { MyProject.Effects.EffectDescriptor.Parse(edited).Descriptor });
+                f2.RaiseActivated();
+                Check("kod değişti: SetDocument bir kez çağrıldı (" + (f2.Player.DocumentUpdates - n0) + ")", f2.Player.DocumentUpdates == n0 + 1);
+                f2.RaiseActivated();
+                Check("aynı durumda tekrar etkinleşme: yeniden hazırlama yok", f2.Player.DocumentUpdates == n0 + 1);
+
+                // yalnız SkSL metni değişti (kod aynı): yine yeniden hazırlanır
+                string body = edited.Replace("float dx = a * sin(", "float dx = a * cos(");
+                var bodyParsed = MyProject.Effects.EffectDescriptor.Parse(body);
+                if (bodyParsed.Success && body != edited)
+                {
+                    userSource.Replace(new[] { bodyParsed.Descriptor });
+                    f2.RaiseActivated();
+                    Check("yalnız SkSL metni değişti: SetDocument bir kez daha çağrıldı (" + (f2.Player.DocumentUpdates - n0) + ")", f2.Player.DocumentUpdates == n0 + 2);
+                }
+                else Check("şablonda 'sin(' yok ya da ayrıştırılamadı: SkSL-değişti denetimi atlandı", false);
+                f2.Close();
+                Application.DoEvents();
+            }
 
             Section("14) Form kapanınca oynatıcı bırakılır");
             form.Close();

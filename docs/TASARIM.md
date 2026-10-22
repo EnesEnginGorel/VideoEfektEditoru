@@ -1,0 +1,59 @@
+# Görsel tasarım temeli (G21)
+
+Koyu + açık tema, yumuşak modern görünüm. Tek kaynak: `MyProject.UI\UiTheme.cs`. Kit: `MyProject.UI\Controls\`.
+Tema motoru: `MyProject.UI\Theme\` (`ThemeApplier`, `NativeTheme`, `IThemeAware`). Kayıt: `%LOCALAPPDATA%\VideoEfektEditoru\settings.json`.
+
+## Belirteçler (token) — rengin ANLAMI; formlar hex yazmaz, `UiTheme.Surface` gibi ad yazar
+| Belirteç | Koyu | Açık | Ne için |
+|---|---|---|---|
+| Background | #1B1C20 | #F3F4F6 | pencere zemini |
+| Surface | #23252B | #FFFFFF | panel / liste zemini |
+| SurfaceRaised | #2C2F36 | #FFFFFF | kart, ikincil düğme |
+| SurfaceHover | #353943 | #EEF0F3 | fare üstünde |
+| InputBackground | #191A1E | #FFFFFF | metin / sayı kutusu |
+| Border | #3E424C | #D5D9E0 | ince çerçeve, kaydırıcı izi |
+| Text / MutedText | #E8E9ED / #A0A4AE | #1F2328 / #5F6672 | ana / ikincil metin |
+| Accent / AccentHover / AccentText | #5B8CFF / #7AA2FF / #0B1020 | #2F5BD8 / #2449B8 / #FFFFFF | birincil düğme, seçim, dolgu / üstündeki metin |
+| Danger / Success / Warning | #FF6B6B / #3CCB7F / #F5B841 | #C62F35 / #1A7F49 / #A86B00 | hata / başarı / uyarı |
+Zaman çizgisi (`Timeline*`), `Gutter*`, `CardSelected*` da temaya göre değişir; kategori çubuk renkleri iki temada aynıdır.
+Kontrast kapısı `ThemeUiSandbox`'ta: Text ≥ 7, MutedText ≥ 4,5, AccentText/Accent ≥ 4,5, Danger/Surface ≥ 4,5, Accent/Surface ≥ 3 (WCAG).
+
+## Ölçüler (96 dpi, `UiTheme` sabitleri)
+Köşe: `RadiusSmall` 6 (giriş kutusu), `Radius` 8 (düğme, kart), `RadiusLarge` 12 (büyük panel). `ControlHeight` 32.
+Boşluk: `Space1..5` = 4, 8, 12, 16, 24 (eski `Gap` 8, `SmallGap` 4 de geçerli). Yazı tipi: `BodyFont`, `BoldFont`, `TitleFont` (14), `CaptionFont` (8,25), `MonoFont`.
+Kitin kendi ölçüleri de burada: `SliderTrackHeight`, `SliderThumbSize`, `ToggleWidth/Height`, `FocusRingWidth/Gap`, `DisabledOpacity`...
+
+## Kit kontrolleri — ne zaman hangisi
+| Kontrol | Yerine | Not |
+|---|---|---|
+| `RoundButton` (`Kind`: Primary/Secondary/Ghost/Danger) | Button | Birincil düğme ekranda EN FAZLA 1; silme = Danger |
+| `CardPanel` (`HeaderText`, `Collapsible`, `AddHeaderAction`) | GroupBox / Panel | parametre bölümleri; içindekiler de temaya girer |
+| `ModernSlider` (`ValueChanged` önizleme, `ValueCommitted` kayıt) | TrackBar | çift tık = `DefaultValue` |
+| `NumberBox` (`Unit`, `DecimalPlaces`, `Increment`) | NumericUpDown | "12,5" ve "12.5" kabul; geçersizde eski değer + 1 sn kırmızı kenar |
+| `SegmentedTabs` | TabControl başlıkları | içeriği değiştirmek kullananın işi |
+| `ToggleSwitch` | CheckBox | "Ses" gibi aç/kapa |
+| `ColorSwatch` | renk düğmesi + ColorDialog | `Color`, `ColorChanged`; hex MonoFont |
+| `RoundRect.Path` | — | tüm yuvarlak çizimlerin ortak yolu (GraphicsPath + AntiAlias) |
+
+## Yeni form şablonu
+```csharp
+public MyForm()
+{
+    InitializeComponent();          // ya da elle kurulum
+    // ... kontrolleri ekle (kit + sıradan: TextBox, ComboBox, DataGridView, Label ...)
+    UiTheme.Apply(this);            // TÜM alt kontrolleri türüne göre boyar ve formu kaydeder (SetTheme yeniden boyar)
+}
+```
+`Apply` sıradan kontrolleri kendisi boyar (zemin, metin, düz düğme, DataGridView stilleri, koyu başlık/kaydırma çubuğu).
+Sonradan eklenen çocuklar da boyanır. Soluk metin için `label.ForeColor = UiTheme.MutedText` yaz; rol korunur, tema değişince yenisini alır.
+Kendi çizen kontrol (`OnPaint` içinde UiTheme okuyan) `IThemeAware.ApplyTheme()` uygularsa Apply onu boyamaz ve çocuklarına inmez;
+kapsayıcı kit kontrolü `IThemeContainer` uygularsa çocuklarına da iner. Kendi çizen kontrolde renk önbelleği tutma; çizim anında `UiTheme.X` oku
+(tema değişince `SetTheme` formu `Invalidate(true)` eder; önbellek zorunluysa `UiTheme.ThemeChanged` olayını dinle ve `Dispose`'da bırak).
+
+## Kurallar
+- Sabit renk yok (`Color.FromArgb`, `SystemColors` yok), `new Font(...)` yok, sihirli piksel yok: hepsi `UiTheme`'den.
+- Gölge yok, kalın kenarlık yok; düz yüzey + ince `Border`. Köşe 8 (giriş kutusu 6). Tek vurgu rengi: `Accent`.
+- Köşe dışı ebeveyn rengiyle doldurulur (`RoundRect.ParentBack`), "kare leke" kalmasın. Çizimde `SmoothingMode.AntiAlias`.
+- Klavye odağı görünür (Accent halka), her kontrol Tab ile gezilir, `AccessibleName` ayarlanır.
+- Hocanın formları (Login, kullanıcı yönetimi, ana menüler) `Apply` çağırmaz → temaya girmez; ana menüdeki "Görünüm" düğmesi tema geçişidir.
+- Tema değiştirme: `UiTheme.SetTheme(ThemeKind.Light)` (kaydeder, açık formları boyar); açılışta `UiTheme.LoadSaved()`.

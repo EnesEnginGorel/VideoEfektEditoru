@@ -51,13 +51,20 @@ namespace MyProject.Engine
         private byte[] _latest;
         private long _latestFrame = -1;
 
+        // Seek birleştirme ("son istek kazanır"): UI en son istenen kareyi buraya yazar, kuyrukta en çok BİR uygula-seek bekler.
+        // Hepsi _targetLock altında: istenen kare, "bekleyen istek var mı" ve "değişti mi" bayrakları tutarlı kalsın.
+        private readonly object _targetLock = new object();
+        private long _targetFrame;
+        private bool _seekQueued;   // kuyrukta ya da çalışıyor: yeni Seek yalnız _targetFrame'i günceller
+        private bool _seekDirty;    // uygulama başladıktan sonra yeni istek geldi
+
         // UI'nın okuyabildiği durum
         private volatile bool _playing;
         private long _currentFrame;
         private long _frameCount;
         private volatile int _width;
         private volatile int _height;
-        private int _readerRestarts, _framesDecoded, _framesRendered, _framesDropped;
+        private int _readerRestarts, _framesDecoded, _framesRendered, _framesDropped, _documentUpdates;
         private long _lastRenderTicks;
 
         // ---- Yalnız render iş parçacığına ait durum ----
@@ -91,7 +98,13 @@ namespace MyProject.Engine
         public bool IsPlaying { get { return _playing; } }
         /// <summary>Render iş parçacığı bitti mi (Dispose sonrası true). Tanı/test için.</summary>
         public bool IsStopped { get { return !_thread.IsAlive; } }
+        /// <summary>Çizilen (render iş parçacığının en son işlediği) kare.</summary>
         public long CurrentFrame { get { return Interlocked.Read(ref _currentFrame); } }
+        /// <summary>
+        /// Kullanıcının EN SON İSTEDİĞİ kare (Seek/StepFrames anında güncellenir; oynarken CurrentFrame ile aynı).
+        /// Oynatma kafası bunu gösterir: "istenen konum" ile "çizilen kare" ayrı şeylerdir, kafa fareyle aynı yerde kalmalı.
+        /// </summary>
+        public long TargetFrame { get { lock (_targetLock) return _targetFrame; } }
         public long FrameCount { get { return Interlocked.Read(ref _frameCount); } }
         public int Width { get { return _width; } }
         public int Height { get { return _height; } }
@@ -101,6 +114,8 @@ namespace MyProject.Engine
         public int FramesDecoded { get { return Volatile.Read(ref _framesDecoded); } }
         public int FramesRendered { get { return Volatile.Read(ref _framesRendered); } }
         public int FramesDropped { get { return Volatile.Read(ref _framesDropped); } }
+        /// <summary>SetDocument kaç kez çağrıldı (efektler değişmediyse gereksiz yeniden hazırlama olmadığını test etmek için).</summary>
+        public int DocumentUpdates { get { return Volatile.Read(ref _documentUpdates); } }
         public double LastRenderMs { get { return Interlocked.Read(ref _lastRenderTicks) * 1000.0 / Stopwatch.Frequency; } }
 
         // ---------------------------------------------------------------- UI'dan çağrılan (kuyruğa atan) metotlar
@@ -113,22 +128,84 @@ namespace MyProject.Engine
         /// <summary>Çağıran DEĞİŞMEZ kopya verir (EditorSession.Snapshot()).</summary>
         public void SetDocument(ProjectDocument snapshot)
         {
+            Interlocked.Increment(ref _documentUpdates);
             Enqueue(() => DoSetDocument(snapshot));
         }
 
-        public void Seek(long frameIndex) { Enqueue(() => DoSeek(frameIndex)); }
+        /// <summary>
+        /// Kareye git. Seek'ler BİRLEŞTİRİLİR (son istek kazanır): fare sürüklenirken saniyede 60 Seek gelir, her biri kuyrukta
+        /// ayrı çalışsaydı geri sarmanın hepsi ffmpeg'i yeniden başlatırdı (60 sn'lik videoda 60 × ~85 ms ≈ 4 sn gecikme ve
+        /// fare bırakıldıktan sonra kafanın kendi kendine geri kayması). Şimdi render iş parçacığı her seferinde yalnız o anki
+        /// en güncel kareye gider (≤ ~12 yeniden başlatma). ThumbnailRenderer'daki "son istek kazanır" ile aynı fikir.
+        /// </summary>
+        public void Seek(long frameIndex)
+        {
+            RequestTarget(false, frameIndex);
+        }
 
         public void Play() { Enqueue(DoPlay); }
 
         public void Pause() { Enqueue(() => _playing = false); }
 
+        /// <summary>Adım at (oynatmayı durdurur). Delta eski CurrentFrame'e değil İSTENEN kareye göre hesaplanır: art arda tuş basışları birikir.</summary>
         public void StepFrames(int delta)
         {
-            Enqueue(() =>
+            Enqueue(() => _playing = false);
+            RequestTarget(true, delta);
+        }
+
+        private void RequestTarget(bool relative, long value)
+        {
+            // Süre henüz bilinmiyorsa (Open işlenmedi) üst sınır yok: render iş parçacığı kırpar ve istenen kareyi eşitler
+            long count = Interlocked.Read(ref _frameCount);
+            long upper = count > 0 ? count - 1 : long.MaxValue;
+            bool enqueue;
+            lock (_targetLock)
             {
-                _playing = false;
-                DoSeek(Interlocked.Read(ref _currentFrame) + delta);
-            });
+                long t = relative ? _targetFrame + value : value;
+                if (t > upper) t = upper;
+                if (t < 0) t = 0;
+                _targetFrame = t;
+                _seekDirty = true;
+                enqueue = !_seekQueued;
+                _seekQueued = true;
+            }
+            if (enqueue) Enqueue(ApplySeek);
+        }
+
+        /// <summary>Render iş parçacığı: en güncel istenen kareye git; çalışırken yeni istek geldiyse bir daha.</summary>
+        private void ApplySeek()
+        {
+            long target;
+            lock (_targetLock)
+            {
+                target = _targetFrame;
+                _seekDirty = false;
+            }
+            try { DoSeek(target); }
+            finally
+            {
+                bool again;
+                lock (_targetLock)
+                {
+                    again = _seekDirty;
+                    if (!again)
+                    {
+                        _seekQueued = false;
+                        _targetFrame = Interlocked.Read(ref _currentFrame); // sınırlara kırpılmış olabilir
+                    }
+                }
+                if (again) Enqueue(ApplySeek); // kuyruğa geri: Pause gibi komutlar araya girebilsin
+            }
+        }
+
+        /// <summary>Render iş parçacığı kareyi kendisi değiştirdiyse (oynatma, açma) istenen kareyi onunla eşitler; bekleyen kullanıcı isteği varsa ona dokunmaz.</summary>
+        private void SyncTargetToCurrent()
+        {
+            lock (_targetLock)
+            {
+                if (!_seekQueued) _targetFrame = Interlocked.Read(ref _currentFrame);
+            }
         }
 
         /// <summary>Son bitmiş kareyi çağıranın tamponuna kopyalar (tampon en az Width*Height*4 bayt olmalı). Kare yoksa false.</summary>
@@ -263,6 +340,7 @@ namespace MyProject.Engine
             _fps = fps;
             Interlocked.Exchange(ref _frameCount, Math.Max(1, TimeMap.FrameAtMs(fps, durationMs)));
             Interlocked.Exchange(ref _currentFrame, 0);
+            SyncTargetToCurrent();
             _hasMedia = true;
 
             if (_doc != null) DrawCurrent();
@@ -316,7 +394,7 @@ namespace MyProject.Engine
             if (!_hasMedia || _doc == null) return;
             long last = Interlocked.Read(ref _frameCount) - 1;
             long cur = Interlocked.Read(ref _currentFrame);
-            if (cur >= last) { cur = 0; Interlocked.Exchange(ref _currentFrame, 0); } // sondaysa baştan
+            if (cur >= last) { cur = 0; Interlocked.Exchange(ref _currentFrame, 0); SyncTargetToCurrent(); } // sondaysa baştan
             _playStartFrame = cur;
             _playStartTicks = Stopwatch.GetTimestamp();
             _playing = true;
@@ -339,6 +417,7 @@ namespace MyProject.Engine
                 // Araya düşen kareler çözülür ama efekt uygulanmadan atlanır (kare düşürme)
                 if (target - cur > 1) Interlocked.Add(ref _framesDropped, (int)(target - cur - 1));
                 Interlocked.Exchange(ref _currentFrame, target);
+                SyncTargetToCurrent();
                 DrawCurrent();
                 if (atEnd) _playing = false;
                 return 0;
@@ -445,6 +524,7 @@ namespace MyProject.Engine
                 // Süre bilgisi birkaç kare fazla çıkmış: gerçek sonu öğren, hata sayma
                 Interlocked.Exchange(ref _frameCount, frame);
                 if (Interlocked.Read(ref _currentFrame) >= frame) Interlocked.Exchange(ref _currentFrame, frame - 1);
+                SyncTargetToCurrent();
                 return;
             }
             RaiseError("Kare okunamadı (kare " + frame + "): " + (detail ?? "").Trim(), null);

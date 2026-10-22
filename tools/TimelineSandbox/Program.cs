@@ -157,6 +157,7 @@ namespace TimelineSandbox
                 Test12Images();
                 Test13Perf();
                 Test14FitAndName();
+                Test15Playhead();
             }
             catch (Exception ex)
             {
@@ -561,6 +562,74 @@ namespace TimelineSandbox
                     }
                 double mean = sum / n;
                 return Math.Sqrt(Math.Max(0, sum2 / n - mean * mean));
+            }
+        }
+
+        // ---------------------------------------------------------------- 15) oynatma kafası = istenen konum
+
+        /// <summary>UiTheme internal ve G21 alanı özelliğe çevirebilir: kafa rengini (Danger) yansımayla okur.</summary>
+        private static Color ThemeDanger()
+        {
+            Type t = typeof(TimelineView).Assembly.GetType("MyProject.UI.UiTheme", true);
+            const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            PropertyInfo p = t.GetProperty("Danger", f);
+            if (p != null) return (Color)p.GetValue(null, null);
+            return (Color)t.GetField("Danger", f).GetValue(null);
+        }
+
+        /// <summary>Kontrolü çizip kafa renginde (Danger) olan piksellerin ortalama x'ini verir; yoksa -1.</summary>
+        private static double PlayheadPixelX(TestTimeline t, int y)
+        {
+            Color want = ThemeDanger();
+            using (var bmp = new Bitmap(t.Width, t.Height))
+            {
+                t.DrawToBitmap(bmp, new Rectangle(0, 0, t.Width, t.Height));
+                double sum = 0;
+                int n = 0;
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    Color c = bmp.GetPixel(x, y);
+                    if (Math.Abs(c.R - want.R) < 40 && Math.Abs(c.G - want.G) < 40 && Math.Abs(c.B - want.B) < 40) { sum += x; n++; }
+                }
+                return n == 0 ? -1 : sum / n;
+            }
+        }
+
+        private static void Test15Playhead()
+        {
+            Section("15) Oynatma kafası: sürüklerken fareyle aynı x'te (istenen konum anında)");
+            using (var w = new World())
+            {
+                // Sahte oynatıcı: Seek anında "istenen kare"yi günceller (PreviewPlayer.TargetFrame gibi); çizilen kare gecikse de kafa gecikmez
+                w.Timeline.Attach(w.Session, Effects, () => w.Playhead, ms => { w.LastSeek = ms; w.Playhead = ms; });
+                Application.DoEvents();
+                int y = w.Timeline.HeaderHeight + 4;
+
+                w.Timeline.Down(300, 5);
+                bool allSame = true;
+                double worstPx = 0;
+                foreach (int mx in new[] { 400, 650, 120, 800, 500 })
+                {
+                    w.Timeline.Move(mx, 5);
+                    // zamanlayıcıyı BEKLEMEDEN: Seek geri çağrısından hemen sonra kafa fare x'inde olmalı
+                    int xHead = w.Timeline.XAtMs(w.Playhead);
+                    if (Math.Abs(xHead - mx) > 1) allSame = false;
+                    double drawn = PlayheadPixelX(w.Timeline, y);
+                    worstPx = Math.Max(worstPx, Math.Abs(drawn - mx));
+                    if (drawn < 0) worstPx = double.MaxValue;
+                }
+                w.Timeline.Up(500, 5);
+                Check("kafa ms'i fare x'ine eşit (±1 px) her hareketten hemen sonra", allSame);
+                Check("çizilen kafa çizgisi fare x'inde (en kötü sapma " + worstPx.ToString("0.0", CultureInfo.InvariantCulture) + " px ≤ 1.5)", worstPx <= 1.5);
+
+                // Kafa oynatıcıdan (zamanlayıcı yolu) hareket edince de şerit güncellenir: tam yeniden çizimden aynı konumu verir
+                w.Playhead = 6000;
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(200);
+                Application.DoEvents();
+                double d2 = PlayheadPixelX(w.Timeline, y);
+                int want = w.Timeline.XAtMs(6000);
+                Check("dışarıdan (oynatma) hareket eden kafa doğru x'te çiziliyor (" + d2.ToString("0.0", CultureInfo.InvariantCulture) + " ≈ " + want + ")", Math.Abs(d2 - want) <= 1.5);
             }
         }
 

@@ -39,10 +39,14 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
   önemli olayları `AuditService.Log` ile kaydeder.
 - Hatalar anlaşılır Türkçe ve makinece okunur olsun: ne yanlış + geçerli değerler/aralık + mümkünse "bunu mu demek istediniz".
 
-## Arayüz (WinForms) kuralları — ekranlar şimdi sade, görsel tasarım sonra yenilenecek
-- Ekranlar **sade ama tam çalışır** yapılır; görsel güzelleştirmeye (özel çizim, animasyon, ikon) şimdi emek harcanmaz.
-- Yeni formlar renk, yazı tipi ve boşluk değerlerini **yalnız `UiTheme`'den** alır (`MyProject.UI\UiTheme.cs`; ilk ihtiyaç duyan görev
-  oluşturur). Formda sabit `Color.FromArgb`, `new Font(...)` ya da sihirli piksel boşluğu yazılmaz → tasarım aşamasında tek yerden değişir.
+## Arayüz (WinForms) kuralları — "yumuşak modern", koyu + açık tema (tasarım belgesi: `docs\TASARIM.md`)
+- Görünüm: yuvarlak köşe (8 px), düz yüzey, gölge yok, tek vurgu rengi; ekranda en fazla 1 birincil düğme. Koyu ve açık tema, kullanıcı seçer.
+- Renk, yazı tipi ve boşluk **yalnız `UiTheme`'den** (`MyProject.UI\UiTheme.cs`: belirteçler `Background`, `Surface`, `SurfaceRaised`, `Text`,
+  `MutedText`, `Accent`…; temaya göre değişen özellikler). Formda sabit `Color.FromArgb`, `new Font(...)` ya da sihirli piksel boşluğu yazılmaz.
+- Form kökünde `UiTheme.Apply(this)` (alt kontrolleri özyinelemeli boyar, tema değişince yeniden uygular). Kendi çizen kontrol `IThemeAware` olur.
+- Yeni ekranda Windows'un hazır kontrolleri yerine kit (`MyProject.UI\Controls\`): `RoundButton`, `CardPanel`, `ModernSlider` (TrackBar yerine),
+  `NumberBox` (NumericUpDown yerine), `SegmentedTabs` (TabControl başlıkları yerine), `ToggleSwitch`, `ColorSwatch`.
+- Hocanın formları (giriş, kayıt, ana menü, kullanıcı yönetimi) temaya girmez; yalnız `MainMenuExtras` ile düğme eklenir.
 - Tekrar eden parçalar UserControl olur (parametre paneli, efekt listesi, zaman çizgisi); form onları yalnız yerleştirir.
 - Form iş mantığı içermez: kullanıcı eylemi = `EditorSession` komutu ya da BLL çağrısı; form yalnız sonucu gösterir.
 - Hocanın mevcut formlarına (Login, kullanıcı yönetimi vb.) tasarım için dokunulmaz.

@@ -53,6 +53,7 @@ namespace MyProject.UI.Editor
         private CancellationTokenSource _importCts;
         private bool _importing;
         private string _videoName;
+        private string _userEffectsSignature;   // son hazırlanan kullanıcı efektleri (OnActivated değişiklik denetimi)
 
         /// <summary>Üretim: yerleşik + kullanıcı efektleri (BLL'den).</summary>
         public EditorForm() : this(EditorEffectSource.Create(), new BllEditorLibrary())
@@ -92,6 +93,7 @@ namespace MyProject.UI.Editor
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
+            _userEffectsSignature = UserEffectsSignature();
             Player.SetDocument(Session.Snapshot());
 
             _openButton.Click += async (s, e) => await PickAndOpenAsync();
@@ -366,9 +368,36 @@ namespace MyProject.UI.Editor
             // Presetlerim/Paketlerim/Efektlerim ekranlarında değişiklik olmuş olabilir: editöre dönünce kütüphane yenilenir
             if (!_importing)
             {
-                if (_library != null) EditorEffectSource.ReloadUserEffects();
+                SyncUserEffects();
                 _libraryPanel.Reload();
             }
+        }
+
+        /// <summary>
+        /// Kullanıcı efektlerini yeniden okur; efektler GERÇEKTEN değiştiyse (kodlar ya da SkSL metinleri) önizlemeyi yeni
+        /// kodla yeniden hazırlatır. Değişmediyse hiçbir şey yapmaz: her pencere etkinleşmesinde yeniden hazırlama olmasın.
+        /// Dönüş: yeniden hazırlama istendi mi.
+        /// </summary>
+        public bool SyncUserEffects()
+        {
+            if (_library != null) EditorEffectSource.ReloadUserEffects();
+            string signature = UserEffectsSignature();
+            if (signature == _userEffectsSignature) return false;
+            _userEffectsSignature = signature;
+            Player.SetDocument(Session.Snapshot());
+            return true;
+        }
+
+        /// <summary>Kullanıcı efektlerinin imzası: "user/" kodları (sıralı) + her birinin SkSL metni.</summary>
+        private string UserEffectsSignature()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (string code in _effects.Codes.Where(c => c.StartsWith("user/", StringComparison.Ordinal)).OrderBy(c => c, StringComparer.Ordinal))
+            {
+                var d = _effects.Resolve(code);
+                sb.Append(code).Append('\u0001').Append(d == null ? "" : d.Sksl).Append('\u0002');
+            }
+            return sb.ToString();
         }
 
         // ---------------------------------------------------------------- Shader editörü (kendi efektini yaz)
@@ -413,6 +442,7 @@ namespace MyProject.UI.Editor
                 // belgede bu efekti kullanan öğeler varsa önizlemeyi yeni kodla yeniden hazırla (EffectCache SkSL özetine bakar)
                 EditorEffectSource.ReloadUserEffects();
                 _libraryPanel.Reload();
+                _userEffectsSignature = UserEffectsSignature();   // pencere etkinleşince aynı değişiklik için tekrar hazırlanmasın
                 Player.SetDocument(Session.Snapshot());
                 ShowStatus("Efekt kaydedildi: " + e.EffectRef, false);
             };

@@ -8,8 +8,8 @@ Merhaba. Bu projede BAŞMÜHENDİS sensin. Proje: C:\Proje — "Video Efekt Edit
 (C# WinForms, .NET Framework 4.8, SQL Server, SkiaSharp/SkSL shader efektleri, ffmpeg). Türkçe konuşalım.
 
 ## Önce oku (hepsini baştan sona okuma; sırayla ve gerektiği kadar)
-1. C:\Proje\_PLANLAMA\BASMUHENDIS.md — TEK DOĞRU KAYNAK: mimari, kurallar, kararlar K-001…K-029.
-   Özellikle §3 (çalışma modeli + effort uyarısı), §6 karar günlüğü (K-028 ekranlar, K-029 CapCut düzeni), §9 "Pratik dersler".
+1. C:\Proje\_PLANLAMA\BASMUHENDIS.md — TEK DOĞRU KAYNAK: mimari, kurallar, kararlar K-001…K-030.
+   Özellikle §3 (çalışma modeli + effort uyarısı), §6 karar günlüğü (K-029 CapCut düzeni, K-030 tasarım/tema), §9 "Pratik dersler".
 2. C:\Proje\_PLANLAMA\SESSION_LOG.md — en üstteki 3 kayıt (en üstteki "Devam" listesi senin iş listen).
 3. C:\Proje\_PLANLAMA\YOL_HARITASI.md — görevler ve durumlar.
 4. C:\Proje\CLAUDE.md — worker'ların uyduğu kod kuralları ve yaşanmış tuzaklar.
@@ -33,8 +33,8 @@ Sonra bana 5–8 satırlık durum özeti ver ve aşağıdaki "İLK İŞİN"e ge�
 - Bilgisayarı kapatacağım dersem: çalışan worker'ın turunu durdur, her şeyi commit'le, SESSION_LOG'un en üstüne "Devam" listesi yaz.
 
 ## Öncelik
-Video efekt editörü. Ekranlar SADE AMA TAM ÇALIŞIR (K-028); görsel güzellik sonra ayrı aşamada, renk/yazı tipi/boşluk yalnız UiTheme'den.
-Düzen CapCut tarzı (K-029): sol kütüphane, orta önizleme, sağ parametreler, alt katmanlı sürükle-bırak zaman çizgisi.
+Video efekt editörü. Düzen CapCut tarzı (K-029): sol kütüphane, orta önizleme, sağ parametreler, alt katmanlı sürükle-bırak zaman çizgisi.
+Görünüm "yumuşak modern", koyu + açık tema (K-030); renk/yazı tipi/boşluk yalnız UiTheme'den, kontroller kitten (docs\TASARIM.md).
 
 ## Ben ve amacım
 Öğrenciyim; VFX/shader matematiğini öğrenmek istiyorum: efekt formüllerinin gözle ne yaptığını açıklamaya devam et.
@@ -43,8 +43,8 @@ Hocaya ilk gösterim ~4 Kasım (M1), final Aralık; tarih baskısı yok, hızım
 Bir şeyin sebebini bilmiyorsan tahmini gerçek gibi söyleme; ölç, sonra söyle (önceki BM "makine yavaş" dedi, yanlıştı → B-006).
 
 ## Önceki başmühendisten devir notları
-- Bu makine: Win11, i7-14650HX (8P+8E), 32 GB. Windows güç kısma penceresiz yoğun süreci ~7 kat yavaşlatıyor (B-006) → G19 düzeltecek;
-  o zamana kadar hız ölçümlerine güvenme, check.ps1 uzun sürer (EffectsSandbox 2–3 dk).
+- Bu makine: Win11, i7-14650HX (8P+8E), 32 GB. Windows güç kısma (B-006) G19 ile çözüldü: hız ölçümleri artık güvenilir
+  (1080p 3 efekt ~52 ms/kare, strict check.ps1 ~2 dk). Oynatma kafası ölçüm betiği: önceki BM scratchpad'inde seek_measure.ps1 (G20 dosyasında yolu).
 - Ben bazen MyProject.UI.exe'yi açık bırakırım → derleme kilitlenir; worker kapatmasın, bana sor.
 - Python'a heredoc ile Türkçe metin verme (kodlama bozulur): betiği dosyaya yaz, PYTHONIOENCODING=utf-8 ile çalıştır.
 - SQL harmanlaması Turkish_CI_AS; ffmpeg 8.1.2 full; SkiaSharp 3.116.1 builder-dispose tuzağı; SkSL'de `degrees` gibi yerleşik adlar uniform olamaz.
@@ -52,24 +52,23 @@ Bir şeyin sebebini bilmiyorsan tahmini gerçek gibi söyleme; ölç, sonra söy
 - C:\Proje\testdata\ hâlâ YOK (telefon klipleri bekleniyor); HDR'nin doğallığı ancak gerçek klip ile doğrulanır.
 - Önceki worker oturumları (g03…g10b) kenar çubuğunda duruyor; düzeltme gerekirse ilgili oturuma mesaj atabilirsin, yoksa dokunma.
 
-## ŞU ANKİ DURUM (2026-10-22 akşam, son commit: aşağıdaki devir commit'i)
-- M1 ≈ %85. ✅: G01–G09, G10a, G10b, G11, G13, G16, G17, G18 (Engine, video hattı, 16 efekt + altın kare testleri, editör, parametre paneli,
-  preset/paket CRUD, katmanlı zaman çizgisi, kütüphane paneli, dışa aktarma, vfxcli). check.ps1 = derleme + 10 sandbox.
-- 📝 G19 promptu HAZIR, başlatılmadı: Windows güç kısmadan çıkma (B-006/D8) + G10b küçükleri (video izinde gerçek ad, eski boş metin,
-  açılışta ölçeği sığdır).
-- ⬜ M1 kalanı: G12 shader editörü, G14 hareketli preset kartları, G15 cilalama + sunum + README; sonra sağlamlaştırma günü + bana mimari/efekt özeti.
+## ŞU ANKİ DURUM (2026-10-22 gece, son commit: G20+G21)
+- M1 ≈ %92. ✅: G01–G14, G16–G21 (Engine, video hattı, 16 efekt, editör, preset/paket CRUD + hareketli kartlar, katmanlı zaman çizgisi, kütüphane,
+  dışa aktarma, vfxcli + check-effect, shader editörü + Efektlerim, güç kısmadan çıkma, oynatma kafası düzeltmesi, koyu/açık tema + kontrol kiti).
+  check.ps1 = derleme + 12 sandbox (strict ~2 dk).
+- K-030: görsel tasarım M1'e çekildi — "yumuşak modern", koyu + açık tema (seçilebilir), kit `MyProject.UI\Controls\`, docs\TASARIM.md;
+  hocanın formları değişmez; efekt kartlarının küçük resmi açık videonun karesinde.
+- 📝 G22, G23, G24 promptları HAZIR, başlatılmadı (aynı anda; dosya sahipliği promptlarda): G22 Parametreler + Presets\/Packs\, G23 editör +
+  videonun karesinde küçük resimler, G24 Efektlerim/shader editörü/dışa aktarma + kit düzeltmeleri (DangerText, açıkta kart kenarı).
+- ⬜ Sonra: G15 cilalama + sunum + README (+ kategori listesi tutarlılığı), sağlamlaştırma günü (benimle, gerçek telefon klipleri), mimari/efekt özeti.
 - M2 (YOL_HARITASI "M2" bölümü): proje kaydet/aç, paket dışa/içe aktarma, +efektler, küçük resim şeridi/dalga formu, sahne kesmesi, ışık
-  overlay'leri (add/screen), MCP sunucusu, GLSL→SkSL dönüştürücü, paylaşılan galeri, VFX Factory köprüsü, görsel tasarım aşaması.
+  overlay'leri (add/screen), MCP sunucusu, GLSL→SkSL dönüştürücü, paylaşılan galeri, VFX Factory köprüsü.
 
 ## İLK İŞİN
 1. Durum özetini ver; git status temiz mi, son commit ne, bak.
-2. G19'u başlat (Sonnet, medium yeterli; effort'u doğrula). Bitince incele: boş makinede `$env:VFX_PERF_STRICT='1'` ile check.ps1 çıkış 0 mı,
-   RenderSandbox 1080p 3 efekt ≈ 50–70 ms ve uzun koşu oranı ≤ 1.5 mi, editor_layout.png'de video izi gerçek adı mı.
-3. Bu arada G12 (shader editörü) ve G14 (preset kartları) promptlarını yaz (YOL_HARITASI satırları + KATALOG + RISKLER; G12'de 64x64 deneme
-   render'ı ile ağırlık uyarısı, satır numaralı hata EffectCompiler'dan; G14 Renderer'ı kart küçük resimleri için kullanır — tek render iş parçacığı
-   kuralına dikkat). G19 bitince ikisini aynı anda başlat (dokundukları dosyalar çakışmasın: G12 yeni form + Library "Benim efektlerim";
-   G14 Presets\ ekranı).
-4. Sonra G15, sağlamlaştırma günü (benimle), mimari özeti; ardından M2 planı.
+2. G22, G23, G24'ü aynı anda başlat (Sonnet, high; effort'ları doğrula). Bitince incele: strict check.ps1 (12 sandbox), iki temadaki PNG'lere KENDİN bak
+   (kare/beyaz sistem parçası kalmadı mı, "Genlik (px) (px)" yok mu, kütüphane kartları videonun karesinde mi), EditorUiSandbox G22/G23 ortak — çakışma var mı.
+3. Sonra G15 + sağlamlaştırma günü (benimle) + mimari/efekt özeti; ardından M2 planı.
 ```
 
 ## Durum değiştikçe

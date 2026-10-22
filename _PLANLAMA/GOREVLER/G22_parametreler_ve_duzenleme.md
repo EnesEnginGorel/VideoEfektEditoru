@@ -1,0 +1,116 @@
+# G22 · Parametreler paneli + preset/paket ekranları: yumuşak modern (kit ile)
+
+| Alan | Değer |
+|---|---|
+| Dalga | 7 |
+| Bağımlılık | G20 ✅, G21 ✅ |
+| Boyut | büyük (effort high) |
+| Durum | 📝 prompt hazır |
+
+> K-030. Öğrenci: "ayarlar kısmı baya kötü" = sağdaki Parametreler (ItemInspector + ParamPanel) ve preset/paket düzenleme. G23 (editör) ve G24 (Efektlerim,
+> shader editörü, dışa aktarma, kit düzeltmeleri) ile AYNI ANDA çalışır. Bu görev `Presets\` ve `Packs\` klasörlerinin TAMAMININ ve `Editor\ItemInspector.cs`'in sahibidir.
+
+---
+
+## PROMPT
+
+```
+Sen bu projede WORKER'sın. Başmühendisin hazırladığı tek bir görevi yapacaksın; mimari karar vermeyeceksin.
+
+## Proje bağlamı ve kurallar (C:\Proje\_PLANLAMA klasörünü OKUMA; yalnız bu görev dosyasının rapor bölümünü yazacaksın)
+- Önce C:\Proje\CLAUDE.md (özellikle "Arayüz (WinForms) kuralları") ve C:\Proje\docs\TASARIM.md'yi oku. Bu promptla çelişirse bu prompt geçerlidir.
+- Kit: MyProject.UI\Controls\ (RoundButton, CardPanel, ModernSlider, NumberBox, SegmentedTabs, ToggleSwitch, ColorSwatch, RoundRect) — oku ve KULLAN, değiştirme.
+  Galeri örneği: tools\ThemeUiSandbox\Program.cs. Tema: UiTheme.cs (yalnız YENİ üye EKLEYEBİLİRSİN; düzenlemeden HEMEN önce yeniden oku).
+- Sahibi olduğun dosyalar: MyProject.UI\Presets\ (ParamPanel, PresetEditForm, PresetManagerForm, PresetCard, ThumbBitmap), MyProject.UI\Packs\
+  (PackEditForm, PackManagerForm, PackTiming), MyProject.UI\Editor\ItemInspector.cs, yeni MyProject.UI\Controls\EnvelopeGraph.cs;
+  testler: tools\PresetUiSandbox, tools\PackUiSandbox, tools\EditorUiSandbox (YALNIZ ItemInspector/ParamPanel kontrolleri — aşağıda).
+- AYNI ANDA iki worker daha çalışıyor:
+  * G23 (editör): Editor\ altında ItemInspector DIŞINDAKİ her şey, Engine\Render\ThumbnailRenderer.cs, tools\EditorUiSandbox (sizin bölümünüz dışı), TimelineSandbox.
+  * G24 (Efektlerim/shader/dışa aktarma + kit düzeltmeleri): MyProject.UI\Effects\, Export\, Controls\RoundButton.cs, Controls\CardPanel.cs, yeni
+    Controls\RoundProgressBar.cs, tools\ShaderUiSandbox, tools\ExportUiSandbox, tools\ThemeUiSandbox.
+  Bunlara DOKUNMA. EditorUiSandbox'ı G23 ile paylaşıyorsun: yalnız ItemInspector/ParamPanel'i sınayan kontrollerin satırlarını değiştir (bugün kabaca
+  "NumericUpDown num = form.Inspector.ParamPanel.GetNumeric" ile başlayan bölüm, "her TrackBar ≥ 150 px" kontrolü, MixBox kontrolleri); düzenlemeden
+  HEMEN önce yeniden oku. ShaderEditorForm (G24) ParamPanel'i kullanıyor: ParamPanel'in public API'si (Bind, GetValues, ValuesChanged, ResetToDefaults,
+  GetNumeric, satır sayaçları) aynı adlarla kalsın; dönüş türü NumericUpDown → NumberBox olabilir (testler yalnız .Value kullanıyor).
+- check.ps1'i diğerleri de çalıştırabilir: aynı anda iki check.ps1 ortak %TEMP% klasörlerini silip sahte KALDI üretebilir. KALDI görürsen önce tek başına
+  ilgili sandbox'ı yeniden çalıştır; raporda belirt. MyProject.UI.exe açıksa KAPATMA; derleme kilitlenirse bekle ve raporda yaz.
+
+## Görev
+Ekranlar G21'den beri koyu/açık temada ama hâlâ Windows'un kare TrackBar/NumericUpDown/düz düğmeleriyle "dikdörtgen". Bunları kitle yeniden kur.
+Davranış (komutlar, BLL çağrıları, geri al birleştirme, doğrulama) DEĞİŞMEZ; yalnız görünüm ve düzen.
+
+### 1) ParamPanel (Presets\ParamPanel.cs) — efekt parametreleri
+- Her parametre bir satır bloğu: üstte etiket (solda, Text) + değer kutusu (sağda, NumberBox; birim NumberBox.Unit'te: "px", "Hz"...), altta TAM GENİŞLİK
+  ModernSlider. Açıklama (@desc) etiketin araç ipucunda + etiket yanında küçük "?" (MutedText). Renk parametresi: ColorSwatch.
+- **Birim tekrarı düzeltmesi:** bugün etiket "Genlik (px)" iken panel " (px)" ekliyor → "Genlik (px) (px)". Kural: birim yalnız NumberBox'ta gösterilir;
+  etiketin sonundaki " (birim)" kısmı (etiket "(px)" ya da "(Hz)" ile bitiyorsa) etiketten ATILIR. docs ve .sksl dosyalarına dokunma.
+- Kaydırıcı çift tık / sağ tık menüsü "Varsayılana dön" → o parametre @default. Kaydırıcı sürüklenirken ValuesChanged (canlı), bırakınca tek geri al adımı
+  (bugünkü birleştirme davranışı korunur).
+- Zarf bölümü: "Zarf (ne zaman, ne kadar güçlü)" CardPanel'i: yükseliş/tutma/sönüm NumberBox ("ms"), eğri SegmentedTabs (exp · linear · smooth · bounce —
+  geçerli değer listesini EnvelopeSpec'ten al), ÜSTÜNDE yeni EnvelopeGraph.
+### 2) EnvelopeGraph (Controls\EnvelopeGraph.cs, IThemeAware) — öğrenci için zarfın görseli
+- Yükseklik 64 px (UiTheme sabiti), tam genişlik; x = 0 … attack+hold+decay ms, y = uEnv 0…1. Eğriyi MyProject.Effects EnvelopeSpec.Evaluate ile örnekle
+  (≥ 64 nokta; motorun kullandığı AYNI fonksiyon — çizilen eğri = gerçek zarf). Accent çizgi 2 px + altı Accent %20 dolgu, Border taban çizgisi,
+  attack sonu ve hold sonu ince dikey çizgi + altında MutedText "40 ms" etiketleri. Değer değişince yeniden çizilir. Türkçe yorum: grafiğin gözle anlattığı.
+### 3) ItemInspector (Editor\ItemInspector.cs) — sağdaki "Parametreler"
+- Üç CardPanel: "Ortak ayarlar" (Başlangıç ms, Şiddet, Karışım, Tohum + "Yeni tohum" RoundButton(Ghost), Etiket), "Parametreler" (ParamPanel),
+  "Zarf" (EnvelopeGraph + alanlar). Kartlar Collapsible; açık/kapalı durumu oturum boyunca korunur (seçim değişince sıfırlanmaz).
+- Başlık: efekt adı (TitleFont küçük karşılığı/HeaderFont) + kategori rengi ince şerit + "fx_2" MutedText. "Preset olarak kaydet…" RoundButton(Primary),
+  "Varsayılanlara dön" RoundButton(Secondary). Karışım 0 ipucu korunur (Warning rengi).
+- Dar panelde (320 px) kaydırıcılar ≥ 150 px, sayı kutuları ≥ 70 px kalır (mevcut kontrol); hiçbir şey yatay taşmaz; dikey kaydırma çubuğu gerekirse.
+- Public test özellikleri aynı adla kalır (StartBox, IntensityBox, MixBox, SeedBox, LabelBox, DefaultsButton, SavePresetButton, ParamPanel, RebindCount,
+  MixHintVisible...); tür değişebilir (NumberBox, RoundButton).
+### 4) PresetEditForm + PackEditForm
+- PresetEditForm: solda ad (yuvarlak çerçeveli metin kutusu — NumberBox'ın çerçevesi gibi; gerekirse Controls'a DOKUNMADAN Presets\ içinde küçük bir
+  RoundTextBox sarmalayıcı yaz ya da UiTheme'den çizilen bir InputFrame), efekt seçimi, ParamPanel; sağda 320x180 önizleme (G14) yuvarlak köşeli çerçevede;
+  altta Kaydet (Primary) · Vazgeç (Secondary) · Varsayılanlara dön (Ghost). Boş kalan büyük alan olmasın: önizlemenin altına efekt açıklaması + EnvelopeGraph.
+- PackEditForm: aynı dil — alanlar kitle, öğe listesi (DataGridView temada kalır) ama ekle/çıkar/yukarı/aşağı düğmeleri RoundButton(Secondary/Ghost),
+  zaman kayması/şiddet NumberBox; paketin toplam süresini gösteren küçük zaman şeridi (her öğe kategori rengiyle bir çubuk; PackTiming'den).
+### 5) PresetManagerForm + PackManagerForm (yalnız kabuk)
+- Üst şerit: arama kutusu (yuvarlak), Yeni (Primary) · Düzenle · Kopyala (Secondary) · Sil (Danger) · Yenile (Ghost). Durum satırı MutedText.
+  PresetCard'lar yuvarlak köşeli (Radius) ve seçili kart Accent kenar 2 px (zemin değil) — küçük resim okunsun. PackManagerForm'un listesi/ayrıntısı kitle aynı dil.
+
+## Hedef değerler
+Satır yüksekliği ≥ ControlHeight (32); kartlar arası Space2 (8), kart içi Space3 (12); yazı Text/MutedText dışında renk yok (vurgu yalnız Accent).
+1280x800 ve sağ panel 320 px genişlikte hiçbir metin kesik değil.
+
+## Testler (mevcut kontroller GEÇMEYE DEVAM etmeli; tür değişikliğinden etkilenen kontrolleri yalnız TÜRE uyarla, beklenen davranışı değiştirme)
+- PresetUiSandbox'a: (a) "Genlik (px)" etiketli parametre → ekranda etiket "Genlik", NumberBox.Unit "px"; (b) EnvelopeGraph: attack 40/hold 0/decay 300 exp →
+  grafiğin x=attack noktasında çizilen y ≈ 1 (±%3), x=0'da ≈ 0, son noktada ≈ 0 (EnvelopeSpec.Evaluate ile aynı); (c) ModernSlider çift tık → @default;
+  (d) PNG: preset_edit.png (iki tema: _dark, _light), preset_cards.png (_dark, _light).
+- PackUiSandbox: PNG pack_edit_dark/light.png; zaman şeridinde öğe sayısı kadar çubuk.
+- EditorUiSandbox (sizin bölüm): "her TrackBar ≥ 150 px" → "her ModernSlider ≥ 150 px", "her NumericUpDown ≥ 70 px" → "her NumberBox ≥ 70 px";
+  editor_params.png koyu ve açık (sizin ürettiğiniz ek PNG: editor_params_light.png).
+- KENDİN BAK: tüm PNG'lerde köşeler yuvarlak, kare TrackBar/NumericUpDown kalmadı, "Genlik (px) (px)" yok, metin kesik değil. Raporda her PNG için 1 cümle.
+
+## DOKUNMA
+- G23 ve G24'ün dosyaları (yukarıda). Controls\ (yalnız yeni EnvelopeGraph.cs). Engine, Effects, Video, BLL, DAL, Entities. Hocanın formları. CLAUDE.md, docs\.
+- _PLANLAMA\ içinde yalnız bu dosyanın "WORKER RAPORU". git commit ATMA.
+
+## Bitti sayılır
+- [ ] check.ps1 → çıkış 0 (diğer görevlerin yarım hâli yüzünden kalırsa: kendi sandbox'ların tek tek GEÇTİ + açıklama)
+- [ ] Yeni kontroller a–d + PackUiSandbox + EditorUiSandbox uyarlamaları GEÇTİ
+- [ ] PNG'ler (≥ 8: iki temada preset_edit, preset_cards, pack_edit, editor_params) yolları + gözlemler raporda
+- [ ] grep: Presets\, Packs\, ItemInspector.cs, EnvelopeGraph.cs içinde TrackBar / NumericUpDown / Color.FromArgb / new Font( yok
+
+## Bitince
+Bu dosyanın en altındaki "WORKER RAPORU"nu doldur: değişen dosyalar, Bitti sayılır ✅/❌, PNG yolları ve gözlemler, `git status --short`, belirsiz noktalar,
+ve öğrenciye "Ne öğrendik?" (3–5 cümle: zarf grafiğinin motorla aynı fonksiyondan çizilmesi neden önemli; görünümü değiştirip davranışı korumak için
+testlerin "davranış" ve "tür" ayrımı).
+```
+
+---
+
+## BAŞMÜHENDİS NOTLARI (worker'a gitmez)
+- PNG'ler iki temada: Parametreler kartları, zarf grafiği (attack noktası tepede), birim tekrarı yok, preset/paket düzenleme boş alan kalmamış.
+- Elle: kaydırıcı sürükleme hissi, tek Geri Al; dar sağ panel.
+
+---
+
+## WORKER RAPORU
+_(worker dolduracak)_
+
+---
+
+## BAŞMÜHENDİS İNCELEMESİ
+_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G22-b)

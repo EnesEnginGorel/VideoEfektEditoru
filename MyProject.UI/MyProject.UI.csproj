@@ -82,6 +82,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Tema sandbox'ı UiTheme / ThemePalette gibi internal türleri sınar -->
+    <InternalsVisibleTo Include="ThemeUiSandbox" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MyProject.Entities\MyProject.Entities.csproj" />
     <ProjectReference Include="..\MyProject.Helpers\MyProject.Helpers.csproj" />
     <ProjectReference Include="..\MyProject.BLL\MyProject.BLL.csproj" />

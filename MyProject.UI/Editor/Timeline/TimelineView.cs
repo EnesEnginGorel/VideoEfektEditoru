@@ -28,7 +28,9 @@ namespace MyProject.UI.Editor
         private const int DragThreshold = 3;    // bundan az oynarsa tıklama sayılır
         private const int MinBarWidth = 3;
         private const int MaxEnvelopeTotalMs = 60000;
-        private const int PlayheadTimerMs = 150;
+        private const int PlayheadTimerMs = 150;        // kafa duruyorken
+        private const int PlayheadActiveTimerMs = 33;   // kafa hareket ederken (oynatma/sürükleme): ~30 fps akıcı
+        private const int PlayheadStillTicks = 4;       // bu kadar tık kıpırdamazsa yavaş zamanlayıcıya dön
         private const int MarkerHitPixels = 6;
         private static readonly long[] TickStepsMs = { 100, 500, 1000, 2000, 5000, 10000, 30000, 60000, 300000 };
         private const int MinTickPixels = 60;
@@ -51,6 +53,7 @@ namespace MyProject.UI.Editor
         private bool _syncing;
         private string _selectedId;
         private long _lastPlayhead = -1;
+        private int _stillTicks;
         private string _lastTip = "";
 
         // sürükleme durumu
@@ -656,7 +659,10 @@ namespace MyProject.UI.Editor
 
         private void SeekTo(long ms)
         {
-            if (_seekMs != null) _seekMs(Math.Max(0, ms));
+            if (_seekMs == null) return;
+            _seekMs(Math.Max(0, ms));
+            // Kafa zamanlayıcıyı beklemeden hemen fareye gelsin (istenen konum anında bilinir)
+            OnPlayheadTick();
         }
 
         private void SetHoverTip(string text)
@@ -755,15 +761,40 @@ namespace MyProject.UI.Editor
         {
             if (_session == null || _playheadMs == null) return;
             long p = PlayheadNow;
-            if (p == _lastPlayhead) return;
+            if (p == _lastPlayhead)
+            {
+                // Kafa kıpırdamıyor: bir süre sonra yavaş zamanlayıcıya dön
+                if (++_stillTicks >= PlayheadStillTicks) SetTimerInterval(PlayheadTimerMs);
+                return;
+            }
+            _stillTicks = 0;
+            SetTimerInterval(PlayheadActiveTimerMs);
+
+            long old = _lastPlayhead;
             _lastPlayhead = p;
             if (_mode == DragMode.None)
             {
-                // kafa görünür alandan çıktıysa görünür alanın başından %10 içeriye kaydır
+                // kafa görünür alandan çıktıysa görünür alanın başından %10 içeriye kaydır (ScrollMs tüm kontrolü yeniler)
                 int x = XAtMs(p);
-                if (x < 0 || x >= CanvasWidth) ScrollMs = p - VisibleMs / 10;
+                if (x < 0 || x >= CanvasWidth) { ScrollMs = p - VisibleMs / 10; return; }
             }
-            Invalidate();
+            // Yalnız eski ve yeni kafa şeridi yenilenir (cetvel + satırlar dahil dikey şerit), tüm kontrol değil
+            InvalidatePlayheadStrip(old);
+            InvalidatePlayheadStrip(p);
+        }
+
+        private void SetTimerInterval(int ms)
+        {
+            if (_timer.Interval != ms) _timer.Interval = ms;
+        }
+
+        /// <summary>Kafanın çizildiği dikey şeridi (çizgi + üstteki üçgen genişliği kadar) geçersiz kılar.</summary>
+        private void InvalidatePlayheadStrip(long ms)
+        {
+            if (ms < 0) { Invalidate(); return; }
+            int half = UiTheme.SmallGap + 2;
+            int x = XAtMs(ms);
+            Invalidate(new Rectangle(x - half, 0, half * 2 + 1, Height));
         }
 
         protected override void Dispose(bool disposing)

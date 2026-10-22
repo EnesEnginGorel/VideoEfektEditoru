@@ -16,8 +16,24 @@
   ağırlık tahmini/gerçek 1080p 0,84–0,95; PNG'ler düzgün. Ortak dosyalar çakışmadı. Notlar: "Genlik (px) (px)", OnActivated'da önizleme yenilenmiyor,
   kategori listesi tutarsız → G15.
 
-**Devam:** G15 (cilalama + sunum senaryosu + README; yukarıdaki 3 not + kütüphane kartlarına küçük resim) → sağlamlaştırma günü (öğrenciyle) +
-mimari/efekt özeti → M2 planı.
+- Commit `d614d6a` (G12 + G14). Öğrenci: tasarım "çok dikdörtgen" → yumuşak modern; Parametreler + preset/paket düzenleme kötü; efekt tanıtım görselleri
+  kötü; zaman çizgisinde başa alırken yavaş / "geri atıyor". Sorularla: **koyu + açık tema seçilebilir**, kartlarda **açık videonun karesi** → **K-030**.
+- "Geri atma" BM ölçümü (60 sn 1080p, 60 Seek'lik sürükleme benzetimi, scratchpad `seek_measure.ps1`): 60 ffmpeg yeniden başlatması (~85 ms), kafa fare
+  0'dayken 1469. karede, 0'a bırakıştan 4,2 sn sonra. Kök neden: Seek kuyruğu birleştirilmiyor + kafa CurrentFrame'den çiziliyor → **G20**.
+- **G20** ‖ **G21** (tasarım temeli) yazıldı ve başlatıldı (ikisi high, doğrulandı) → ikisi **✅**: BM strict check.ps1 çıkış 0, 12 sandbox, 128 sn.
+  G20: BM betiği 60 sn 1080p → yeniden başlatma 60 → 12, bırakınca varış 4228 → 63 ms; G20-b: 16c sınırı 20 (tam sınırdaydı). G21: galeri iki temada
+  düzgün, kontrast 7/7; editör koyu temaya girdi, kalan sistem parçaları (sekme başlıkları, NumericUpDown, TrackBar, ToolStrip) G22–G24'te.
+  CLAUDE.md arayüz kuralları K-030'a göre güncellendi.
+- **G22 ‖ G23 ‖ G24** promptları yazıldı (dosya sahipliği: G22 Presets\+Packs\+ItemInspector; G23 Editor\ geri kalanı + ThumbnailRenderer;
+  G24 Effects\+Export\+RoundButton/CardPanel). EditorUiSandbox G22/G23 ortak (bölüm sahipliği + "hemen önce yeniden oku").
+
+- Öğrenci: "commit'le, yarın devam". Çalışan worker yok; G20+G21 commit'lendi. G22–G24 BAŞLATILMADI.
+
+**Devam (yarın, ilk iş):**
+1. G22 ‖ G23 ‖ G24'ü aynı anda başlat (Sonnet, high; get_session ile doğrula). Promptlar GOREVLER\G22_…, G23_…, G24_… hazır.
+2. İncele: strict check.ps1 (12 sandbox), iki temadaki PNG'ler (kare/beyaz sistem parçası, "(px) (px)", kartlar videonun karesinde mi), EditorUiSandbox ortak bölüm.
+3. Sonra G15 (cilalama + sunum + README + kategori listesi) → sağlamlaştırma günü (öğrenciyle: gerçek telefon klipleri, koyu başlık çubuğu, tema düğmesi,
+   uzun klipte kafa sürükleme, dışa aktarırken başka pencere) + mimari/efekt özeti → M2 planı.
 
 ## 2026-10-22 · BM · Oturum 7 — Devir (yeni başmühendis)
 

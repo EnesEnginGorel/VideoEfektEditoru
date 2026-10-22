@@ -13,7 +13,8 @@ namespace MyProject.UI.Editor
     /// </summary>
     public class TransportBar : UserControl
     {
-        private const int RefreshMs = 150;
+        private const int RefreshMs = 150;          // dururken
+        private const int PlayingRefreshMs = 33;    // oynarken (~30 fps): kafa akıcı ilerlesin
         private const int FastStepFrames = 10;
 
         private readonly Button _play = new Button();
@@ -90,10 +91,13 @@ namespace MyProject.UI.Editor
             set { if (value.IsValid) _fps = value; }
         }
 
-        /// <summary>Oynatma kafasının ms'i (en yakın tam ms).</summary>
+        /// <summary>
+        /// Oynatma kafasının ms'i (en yakın tam ms). Çizilen kareyi değil İSTENEN kareyi (TargetFrame) gösterir:
+        /// sürüklerken kafa fareyle aynı yerde kalır, görüntü arkadan yetişir.
+        /// </summary>
         public long PlayheadMs
         {
-            get { return _player == null ? 0 : (long)Math.Round(TimeMap.MsOfFrame(_fps, _player.CurrentFrame)); }
+            get { return _player == null ? 0 : (long)Math.Round(TimeMap.MsOfFrame(_fps, _player.TargetFrame)); }
         }
 
         public string LabelText { get { return _label.Text; } }
@@ -128,21 +132,35 @@ namespace MyProject.UI.Editor
                 case Keys.J: Step(-oneSecond); return true;
                 case Keys.K: _player.Pause(); return true;
                 case Keys.L: Step(oneSecond); return true;
+                // Home/End yazı kutularında satır başı/sonu içindir: oralarda dokunma
+                case Keys.Home: if (IsTextInputFocused()) return false; _player.Seek(0); return true;
+                case Keys.End: if (IsTextInputFocused()) return false; _player.Seek(Math.Max(0, _player.FrameCount - 1)); return true;
             }
             return false;
+        }
+
+        private bool IsTextInputFocused()
+        {
+            Form form = FindForm();
+            Control active = form == null ? null : form.ActiveControl;
+            return active is TextBoxBase || active is ComboBox || active is NumericUpDown;
         }
 
         public void UpdateFromPlayer()
         {
             if (_player == null) return;
             long count = _player.FrameCount;
-            long cur = _player.CurrentFrame;
+            long cur = _player.TargetFrame;   // istenen kare: kullanıcı kaydırırken kaydırıcı/etiket geri atlamaz
             int max = (int)Math.Max(0, count - 1);
             if (_slider.Maximum != max) _slider.Maximum = max;
             int value = (int)Math.Min(Math.Max(0, cur), max);
+            // Kullanıcı kaydırıcıyı tutuyorken koddan değer atanmaz
             if (_slider.Value != value && !_slider.Capture) _slider.Value = value;
 
-            _play.Text = _player.IsPlaying ? "Durdur" : "Oynat";
+            bool playing = _player.IsPlaying;
+            _play.Text = playing ? "Durdur" : "Oynat";
+            int wanted = playing ? PlayingRefreshMs : RefreshMs;
+            if (_timer.Interval != wanted) _timer.Interval = wanted;
             double nowMs = TimeMap.MsOfFrame(_fps, cur);
             double totalMs = TimeMap.MsOfFrame(_fps, count);
             _label.Text = Format(nowMs) + " / " + Format(totalMs) + " · kare " + cur.ToString(CultureInfo.InvariantCulture);

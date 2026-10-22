@@ -1,46 +1,149 @@
+using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+using MyProject.UI.Settings;
+using MyProject.UI.Theme;
 
 namespace MyProject.UI
 {
+    /// <summary>Uygulamanın iki teması.</summary>
+    public enum ThemeKind { Dark, Light }
+
     /// <summary>
-    /// Yeni ekranların TEK görünüm kaynağı (K-028): renk, yazı tipi, boşluk. Formlarda sabit Color/Font/piksel yazılmaz;
-    /// görsel tasarım aşamasında yalnız bu dosya değişir.
+    /// Bir temanın tüm renk belirteçleri (token). Belirteç = rengin KENDİSİ değil ANLAMI ("Surface = panel zemini"):
+    /// formlar hex yazmaz, belirteç adı yazar; tema değişince yalnız bu tablo değişir.
+    /// </summary>
+    internal sealed class ThemePalette
+    {
+        public Color Background, Surface, SurfaceRaised, SurfaceHover, InputBackground, Border;
+        public Color Text, MutedText, Accent, AccentHover, AccentText, Danger, Success, Warning, PreviewBackground;
+        public Color TimelineBackground, TimelineLane, TimelineLaneAlt, TimelineRuler, TimelineRulerText, TimelineGrid;
+        public Color TimelineBarText, TimelineVideoBar, TimelineMarker, TimelineSnapGuide, TimelineGhost, TimelinePackLine;
+        public Color GutterBackground, GutterText;
+
+        public static readonly ThemePalette Dark = new ThemePalette
+        {
+            Background = UiTheme.Hex("#1B1C20"), Surface = UiTheme.Hex("#23252B"), SurfaceRaised = UiTheme.Hex("#2C2F36"),
+            SurfaceHover = UiTheme.Hex("#353943"), InputBackground = UiTheme.Hex("#191A1E"), Border = UiTheme.Hex("#3E424C"),
+            Text = UiTheme.Hex("#E8E9ED"), MutedText = UiTheme.Hex("#A0A4AE"),
+            Accent = UiTheme.Hex("#5B8CFF"), AccentHover = UiTheme.Hex("#7AA2FF"), AccentText = UiTheme.Hex("#0B1020"),
+            Danger = UiTheme.Hex("#FF6B6B"), Success = UiTheme.Hex("#3CCB7F"), Warning = UiTheme.Hex("#F5B841"),
+            PreviewBackground = UiTheme.Hex("#000000"),
+            // Zaman çizgisi (G10a) koyu değerleri
+            TimelineBackground = Color.FromArgb(40, 40, 46), TimelineLane = Color.FromArgb(48, 48, 55), TimelineLaneAlt = Color.FromArgb(44, 44, 51),
+            TimelineRuler = Color.FromArgb(32, 32, 37), TimelineRulerText = Color.FromArgb(190, 190, 200), TimelineGrid = Color.FromArgb(70, 70, 80),
+            TimelineBarText = Color.White, TimelineVideoBar = Color.FromArgb(70, 80, 100), TimelineMarker = Color.FromArgb(240, 190, 40),
+            TimelineSnapGuide = Color.FromArgb(255, 255, 255), TimelineGhost = Color.FromArgb(200, 255, 255, 255), TimelinePackLine = Color.FromArgb(240, 190, 40),
+            GutterBackground = UiTheme.Hex("#1F2025"), GutterText = UiTheme.Hex("#8A8E98")
+        };
+
+        public static readonly ThemePalette Light = new ThemePalette
+        {
+            Background = UiTheme.Hex("#F3F4F6"), Surface = UiTheme.Hex("#FFFFFF"), SurfaceRaised = UiTheme.Hex("#FFFFFF"),
+            SurfaceHover = UiTheme.Hex("#EEF0F3"), InputBackground = UiTheme.Hex("#FFFFFF"), Border = UiTheme.Hex("#D5D9E0"),
+            Text = UiTheme.Hex("#1F2328"), MutedText = UiTheme.Hex("#5F6672"),
+            Accent = UiTheme.Hex("#2F5BD8"), AccentHover = UiTheme.Hex("#2449B8"), AccentText = UiTheme.Hex("#FFFFFF"),
+            Danger = UiTheme.Hex("#C62F35"), Success = UiTheme.Hex("#1A7F49"), Warning = UiTheme.Hex("#A86B00"),
+            PreviewBackground = UiTheme.Hex("#000000"),
+            // Zaman çizgisi: koyu temanın aynı anlamdaki açık karşılıkları
+            TimelineBackground = UiTheme.Hex("#E9EBEF"), TimelineLane = UiTheme.Hex("#F4F5F7"), TimelineLaneAlt = UiTheme.Hex("#EDEFF2"),
+            TimelineRuler = UiTheme.Hex("#DEE1E6"), TimelineRulerText = UiTheme.Hex("#3A3F47"), TimelineGrid = UiTheme.Hex("#C9CED6"),
+            TimelineBarText = Color.White, TimelineVideoBar = UiTheme.Hex("#8C9AB3"), TimelineMarker = UiTheme.Hex("#C98A00"),
+            TimelineSnapGuide = UiTheme.Hex("#1F2328"), TimelineGhost = Color.FromArgb(200, 31, 35, 40), TimelinePackLine = UiTheme.Hex("#C98A00"),
+            GutterBackground = UiTheme.Hex("#E9EBEF"), GutterText = UiTheme.Hex("#5F6672")
+        };
+    }
+
+    /// <summary>
+    /// Ekranların TEK görünüm kaynağı (K-028): renk, yazı tipi, boşluk. Formlarda sabit Color/Font/piksel yazılmaz;
+    /// görsel tasarım aşamasında yalnız bu dosya değişir. Renkler o anki temanın (koyu/açık) paletinden okunur.
     /// </summary>
     internal static class UiTheme
     {
-        // Renkler
-        public static readonly Color Background = SystemColors.Control;
-        public static readonly Color Surface = SystemColors.Window;
-        public static readonly Color Text = SystemColors.ControlText;
-        public static readonly Color MutedText = SystemColors.GrayText;
-        public static readonly Color Accent = Color.FromArgb(0, 120, 215);
-        public static readonly Color Danger = Color.FromArgb(196, 43, 28);
-        public static readonly Color PreviewBackground = Color.Black;
+        // ---------------------------------------------------------------- Tema seçimi
 
-        // Zaman çizgisi (G10a): kategori renkleri çubuk rengidir; beyaz yazı üstünde okunacak kadar koyu seçildi
-        public static readonly Color TimelineBackground = Color.FromArgb(40, 40, 46);
-        public static readonly Color TimelineLane = Color.FromArgb(48, 48, 55);
-        public static readonly Color TimelineLaneAlt = Color.FromArgb(44, 44, 51);
-        public static readonly Color TimelineRuler = Color.FromArgb(32, 32, 37);
-        public static readonly Color TimelineRulerText = Color.FromArgb(190, 190, 200);
-        public static readonly Color TimelineGrid = Color.FromArgb(70, 70, 80);
-        public static readonly Color TimelineBarText = Color.White;
-        public static readonly Color TimelineVideoBar = Color.FromArgb(70, 80, 100);
-        public static readonly Color TimelineMarker = Color.FromArgb(240, 190, 40);
-        public static readonly Color TimelineSnapGuide = Color.FromArgb(255, 255, 255);
-        public static readonly Color TimelineGhost = Color.FromArgb(200, 255, 255, 255);
-        public static readonly Color TimelinePackLine = Color.FromArgb(240, 190, 40);
-        public static readonly Color TimelineCategoryPulse = Color.FromArgb(190, 70, 60);       // Darbe
-        public static readonly Color TimelineCategoryColor = Color.FromArgb(40, 140, 90);       // Renk
-        public static readonly Color TimelineCategoryDistortion = Color.FromArgb(130, 80, 180); // Bozulma
-        public static readonly Color TimelineCategoryTexture = Color.FromArgb(160, 120, 40);    // Doku
-        public static readonly Color TimelineCategoryFrame = Color.FromArgb(40, 120, 170);      // Çerçeve
-        public static readonly Color TimelineCategoryOther = Color.FromArgb(110, 110, 120);
+        private static ThemeKind _current = ThemeKind.Dark;
+        private static ThemePalette _palette = ThemePalette.Dark;
+
+        /// <summary>Etkin tema. Değiştirmek için SetTheme kullanılır (kaydeder ve açık formları boyar).</summary>
+        public static ThemeKind Current { get { return _current; } }
+
+        /// <summary>Tema değişince (SetTheme/LoadSaved) tetiklenir; kendi çizen kontroller önbellek tutuyorsa dinler.</summary>
+        public static event EventHandler ThemeChanged;
+
+        /// <summary>Temayı değiştirir → kaydeder → Apply ile kaydolmuş açık formların hepsini yeniden boyar.</summary>
+        public static void SetTheme(ThemeKind kind)
+        {
+            Switch(kind);
+            UserSettings.SaveTheme(kind);
+        }
+
+        /// <summary>Kayıtlı temayı yükler (dosya yok/bozuksa Dark). Program açılışında LoginForm'dan önce çağrılır.</summary>
+        public static void LoadSaved()
+        {
+            Switch(UserSettings.LoadTheme());
+        }
+
+        private static void Switch(ThemeKind kind)
+        {
+            _current = kind;
+            _palette = kind == ThemeKind.Light ? ThemePalette.Light : ThemePalette.Dark;
+            ThemeApplier.ReapplyAll();
+            var handler = ThemeChanged;
+            if (handler != null) handler(null, EventArgs.Empty);
+        }
+
+        internal static ThemePalette PaletteOf(ThemeKind kind) { return kind == ThemeKind.Light ? ThemePalette.Light : ThemePalette.Dark; }
+
+        /// <summary>"#RRGGBB" → Color (tek yerde, kültürden bağımsız).</summary>
+        internal static Color Hex(string hex) { return ColorTranslator.FromHtml(hex); }
+
+        // ---------------------------------------------------------------- Renkler (o anki paletten)
+
+        public static Color Background { get { return _palette.Background; } }
+        public static Color Surface { get { return _palette.Surface; } }
+        public static Color SurfaceRaised { get { return _palette.SurfaceRaised; } }
+        public static Color SurfaceHover { get { return _palette.SurfaceHover; } }
+        public static Color InputBackground { get { return _palette.InputBackground; } }
+        public static Color Border { get { return _palette.Border; } }
+        public static Color Text { get { return _palette.Text; } }
+        public static Color MutedText { get { return _palette.MutedText; } }
+        public static Color Accent { get { return _palette.Accent; } }
+        public static Color AccentHover { get { return _palette.AccentHover; } }
+        public static Color AccentText { get { return _palette.AccentText; } }
+        public static Color Danger { get { return _palette.Danger; } }
+        public static Color Success { get { return _palette.Success; } }
+        public static Color Warning { get { return _palette.Warning; } }
+        public static Color PreviewBackground { get { return _palette.PreviewBackground; } }
+
+        // Zaman çizgisi (G10a): kategori renkleri çubuk rengidir; beyaz yazı üstünde okunacak kadar koyu seçildi (iki temada aynı)
+        public static Color TimelineBackground { get { return _palette.TimelineBackground; } }
+        public static Color TimelineLane { get { return _palette.TimelineLane; } }
+        public static Color TimelineLaneAlt { get { return _palette.TimelineLaneAlt; } }
+        public static Color TimelineRuler { get { return _palette.TimelineRuler; } }
+        public static Color TimelineRulerText { get { return _palette.TimelineRulerText; } }
+        public static Color TimelineGrid { get { return _palette.TimelineGrid; } }
+        public static Color TimelineBarText { get { return _palette.TimelineBarText; } }
+        public static Color TimelineVideoBar { get { return _palette.TimelineVideoBar; } }
+        public static Color TimelineMarker { get { return _palette.TimelineMarker; } }
+        public static Color TimelineSnapGuide { get { return _palette.TimelineSnapGuide; } }
+        public static Color TimelineGhost { get { return _palette.TimelineGhost; } }
+        public static Color TimelinePackLine { get { return _palette.TimelinePackLine; } }
+        public static Color TimelineCategoryPulse { get { return Color.FromArgb(190, 70, 60); } }       // Darbe
+        public static Color TimelineCategoryColor { get { return Color.FromArgb(40, 140, 90); } }       // Renk
+        public static Color TimelineCategoryDistortion { get { return Color.FromArgb(130, 80, 180); } } // Bozulma
+        public static Color TimelineCategoryTexture { get { return Color.FromArgb(160, 120, 40); } }    // Doku
+        public static Color TimelineCategoryFrame { get { return Color.FromArgb(40, 120, 170); } }      // Çerçeve
+        public static Color TimelineCategoryOther { get { return Color.FromArgb(110, 110, 120); } }
 
         // Kütüphane paneli (G10b): seçili kart rengi
-        public static readonly Color CardSelectedBackground = SystemColors.Highlight;
-        public static readonly Color CardSelectedText = SystemColors.HighlightText;
+        public static Color CardSelectedBackground { get { return _palette.Accent; } }
+        public static Color CardSelectedText { get { return _palette.AccentText; } }
+
+        // Shader editörü (G12): kod kutusunun satır numarası sütunu
+        public static Color GutterBackground { get { return _palette.GutterBackground; } }
+        public static Color GutterText { get { return _palette.GutterText; } }
 
         /// <summary>Efekt kategorisinin rengi (zaman çizgisi çubuğu ve kütüphane kartı aynı rengi kullanır).</summary>
         public static Color CategoryColor(string category)
@@ -56,13 +159,78 @@ namespace MyProject.UI
             }
         }
 
-        // Yazı tipleri
+        // ---------------------------------------------------------------- Renk yardımcıları (kit kontrolleri için)
+
+        /// <summary>Rengi karartır: amount 0.10 = %10 daha koyu (basılı düğme).</summary>
+        public static Color Darken(Color c, double amount)
+        {
+            double k = 1.0 - amount;
+            return Color.FromArgb(c.A, (int)Math.Round(c.R * k), (int)Math.Round(c.G * k), (int)Math.Round(c.B * k));
+        }
+
+        /// <summary>Rengi opaklığıyla çarpar: opacity 0.4 = %40 görünür (devre dışı).</summary>
+        public static Color WithOpacity(Color c, double opacity)
+        {
+            return Color.FromArgb((int)Math.Round(c.A * opacity), c.R, c.G, c.B);
+        }
+
+        /// <summary>Rengin alfasını atıp opak yapar.</summary>
+        public static Color Opaque(Color c)
+        {
+            return Color.FromArgb(255, c.R, c.G, c.B);
+        }
+
+        /// <summary>İki rengi karıştırır (t = 0 → a, t = 1 → b).</summary>
+        public static Color Blend(Color a, Color b, double t)
+        {
+            return Color.FromArgb((int)Math.Round(a.A + (b.A - a.A) * t), (int)Math.Round(a.R + (b.R - a.R) * t),
+                (int)Math.Round(a.G + (b.G - a.G) * t), (int)Math.Round(a.B + (b.B - a.B) * t));
+        }
+
+        /// <summary>WCAG 2.x kontrast oranı (1…21). Metin için ≥ 4,5 (büyük metin 3), "çok okunaklı" için ≥ 7.</summary>
+        public static double Contrast(Color a, Color b)
+        {
+            double la = Luminance(a), lb = Luminance(b);
+            double hi = Math.Max(la, lb), lo = Math.Min(la, lb);
+            return (hi + 0.05) / (lo + 0.05);
+        }
+
+        private static double Luminance(Color c)
+        {
+            return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+        }
+
+        private static double Linear(int channel)
+        {
+            double s = channel / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        // ---------------------------------------------------------------- Yazı tipleri
+
         public static readonly Font BoldFont = new Font("Segoe UI", 9f, FontStyle.Bold);
         public static readonly Font BodyFont = new Font("Segoe UI", 9f);
         public static readonly Font HeaderFont = new Font("Segoe UI", 11f, FontStyle.Bold);
         public static readonly Font MonoFont = new Font("Consolas", 9f);
+        /// <summary>Kart / bölüm başlığı: Segoe UI Semibold 14 (yoksa Bold).</summary>
+        public static readonly Font TitleFont = MakeTitleFont();
+        /// <summary>Küçük açıklama yazısı.</summary>
+        public static readonly Font CaptionFont = new Font("Segoe UI", 8.25f);
 
-        // Boşluklar ve boyutlar (piksel, 96 dpi)
+        private static Font MakeTitleFont()
+        {
+            try
+            {
+                var semibold = new Font("Segoe UI Semibold", 14f);
+                if (semibold.Name == "Segoe UI Semibold") return semibold;
+                semibold.Dispose();
+            }
+            catch (ArgumentException) { }
+            return new Font("Segoe UI", 14f, FontStyle.Bold);
+        }
+
+        // ---------------------------------------------------------------- Boşluklar ve boyutlar (piksel, 96 dpi)
+
         public const int Gap = 8;
         public const int SmallGap = 4;
         public const int ButtonHeight = 30;
@@ -72,6 +240,39 @@ namespace MyProject.UI
         public const int SidePanelWidth = 320;
         public const int CardHeight = 44;
         public const int CardStripWidth = 6;
+
+        // Yumuşak modern ölçüler (G21)
+        public const int RadiusSmall = 6;     // giriş kutuları
+        public const int Radius = 8;          // düğme, kart
+        public const int RadiusLarge = 12;    // büyük panel
+        public const int ControlHeight = 32;
+        public const int Space1 = 4;
+        public const int Space2 = 8;
+        public const int Space3 = 12;
+        public const int Space4 = 16;
+        public const int Space5 = 24;
+
+        // Kontrol kitinin kendi ölçüleri
+        public const int FocusRingWidth = 2;          // klavye odağı halkası kalınlığı
+        public const int FocusRingGap = 2;            // halka ile kontrol arası boşluk
+        public const float InputBorderWidth = 1f;
+        public const float InputFocusBorderWidth = 1.5f;
+        public const double PressedDarken = 0.10;     // basılı düğme: %10 koyu
+        public const double DisabledOpacity = 0.40;   // devre dışı: %40 görünür
+        public const int SliderHeight = 24;      // tutamak (16) + odak halkası (2 + 2) iki yanda
+        public const int SliderTrackHeight = 4;
+        public const int SliderThumbSize = 14;
+        public const int SliderThumbHoverSize = 16;
+        public const int ToggleWidth = 36;
+        public const int ToggleHeight = 20;
+        public const int ToggleKnobGap = 2;
+        public const int SpinnerWidth = 16;
+        public const int SpinnerRepeatDelayMs = 400;
+        public const int SpinnerRepeatIntervalMs = 70;
+        public const int ErrorFlashMs = 1000;
+        public const int CollapseArrowSize = 8;
+        public const int IconGap = 6;                 // düğmede ikon ile metin arası
+        public const int SwatchChipWidth = 28;
 
         // Preset kartları (G14): küçük resim 16:9; canlı önizleme küçük resmin iki katı
         public const int ThumbWidth = 160;
@@ -87,15 +288,16 @@ namespace MyProject.UI
         public const int GutterWidth = 48;
         public const int ErrorListHeight = 160;
         public const int CodeTabSpaces = 4;
-        public static readonly Color GutterBackground = SystemColors.ControlLight;
-        public static readonly Color GutterText = SystemColors.GrayText;
 
-        /// <summary>Formu temaya getirir; alt kontroller yazı tipini ve rengi miras alır.</summary>
+        // ---------------------------------------------------------------- Uygulama
+
+        /// <summary>
+        /// Formu (ve TÜM alt kontrollerini, özyinelemeli) o anki temaya boyar ve kaydeder: SetTheme sonradan bu formu yeniden boyar.
+        /// Formu değiştirmek gerekmez; kendi çizen kontroller IThemeAware ile "kendim boyarım" der.
+        /// </summary>
         public static void Apply(Control root)
         {
-            root.BackColor = Background;
-            root.ForeColor = Text;
-            root.Font = BodyFont;
+            ThemeApplier.Apply(root);
         }
     }
 }

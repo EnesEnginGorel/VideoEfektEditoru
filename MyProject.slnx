@@ -15,6 +15,7 @@
     <Project Path="tools/PresetUiSandbox/PresetUiSandbox.csproj" />
     <Project Path="tools/RenderSandbox/RenderSandbox.csproj" />
     <Project Path="tools/ShaderUiSandbox/ShaderUiSandbox.csproj" />
+    <Project Path="tools/ThemeUiSandbox/ThemeUiSandbox.csproj" />
     <Project Path="tools/TimelineSandbox/TimelineSandbox.csproj" />
     <Project Path="tools/vfxcli/vfxcli.csproj" />
     <Project Path="tools/VideoSandbox/VideoSandbox.csproj" />

@@ -35,5 +35,20 @@ namespace MyProject.UI
             form.ClientSize = new Size(form.ClientSize.Width, button.Bottom + UiTheme.Gap * 2);
             return button;
         }
+
+        /// <summary>
+        /// "Görünüm: Koyu / Açık" düğmesi: tıklayınca diğer temaya geçer (kaydedilir, açık formlar yeniden boyanır).
+        /// Metin geçerli temayı söyler; tema başka yoldan değişirse de güncellenir.
+        /// </summary>
+        public static Button AddThemeToggle(Form form)
+        {
+            var button = AddButton(form, string.Empty, null);
+            EventHandler refresh = (s, e) => button.Text = UiTheme.Current == ThemeKind.Dark ? "Görünüm: Koyu  (Açığa geç)" : "Görünüm: Açık  (Koyuya geç)";
+            refresh(null, EventArgs.Empty);
+            button.Click += (s, e) => UiTheme.SetTheme(UiTheme.Current == ThemeKind.Dark ? ThemeKind.Light : ThemeKind.Dark);
+            UiTheme.ThemeChanged += refresh;
+            form.Disposed += (s, e) => UiTheme.ThemeChanged -= refresh;
+            return button;
+        }
     }
 }

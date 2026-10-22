@@ -70,6 +70,7 @@ namespace RenderSandbox
                 T13_Cancel(m);
                 T14_Cli(m);
                 T15_Performance();
+                T16_Scrub();
             }
             catch (Exception ex)
             {
@@ -715,6 +716,93 @@ namespace RenderSandbox
             ExportResult e = RenderService.Export(doc, Effects, new ExportOptions { OutputPath = mp4 }, null, CancellationToken.None);
             Console.WriteLine("   1080p Export (okuma + efekt + x264 + ses): " + Inv(e.FramesPerSecond) + " kare/sn");
             Check("1080p Export başarılı", e.Ok && File.Exists(mp4), string.Join("; ", e.Errors));
+        }
+
+        /// <summary>Koşul doğru olana kadar (en çok timeoutMs) bekler; geçen ms'yi döndürür, zaman aşımında -1.</summary>
+        private static long WaitFor(Func<bool> cond, int timeoutMs)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (cond()) return sw.ElapsedMilliseconds;
+                Thread.Sleep(1);
+            }
+            return cond() ? sw.ElapsedMilliseconds : -1;
+        }
+
+        private static void T16_Scrub()
+        {
+            Section("16) Sürükleyerek arama (scrub): 60 Seek / 1 sn, son istek kazanır");
+            // Çalışma kopyası gibi sık anahtar kareli (-g 15) 20 sn'lik 720p test videosu
+            string path = System.IO.Path.Combine(_dir, "scrub_20s.mp4");
+            if (!File.Exists(path))
+                Ffmpeg("-f lavfi -i \"testsrc2=size=1280x720:rate=30:duration=20\" -c:v libx264 -pix_fmt yuv420p -g 15 \"" + path + "\"");
+
+            var fps = new FrameRate(30, 1);
+            const long last = 599; // 20 sn × 30 kare − 1
+            ProjectDocument empty = new EditorSession(ProjectDocument.CreateEmpty(fps), Effects, null, 1).Snapshot();
+            using (var p = new PreviewPlayer(Effects))
+            {
+                p.SetDocument(empty);
+                p.Open(path, fps, 1280, 720, 20000);
+                p.Seek(last);
+                long ready = WaitFor(() => p.CurrentFrame == last && p.FramesRendered > 0, 15000);
+                Check("hazırlık: son kareye gidildi (kare " + p.CurrentFrame + ")", ready >= 0);
+                Thread.Sleep(100);
+
+                // a–d: sondan başa 1 sn'de 60 Seek (≈16–17 ms arayla)
+                int restarts0 = p.ReaderRestarts;
+                int rendered0 = p.FramesRendered;
+                int targetOk = 0;
+                var sw = Stopwatch.StartNew();
+                for (int i = 0; i < 60; i++)
+                {
+                    long frame = (long)Math.Round(last * (59 - i) / 59.0);
+                    // Seek'i i. fare hareketinin zamanına (i × 1000/59 ms) kadar bekleyip gönder: Sleep(16) Windows'ta ~31 ms'ye yuvarlanır
+                    while (sw.Elapsed.TotalMilliseconds < i * 1000.0 / 59) Thread.Yield();
+                    p.Seek(frame);
+                    if (p.TargetFrame == frame) targetOk++;
+                }
+                long dragMs = sw.ElapsedMilliseconds;
+                int renderedDuring = p.FramesRendered - rendered0;
+                long toZero = WaitFor(() => p.CurrentFrame == 0 && p.TargetFrame == 0, 10000);
+                int restarts = p.ReaderRestarts - restarts0;
+                Console.WriteLine("   Ölçüm: sürükleme " + dragMs + " ms; yeniden başlatma " + restarts + " (önce: 60); 0'a varış son Seek'ten "
+                    + toZero + " ms sonra (önce: 4200 ms); sürüklerken çizilen kare " + renderedDuring);
+
+                Check("a) her Seek'ten hemen sonra TargetFrame = istenen kare (" + targetOk + "/60)", targetOk == 60);
+
+                bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+                if (toZero < 0 || toZero > 300)
+                    if (!strict) Console.WriteLine("   UYARI (süreç kısılıyor ya da makine yüklü olabilir): 0'a varış " + toZero + " ms > 300");
+                Check("b) son Seek'ten sonra kare 0'a " + toZero + " ms'de ulaştı (sınır 300, yalnız VFX_PERF_STRICT=1 iken kapı; hiç ulaşmama kapı)",
+                    toZero >= 0 && (!strict || toZero <= 300));
+                // Sayı süreyle sınırlı (1 sn / ~70 ms ≈ 14–15) ve makine hızına göre oynar; sınır ≤ 20: eski davranışa (60) göre hâlâ 3 kat iyileşme
+                Check("c) ffmpeg yeniden başlatma artışı " + restarts + " (≤ 20; önce 60)", restarts <= 20);
+                Check("d) sürüklerken çizilen kare " + renderedDuring + " (≥ 5): görüntü de değişiyor", renderedDuring >= 5);
+
+                // e: 10 kare adımı bekleme olmadan → istenen kare birikir
+                p.Seek(100);
+                WaitFor(() => p.CurrentFrame == 100 && p.TargetFrame == 100, 5000);
+                long start = p.TargetFrame;
+                for (int i = 0; i < 10; i++) p.StepFrames(1);
+                long targetNow = p.TargetFrame;
+                long stepped = WaitFor(() => p.CurrentFrame == start + 10, 5000);
+                Check("e) StepFrames(+1) × 10 → TargetFrame " + start + " → " + targetNow + " (beklenen " + (start + 10) + "), işlendikten sonra CurrentFrame " + p.CurrentFrame,
+                    targetNow == start + 10 && stepped >= 0 && p.TargetFrame == start + 10);
+
+                // f: oynarken Seek → oynatma yeni konumdan sürer
+                p.Seek(100);
+                WaitFor(() => p.CurrentFrame == 100, 5000);
+                p.Play();
+                Thread.Sleep(200);
+                p.Seek(300);
+                Thread.Sleep(400);
+                long afterPlaySeek = p.CurrentFrame;
+                bool playingStill = p.IsPlaying;
+                p.Pause();
+                Check("f) oynarken Seek(300) → 400 ms sonra CurrentFrame " + afterPlaySeek + " (> 300), oynatma sürüyor", afterPlaySeek > 300 && playingStill);
+            }
         }
     }
 }

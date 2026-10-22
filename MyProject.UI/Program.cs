@@ -12,6 +12,7 @@ namespace MyProject.UI
         static void Main()
         {
             MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
+            UiTheme.LoadSaved();   // kayıtlı koyu/açık tema (dosya yok/bozuksa koyu)
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
