@@ -39,6 +39,14 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
   önemli olayları `AuditService.Log` ile kaydeder.
 - Hatalar anlaşılır Türkçe ve makinece okunur olsun: ne yanlış + geçerli değerler/aralık + mümkünse "bunu mu demek istediniz".
 
+## Arayüz (WinForms) kuralları — ekranlar şimdi sade, görsel tasarım sonra yenilenecek
+- Ekranlar **sade ama tam çalışır** yapılır; görsel güzelleştirmeye (özel çizim, animasyon, ikon) şimdi emek harcanmaz.
+- Yeni formlar renk, yazı tipi ve boşluk değerlerini **yalnız `UiTheme`'den** alır (`MyProject.UI\UiTheme.cs`; ilk ihtiyaç duyan görev
+  oluşturur). Formda sabit `Color.FromArgb`, `new Font(...)` ya da sihirli piksel boşluğu yazılmaz → tasarım aşamasında tek yerden değişir.
+- Tekrar eden parçalar UserControl olur (parametre paneli, efekt listesi, zaman çizgisi); form onları yalnız yerleştirir.
+- Form iş mantığı içermez: kullanıcı eylemi = `EditorSession` komutu ya da BLL çağrısı; form yalnız sonucu gösterir.
+- Hocanın mevcut formlarına (Login, kullanıcı yönetimi vb.) tasarım için dokunulmaz.
+
 ## Veri biçimleri (yapay zekâ ve insanlar aynı biçimi kullanır)
 
 - Efekt = tek `.sksl` dosyası. **Biçimin tek tanımı: `docs\EFEKT_YAZMA.md`.**

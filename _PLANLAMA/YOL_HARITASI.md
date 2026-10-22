@@ -23,7 +23,7 @@
 | 1 | G02 | Efekt tabloları SQL + Entities | — | ✅ |
 | 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | ✅ |
 | 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | ✅ |
-| — | (ertelendi) | Login/Kayıt formlarının görsel tasarımı: öğrenci sonra baştan tasarlayacak (bilinen: kayıt formunda etiketler kutulara biniyor). Öncelik video efekt editörü | — | 💤 |
+| — | (sonra) | **Görsel tasarım aşaması** (K-028): login/kayıt formları + editör ekranlarının renk/düzen/ikon tasarımı, `UiTheme` üzerinden. M1'de ekranlar sade ama tam çalışır yapılır (G16, G08–G11 ertelenmez). Bilinen: kayıt formunda etiketler kutulara biniyor | M1 sonrası | 💤 |
 | 2 | G03 | DAL + BLL: yerleşik efekt senkronu (K-014), kullanıcı efekti/preset/paket CRUD, sahiplik, audit, `GetPackPlacementJson` (→ G06 `placePack` köprüsü), LibrarySandbox | G02, G05 | 📝 |
 | 2 | G06 | `MyProject.Engine` çekirdeği (UI/DB/render yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme, `idCounters`), `EditorSession` (9 komut, kendini tanıtan JSON Schema kaydı, atomik `Batch`, görüntüyle geri al/yinele + birleştirme K-026, `{code,message,hint,path}` hataları), `TimeMap` (K-024), `IEffectSource`, `DescribeProject`, atomik kayıt, EngineSandbox | G04, G05 | 📝 |
 | 2 | G18 | **Renderer + vfxcli** (Engine üstüne): `Snapshot` → EffectChain (derlenmiş efekt önbelleği), `RenderFrame`, `Export` (ilerleme/iptal/ses), `tools/vfxcli`: `commands`, `catalog`, `apply`, `describe`, `frame`, `render`. (G05 notları: `TryParse`, `EffectChain.Fps = FrameRate.Value`, `PeekPixels` dispose) — prompt G06 incelemesinden sonra | G06, G17 | ⬜ |

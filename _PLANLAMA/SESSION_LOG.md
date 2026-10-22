@@ -7,8 +7,10 @@
 
 ## 2026-10-22 · BM · Oturum 3c — Devir (yeni başmühendis)
 
-- Öğrenci yeni başmühendis atıyor. **K-028:** önce backend, form ve editör görsel tasarımı sonra ayrı aşamada; başmühendis worker
-  oturumlarını kendisi açar (Sonnet; G06/G17 high, G03 medium), bağımsız görevler paralel. BASMUHENDIS §2–§3 buna göre güncellendi.
+- Öğrenci yeni başmühendis atıyor. **K-028 (düzeltilmiş anlam):** editör ekranları ertelenmez, M1 sırasıyla sade ama tam çalışır
+  yapılır; ertelenen yalnız GÖRSEL güzelleştirme (login/kayıt + editör). Hazırlık: `UiTheme`, UserControl, formda iş mantığı yok
+  (CLAUDE.md "Arayüz kuralları"). Başmühendis worker oturumlarını kendisi açar (Sonnet; G06/G17 high, G03 medium). BASMUHENDIS §2–§3 güncel.
+  (İlk yazımda "önce backend, tasarım sonra" diye yanlış anlaşılabilecek biçimdeydi; öğrenci düzeltti.)
 - YENI_OTURUM_PROMPTU.md baştan yazıldı (okuma sırası, çalışma düzeni, devir notları, İLK İŞ: G06/G17/G03'ü başlat).
 
 **Sıradaki adım:** yeni BM üç worker'ı başlatır, inceler, G18'i yazar.

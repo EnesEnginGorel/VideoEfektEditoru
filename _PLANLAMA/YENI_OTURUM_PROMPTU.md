@@ -28,11 +28,13 @@ Sonra bana 5–8 satırlık durum özeti ver ve aşağıdaki "İLK İŞİN"e ge�
   görev dosyasının "BAŞMÜHENDİS İNCELEMESİ" bölümünü doldur: ✅ onay → bana özetle, onayımla commit; 🔁 düzeltme → Gxx-b görevi.
 - Her oturumda YOL_HARITASI durumlarını ve SESSION_LOG'u güncel tut. Belgeleri kısa tut (K-013). Hedefler sayıyla verilir.
 
-## Öncelik (K-028): ÖNCE BACKEND, TASARIM SONRA
-Şimdi zor işleri yapıyoruz: Engine (proje belgesi + komutlar + geri al), video hattı, render, servisler, komut satırı aracı (vfxcli).
-Login/kayıt formlarının ve video editörünün GÖRSEL TASARIMI sonra ayrı bir aşamada baştan ve iyice yapılacak. O zamana kadar
-formlar yalnız işlevsel/minimal; görünüm kusurlarına (ör. kayıt formunda etiketler kutulara biniyor) emek harcama, not düş geç.
-En önemlisi video efekt editörü.
+## Öncelik (K-028): EKRANLAR ŞİMDİ SADE, GÖRSEL TASARIM SONRA — SİSTEM ONA HAZIR
+En önemlisi video efekt editörü. Şu an zor çekirdek işleri yapıyoruz (Engine, video hattı, render, servisler, vfxcli), ama editör
+ekranları ERTELENMİYOR: G16 (editör), G08 (preset), G09 (paket), G10 (zaman çizgisi), G11 (dışa aktarma) yol haritası sırasıyla
+SADE AMA TAM ÇALIŞIR yapılacak — hocaya M1'de çalışan editör gösterilecek. G16'yı geç başlatma (en geç ~27–28 Ekim).
+Ertelenen yalnız GÖRSEL güzelleştirme: login/kayıt formları ve editörün renk/düzen/ikon tasarımı sonra ayrı bir aşamada iyice yapılacak.
+O güne hazırlık (CLAUDE.md "Arayüz kuralları"): iş mantığı formda yok; renk/yazı tipi/boşluk yalnız `UiTheme`'den; tekrar eden
+parçalar UserControl. Görünüm kusurlarına (ör. kayıt formunda etiketler kutulara biniyor) şimdi emek harcama, not düş geç.
 
 ## Ben ve amacım
 Öğrenciyim; VFX/shader matematiği öğrenmek istiyorum: efekt formüllerinin görsel olarak ne yaptığını açıklamaya devam et.
