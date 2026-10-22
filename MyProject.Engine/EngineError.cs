@@ -18,6 +18,10 @@ namespace MyProject.Engine
         public const string InvalidColor = "INVALID_COLOR";
         public const string NotFound = "NOT_FOUND";
         public const string BatchFailed = "BATCH_FAILED";
+        public const string CompileError = "COMPILE_ERROR";
+        public const string NoMedia = "NO_MEDIA";
+        public const string Cancelled = "CANCELLED";
+        public const string RenderFailed = "RENDER_FAILED";
     }
 
     /// <summary>Makinece okunur hata: ne yanlış (Message) + nasıl düzelir (Hint) + nerede (Path).</summary>

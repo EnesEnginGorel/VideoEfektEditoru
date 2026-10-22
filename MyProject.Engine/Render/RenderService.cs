@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using MyProject.Video;
+using SkiaSharp;
+
+namespace MyProject.Engine.Render
+{
+    public sealed class RenderFrameResult
+    {
+        public bool Ok { get { return Errors.Count == 0; } }
+        public List<EngineError> Errors { get; } = new List<EngineError>();
+        /// <summary>Render'ı durdurmayan ama bildirilen efekt hataları (ör. bilinmeyen efekt).</summary>
+        public List<EngineError> PrepareErrors { get; } = new List<EngineError>();
+        public long FrameIndex { get; internal set; }
+        public int Width { get; internal set; }
+        public int Height { get; internal set; }
+    }
+
+    public sealed class ExportOptions
+    {
+        public string OutputPath { get; set; }
+        /// <summary>Verilirse çıktı yüksekliği bunu aşmaz (çift sayıya yuvarlanır); büyütmez.</summary>
+        public int? MaxHeight { get; set; }
+        public bool IncludeAudio { get; set; } = true;
+        public int Crf { get; set; } = 18;
+    }
+
+    public sealed class ExportResult
+    {
+        public bool Ok { get { return Errors.Count == 0; } }
+        public List<EngineError> Errors { get; } = new List<EngineError>();
+        public List<EngineError> PrepareErrors { get; } = new List<EngineError>();
+        public long FramesWritten { get; internal set; }
+        public TimeSpan Elapsed { get; internal set; }
+        public double FramesPerSecond { get; internal set; }
+    }
+
+    /// <summary>Belgeden tek kare (PNG) ya da tam video (mp4) üreten üst düzey yardımcılar. Her çağrı kendi Renderer'ını kurar ve bırakır.</summary>
+    public static class RenderService
+    {
+        /// <summary>Medya boyutunu maxHeight'a sığdırır: oran korunur, büyütmez, sonuç çift sayıdır (VideoInfo.FitWithin ile aynı kural).</summary>
+        public static FrameSize FitHeight(int width, int height, int? maxHeight)
+        {
+            int w = RoundToEven(width), h = RoundToEven(height);
+            if (!maxHeight.HasValue || maxHeight.Value >= h) return new FrameSize(w, h);
+            int limit = Math.Max(2, maxHeight.Value);
+            double scale = (double)limit / h;
+            int nw = RoundToEven(w * scale);
+            int nh = RoundToEven(h * scale);
+            if (nh > limit && nh > 2) nh -= 2;
+            return new FrameSize(nw, nh);
+        }
+
+        private static int RoundToEven(double value)
+        {
+            int even = (int)(Math.Round(value / 2.0, MidpointRounding.AwayFromZero) * 2.0);
+            return even < 2 ? 2 : even;
+        }
+
+        private static bool CheckMedia(ProjectDocument doc, List<EngineError> errors)
+        {
+            if (doc.Media == null)
+            {
+                errors.Add(new EngineError(ErrorCodes.NoMedia, "Projede video yok.", "önce setMedia komutunu verin (vfxcli new ile proje açmak bunu kendiliğinden yapar)", "media"));
+                return false;
+            }
+            if (!File.Exists(doc.Media.Path))
+            {
+                errors.Add(new EngineError(ErrorCodes.NotFound, "Video dosyası bulunamadı: " + doc.Media.Path,
+                    "dosya taşınmış ya da silinmiş olabilir; videoyu yeniden içe aktarıp setMedia ile yolunu güncelleyin", "media.path"));
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>Belgenin atMs anındaki karesini efektlerle işleyip PNG yazar (önizleme ile çıktı aynı Renderer'dan geçer).</summary>
+        public static RenderFrameResult RenderFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight = null)
+        {
+            var result = new RenderFrameResult();
+            if (!CheckMedia(doc, result.Errors)) return result;
+            if (atMs < 0 || atMs >= doc.Media.DurationMs)
+            {
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "atMs " + atMs + " video süresinin dışında.",
+                    "geçerli aralık 0.." + (doc.Media.DurationMs - 1) + " ms", "atMs"));
+                return result;
+            }
+
+            FrameRate fps;
+            if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
+            {
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps"));
+                return result;
+            }
+
+            FrameSize size = FitHeight(doc.Media.Width, doc.Media.Height, maxHeight);
+            long frame = TimeMap.FrameAtMs(fps, atMs);
+            result.FrameIndex = frame;
+            result.Width = size.Width;
+            result.Height = size.Height;
+
+            using (var renderer = new Renderer(effects))
+            {
+                RenderPrepareResult prep = renderer.Prepare(doc);
+                result.PrepareErrors.AddRange(prep.Errors);
+                if (!prep.Fps.IsValid) { result.Errors.AddRange(prep.Errors); return result; }
+
+                byte[] inBuf = new byte[size.Width * size.Height * 4];
+                byte[] outBuf = new byte[inBuf.Length];
+                // Çalışma kopyası bt709 etiketlidir: ffprobe çalıştırmaya gerek yok
+                using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, TimeMap.MsOfFrame(fps, frame) / 1000.0, "bt709"))
+                {
+                    if (!reader.ReadFrame(inBuf))
+                    {
+                        result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Kare okunamadı (" + atMs + " ms): " + reader.LastError.Trim(),
+                            "atMs değerini videonun süresi içinde seçin", "atMs"));
+                        return result;
+                    }
+                }
+
+                renderer.RenderFrame(inBuf, outBuf, size.Width, size.Height, frame);
+                WritePng(outBuf, size.Width, size.Height, pngPath);
+            }
+            return result;
+        }
+
+        public static void WritePng(byte[] bgra, int width, int height, string pngPath)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(pngPath));
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            using (var bmp = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul)))
+            {
+                int rowBytes = width * 4;
+                IntPtr dst = bmp.GetPixels();
+                for (int y = 0; y < height; y++)
+                    Marshal.Copy(bgra, y * rowBytes, dst + y * bmp.RowBytes, rowBytes);
+
+                using (SKPixmap pixmap = bmp.PeekPixels())
+                using (SKImage image = SKImage.FromPixels(pixmap))
+                using (SKData data = image.Encode(SKEncodedImageFormat.Png, 100))
+                using (FileStream fs = File.Create(pngPath))
+                {
+                    data.SaveTo(fs);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Videoyu baştan sona efektlerle işleyip mp4 yazar. İptalde OperationCanceledException fırlatır (yarım dosya silinir,
+        /// ffmpeg süreçleri kapanır). Belgede efekt hatası varsa HİÇ başlamaz: çıktıda bozuk efekt sessizce eksik kalmasın.
+        /// </summary>
+        public static ExportResult Export(ProjectDocument doc, IEffectSource effects, ExportOptions opt, IProgress<double> progress, CancellationToken ct)
+        {
+            var result = new ExportResult();
+            if (opt == null || string.IsNullOrWhiteSpace(opt.OutputPath))
+            {
+                result.Errors.Add(new EngineError(ErrorCodes.MissingArg, "Çıktı yolu verilmedi.", "ExportOptions.OutputPath (ör. C:\\video\\cikti.mp4)", "outputPath"));
+                return result;
+            }
+            if (!CheckMedia(doc, result.Errors)) return result;
+
+            FrameRate fps;
+            if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
+            {
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps"));
+                return result;
+            }
+
+            var sw = Stopwatch.StartNew();
+            using (var renderer = new Renderer(effects))
+            {
+                RenderPrepareResult prep = renderer.Prepare(doc);
+                if (!prep.Ok)
+                {
+                    result.PrepareErrors.AddRange(prep.Errors);
+                    result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Projedeki " + prep.Errors.Count + " efekt hatası yüzünden dışa aktarma yapılmadı.",
+                        "önce efekt hatalarını düzeltin (PrepareErrors listesi)", "tracks"));
+                    return result;
+                }
+
+                FrameSize size = FitHeight(doc.Media.Width, doc.Media.Height, opt.MaxHeight);
+                long expected = Math.Max(1, TimeMap.FrameAtMs(fps, doc.Media.DurationMs));
+                string audio = opt.IncludeAudio ? doc.Media.Path : null;
+
+                // İki tampon döngüden ÖNCE bir kez ayrılır (1080p kare 8,3 MB; kare başına ayırmak büyük nesne yığınını parçalar)
+                byte[] inBuf = new byte[size.Width * size.Height * 4];
+                byte[] outBuf = new byte[inBuf.Length];
+
+                using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, 0, "bt709"))
+                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, audio, opt.Crf))
+                {
+                    long frameIndex = 0;
+                    double lastReported = -1;
+                    long lastReportTicks = -1;
+                    if (progress != null) { progress.Report(0.0); lastReported = 0.0; lastReportTicks = sw.ElapsedTicks; }
+
+                    while (true)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (!reader.ReadFrame(inBuf)) break;
+                        renderer.RenderFrame(inBuf, outBuf, size.Width, size.Height, frameIndex);
+                        writer.WriteFrame(outBuf);
+                        frameIndex++;
+
+                        if (progress != null && sw.ElapsedTicks - lastReportTicks >= Stopwatch.Frequency / 10)
+                        {
+                            double p = Math.Min(1.0, (double)frameIndex / expected);
+                            if (p > lastReported) { progress.Report(p); lastReported = p; }
+                            lastReportTicks = sw.ElapsedTicks;
+                        }
+                    }
+
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        writer.Finish();
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, ex.Message, "ffmpeg hata metnine bakın", "outputPath"));
+                        return result;
+                    }
+                    result.FramesWritten = writer.FramesWritten;
+                    if (progress != null) progress.Report(1.0);
+                }
+            }
+            sw.Stop();
+            result.Elapsed = sw.Elapsed;
+            result.FramesPerSecond = sw.Elapsed.TotalSeconds > 0 ? result.FramesWritten / sw.Elapsed.TotalSeconds : 0;
+            return result;
+        }
+    }
+}

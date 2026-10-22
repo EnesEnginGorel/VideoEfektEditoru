@@ -91,7 +91,7 @@ namespace MyProject.Engine
                 {
                     ["atMs"] = S.Int("Paketin yerleştirildiği an, milisaniye.", 0),
                     ["sourcePackId"] = S.Int("Paketin kitaplıktaki numarası (bilgi amaçlı, isteğe bağlı).", 0),
-                    ["items"] = S.Arr(S.Obj(EffectCommands.PackItemProps(), new[] { "effect", "offsetMs" }, null), "Pakettaki efektler.", 1)
+                    ["items"] = S.Arr(S.Obj(EffectCommands.PackItemProps(), new[] { "effect", "offsetMs" }, null), "Paketteki efektler.", 1)
                 }, new[] { "atMs", "items" }, null),
                 EffectCommands.PlacePack, null);
 

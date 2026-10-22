@@ -23,12 +23,14 @@ namespace MyProject.Engine
             else
             {
                 sb.Append("Efekt zinciri (").Append(items.Count).Append("):");
+                // Kod sütunu en uzun koda göre genişler ("user/dalga" hizayı bozmasın); kısa kodlarda en az 10
+                int codeWidth = System.Math.Max(10, items.Max(x => x.Effect.Length));
                 for (int i = 0; i < items.Count; i++)
                 {
                     EffectItem it = items[i];
                     long end = it.StartMs + it.Envelope.TotalMs;
                     sb.Append("\n  ").Append(i + 1).Append(". ").Append(it.Id).Append(' ')
-                      .Append(it.Effect.PadRight(10)).Append(' ')
+                      .Append(it.Effect.PadRight(codeWidth)).Append(' ')
                       .Append(Suggest.Seconds(it.StartMs)).Append('–').Append(Suggest.Seconds(end)).Append(" sn  ");
                     string prms = ParamsText(it, effects);
                     if (prms.Length > 0) sb.Append(prms).Append("  ");

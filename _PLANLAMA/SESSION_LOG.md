@@ -14,7 +14,14 @@
 - Uçtan uca köprü (scratch konsol): G03 paket → `GetPackPlacementJson` + `atMs` → G06 `placePack` Ok (4 öğe, `user/<kod>` dahil), DescribeProject doğru.
 - hdr_wc.png düz kırmızı: sentetik test rengi BT.709 gamı dışında (hesapla doğrulandı); doğallık gerçek HDR klibine kaldı.
 
-**Sıradaki adım:** öğrenci onayı → commit; G18 promptu (G06 gerçek API'si: `EditorSession.Snapshot`, `IEffectSource`, `CommandRegistry.ToJson`).
+- Öğrenci onayı → commit `f5746e9` (Dalga 2). **G18** promptu G06'nın gerçek API'sine göre yazıldı (Renderer + EffectCache, RenderFrameToPng,
+  Export, DirectoryEffectSource, `tools\vfxcli` 8 alt komut, docs\VFXCLI.md, RenderSandbox 15 kontrol: belirlenimlilik, önizleme = çıktı,
+  A/V senkronu, iptal) ve başlatıldı (Sonnet, high) → 🔨. Önizleme iş parçacığı + efektsiz kare önbelleği bilinçli olarak G16'ya bırakıldı.
+
+- G18 bitti → BM incelemesi ✅: check.ps1 çıkış 0 (5 sandbox, RenderSandbox 52); PNG'ler gözle aynı; vfxcli elle (Türkçe yol, 29.97 fps 1080p) tam akış.
+  Hız boş makinede: 1080p 3 efekt 58 ms/kare, 1080p export ~12 kare/sn → M1 için kabul; 480p önizleme G16'da ölçülecek.
+
+**Sıradaki adım:** öğrenci onayı → G18 commit → G16 (en geç 27–28 Ekim) ‖ G13 ‖ G08 promptları.
 
 ## 2026-10-22 · BM · Oturum 3c — Devir (yeni başmühendis)
 

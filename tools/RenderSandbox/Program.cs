@@ -1,0 +1,684 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Text;
+using System.Threading;
+using MyProject.Engine;
+using MyProject.Engine.Render;
+using MyProject.Video;
+using Newtonsoft.Json.Linq;
+using SkiaSharp;
+
+namespace RenderSandbox
+{
+    /// <summary>
+    /// Render katmanının (Renderer, RenderService, vfxcli) konsol testi. Argümansız çalışır, çıktıyı %TEMP%\RenderSandbox'a yazar.
+    /// Her kontrol GEÇTİ/KALDI yazar; sonda "TÜM KONTROLLER GEÇTİ", çıkış kodu 0/1.
+    /// </summary>
+    internal static class Program
+    {
+        private static int _failed;
+        private static int _passed;
+        private static string _dir;
+        private static readonly IEffectSource Effects = new BuiltInEffectSource();
+
+        private sealed class Media
+        {
+            public string Path;
+            public int Width, Height;
+            public long DurationMs;
+            public FrameRate Fps;
+            public bool HasAudio;
+        }
+
+        private sealed class ListProgress : IProgress<double>
+        {
+            public readonly List<double> Values = new List<double>();
+            public Action<double> OnReport;
+            public void Report(double value) { Values.Add(value); if (OnReport != null) OnReport(value); }
+        }
+
+        private static int Main()
+        {
+            Console.OutputEncoding = new UTF8Encoding(false);
+            _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RenderSandbox");
+            if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
+            Directory.CreateDirectory(_dir);
+            MediaImporter.CacheDirectory = System.IO.Path.Combine(_dir, "cache");
+            Console.WriteLine("Çalışma klasörü: " + _dir + "  (çalışma kopyası önbelleği: " + MediaImporter.CacheDirectory + ")");
+
+            try
+            {
+                Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
+                T01_EmptyDoc(m);
+                T02_Determinism(m);
+                T03_Timing(m);
+                T04_Flash(m);
+                T05_MixZero(m);
+                T06_Order(m);
+                T07_Cache(m);
+                T08_Errors(m);
+                T09_Png(m);
+                string mp4 = T10_Export(m);
+                T11_PreviewEqualsOutput(m, mp4);
+                T12_AvSync();
+                T13_Cancel(m);
+                T14_Cli(m);
+                T15_Performance();
+            }
+            catch (Exception ex)
+            {
+                Check("beklenmeyen istisna", false, ex.ToString());
+            }
+
+            Console.WriteLine();
+            if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }
+            Console.WriteLine(_failed + " KONTROL KALDI (" + _passed + " geçti)");
+            return 1;
+        }
+
+        // ---------------------------------------------------------------- Yardımcılar
+
+        private static void Check(string name, bool ok, string detail = null)
+        {
+            if (ok) _passed++; else _failed++;
+            Console.WriteLine((ok ? "GEÇTİ  " : "KALDI  ") + name + (!ok && detail != null ? "  -> " + detail : ""));
+        }
+
+        private static void Section(string title)
+        {
+            Console.WriteLine();
+            Console.WriteLine("== " + title);
+        }
+
+        private static string Inv(double d) { return d.ToString("0.###", CultureInfo.InvariantCulture); }
+
+        /// <summary>ffmpeg'i çalıştırır (stderr asenkron okunur); çıkış kodu 0 değilse istisna.</summary>
+        private static void Ffmpeg(string args)
+        {
+            var psi = new ProcessStartInfo(FfmpegLocator.FfmpegPath, "-v error -y " + args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            var err = new StringBuilder();
+            using (Process p = Process.Start(psi))
+            {
+                p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (err) err.AppendLine(e.Data); };
+                p.BeginErrorReadLine();
+                p.WaitForExit();
+                if (p.ExitCode != 0) throw new InvalidOperationException("ffmpeg başarısız (" + p.ExitCode + "): " + err + "  args: " + args);
+            }
+        }
+
+        /// <summary>lavfi kaynağından test videosu üretir ve MediaImporter ile çalışma kopyasına çevirir.</summary>
+        private static Media MakeMedia(string name, string lavfiVideo, bool withAudio)
+        {
+            string src = System.IO.Path.Combine(_dir, name + "_src.mp4");
+            string args = "-f lavfi -i \"" + lavfiVideo + "\"";
+            if (withAudio) args += " -f lavfi -i \"sine=frequency=440:duration=10\" -c:a aac -shortest";
+            args += " -c:v libx264 -pix_fmt yuv420p \"" + src + "\"";
+            Ffmpeg(args);
+            return Import(src);
+        }
+
+        private static Media Import(string src)
+        {
+            ImportResult r = MediaImporter.Import(src);
+            VideoInfo i = r.WorkingInfo;
+            return new Media
+            {
+                Path = r.WorkingCopyPath,
+                Width = i.DisplayWidth,
+                Height = i.DisplayHeight,
+                DurationMs = (long)Math.Round(i.Duration.TotalMilliseconds),
+                Fps = i.Fps,
+                HasAudio = i.HasAudio
+            };
+        }
+
+        private static ProjectDocument MakeDoc(Media m, IEffectSource effects, params string[] commands)
+        {
+            var s = new EditorSession(ProjectDocument.CreateEmpty(m.Fps), effects, null, 1);
+            CommandResult r = s.Execute("setMedia", new JObject
+            {
+                ["path"] = m.Path, ["fps"] = m.Fps.ToString(), ["durationMs"] = m.DurationMs, ["width"] = m.Width, ["height"] = m.Height
+            });
+            if (!r.Ok) throw new InvalidOperationException("setMedia: " + string.Join("; ", r.Errors));
+            foreach (string c in commands)
+            {
+                r = s.Execute(c);
+                if (!r.Ok) throw new InvalidOperationException(c + " -> " + string.Join("; ", r.Errors));
+            }
+            return s.Snapshot();
+        }
+
+        private static ProjectDocument MakeDoc(Media m, params string[] commands) { return MakeDoc(m, Effects, commands); }
+
+        private static string Add(string effect, long startMs, string extra = null)
+        {
+            return "{\"command\":\"addEffect\",\"args\":{\"effect\":\"" + effect + "\",\"startMs\":" + startMs + (extra != null ? "," + extra : "") + "}}";
+        }
+
+        private static string Shake30(long startMs) { return Add("shake", startMs, "\"seed\":4242,\"params\":{\"amplitude\":30}"); }
+
+        /// <summary>Çalışma kopyasının frameIndex'inci karesini (efektsiz) okur.</summary>
+        private static byte[] ReadFrame(string path, int w, int h, FrameRate fps, long frameIndex)
+        {
+            var buf = new byte[w * h * 4];
+            using (var r = new FrameReader(path, w, h, fps, TimeMap.MsOfFrame(fps, frameIndex) / 1000.0, "bt709"))
+                if (!r.ReadFrame(buf)) throw new InvalidOperationException("kare okunamadı: " + frameIndex + " " + r.LastError);
+            return buf;
+        }
+
+        private static byte[] RenderOne(Renderer r, byte[] input, int w, int h, long frame)
+        {
+            var o = new byte[input.Length];
+            r.RenderFrame(input, o, w, h, frame);
+            return o;
+        }
+
+        private static bool Same(byte[] a, byte[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        /// <summary>Ortalama mutlak bayt farkı (0–255 ölçeği).</summary>
+        private static double Mad(byte[] a, byte[] b)
+        {
+            long sum = 0;
+            for (int i = 0; i < a.Length; i++) sum += Math.Abs(a[i] - b[i]);
+            return (double)sum / a.Length;
+        }
+
+        private static double MeanLuma(byte[] bgra)
+        {
+            double sum = 0;
+            int n = bgra.Length / 4;
+            for (int i = 0; i < bgra.Length; i += 4) sum += 0.114 * bgra[i] + 0.587 * bgra[i + 1] + 0.299 * bgra[i + 2];
+            return sum / n;
+        }
+
+        private static byte[] Render(ProjectDocument doc, Media m, long frame, byte[] input)
+        {
+            using (var r = new Renderer(Effects))
+            {
+                r.Prepare(doc);
+                return RenderOne(r, input, m.Width, m.Height, frame);
+            }
+        }
+
+        // ---------------------------------------------------------------- Kontroller
+
+        private static void T01_EmptyDoc(Media m)
+        {
+            Section("1) Boş belge: çıktı girdiyle bayt bayt aynı");
+            byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+            byte[] output = Render(MakeDoc(m), m, 31, input);
+            Check("boş belge → RenderFrame çıktısı = girdi", Same(input, output));
+        }
+
+        private static void T02_Determinism(Media m)
+        {
+            Section("2) Belirlenimlilik: iki ayrı Renderer, aynı çıktı");
+            // shake+flash ikilisi kare 31 (≈1033 ms) anında aktif olsun diye 1000 ms'de başlar
+            ProjectDocument doc = MakeDoc(m, Shake30(1000), Add("flash", 1000));
+            byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+            byte[] a = Render(doc, m, 31, input);
+            byte[] b = Render(doc, m, 31, input);
+            Check("iki Renderer, kare 31 → bayt bayt aynı", Same(a, b));
+            Check("efektli çıktı girdiden farklı (test anlamlı)", !Same(a, input), "MAD=" + Inv(Mad(a, input)));
+
+            string png = System.IO.Path.Combine(_dir, "frame31_fx.png");
+            RenderFrameResult r = RenderService.RenderFrameToPng(doc, Effects, 1033, png);
+            Check("frame31_fx.png yazıldı (RenderFrameToPng, 1033 ms = kare 31)", r.Ok && r.FrameIndex == 31 && File.Exists(png), string.Join("; ", r.Errors));
+            Console.WriteLine("   PNG: " + png);
+        }
+
+        private static void T03_Timing(Media m)
+        {
+            Section("3) Zamanlama: shake startMs 1000 (zarf 40/0/300 exp)");
+            ProjectDocument doc = MakeDoc(m, Add("shake", 1000, "\"seed\":4242"));
+            using (var r = new Renderer(Effects))
+            {
+                r.Prepare(doc);
+                byte[] in29 = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 29);
+                byte[] in31 = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+                byte[] in42 = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 42);
+                Check("kare 29 (≈967 ms, efektten önce) = girdi", Same(in29, RenderOne(r, in29, m.Width, m.Height, 29)));
+                double mad = Mad(in31, RenderOne(r, in31, m.Width, m.Height, 31));
+                Check("kare 31 (≈1033 ms) girdiden FARKLI (MAD=" + Inv(mad) + " > 1.0)", mad > 1.0);
+                Check("kare 42 (1400 ms, zarf bitti) = girdi", Same(in42, RenderOne(r, in42, m.Width, m.Height, 42)));
+            }
+        }
+
+        private static void T04_Flash(Media m)
+        {
+            Section("4) Flash: strength 0.85 #FFFFFF, zarf 33/0/250");
+            ProjectDocument doc = MakeDoc(m, Add("flash", 1000,
+                "\"params\":{\"strength\":0.85,\"color\":\"#FFFFFF\"},\"envelope\":{\"attackMs\":33,\"holdMs\":0,\"decayMs\":250,\"curve\":\"exp\"}"));
+            byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+            byte[] output = Render(doc, m, 31, input);
+            double delta = MeanLuma(output) - MeanLuma(input);
+            Check("kare 31 ortalama luma +" + Inv(delta) + " (en az +40)", delta >= 40);
+        }
+
+        private static void T05_MixZero(Media m)
+        {
+            Section("5) Mix 0 → çıktı girdiyle aynı");
+            ProjectDocument doc = MakeDoc(m, Add("shake", 1000, "\"mix\":0"));
+            byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+            Check("mix=0 olan shake kare 31'de girdiyle aynı", Same(input, Render(doc, m, 31, input)));
+        }
+
+        private static void T06_Order(Media m)
+        {
+            Section("6) Sıra önemli: [shake, rgbsplit] ≠ [rgbsplit, shake]");
+            // Not: shake (yalnız konum kaydırır) ile flash (yalnız piksel rengi karıştırır) matematiksel olarak YER DEĞİŞTİREBİLİR
+            // (önce kaydır sonra boya = önce boya sonra kaydır), çıktı bayt bayt aynı çıkar. Sıranın etkisini göstermek için
+            // ikisi de konuma bakan shake + rgbsplit çifti kullanılır: shake görüntüyü büyütüp kaydırır, rgbsplit'in kanal
+            // ofsetini de büyütür (sıra tersine dönünce ofset büyümez).
+            string shake = Add("shake", 1000, "\"seed\":4242,\"params\":{\"amplitude\":60}");
+            string split = Add("rgbsplit", 1000, "\"params\":{\"shift\":40}");
+            ProjectDocument a = MakeDoc(m, shake, split);
+            // aynı iki öğe, moveItem ile ters sıraya alınır
+            ProjectDocument b = MakeDoc(m, shake, split, "{\"command\":\"moveItem\",\"args\":{\"id\":\"fx_2\",\"toIndex\":0}}");
+            Check("moveItem sonrası belge sırası [fx_2, fx_1]", b.EffectsTrack.Items[0].Id == "fx_2");
+            byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+            byte[] ra = Render(a, m, 31, input);
+            byte[] rb = Render(b, m, 31, input);
+            long diff = 0;
+            for (int i = 0; i < ra.Length; i++) if (ra[i] != rb[i]) diff++;
+            Check("kare 31'de iki sıra FARKLI (" + diff + " bayt, MAD=" + Inv(Mad(ra, rb)) + ")", diff > 0 && Mad(ra, rb) > 0.05);
+
+            ProjectDocument c = MakeDoc(m, shake, Add("flash", 1000));
+            ProjectDocument d = MakeDoc(m, shake, Add("flash", 1000), "{\"command\":\"moveItem\",\"args\":{\"id\":\"fx_2\",\"toIndex\":0}}");
+            Console.WriteLine("   (bilgi) shake+flash çifti sıradan bağımsız mı: " + (Same(Render(c, m, 31, input), Render(d, m, 31, input)) ? "evet, bayt bayt aynı" : "hayır"));
+        }
+
+        private static void T07_Cache(Media m)
+        {
+            Section("7) Önbellek: yeniden derleme yok, ısınmış Prepare hızlı");
+            ProjectDocument doc = MakeDoc(m, Shake30(1000), Add("flash", 1000));
+            using (var r = new Renderer(Effects))
+            {
+                r.Prepare(doc);
+                int first = r.CompileCount;
+                r.Prepare(doc);
+                Check("aynı belgeyle 2. Prepare → CompileCount artmadı (" + first + " → " + r.CompileCount + ")", first == 2 && r.CompileCount == first);
+            }
+
+            var cmds = new List<string>();
+            for (int i = 0; i < 50; i++) cmds.Add(Add(i % 2 == 0 ? "shake" : "flash", i * 20));
+            ProjectDocument big = MakeDoc(m, cmds.ToArray());
+            using (var r = new Renderer(Effects))
+            {
+                r.Prepare(big);   // ısındır
+                var sw = Stopwatch.StartNew();
+                for (int i = 0; i < 20; i++) r.Prepare(big);
+                sw.Stop();
+                double ms = sw.Elapsed.TotalMilliseconds / 20;
+                Check("50 öğeli belgede ısınmış Prepare ortalama " + Inv(ms) + " ms (< 5)", ms < 5.0);
+                Check("50 öğe hâlâ yalnız 2 derleme", r.CompileCount == 2, "CompileCount=" + r.CompileCount);
+            }
+        }
+
+        private static void T08_Errors(Media m)
+        {
+            Section("8) Hatalar: bilinmeyen efekt, derleme hatası");
+            ProjectDocument good = MakeDoc(m, Add("shake", 1000), Add("flash", 1000));
+            JObject json = JObject.Parse(good.ToJson());
+            json["tracks"][0]["items"][0]["effect"] = "shak";   // elle düzenleme gibi
+            ProjectLoadResult loaded = ProjectDocument.Parse(json.ToString());
+            Check("elle düzenlenmiş belge ayrıştırılır", loaded.Success, string.Join("; ", loaded.Errors));
+            using (var r = new Renderer(Effects))
+            {
+                RenderPrepareResult p = r.Prepare(loaded.Document);
+                EngineError e = p.Errors.FirstOrDefault();
+                Check("UNKNOWN_EFFECT raporlandı, hint 'shake' içeriyor, path items[0].effect",
+                    e != null && e.Code == "UNKNOWN_EFFECT" && e.Hint != null && e.Hint.Contains("shake") && e.Path == "tracks[0].items[0].effect",
+                    e == null ? "hata yok" : e.ToString());
+                Check("diğer öğe (flash) yine zincirde: ActiveItemCount=1", p.ActiveItemCount == 1 && !p.Ok);
+                byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+                Check("hatalı belge yine de render edilir (flash uygulandı)", !Same(input, RenderOne(r, input, m.Width, m.Height, 31)));
+            }
+
+            // Derlenmeyen kullanıcı efekti
+            string fxDir = System.IO.Path.Combine(_dir, "fx");
+            Directory.CreateDirectory(fxDir);
+            string[] lines =
+            {
+                "/*{",
+                "  \"schemaVersion\": 1,",
+                "  \"code\": \"bad\",",
+                "  \"name\": \"Bozuk\",",
+                "  \"category\": \"Test\",",
+                "  \"description\": \"Derlenmeyen deneme efekti.\",",
+                "  \"blend\": \"normal\",",
+                "  \"envelope\": { \"attackMs\": 40, \"holdMs\": 0, \"decayMs\": 300, \"curve\": \"exp\" }",
+                "}*/",
+                "uniform shader image;",
+                "half4 main(float2 p) {",
+                "    return image.eval(p + nonexistent_name);",
+                "}"
+            };
+            File.WriteAllText(System.IO.Path.Combine(fxDir, "bad.sksl"), string.Join("\n", lines), new UTF8Encoding(false));
+            File.WriteAllText(System.IO.Path.Combine(fxDir, "broken.sksl"), "bu bir efekt değil", new UTF8Encoding(false));
+            int expectedLine = Array.FindIndex(lines, l => l.Contains("nonexistent_name")) + 1;
+
+            var dirSource = new DirectoryEffectSource(fxDir);
+            Check("DirectoryEffectSource: bad yüklendi, broken LoadErrors'ta", dirSource.Codes.Contains("user/bad") && dirSource.LoadErrors.Any(x => x.StartsWith("broken.sksl:")),
+                string.Join(" | ", dirSource.LoadErrors));
+            var composite = new CompositeEffectSource(Effects, dirSource);
+            ProjectDocument withBad = MakeDoc(m, composite, Add("user/bad", 1000), Add("flash", 1000));
+            using (var r = new Renderer(composite))
+            {
+                RenderPrepareResult p = r.Prepare(withBad);
+                EngineError e = p.Errors.FirstOrDefault();
+                Check("COMPILE_ERROR, message'da 'Satır " + expectedLine + "'",
+                    e != null && e.Code == "COMPILE_ERROR" && e.Message.Contains("Satır " + expectedLine + ":"), e == null ? "hata yok" : e.Message);
+                int c1 = r.CompileCount;
+                r.Prepare(withBad);
+                Check("derleme hatası da önbellekte: yeniden derlenmedi", r.CompileCount == c1);
+            }
+
+            // Export hatalı belgeyle başlamaz
+            ExportResult ex = RenderService.Export(withBad, composite, new ExportOptions { OutputPath = System.IO.Path.Combine(_dir, "nope.mp4"), MaxHeight = 180 }, null, CancellationToken.None);
+            Check("Export: efekt hatası varsa yapılmaz (Ok=false, PrepareErrors dolu, dosya yok)",
+                !ex.Ok && ex.PrepareErrors.Count == 1 && !File.Exists(System.IO.Path.Combine(_dir, "nope.mp4")));
+        }
+
+        private static void T09_Png(Media m)
+        {
+            Section("9) RenderFrameToPng boyutları");
+            ProjectDocument doc = MakeDoc(m, Add("shake", 1000));
+            string full = System.IO.Path.Combine(_dir, "png_full.png");
+            string small = System.IO.Path.Combine(_dir, "png_360.png");
+            RenderFrameResult a = RenderService.RenderFrameToPng(doc, Effects, 1033, full);
+            RenderFrameResult b = RenderService.RenderFrameToPng(doc, Effects, 1033, small, 360);
+            int[] sa = PngSize(full), sb = PngSize(small);
+            Check("tam boy PNG " + sa[0] + "x" + sa[1] + " (1280x720)", a.Ok && sa[0] == 1280 && sa[1] == 720);
+            Check("--height 360 PNG " + sb[0] + "x" + sb[1] + " (640x360)", b.Ok && sb[0] == 640 && sb[1] == 360);
+            RenderFrameResult noMedia = RenderService.RenderFrameToPng(MakeEmptyNoMedia(), Effects, 0, small);
+            Check("medya yok → NO_MEDIA", !noMedia.Ok && noMedia.Errors[0].Code == "NO_MEDIA");
+        }
+
+        private static ProjectDocument MakeEmptyNoMedia() { return ProjectDocument.CreateEmpty(new FrameRate(30, 1)); }
+
+        private static int[] PngSize(string path)
+        {
+            using (SKBitmap bmp = SKBitmap.Decode(path)) return new[] { bmp.Width, bmp.Height };
+        }
+
+        private static string T10_Export(Media m)
+        {
+            Section("10) Export (shake+flash, 4 sn)");
+            ProjectDocument doc = MakeDoc(m, Shake30(1000), Add("flash", 1000));
+            string mp4 = System.IO.Path.Combine(_dir, "export.mp4");
+            var progress = new ListProgress();
+            ExportResult r = RenderService.Export(doc, Effects, new ExportOptions { OutputPath = mp4 }, progress, CancellationToken.None);
+            Check("Export başarılı", r.Ok && File.Exists(mp4), string.Join("; ", r.Errors));
+            VideoInfo info = VideoInfo.Probe(mp4);
+            long frames = info.FrameCount ?? (long)Math.Round(info.Duration.TotalSeconds * 30);
+            Check("mp4 " + info.Width + "x" + info.Height + " @ " + info.Fps, info.Width == 1280 && info.Height == 720 && info.Fps == new FrameRate(30, 1));
+            Check("kare sayısı " + frames + " (120 ±1; yazılan " + r.FramesWritten + ")", Math.Abs(frames - 120) <= 1 && Math.Abs(r.FramesWritten - 120) <= 1);
+            Check("ses var", info.HasAudio);
+            bool monotone = true;
+            for (int i = 1; i < progress.Values.Count; i++) if (progress.Values[i] < progress.Values[i - 1]) monotone = false;
+            int distinct = progress.Values.Distinct().Count();
+            Check("ilerleme azalmıyor, son 1.0, " + distinct + " farklı değer (≥ 5)",
+                monotone && progress.Values.Count > 0 && progress.Values.Last() == 1.0 && distinct >= 5,
+                "değerler: " + string.Join(",", progress.Values.Select(Inv)));
+            Console.WriteLine("   Export hızı: " + Inv(r.FramesPerSecond) + " kare/sn (" + Inv(r.Elapsed.TotalSeconds) + " sn)");
+            return mp4;
+        }
+
+        private static void T11_PreviewEqualsOutput(Media m, string mp4)
+        {
+            Section("11) Önizleme = çıktı");
+            ProjectDocument doc = MakeDoc(m, Shake30(1000), Add("flash", 1000));
+            byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
+            byte[] preview = Render(doc, m, 31, input);
+            byte[] fromMp4 = ReadFrame(mp4, m.Width, m.Height, m.Fps, 31);
+            double mad = Mad(preview, fromMp4);
+            Check("önizleme karesi ile mp4 karesi arasında MAD=" + Inv(mad) + " (< 3.0)", mad < 3.0);
+            string png = System.IO.Path.Combine(_dir, "export_frame31.png");
+            RenderService.WritePng(fromMp4, m.Width, m.Height, png);
+            Console.WriteLine("   PNG: " + png);
+        }
+
+        private static void T12_AvSync()
+        {
+            Section("12) A/V senkronu: beyaz kare t=1.000 + bip t=1.000");
+            string src = System.IO.Path.Combine(_dir, "sync_src.mp4");
+            Ffmpeg("-f lavfi -i \"color=c=black:s=320x240:r=30:d=3,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='gte(t,1)'\" "
+                + "-f lavfi -i \"aevalsrc='if(gte(t,1),0.8*sin(2*PI*1000*t),0)':s=48000:d=3\" "
+                + "-c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \"" + src + "\"");
+            Media sm = Import(src);
+            ProjectDocument doc = MakeDoc(sm);
+            string outPath = System.IO.Path.Combine(_dir, "sync_out.mp4");
+            ExportResult r = RenderService.Export(doc, Effects, new ExportOptions { OutputPath = outPath }, null, CancellationToken.None);
+            Check("efektsiz Export başarılı", r.Ok && File.Exists(outPath), string.Join("; ", r.Errors));
+
+            // Görüntü: ilk beyaz kare (ortalama luma > 128)
+            VideoInfo info = VideoInfo.Probe(outPath);
+            int w = info.DisplayWidth, h = info.DisplayHeight;
+            long whiteFrame = -1;
+            var buf = new byte[w * h * 4];
+            using (var rd = new FrameReader(outPath, w, h, info.Fps, 0, "bt709"))
+            {
+                long i = 0;
+                while (rd.ReadFrame(buf)) { if (MeanLuma(buf) > 128) { whiteFrame = i; break; } i++; }
+            }
+            double videoT = whiteFrame < 0 ? -1 : info.Fps.TimeOfFrame(whiteFrame);
+
+            // Ses: çıktıyı 48 kHz mono s16le'ye çöz, genliği eşiği aşan ilk örnek (yöntem: ham PCM okuma)
+            double audioT = FirstLoudSampleSeconds(outPath);
+            double diff = Math.Abs(videoT - audioT);
+            Check("ilk beyaz kare t=" + Inv(videoT) + " sn, ses başlangıcı t=" + Inv(audioT) + " sn, fark " + Inv(diff * 1000) + " ms (≤ 34)",
+                whiteFrame >= 0 && audioT >= 0 && diff <= 0.034);
+        }
+
+        private static double FirstLoudSampleSeconds(string path)
+        {
+            var psi = new ProcessStartInfo(FfmpegLocator.FfmpegPath,
+                "-v error -i \"" + path + "\" -vn -ac 1 -ar 48000 -f s16le pipe:1")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            var ms = new MemoryStream();
+            using (Process p = Process.Start(psi))
+            {
+                p.ErrorDataReceived += (s, e) => { };
+                p.BeginErrorReadLine();
+                p.StandardOutput.BaseStream.CopyTo(ms);
+                p.WaitForExit();
+            }
+            byte[] pcm = ms.ToArray();
+            for (int i = 0; i + 1 < pcm.Length; i += 2)
+            {
+                short s = (short)(pcm[i] | (pcm[i + 1] << 8));
+                if (Math.Abs((int)s) > 8000) return (i / 2) / 48000.0;
+            }
+            return -1;
+        }
+
+        /// <summary>Bu sürecin çocuğu olan ffmpeg.exe sayısı (paralel başka ffmpeg'ler sayımı bozmasın).</summary>
+        private static int MyFfmpegChildren()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            using (var searcher = new ManagementObjectSearcher("SELECT ProcessId FROM Win32_Process WHERE Name='ffmpeg.exe' AND ParentProcessId=" + me.ToString(CultureInfo.InvariantCulture)))
+            using (ManagementObjectCollection c = searcher.Get())
+                return c.Count;
+        }
+
+        private static void T13_Cancel(Media m)
+        {
+            Section("13) İptal: %25'te dur, dosya ve ffmpeg kalmasın");
+            ProjectDocument doc = MakeDoc(m, Shake30(1000), Add("flash", 1000));
+            string mp4 = System.IO.Path.Combine(_dir, "cancel.mp4");
+            Check("başlangıçta bu sürecin ffmpeg çocuğu yok", MyFfmpegChildren() == 0);
+            int during = 0;
+            using (var cts = new CancellationTokenSource())
+            {
+                var progress = new ListProgress();
+                progress.OnReport = v =>
+                {
+                    if (v >= 0.25 && !cts.IsCancellationRequested) { during = MyFfmpegChildren(); cts.Cancel(); }
+                };
+                bool cancelled = false;
+                try { RenderService.Export(doc, Effects, new ExportOptions { OutputPath = mp4 }, progress, cts.Token); }
+                catch (OperationCanceledException) { cancelled = true; }
+                Check("OperationCanceledException fırlatıldı", cancelled);
+            }
+            Check("iptal anında 2 ffmpeg (okuyucu + yazıcı) çalışıyordu: " + during, during == 2);
+            Check("yarım çıktı dosyası silindi", !File.Exists(mp4));
+            int after = -1;
+            for (int i = 0; i < 30; i++) { after = MyFfmpegChildren(); if (after == 0) break; Thread.Sleep(100); }
+            Check("yetim ffmpeg yok (" + after + ")", after == 0);
+        }
+
+        // ---------------------------------------------------------------- vfxcli
+
+        private sealed class CliResult
+        {
+            public int Code;
+            public string Out;
+            public string Err;
+        }
+
+        private static CliResult Cli(string args, string stdin = null)
+        {
+            string exe = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vfxcli.exe");
+            var psi = new ProcessStartInfo(exe, args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = stdin != null,
+                StandardOutputEncoding = new UTF8Encoding(false),
+                StandardErrorEncoding = new UTF8Encoding(false)
+            };
+            var err = new StringBuilder();
+            using (Process p = Process.Start(psi))
+            {
+                p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (err) err.AppendLine(e.Data); };
+                p.BeginErrorReadLine();
+                if (stdin != null)
+                {
+                    byte[] bytes = new UTF8Encoding(false).GetBytes(stdin);
+                    p.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+                    p.StandardInput.Close();
+                }
+                string stdout = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                return new CliResult { Code = p.ExitCode, Out = stdout, Err = err.ToString() };
+            }
+        }
+
+        private static string Q(string path) { return "\"" + path + "\""; }
+
+        private static void T14_Cli(Media m)
+        {
+            Section("14) vfxcli uçtan uca");
+            string srcVideo = System.IO.Path.Combine(_dir, "main_src.mp4");
+            string proj = System.IO.Path.Combine(_dir, "cli.vfxproj");
+            string cache = System.IO.Path.Combine(_dir, "cache");
+
+            CliResult n = Cli("new " + Q(proj) + " " + Q(srcVideo) + " --cache-dir " + Q(cache));
+            Check("new → çıkış 0, proje dosyası var", n.Code == 0 && File.Exists(proj), n.Out + n.Err);
+            CliResult n2 = Cli("new " + Q(proj) + " " + Q(srcVideo) + " --cache-dir " + Q(cache));
+            Check("new (dosya var, --force yok) → çıkış 1", n2.Code == 1 && n2.Out.Contains("--force"));
+
+            string two = "[" + Add("shake", 1000, "\"seed\":4242") + "," + Add("flash", 1000) + "]";
+            CliResult a = Cli("apply " + Q(proj) + " -", two);
+            JObject aj = SafeParse(a.Out);
+            Check("apply (shake + flash, stdin) → çıkış 0, createdIds [fx_1, fx_2]",
+                a.Code == 0 && aj != null && string.Join(",", aj["createdIds"].Select(t => (string)t)) == "fx_1,fx_2", a.Out + a.Err);
+
+            CliResult d = Cli("describe " + Q(proj));
+            Check("describe 'fx_1 shake' içeriyor", d.Code == 0 && d.Out.Contains("fx_1 shake"), d.Out);
+
+            string png = System.IO.Path.Combine(_dir, "cli_frame.png");
+            CliResult f = Cli("frame " + Q(proj) + " --at 1033 --out " + Q(png));
+            Check("frame --at 1033 → çıkış 0, PNG var", f.Code == 0 && File.Exists(png), f.Out + f.Err);
+
+            string mp4 = System.IO.Path.Combine(_dir, "cli_360.mp4");
+            CliResult r = Cli("render " + Q(proj) + " --out " + Q(mp4) + " --height 360");
+            VideoInfo vi = File.Exists(mp4) ? VideoInfo.Probe(mp4) : null;
+            Check("render --height 360 → çıkış 0, mp4 640x360", r.Code == 0 && vi != null && vi.Width == 640 && vi.Height == 360, r.Out + r.Err);
+            Check("render ilerlemeyi stderr'e '%NN' satırları olarak yazdı", r.Err.Contains("%100") && r.Err.Contains("%"));
+
+            string bad = "{\"command\":\"addEffect\",\"args\":{\"effect\":\"shak\",\"startMs\":500}}";
+            CliResult ba = Cli("apply " + Q(proj) + " -", bad);
+            JObject bj = SafeParse(ba.Out);
+            JToken err0 = bj == null ? null : bj["errors"].FirstOrDefault();
+            Check("apply 'shak' → çıkış 1, UNKNOWN_EFFECT, hint 'shake'",
+                ba.Code == 1 && err0 != null && (string)err0["code"] == "UNKNOWN_EFFECT" && ((string)err0["hint"] ?? "").Contains("shake"), ba.Out);
+            CliResult dry = Cli("apply " + Q(proj) + " - --dry-run", Add("shake", 2000));
+            CliResult d2 = Cli("describe " + Q(proj));
+            Check("apply --dry-run kaydetmez (zincir hâlâ 2 efekt)", dry.Code == 0 && d2.Out.Contains("Efekt zinciri (2)"), d2.Out);
+
+            CliResult u = Cli("rendr");
+            Check("bilinmeyen alt komut 'rendr' → çıkış 2, 'render' önerisi", u.Code == 2 && (u.Out + u.Err).Contains("'render'"), u.Out + u.Err);
+
+            CliResult c = Cli("commands");
+            JArray ca = SafeParseArray(c.Out);
+            Check("commands → geçerli JSON dizi, 9 komut", c.Code == 0 && ca != null && ca.Count == 9, ca == null ? c.Out : ca.Count.ToString());
+
+            string fxDir = System.IO.Path.Combine(_dir, "cli_fx");
+            Directory.CreateDirectory(fxDir);
+            File.WriteAllText(System.IO.Path.Combine(fxDir, "e2e_tint.sksl"),
+                "/*{\n  \"schemaVersion\": 1,\n  \"code\": \"e2e_tint\",\n  \"name\": \"Tint\",\n  \"category\": \"Test\",\n  \"description\": \"Kırmızıyı artırır.\",\n"
+                + "  \"blend\": \"normal\",\n  \"envelope\": { \"attackMs\": 40, \"holdMs\": 0, \"decayMs\": 300, \"curve\": \"exp\" }\n}*/\n"
+                + "uniform shader image;\nuniform float uEnv;\nhalf4 main(float2 p) {\n    half4 c = image.eval(p);\n    c.r = half(min(1.0, c.r + 0.5 * uEnv));\n    return c;\n}\n",
+                new UTF8Encoding(false));
+            CliResult cat = Cli("catalog --effects-dir " + Q(fxDir));
+            JArray catArr = SafeParseArray(cat.Out);
+            Check("catalog --effects-dir → 'user/e2e_tint' var", cat.Code == 0 && catArr != null && catArr.Any(t => (string)t["code"] == "user/e2e_tint"), cat.Out);
+        }
+
+        private static JObject SafeParse(string text)
+        {
+            try { return JObject.Parse(text); } catch (Exception) { return null; }
+        }
+
+        private static JArray SafeParseArray(string text)
+        {
+            try { return JArray.Parse(text); } catch (Exception) { return null; }
+        }
+
+        private static void T15_Performance()
+        {
+            Section("15) Başarım (bilgi): 1920x1080, 3 efekt");
+            Media hd = MakeMedia("hd", "testsrc2=size=1920x1080:rate=30:duration=2", true);
+            string longEnv = "\"envelope\":{\"attackMs\":40,\"holdMs\":2000,\"decayMs\":300,\"curve\":\"exp\"}";
+            ProjectDocument doc = MakeDoc(hd, Add("shake", 0, longEnv), Add("rgbsplit", 0, longEnv), Add("flash", 0, longEnv));
+            byte[] input = ReadFrame(hd.Path, hd.Width, hd.Height, hd.Fps, 10);
+            var output = new byte[input.Length];
+            using (var r = new Renderer(Effects))
+            {
+                RenderPrepareResult p = r.Prepare(doc);
+                r.RenderFrame(input, output, hd.Width, hd.Height, 5);   // ısınma (ilk kullanım)
+                var sw = Stopwatch.StartNew();
+                for (int i = 0; i < 30; i++) r.RenderFrame(input, output, hd.Width, hd.Height, 5 + i);
+                sw.Stop();
+                double ms = sw.Elapsed.TotalMilliseconds / 30;
+                Console.WriteLine("   " + hd.Width + "x" + hd.Height + ", " + p.ActiveItemCount + " efekt: " + Inv(ms) + " ms/kare (RenderFrame, okuma ve yazma hariç)");
+                Check("ms/kare " + Inv(ms) + " (sınır 150)", p.ActiveItemCount == 3 && ms <= 150);
+            }
+            string mp4 = System.IO.Path.Combine(_dir, "hd_export.mp4");
+            ExportResult e = RenderService.Export(doc, Effects, new ExportOptions { OutputPath = mp4 }, null, CancellationToken.None);
+            Console.WriteLine("   1080p Export (okuma + efekt + x264 + ses): " + Inv(e.FramesPerSecond) + " kare/sn");
+            Check("1080p Export başarılı", e.Ok && File.Exists(mp4), string.Join("; ", e.Errors));
+        }
+    }
+}

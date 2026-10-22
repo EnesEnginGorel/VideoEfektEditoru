@@ -9,6 +9,8 @@
     <Project Path="tools/EffectsSandbox/EffectsSandbox.csproj" />
     <Project Path="tools/EngineSandbox/EngineSandbox.csproj" />
     <Project Path="tools/LibrarySandbox/LibrarySandbox.csproj" />
+    <Project Path="tools/RenderSandbox/RenderSandbox.csproj" />
+    <Project Path="tools/vfxcli/vfxcli.csproj" />
     <Project Path="tools/VideoSandbox/VideoSandbox.csproj" />
   </Folder>
   <Project Path="MyProject.BLL/MyProject.BLL.csproj" />

@@ -1,0 +1,440 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using MyProject.Engine;
+using MyProject.Engine.Render;
+using MyProject.Video;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace VfxCli
+{
+    /// <summary>Komut satırı kullanım hatası (çıkış kodu 2).</summary>
+    internal sealed class UsageException : Exception
+    {
+        public string Hint { get; private set; }
+        public UsageException(string message, string hint = null) : base(message) { Hint = hint; }
+    }
+
+    /// <summary>
+    /// vfxcli: proje belgesini komut satırından yönetir ve görüntü üretir (docs\VFXCLI.md).
+    /// stdout = makine çıktısı (JSON), stderr = ilerleme ve uyarılar.
+    /// Çıkış kodu: 0 başarı, 1 komut/doğrulama hatası, 2 kullanım hatası.
+    /// </summary>
+    internal static class Program
+    {
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+
+        private static readonly string[][] Help =
+        {
+            new[] { "commands", "                                   Proje komutlarının listesi (ad, açıklama, argüman şeması) — JSON" },
+            new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON" },
+            new[] { "import <video>", "                             Videoyu çalışma kopyasına çevirir (önbellekli)" },
+            new[] { "new <proje.vfxproj> <video> [--force]", "      Videoyu içe aktarıp boş proje oluşturur" },
+            new[] { "apply <proje> <komut.json|-> [--dry-run]", "   Komut(lar)ı uygular ve projeyi kaydeder (- = stdin)" },
+            new[] { "describe <proje>", "                           Projenin kısa metin özeti" },
+            new[] { "frame <proje> --at <ms> --out <png> [--height N]", " Tek kareyi efektlerle PNG yazar" },
+            new[] { "render <proje> --out <mp4> [--height N] [--no-audio]", " Tüm videoyu efektlerle mp4 yazar" },
+            new[] { "help", "                                       Bu liste" }
+        };
+
+        private static readonly string[] Commands = { "commands", "catalog", "import", "new", "apply", "describe", "frame", "render", "help" };
+
+        private static int Main(string[] argv)
+        {
+            Console.OutputEncoding = Utf8NoBom;
+            try
+            {
+                if (argv.Length == 0) { WriteUsage(Console.Error); return 2; }
+                string sub = argv[0];
+                if (sub == "help" || sub == "--help" || sub == "-h" || sub == "/?") { WriteUsage(Console.Out); return 0; }
+
+                string known = Commands.FirstOrDefault(c => c == sub);
+                if (known == null)
+                {
+                    string near = Closest(sub, Commands);
+                    throw new UsageException("Bilinmeyen alt komut: '" + sub + "'.",
+                        near != null ? "bunu mu demek istediniz: '" + near + "'?" : "geçerli alt komutlar: " + string.Join(", ", Commands));
+                }
+
+                var rest = argv.Skip(1).ToArray();
+                switch (sub)
+                {
+                    case "commands": return CmdCommands(Parse(rest, 0, 0));
+                    case "catalog": return CmdCatalog(Parse(rest, 0, 0));
+                    case "import": return CmdImport(Parse(rest, 1, 1));
+                    case "new": return CmdNew(Parse(rest, 2, 2, "force"));
+                    case "apply": return CmdApply(Parse(rest, 2, 2, "dry-run"));
+                    case "describe": return CmdDescribe(Parse(rest, 1, 1));
+                    case "frame": return CmdFrame(Parse(rest, 1, 1));
+                    case "render": return CmdRender(Parse(rest, 1, 1, "no-audio"));
+                    default: return 2;
+                }
+            }
+            catch (UsageException ex)
+            {
+                Console.Error.WriteLine("Kullanım hatası: " + ex.Message + (ex.Hint != null ? " (" + ex.Hint + ")" : ""));
+                Console.Error.WriteLine("Alt komutların listesi için: vfxcli help");
+                WriteErrors(new List<EngineError> { new EngineError("USAGE", ex.Message, ex.Hint, null) });
+                return 2;
+            }
+            catch (Exception ex)
+            {
+                WriteErrors(new List<EngineError> { new EngineError(ErrorCodes.RenderFailed, ex.GetType().Name + ": " + ex.Message, "ayrıntı için stderr'e bakın", null) });
+                Console.Error.WriteLine(ex.ToString());
+                return 1;
+            }
+        }
+
+        // ---------------------------------------------------------------- Alt komutlar
+
+        private static int CmdCommands(Args a)
+        {
+            Console.Out.WriteLine(CommandRegistry.ToJson());
+            return 0;
+        }
+
+        private static int CmdCatalog(Args a)
+        {
+            Console.Out.WriteLine(EffectCatalog.ToJson(OpenEffects(a)));
+            return 0;
+        }
+
+        private static int CmdImport(Args a)
+        {
+            ApplyCacheDir(a);
+            string video = a.Positional[0];
+            if (!File.Exists(video)) return Fail(ErrorCodes.NotFound, "Video dosyası bulunamadı: " + video, "yolu kontrol edin", "video");
+
+            ImportResult r = MediaImporter.Import(video, new StderrProgress("içe aktarma"), CancellationToken.None);
+            JObject o = ImportJson(r);
+            o["ok"] = true;
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
+            return 0;
+        }
+
+        private static int CmdNew(Args a)
+        {
+            ApplyCacheDir(a);
+            string project = a.Positional[0];
+            string video = a.Positional[1];
+            IEffectSource effects = OpenEffects(a);
+            if (File.Exists(project) && !a.Flags.Contains("force"))
+                return Fail(ErrorCodes.InvalidValue, "Proje dosyası zaten var: " + project, "üzerine yazmak için --force ekleyin", "project");
+            if (!File.Exists(video)) return Fail(ErrorCodes.NotFound, "Video dosyası bulunamadı: " + video, "yolu kontrol edin", "video");
+
+            ImportResult r = MediaImporter.Import(video, new StderrProgress("içe aktarma"), CancellationToken.None);
+            JObject media = ImportJson(r);
+
+            var session = new EditorSession(ProjectDocument.CreateEmpty(r.WorkingInfo.Fps), effects);
+            var args = new JObject
+            {
+                ["path"] = media["workingCopyPath"],
+                ["fps"] = media["fps"],
+                ["durationMs"] = media["durationMs"],
+                ["width"] = media["width"],
+                ["height"] = media["height"]
+            };
+            CommandResult cr = session.Execute("setMedia", args);
+            if (!cr.Ok) { WriteErrors(cr.Errors); return 1; }
+            ProjectFile.Save(project, session.Document);
+
+            media["ok"] = true;
+            media["project"] = Path.GetFullPath(project);
+            Console.Out.WriteLine(media.ToString(Formatting.Indented));
+            return 0;
+        }
+
+        private static int CmdApply(Args a)
+        {
+            ProjectDocument doc;
+            if (!LoadProject(a.Positional[0], out doc)) return 1;
+            IEffectSource effects = OpenEffects(a);
+
+            string commandArg = a.Positional[1];
+            string text = commandArg == "-" ? ReadStdin() : ReadCommandFile(commandArg);
+
+            var session = new EditorSession(doc, effects);
+            CommandResult result = session.Execute(text);
+            if (result.Ok && !a.Flags.Contains("dry-run"))
+                ProjectFile.Save(a.Positional[0], session.Document);   // atomik kayıt
+            Console.Out.WriteLine(result.ToJson());
+            return result.Ok ? 0 : 1;
+        }
+
+        private static int CmdDescribe(Args a)
+        {
+            ProjectDocument doc;
+            if (!LoadProject(a.Positional[0], out doc)) return 1;
+            var session = new EditorSession(doc, OpenEffects(a));
+            Console.Out.WriteLine(session.DescribeProject());
+            return 0;
+        }
+
+        private static int CmdFrame(Args a)
+        {
+            string atText = a.Require("at", "--at <ms>  (örn. --at 1033)");
+            string outPath = a.Require("out", "--out <dosya.png>");
+            long atMs = ParseLong(atText, "--at", "1033");
+            int? height = a.Has("height") ? (int?)ParseInt(a.Options["height"], "--height", "360") : null;
+
+            ProjectDocument doc;
+            if (!LoadProject(a.Positional[0], out doc)) return 1;
+
+            RenderFrameResult r = RenderService.RenderFrameToPng(doc, OpenEffects(a), atMs, outPath, height);
+            foreach (EngineError w in r.PrepareErrors) Console.Error.WriteLine("UYARI: " + w);
+            var o = new JObject
+            {
+                ["ok"] = r.Ok,
+                ["out"] = Path.GetFullPath(outPath),
+                ["frameIndex"] = r.FrameIndex,
+                ["width"] = r.Width,
+                ["height"] = r.Height,
+                ["warnings"] = ErrorsJson(r.PrepareErrors),
+                ["errors"] = ErrorsJson(r.Errors)
+            };
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
+            return r.Ok ? 0 : 1;
+        }
+
+        private static int CmdRender(Args a)
+        {
+            string outPath = a.Require("out", "--out <dosya.mp4>");
+            int? height = a.Has("height") ? (int?)ParseInt(a.Options["height"], "--height", "360") : null;
+
+            ProjectDocument doc;
+            if (!LoadProject(a.Positional[0], out doc)) return 1;
+
+            var options = new ExportOptions { OutputPath = outPath, MaxHeight = height, IncludeAudio = !a.Flags.Contains("no-audio") };
+            using (var cts = new CancellationTokenSource())
+            {
+                ConsoleCancelEventHandler onCancel = (s, e) => { e.Cancel = true; cts.Cancel(); };
+                Console.CancelKeyPress += onCancel;
+                try
+                {
+                    ExportResult r = RenderService.Export(doc, OpenEffects(a), options, new StderrProgress("render"), cts.Token);
+                    var o = new JObject
+                    {
+                        ["ok"] = r.Ok,
+                        ["out"] = Path.GetFullPath(outPath),
+                        ["framesWritten"] = r.FramesWritten,
+                        ["elapsedMs"] = (long)r.Elapsed.TotalMilliseconds,
+                        ["framesPerSecond"] = Math.Round(r.FramesPerSecond, 1),
+                        ["errors"] = ErrorsJson(r.Errors.Concat(r.PrepareErrors))
+                    };
+                    Console.Out.WriteLine(o.ToString(Formatting.Indented));
+                    return r.Ok ? 0 : 1;
+                }
+                catch (OperationCanceledException)
+                {
+                    // FrameWriter yarım dosyayı kendisi siler (Dispose); ffmpeg süreçleri kapanmıştır
+                    return Fail(ErrorCodes.Cancelled, "Dışa aktarma iptal edildi; yarım çıktı dosyası silindi.", "yeniden başlatmak için komutu tekrar çalıştırın", null);
+                }
+                finally
+                {
+                    Console.CancelKeyPress -= onCancel;
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- Yardımcılar
+
+        private static JObject ImportJson(ImportResult r)
+        {
+            VideoInfo info = r.WorkingInfo;
+            return new JObject
+            {
+                ["workingCopyPath"] = r.WorkingCopyPath,
+                ["fromCache"] = r.FromCache,
+                ["width"] = info.DisplayWidth,
+                ["height"] = info.DisplayHeight,
+                ["fps"] = info.Fps.ToString(),
+                ["durationMs"] = (long)Math.Round(info.Duration.TotalMilliseconds),
+                ["hasAudio"] = info.HasAudio
+            };
+        }
+
+        /// <summary>Yerleşik efektler + (varsa) --effects-dir klasöründeki kullanıcı efektleri. Klasör hataları stderr'e uyarı olarak yazılır.</summary>
+        private static IEffectSource OpenEffects(Args a)
+        {
+            var builtIn = new BuiltInEffectSource();
+            if (!a.Has("effects-dir")) return builtIn;
+            var dir = new DirectoryEffectSource(a.Options["effects-dir"]);
+            foreach (string err in dir.LoadErrors) Console.Error.WriteLine("UYARI: efekt dosyası atlandı — " + err);
+            return new CompositeEffectSource(builtIn, dir);
+        }
+
+        private static void ApplyCacheDir(Args a)
+        {
+            if (a.Has("cache-dir")) MediaImporter.CacheDirectory = Path.GetFullPath(a.Options["cache-dir"]);   // tam yol: proje başka klasörden de açılabilsin
+        }
+
+        private static bool LoadProject(string path, out ProjectDocument doc)
+        {
+            ProjectLoadResult r = ProjectFile.Load(path);
+            doc = r.Document;
+            foreach (string w in r.Warnings) Console.Error.WriteLine("UYARI: " + w);
+            if (r.Success) return true;
+            WriteErrors(r.Errors);
+            return false;
+        }
+
+        private static string ReadStdin()
+        {
+            using (var reader = new StreamReader(Console.OpenStandardInput(), Utf8NoBom, true))
+                return reader.ReadToEnd();
+        }
+
+        private static string ReadCommandFile(string path)
+        {
+            if (!File.Exists(path)) throw new UsageException("Komut dosyası bulunamadı: " + path, "yolu kontrol edin ya da stdin için '-' verin");
+            return File.ReadAllText(path, Utf8NoBom);
+        }
+
+        private static JArray ErrorsJson(IEnumerable<EngineError> errors)
+        {
+            var arr = new JArray();
+            foreach (EngineError e in errors) arr.Add(e.ToJObject());
+            return arr;
+        }
+
+        private static void WriteErrors(List<EngineError> errors)
+        {
+            var o = new JObject { ["ok"] = false, ["errors"] = ErrorsJson(errors) };
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
+        }
+
+        private static int Fail(string code, string message, string hint, string path)
+        {
+            WriteErrors(new List<EngineError> { new EngineError(code, message, hint, path) });
+            return 1;
+        }
+
+        private static void WriteUsage(TextWriter w)
+        {
+            w.WriteLine("vfxcli — Video Efekt Editörü komut satırı (ayrıntı: docs\\VFXCLI.md)");
+            w.WriteLine();
+            foreach (string[] h in Help) w.WriteLine("  vfxcli " + h[0] + h[1]);
+            w.WriteLine();
+            w.WriteLine("Ortak seçenekler: --effects-dir <klasör> (kullanıcı efektleri), --cache-dir <klasör> (çalışma kopyaları; import/new)");
+            w.WriteLine("Çıkış kodu: 0 başarı, 1 komut/doğrulama hatası (stdout'ta JSON), 2 kullanım hatası");
+        }
+
+        private static long ParseLong(string text, string option, string example)
+        {
+            long v;
+            if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out v))
+                throw new UsageException(option + " için sayı bekleniyordu, verilen: '" + text + "'.", "örnek: " + option + " " + example);
+            return v;
+        }
+
+        private static int ParseInt(string text, string option, string example)
+        {
+            int v;
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out v) || v < 2)
+                throw new UsageException(option + " için 2 ya da daha büyük bir tamsayı bekleniyordu, verilen: '" + text + "'.", "örnek: " + option + " " + example);
+            return v;
+        }
+
+        // ---------------------------------------------------------------- Argüman ayrıştırma
+
+        private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height" };
+
+        private sealed class Args
+        {
+            public List<string> Positional = new List<string>();
+            public Dictionary<string, string> Options = new Dictionary<string, string>(StringComparer.Ordinal);
+            public HashSet<string> Flags = new HashSet<string>(StringComparer.Ordinal);
+            public bool Has(string name) { return Options.ContainsKey(name); }
+            public string Require(string name, string usage)
+            {
+                string v;
+                if (!Options.TryGetValue(name, out v)) throw new UsageException("Gerekli seçenek eksik: --" + name + ".", "örnek: " + usage);
+                return v;
+            }
+        }
+
+        /// <summary>Konumsal argümanlar min..max adet; "--ad değer" seçenekleri ve verilen bayraklar.</summary>
+        private static Args Parse(string[] rest, int minPositional, int maxPositional, params string[] flags)
+        {
+            var a = new Args();
+            var allOptions = ValueOptions.Concat(flags).ToList();
+            for (int i = 0; i < rest.Length; i++)
+            {
+                string t = rest[i];
+                if (t.StartsWith("--", StringComparison.Ordinal))
+                {
+                    string name = t.Substring(2);
+                    if (flags.Contains(name)) { a.Flags.Add(name); continue; }
+                    if (ValueOptions.Contains(name))
+                    {
+                        if (i + 1 >= rest.Length) throw new UsageException("--" + name + " bir değer bekliyor.", "örnek: --" + name + " <değer>");
+                        a.Options[name] = rest[++i];
+                        continue;
+                    }
+                    string near = Closest(name, allOptions);
+                    throw new UsageException("Bilinmeyen seçenek: --" + name + ".",
+                        near != null ? "bunu mu demek istediniz: '--" + near + "'?" : "bu komutta geçerli seçenekler: " + string.Join(", ", allOptions.Select(o => "--" + o)));
+                }
+                a.Positional.Add(t);
+            }
+            if (a.Positional.Count < minPositional || a.Positional.Count > maxPositional)
+                throw new UsageException("Argüman sayısı yanlış: " + a.Positional.Count + " verildi, " +
+                    (minPositional == maxPositional ? minPositional.ToString(CultureInfo.InvariantCulture) : minPositional + ".." + maxPositional) + " bekleniyordu.",
+                    "alt komutların biçimi için: vfxcli help");
+            return a;
+        }
+
+        /// <summary>Levenshtein uzaklığı ≤ 2 olan en yakın aday (Engine'deki Suggest.Closest'in kopyası; o internal).</summary>
+        private static string Closest(string input, IEnumerable<string> candidates)
+        {
+            if (string.IsNullOrEmpty(input)) return null;
+            string lowered = input.ToLowerInvariant();
+            string best = null;
+            int bestDistance = int.MaxValue;
+            foreach (string c in candidates)
+            {
+                int d = Distance(lowered, c.ToLowerInvariant());
+                if (d < bestDistance) { best = c; bestDistance = d; }
+            }
+            return bestDistance <= 2 && bestDistance < Math.Max(2, input.Length) ? best : null;
+        }
+
+        private static int Distance(string a, string b)
+        {
+            var prev = new int[b.Length + 1];
+            var cur = new int[b.Length + 1];
+            for (int j = 0; j <= b.Length; j++) prev[j] = j;
+            for (int i = 1; i <= a.Length; i++)
+            {
+                cur[0] = i;
+                for (int j = 1; j <= b.Length; j++)
+                {
+                    int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                    cur[j] = Math.Min(Math.Min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                }
+                var t = prev; prev = cur; cur = t;
+            }
+            return prev[b.Length];
+        }
+
+        /// <summary>İlerlemeyi stderr'e "render %37" olarak yazar; yalnız yüzde değişince (eşzamanlı: sıra bozulmaz).</summary>
+        private sealed class StderrProgress : IProgress<double>
+        {
+            private readonly string _label;   // şimdilik yalnız tanı için
+            private int _last = -1;
+            public StderrProgress(string label) { _label = label; }
+            public void Report(double value)
+            {
+                int pct = (int)Math.Floor(Math.Max(0, Math.Min(1, value)) * 100);
+                if (pct == _last) return;
+                _last = pct;
+                Console.Error.WriteLine("%" + pct.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+    }
+}
