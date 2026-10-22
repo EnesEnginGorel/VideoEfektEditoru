@@ -24,23 +24,27 @@
 | 1 | G04 | `MyProject.Video`: ffprobe, FrameReader, FrameWriter + VideoSandbox | — | ✅ |
 | 1 | G05 | `MyProject.Effects`: şema, zarf, derleme, zincir, 3 yerleşik efekt + EffectsSandbox + belirlenimlilik | — | ✅ |
 | — | (ertelendi) | Login/Kayıt formlarının görsel tasarımı: öğrenci sonra baştan tasarlayacak (bilinen: kayıt formunda etiketler kutulara biniyor). Öncelik video efekt editörü | — | 💤 |
-| 2 | G03 | DAL + BLL: efekt tanımı/preset repo+servis, yerleşik efektleri DB'ye senkronlama (K-014) | G02, G05 | ⬜ |
-| 2 | G06 | (G05 incelemesinden: `PresetValues.TryParse`, `EffectChain.Fps = FrameRate.Value`, tohum < 2^24, `PeekPixels` dispose) `MyProject.Engine` (UI/DB yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme), `EditorSession` (kendini tanıtan komut kaydı, atomik `Batch`, görüntüyle geri al/yinele, `{code,message,hint}` hataları), `Renderer` (Video+Effects), `IEffectSource`, seed ataması, `TimeMap` (K-024), atomik kayıt + geri al birleştirme (K-026), tek render iş parçacığı (K-025). + **`tools/vfxcli`**: `commands`, `catalog --json`, `apply <proje> <komutlar.json>`, `describe`, `frame <proje> <ms> <png>`, `render <proje> <mp4>` | G04, G05 | ⬜ |
-| 2 | G17 | **İçe aktarma çalışma kopyası** (K-023, `MyProject.Video`): `MediaImporter` — VFR→CFR, rotasyon, SAR, HDR→SDR (`zscale`+`tonemap`), kısa GOP, AAC 48 kHz; önbellek + ilerleme + iptal; açılışta ffmpeg yetenek kontrolü (`zscale`). Öğrencinin gerçek telefon klipleriyle (RISKLER "test klipleri") doğrulanır. + G04 incelemesinden: BOM yedeği (`-skip_initial_bytes`, RISKLER D7), `FrameReader`'a renk uzayı verilebilen aşırı yükleme (fazladan ffprobe yok) | G04 | ⬜ |
-| 3 | G16 | `EditorForm`: video aç (G17 çalışma kopyası), `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, geri al/yinele düğmeleri; form **yalnız** `EditorSession` komutu gönderir ve belgeyi çizer. Render iş parçacığı (K-025); son ~60 **efektsiz** kare önbelleği (RISKLER D5) | G06, G17 | ⬜ |
+| 2 | G03 | DAL + BLL: yerleşik efekt senkronu (K-014), kullanıcı efekti/preset/paket CRUD, sahiplik, audit, `GetPackPlacementJson` (→ G06 `placePack` köprüsü), LibrarySandbox | G02, G05 | 📝 |
+| 2 | G06 | `MyProject.Engine` çekirdeği (UI/DB/render yok, K-020/K-021): `ProjectDocument` (şema v1 + yükseltme, `idCounters`), `EditorSession` (9 komut, kendini tanıtan JSON Schema kaydı, atomik `Batch`, görüntüyle geri al/yinele + birleştirme K-026, `{code,message,hint,path}` hataları), `TimeMap` (K-024), `IEffectSource`, `DescribeProject`, atomik kayıt, EngineSandbox | G04, G05 | 📝 |
+| 2 | G18 | **Renderer + vfxcli** (Engine üstüne): `Snapshot` → EffectChain (derlenmiş efekt önbelleği), `RenderFrame`, `Export` (ilerleme/iptal/ses), `tools/vfxcli`: `commands`, `catalog`, `apply`, `describe`, `frame`, `render`. (G05 notları: `TryParse`, `EffectChain.Fps = FrameRate.Value`, `PeekPixels` dispose) — prompt G06 incelemesinden sonra | G06, G17 | ⬜ |
+| 2 | G17 | **İçe aktarma çalışma kopyası** (K-023, `MyProject.Video`): `MediaImporter` — VFR→CFR, rotasyon, SAR, HDR→SDR (`zscale`+`tonemap`), kısa GOP, AAC 48 kHz; önbellek + ilerleme + iptal; açılışta ffmpeg yetenek kontrolü (`zscale`). Öğrencinin gerçek telefon klipleriyle (RISKLER "test klipleri") doğrulanır. + G04 incelemesinden: BOM yedeği (`-skip_initial_bytes`, RISKLER D7), `FrameReader`'a renk uzayı verilebilen aşırı yükleme (fazladan ffprobe yok). Kopya en fazla 1920x1080 | G04 | 📝 |
+| 3 | G16 | `EditorForm`: video aç (G17 çalışma kopyası), `SKControl` önizleme (480p), oynat/durdur/kaydırıcı, geri al/yinele düğmeleri; form **yalnız** `EditorSession` komutu gönderir ve belgeyi çizer. Render iş parçacığı (K-025); son ~60 **efektsiz** kare önbelleği (RISKLER D5); doğrulama ekran dışı PNG (RISKLER G5) | G18 | ⬜ |
 | 3 | G07 | Şemadan otomatik parametre paneli + canlı önizleme + "Preset olarak kaydet" | G03, G16 | ⬜ |
 | 3 | G08 | Preset CRUD ekranı (liste, ara, ekle, düzenle, sil, uygula) | G03 | ⬜ |
 | 4 | G09 | Paket CRUD (`Packs` + `PackItems`, sıra, zaman kayması, şiddet) | G08 | ⬜ |
 | 4 | G10 | Zaman çizgisi: paketi saniyeye bırak, işaretler, önizlemede çalışır | G07, G09 | ⬜ |
-| 4 | G11 | Dışa aktarma (tam çözünürlük, ilerleme, iptal, orijinal ses) | G10 | ⬜ |
+| 4 | G11 | Dışa aktarma ekranı (G18 `Export` üstüne: hedef dosya, ilerleme çubuğu, iptal) | G10 | ⬜ |
 | 5 | G12 | Shader editörü: kullanıcı kendi SkSL'ini yazar; parametreler `@` işaretlerinden otomatik kaydırıcı olur; satır numaralı hata; 64x64 deneme render'ı ile ağırlık uyarısı; kaydeder (F-003, K-017) | G07 | ⬜ |
-| 5 | G13 | +13 yerleşik T1 efekt (KATALOG.md'deki **M1** satırları): zoom punch, exposure pulse, parlaklık/kontrast/doygunluk, ton kaydırma, s-b/sepya, invert, blok glitch, scanline, dalga, vinyet, pikselleştir, film greni, letterbox (yalnız .sksl + .json). + **Altın kare testleri:** her efekt sabit test karesi + sabit ayarla render, kayıtlı PNG ile karşılaştırma (tolerans), `--update-golden` modu. G05 biter bitmez başlayabilir; iki worker'a bölünebilir | G05 | ⬜ |
+| 5 | G13 | +13 yerleşik T1 efekt (KATALOG.md'deki **M1** satırları): zoom punch, exposure pulse, parlaklık/kontrast/doygunluk, ton kaydırma, s-b/sepya, invert, blok glitch, scanline, dalga, vinyet, pikselleştir, film greni, letterbox (her biri tek .sksl, K-019). + **Altın kare testleri:** her efekt sabit test karesi + sabit ayarla render, kayıtlı PNG ile karşılaştırma (tolerans), `--update-golden` modu. G05 biter bitmez başlayabilir; iki worker'a bölünebilir | G05 | ⬜ |
 | 5 | G14 | Preset listesinde hareketli önizleme kartları (F-011) | G08 | ⬜ |
 | 6 | G15 | Cilalama + sunum senaryosu + demo videosu + teslim README'si | hepsi | ⬜ |
 
 **Paralel yürütme notu (Dalga 1):** G04 ve G05 ikisi de `MyProject.sln`'ye proje ekler, aynı anda verilmez. Önerilen eşleşme:
 **(G01 ‖ G04)** sonra **(G02 ‖ G05)**. Ya da dördü sırayla; her biri kısa. Dört prompt da K-018…K-022'ye göre günceldir (2026-10-22); G04 ayrıca RISKLER bulgularıyla v2.
 Risk kaydı: **[RISKLER.md](RISKLER.md)** — her yeni görev promptu yazılırken ilgili satırlar oradan alınır.
+
+**Paralel yürütme notu (Dalga 2):** **G03 ‖ G06 ‖ G17** üçü aynı anda. G03 ve G06 çözüme proje ekler: ikisinin promptunda
+"eklemeden önce/sonra `dotnet sln list`" kuralı var. G17 çözüme dokunmaz. G18 promptu G06 incelendikten sonra yazılır.
 
 **Neden vfxcli M1'de (K-020):** worker'lar WinForms'a tıklayamaz; G06'dan sonra her özellik (preset uygula, paketi yerleştir,
 dışa aktar) önce `vfxcli` ile uçtan uca doğrulanır, sonra forma bağlanır. G07–G11 promptları buna göre yazılacak.

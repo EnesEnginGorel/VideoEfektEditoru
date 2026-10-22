@@ -18,6 +18,7 @@ sandbox'ı yüzünden kalabilir: bunu raporda belirt.
 ```
 Entities ← Helpers ← DAL ← BLL ← UI          (hocanın katmanlı yapısı; UI yalnız BLL'yi çağırır)
 UI → Engine → Effects, Video                  (Engine: ProjectDocument + komutlar + render; UI ve DB bilmez)
+BLL → Effects                                 (yalnız efekt kodu/preset doğrulaması; Effects DB bilmez)
 tools\vfxcli → Engine                         (komut satırı yüzü)
 ```
 - `MyProject.Effects` — SkiaSharp efekt motoru. DB ve ffmpeg bilmez.

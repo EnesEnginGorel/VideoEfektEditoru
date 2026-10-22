@@ -5,18 +5,30 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 3b — Dalga 2 promptları
+
+- Commit `105978d` (Dalga 1). Öğrenci: "form tasarımını sonra yaparız; en önemlisi video efekt editörü" → G01-b iptal, form tasarımı 💤.
+- Dalga 1'in gerçek API'si okunarak yazıldı: **G06** Engine çekirdeği (9 komut, JSON Schema'lı kayıt, atomik batch, görüntülü geri al +
+  birleştirme, `idCounters` — kimlik asla yeniden verilmez, DescribeProject birebir biçim, atomik kayıt), **G17** çalışma kopyası
+  (HDR zinciri, 4K→1080p, `-g fps/2`, ilerleme `out_time_us` — komutlar ffmpeg 8.1.2 ile denendi; + BOM yedeği, FrameReader ctor),
+  **G03** DAL+BLL (senkron, CRUD, sahiplik hem serviste hem SQL'de, LIKE kaçışı, `GetPackPlacementJson` → `placePack` köprüsü).
+- Kararlar: K-027 (BLL → Effects, paket köprüsü); K-023'e 1920x1080 sınırı; K-021'e `idCounters`.
+- G06'dan render ayrıldı → **G18** (Renderer + vfxcli), prompt G06 incelemesinden sonra. G16 artık G18'e bağlı.
+
+**Sıradaki adım:** öğrenci G03 ‖ G06 ‖ G17'yi aynı anda verir; BM inceler, G18'i yazar.
+
 ## 2026-10-22 · BM · Oturum 3 — Dalga 1 incelemesi
 
 - G01, G02, G04, G05 worker'larda bitti (G01 ‖ G04, sonra G02 ‖ G05). BM: dört rapor + kod incelendi, `check.ps1` yeniden
   çalıştırıldı (derleme 0 hata, VideoSandbox 74/74, EffectsSandbox 73/73), DB tabloları sorgulandı, sheet.png'ye bakıldı.
 - **Dördü de ✅.** Ek doğrulamalar: WinForms (konsolsuz) exe ile FrameWriter/Reader (10/10 kare doğru); Login/Register formları
-  ekran dışı çizildi → RegisterForm'da etiketler kutulara biniyor → **G01-b** (küçük). Shader dosyaları promptla birebir aynı.
+  ekran dışı çizildi → RegisterForm'da etiketler kutulara biniyor → öğrenci: "form tasarımını sonra yaparız, önce video editörü" → ertelendi. Shader dosyaları promptla birebir aynı.
 - Hız: worker 100 ms/kare ölçmüştü, boş makinede **15 ms/kare** (hedef < 33) → paralel yük yanıltmış (RISKLER G4).
 - Yeni risk D7: WinForms'ta BOM önlemi `Console.InputEncoding`'e dayanamaz (UTF-8 beta açık makinede kareler kayar) → G17'ye.
   G17'ye ayrıca `FrameReader` fazladan ffprobe; G06'ya `TryParse`, rasyonel fps, tohum sınırı, `PeekPixels` dispose notları.
 - DB'de G01 test kullanıcısı kaldı (`g01.test.5f7573@example.com`, UserId 8) — öğrenci karar verecek.
 
-**Sıradaki adım:** commit → öğrenci G01-b'yi verir (+ formları elle dener); BM Dalga 2 promptlarını yazar: G03, G06, G17.
+**Sıradaki adım:** commit `105978d` ✅ → Dalga 2 promptları: G03, G06, G17, G18. Öncelik video efekt editörü.
 
 ## 2026-10-22 · BM · Oturum 2b — Risk araştırması
 

@@ -5,7 +5,7 @@
 | Dalga | 1 (bağımsız) |
 | Bağımlılık | — |
 | Boyut | küçük–orta |
-| Durum | ✅ onaylandı (küçük görünüm düzeltmesi G01-b) |
+| Durum | ✅ onaylandı (form tasarımı sonra yenilenecek) |
 
 > **Öğrenciye:** `PROMPT` bölümündeki ``` içini yeni bir sohbette Sonnet'e yapıştır. Bitince bana "G01 bitti" de.
 
@@ -144,7 +144,7 @@ Kullanıcı satırı ile parola geçmişi (ve audit) iki ayrı yazma işlemidir;
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-**2026-10-22 · Karar: ✅ ONAY** (G01-b küçük görünüm düzeltmesiyle)
+**2026-10-22 · Karar: ✅ ONAY**
 
 İncelenen: `git diff` (UserService, LoginForm, csproj) + RegisterForm kodu; derleme `check.ps1` ✅; formlar ekran dışında çizilip PNG olarak bakıldı.
 - ✅ Katman kuralı: form yalnız `UserService.Register`'ı çağırıyor; doğrulama, politika, benzersizlik serviste.
@@ -152,7 +152,7 @@ Kullanıcı satırı ile parola geçmişi (ve audit) iki ayrı yazma işlemidir;
 - ✅ Kullanıcı + ilk parola geçmişi + audit tek transaction (audit'i de içeri alması iyi karar).
 - ✅ E-posta `ToLowerInvariant` (Türkçe I tuzağına düşmemiş); hocanın güvenlik kodlarına dokunulmamış.
 - ✅ LoginForm: "Hesap oluştur" ve "Şifremi Unuttum?" aynı hizada, çakışma yok.
-- ⚠️ RegisterForm: etiket ile kutu arası 3 px (LoginForm'da 6 px); çizimde etiketler kutunun üst kenarına biniyor → **G01-b**.
+- ⚠️ RegisterForm: etiket ile kutu arası 3 px (LoginForm'da 6 px); çizimde etiketler kutunun üst kenarına biniyor → öğrenci formları sonra baştan tasarlayacak; ertelendi.
 - Not: `RegisteredEmail` UI'da da küçük harfe çevriliyor (iş kuralı tekrarı, zararsız). DB'de test kullanıcısı kaldı:
   `g01.test.5f7573@example.com` (UserId 8) — öğrenci karar verecek.
 - Öğrenci elle test etmeli: rapordaki 8 adım (özellikle 5 ve 7).

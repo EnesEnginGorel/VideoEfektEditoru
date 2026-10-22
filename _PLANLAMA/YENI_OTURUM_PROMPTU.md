@@ -29,7 +29,7 @@ Ben öğrenciyim ve VFX/shader öğrenmek istiyorum: efekt formüllerinin görse
 Hocaya ilk gösterim ~4 Kasım (M1), final Aralık.
 
 Şu anki durum (SESSION_LOG'da da var): Dalga 1 promptları (G01 kayıt, G02 tablolar, G04 video katmanı, G05 efekt motoru)
-tamamlandı ve onaylandı (✅). G01-b (küçük görünüm düzeltmesi) prompt hazır. Sıradaki: Dalga 2 promptları (G03, G06, G17).
+tamamlandı ve onaylandı (✅). Form tasarımı ertelendi (öğrenci sonra yapacak). Dalga 2 promptları (G03, G06, G17) hazır; raporu gelenleri incele, sonra G18'i yaz.
 ```
 
 ## Durum değiştikçe son paragrafı güncelle
