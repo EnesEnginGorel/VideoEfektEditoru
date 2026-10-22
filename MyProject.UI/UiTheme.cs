@@ -18,6 +18,26 @@ namespace MyProject.UI
         public static readonly Color Danger = Color.FromArgb(196, 43, 28);
         public static readonly Color PreviewBackground = Color.Black;
 
+        // Zaman çizgisi (G10a): kategori renkleri çubuk rengidir; beyaz yazı üstünde okunacak kadar koyu seçildi
+        public static readonly Color TimelineBackground = Color.FromArgb(40, 40, 46);
+        public static readonly Color TimelineLane = Color.FromArgb(48, 48, 55);
+        public static readonly Color TimelineLaneAlt = Color.FromArgb(44, 44, 51);
+        public static readonly Color TimelineRuler = Color.FromArgb(32, 32, 37);
+        public static readonly Color TimelineRulerText = Color.FromArgb(190, 190, 200);
+        public static readonly Color TimelineGrid = Color.FromArgb(70, 70, 80);
+        public static readonly Color TimelineBarText = Color.White;
+        public static readonly Color TimelineVideoBar = Color.FromArgb(70, 80, 100);
+        public static readonly Color TimelineMarker = Color.FromArgb(240, 190, 40);
+        public static readonly Color TimelineSnapGuide = Color.FromArgb(255, 255, 255);
+        public static readonly Color TimelineGhost = Color.FromArgb(200, 255, 255, 255);
+        public static readonly Color TimelinePackLine = Color.FromArgb(240, 190, 40);
+        public static readonly Color TimelineCategoryPulse = Color.FromArgb(190, 70, 60);       // Darbe
+        public static readonly Color TimelineCategoryColor = Color.FromArgb(40, 140, 90);       // Renk
+        public static readonly Color TimelineCategoryDistortion = Color.FromArgb(130, 80, 180); // Bozulma
+        public static readonly Color TimelineCategoryTexture = Color.FromArgb(160, 120, 40);    // Doku
+        public static readonly Color TimelineCategoryFrame = Color.FromArgb(40, 120, 170);      // Çerçeve
+        public static readonly Color TimelineCategoryOther = Color.FromArgb(110, 110, 120);
+
         // Yazı tipleri
         public static readonly Font BodyFont = new Font("Segoe UI", 9f);
         public static readonly Font HeaderFont = new Font("Segoe UI", 11f, FontStyle.Bold);

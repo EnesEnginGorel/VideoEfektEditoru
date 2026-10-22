@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>ExportUiSandbox</RootNamespace>
+    <AssemblyName>ExportUiSandbox</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\MyProject.UI\MyProject.UI.csproj" />
+    <ProjectReference Include="..\..\MyProject.Engine\MyProject.Engine.csproj" />
+    <Reference Include="System.Management" />
+  </ItemGroup>
+</Project>

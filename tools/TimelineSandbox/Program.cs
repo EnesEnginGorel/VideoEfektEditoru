@@ -1,0 +1,560 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Windows.Forms;
+using MyProject.Engine;
+using MyProject.UI.Editor;
+using MyProject.Video;
+using Newtonsoft.Json.Linq;
+
+namespace TimelineSandbox
+{
+    /// <summary>
+    /// Test alt sınıfı: korumalı fare/klavye/tekerlek olaylarını doğrudan çağırır (gerçek imleç YOK);
+    /// Alt/Ctrl/Shift durumunu da gerçek klavye yerine <see cref="Mods"/> verir.
+    /// </summary>
+    internal sealed class TestTimeline : TimelineView
+    {
+        public Keys Mods;
+        protected override Keys CurrentModifiers { get { return Mods; } }
+
+        public void Down(int x, int y, int clicks = 1, MouseButtons b = MouseButtons.Left) { OnMouseDown(new MouseEventArgs(b, clicks, x, y, 0)); }
+        public void Move(int x, int y) { OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, x, y, 0)); }
+        public void Up(int x, int y) { OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0)); }
+        public void Wheel(int x, int y, int delta) { OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, x, y, delta)); }
+        public void Key(Keys k) { OnKeyDown(new KeyEventArgs(k)); }
+
+        /// <summary>Çubuğun ortasından başlayıp (dx, dy) kadar sürükleyip bırakır.</summary>
+        public void DragBar(string id, int dx, int dy, int grabX = 20)
+        {
+            Rectangle r = GetItemBounds(id);
+            int x = r.X + grabX, y = r.Y + r.Height / 2;
+            Down(x, y);
+            Move(x + dx / 2, y + dy / 2);
+            Move(x + dx, y + dy);
+            Up(x + dx, y + dy);
+        }
+
+        /// <summary>Sağ kenar tutamağından (kenara 3 px kala) dx kadar sürükleyip bırakır.</summary>
+        public void DragRightEdge(string id, int dx)
+        {
+            Rectangle r = GetItemBounds(id);
+            int x = r.Right - 3, y = r.Y + r.Height / 2;
+            Down(x, y);
+            Move(x + dx / 2, y);
+            Move(x + dx, y);
+            Up(x + dx, y);
+        }
+    }
+
+    internal static class Program
+    {
+        private static int _failed;
+        private static int _passed;
+        private static string _dir;
+        private static readonly IEffectSource Effects = new BuiltInEffectSource();
+
+        /// <summary>Bir test dünyası: oturum (her komut 5 sn sonra → geri al birleşmez) + ekran dışı form + zaman çizgisi.</summary>
+        private sealed class World : IDisposable
+        {
+            public EditorSession Session;
+            public Form Form;
+            public TestTimeline Timeline;
+            public long Playhead = 9000;
+            public long LastSeek = -1;
+            public List<string> Errors = new List<string>();
+            public List<string> Infos = new List<string>();
+            private DateTime _now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            public World(int width = 1000, int height = 300)
+            {
+                Session = new EditorSession(ProjectDocument.CreateEmpty(new FrameRate(30, 1)), Effects, () => { _now = _now.AddSeconds(5); return _now; }, 1);
+                Must(Session.Execute("setMedia", new JObject
+                {
+                    ["path"] = @"C:\sahte\video.mp4", ["fps"] = "30/1", ["durationMs"] = 12000, ["width"] = 1920, ["height"] = 1080
+                }));
+                Timeline = new TestTimeline { Dock = DockStyle.Fill };
+                Form = new Form { Opacity = 0, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ClientSize = new Size(width, height) };
+                Form.Controls.Add(Timeline);
+                Form.Show();
+                Timeline.Attach(Session, Effects, () => Playhead, ms => LastSeek = ms);
+                Timeline.StatusChanged += (t, err) => { if (err) Errors.Add(t); else Infos.Add(t); };
+                Session.Changed += (s, e) => Timeline.RefreshFromDocument();
+                Application.DoEvents();
+            }
+
+            public void Dispose() { Form.Dispose(); }
+
+            /// <summary>shake@1000 (1000 ms), flash@1000 (500 ms), wave@3000 (1000 ms).</summary>
+            public void AddThree()
+            {
+                Must(Session.Execute("addEffect", Fx("shake", 1000, 100, 300, 600)));
+                Must(Session.Execute("addEffect", Fx("flash", 1000, 50, 0, 450)));
+                Must(Session.Execute("addEffect", Fx("wave", 3000, 100, 700, 200)));
+                Application.DoEvents();
+            }
+
+            public List<string> Order() { return Session.Document.EffectsTrack.Items.Select(i => i.Id).ToList(); }
+            public EffectItem Item(string id) { return Session.Document.FindItem(id); }
+        }
+
+        private static JObject Fx(string effect, long start, int attack, int hold, int decay, string curve = "exp")
+        {
+            return new JObject
+            {
+                ["effect"] = effect, ["startMs"] = start,
+                ["envelope"] = new JObject { ["attackMs"] = attack, ["holdMs"] = hold, ["decayMs"] = decay, ["curve"] = curve }
+            };
+        }
+
+        private static void Must(CommandResult r)
+        {
+            if (!r.Ok) throw new InvalidOperationException("Komut başarısız: " + string.Join("; ", r.Errors.Select(e => e.Message)));
+        }
+
+        private static void Section(string title) { Console.WriteLine(); Console.WriteLine(title); }
+
+        private static void Check(string name, bool ok)
+        {
+            if (ok) _passed++; else _failed++;
+            Console.WriteLine("  " + (ok ? "GEÇTİ" : "KALDI") + "  " + name);
+        }
+
+        [STAThread]
+        private static int Main()
+        {
+            Console.OutputEncoding = new UTF8Encoding(false);
+            Application.EnableVisualStyles();
+            _dir = Path.Combine(Path.GetTempPath(), "TimelineSandbox");
+            if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
+            Directory.CreateDirectory(_dir);
+            Console.WriteLine("Çalışma klasörü: " + _dir);
+
+            try
+            {
+                Test1Mapping();
+                Test2Layout();
+                Test3Move();
+                Test4Resize();
+                Test5Reorder();
+                Test6Snap();
+                Test7Keys();
+                Test8Zoom();
+                Test9SelectionSync();
+                Test10Drop();
+                Test11Error();
+                Test12Images();
+                Test13Perf();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("KALDI (beklenmeyen hata): " + ex);
+                _failed++;
+            }
+
+            Console.WriteLine();
+            if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }
+            Console.WriteLine(_failed + " KONTROL KALDI (" + _passed + " geçti)");
+            return 1;
+        }
+
+        // ---------------------------------------------------------------- 1) piksel ↔ zaman
+
+        private static void Test1Mapping()
+        {
+            Section("1) XAtMs / MsAtX gidiş-dönüş");
+            using (var w = new World())
+            {
+                foreach (long scroll in new long[] { 0, 2000 })
+                {
+                    w.Timeline.PixelsPerSecond = 100;
+                    w.Timeline.ScrollMs = scroll;
+                    bool pxExact = new[] { 0, 1, 137, 500, 999 }.All(x => w.Timeline.XAtMs(w.Timeline.MsAtX(x)) == x);
+                    Check("ScrollMs=" + scroll + ", 100 px/sn: x → ms → x tam aynı", pxExact);
+                    // 100 px/sn'de 1 piksel = 10 ms: ms → x → ms en çok yarım piksel (5 ms) kayar
+                    long worst = new long[] { 0, 1234, 5000, 9999 }.Max(ms => Math.Abs(w.Timeline.MsAtX(w.Timeline.XAtMs(ms + scroll)) - (ms + scroll)));
+                    Check("ScrollMs=" + scroll + ", 100 px/sn: ms → x → ms ≤ 5 ms (en kötü " + worst + ")", worst <= 5);
+                }
+                w.Timeline.PixelsPerSecond = 1000;
+                w.Timeline.ScrollMs = 2000;
+                long worst1000 = new long[] { 2000, 2345, 2999 }.Max(ms => Math.Abs(w.Timeline.MsAtX(w.Timeline.XAtMs(ms)) - ms));
+                Check("1000 px/sn (1 px = 1 ms): ms → x → ms ±1 ms (en kötü " + worst1000 + ")", worst1000 <= 1);
+            }
+        }
+
+        // ---------------------------------------------------------------- 2) yerleşim
+
+        private static void Test2Layout()
+        {
+            Section("2) 3 öğe → 3 satır, çubuk genişliği = zarf toplamı × px/sn");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Timeline.PixelsPerSecond = 100;
+                Check("LaneCount = 3 (bulunan " + w.Timeline.LaneCount + ")", w.Timeline.LaneCount == 3);
+                int[] expected = { 100, 50, 100 };
+                for (int i = 0; i < 3; i++)
+                {
+                    Rectangle r = w.Timeline.GetItemBounds("fx_" + (i + 1));
+                    Check("fx_" + (i + 1) + " genişliği " + expected[i] + " px ±1 (bulunan " + r.Width + ")", Math.Abs(r.Width - expected[i]) <= 1);
+                }
+                Check("satırlar üst üste binmiyor",
+                    w.Timeline.GetItemBounds("fx_1").Bottom <= w.Timeline.GetItemBounds("fx_2").Top
+                    && w.Timeline.GetItemBounds("fx_2").Bottom <= w.Timeline.GetItemBounds("fx_3").Top);
+                Check("fx_3 başlangıcı x = 300 px", w.Timeline.GetItemBounds("fx_3").X == w.Timeline.XAtMs(3000));
+            }
+        }
+
+        // ---------------------------------------------------------------- 3) yatay sürükleme
+
+        private static void Test3Move()
+        {
+            Section("3) Çubuğu 50 px sağa sürükle → +500 ms, TEK komut, Geri Al");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Timeline.Mods = Keys.Alt; // yapışma kapalı: sonuç kesin
+                long rev = w.Session.Revision;
+                long before = w.Item("fx_1").StartMs;
+                w.Timeline.DragBar("fx_1", 50, 0);
+                long delta = w.Item("fx_1").StartMs - before;
+                Check("startMs +500 ±10 (bulunan " + delta + ")", Math.Abs(delta - 500) <= 10);
+                Check("tek komut: revision +1 (bulunan +" + (w.Session.Revision - rev) + ")", w.Session.Revision == rev + 1);
+                Check("sürükleme sırasında komut gitmedi (Down+Move sonrası revision aynı)", MoveOnlyKeepsRevision(w));
+                w.Session.Undo();
+                Check("Geri Al → eski başlangıç (" + w.Item("fx_1").StartMs + ")", w.Item("fx_1").StartMs == before);
+            }
+        }
+
+        private static bool MoveOnlyKeepsRevision(World w)
+        {
+            long rev = w.Session.Revision;
+            Rectangle r = w.Timeline.GetItemBounds("fx_2");
+            w.Timeline.Down(r.X + 10, r.Y + 5);
+            w.Timeline.Move(r.X + 40, r.Y + 5);
+            bool same = w.Session.Revision == rev;
+            w.Timeline.Key(Keys.Escape); // iptal
+            w.Timeline.Up(r.X + 40, r.Y + 5);
+            return same && w.Session.Revision == rev;
+        }
+
+        // ---------------------------------------------------------------- 4) uzatma
+
+        private static void Test4Resize()
+        {
+            Section("4) Sağ kenarı sürükle → toplam süre değişir, attack/decay sabit");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Timeline.Mods = Keys.Alt;
+                EffectItem it = w.Item("fx_1");
+                long total = it.Envelope.TotalMs;
+                int attack = it.Envelope.AttackMs, decay = it.Envelope.DecayMs;
+                w.Timeline.DragRightEdge("fx_1", 30);
+                it = w.Item("fx_1");
+                Check("toplam +300 ms ±10 (" + total + " → " + it.Envelope.TotalMs + ")", Math.Abs(it.Envelope.TotalMs - (total + 300)) <= 10);
+                Check("attack ve decay değişmedi", it.Envelope.AttackMs == attack && it.Envelope.DecayMs == decay);
+                w.Session.Undo();
+                w.Timeline.DragRightEdge("fx_1", -900);
+                it = w.Item("fx_1");
+                Check("çok sola → en kısa = attack+decay = " + (attack + decay) + " (bulunan " + it.Envelope.TotalMs + ", hold " + it.Envelope.HoldMs + ")",
+                    it.Envelope.TotalMs == attack + decay && it.Envelope.HoldMs == 0);
+            }
+        }
+
+        // ---------------------------------------------------------------- 5) sıralama
+
+        private static void Test5Reorder()
+        {
+            Section("5) Dikey sürükle → moveItem; yatay+dikey → tek Batch");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Timeline.Mods = Keys.Alt;
+                int laneH = w.Timeline.GetItemBounds("fx_2").Y - w.Timeline.GetItemBounds("fx_1").Y;
+                long rev = w.Session.Revision;
+                w.Timeline.DragBar("fx_3", 0, -2 * laneH);
+                Check("sıra [fx_3, fx_1, fx_2] (bulunan " + string.Join(",", w.Order()) + ")", string.Join(",", w.Order()) == "fx_3,fx_1,fx_2");
+                Check("tek komut (revision +1)", w.Session.Revision == rev + 1);
+                w.Session.Undo();
+
+                rev = w.Session.Revision;
+                long start = w.Item("fx_3").StartMs;
+                w.Timeline.DragBar("fx_3", 50, -2 * laneH);
+                Check("yatay+dikey: sıra [fx_3, fx_1, fx_2] ve başlangıç +500 ±10",
+                    string.Join(",", w.Order()) == "fx_3,fx_1,fx_2" && Math.Abs(w.Item("fx_3").StartMs - (start + 500)) <= 10);
+                Check("tek Batch: revision +1 (bulunan +" + (w.Session.Revision - rev) + ")", w.Session.Revision == rev + 1);
+                w.Session.Undo();
+                Check("tek Geri Al ikisini de geri aldı",
+                    string.Join(",", w.Order()) == "fx_1,fx_2,fx_3" && w.Item("fx_3").StartMs == start);
+            }
+        }
+
+        // ---------------------------------------------------------------- 6) yapışma
+
+        private static void Test6Snap()
+        {
+            Section("6) Yapışma (oynatma kafası 2000 ms)");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Playhead = 2000;
+                // flash (fx_2) başlangıcı 1000 → 2050 civarına (5 px ötede) bırakılır: dx = 105 px
+                w.Timeline.Mods = Keys.None;
+                w.Timeline.DragBar("fx_2", 105, 0);
+                Check("yapışma açık: startMs tam 2000 (bulunan " + w.Item("fx_2").StartMs + ")", w.Item("fx_2").StartMs == 2000);
+                w.Session.Undo();
+                w.Timeline.Mods = Keys.Alt;
+                w.Timeline.DragBar("fx_2", 105, 0);
+                long s = w.Item("fx_2").StartMs;
+                Check("Alt basılı: yapışmaz, 2000 değil (bulunan " + s + ")", s != 2000 && Math.Abs(s - 2050) <= 10);
+            }
+        }
+
+        // ---------------------------------------------------------------- 7) klavye + işaret
+
+        private static void Test7Keys()
+        {
+            Section("7) Delete, M, işarete çift tık");
+            using (var w = new World())
+            {
+                w.AddThree();
+                Rectangle r = w.Timeline.GetItemBounds("fx_1");
+                w.Timeline.Mods = Keys.Alt;
+                w.Timeline.Down(r.X + 10, r.Y + 5);
+                w.Timeline.Up(r.X + 10, r.Y + 5);
+                Check("tıklayınca fx_1 seçildi", w.Timeline.SelectedItemId == "fx_1");
+                w.Timeline.Key(Keys.Delete);
+                Check("Delete → fx_1 silindi", w.Session.Document.FindItem("fx_1") == null && w.Timeline.LaneCount == 2);
+                Check("silinince seçim kalktı", w.Timeline.SelectedItemId == null);
+                w.Session.Undo();
+
+                w.Playhead = 1500;
+                w.Timeline.Key(Keys.M);
+                Marker m = w.Session.Document.Markers.FirstOrDefault();
+                Check("M → işaret oynatma kafasında (1500)", m != null && m.AtMs == 1500);
+                if (m != null)
+                {
+                    w.Timeline.Down(w.Timeline.XAtMs(1500), w.Timeline.HeaderHeight - 8, 2);
+                    Check("işarete çift tık → silindi", w.Session.Document.Markers.Count == 0);
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- 8) yakınlaştırma
+
+        private static void Test8Zoom()
+        {
+            Section("8) Ctrl+tekerlek yakınlaştırma");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Timeline.PixelsPerSecond = 100;
+                w.Timeline.ScrollMs = 2000;
+                w.Timeline.Mods = Keys.Control;
+                int mx = 300;
+                long under = w.Timeline.MsAtX(mx);
+                w.Timeline.Wheel(mx, 50, 120);
+                Check("yakınlaşınca PixelsPerSecond ×1.25 (" + w.Timeline.PixelsPerSecond + ")", Math.Abs(w.Timeline.PixelsPerSecond - 125) < 0.001);
+                Check("fare altındaki an sabit (" + under + " → " + w.Timeline.MsAtX(mx) + ")", Math.Abs(w.Timeline.MsAtX(mx) - under) <= 1);
+                w.Timeline.Wheel(mx, 50, -120);
+                Check("uzaklaşınca fare altındaki an yine sabit", Math.Abs(w.Timeline.MsAtX(mx) - under) <= 1);
+                w.Timeline.PixelsPerSecond = 5000;
+                Check("üst sınır 1000", w.Timeline.PixelsPerSecond == 1000);
+                w.Timeline.Wheel(mx, 50, 120);
+                Check("üst sınırda yakınlaşma sınırı aşmaz", w.Timeline.PixelsPerSecond == 1000);
+                w.Timeline.PixelsPerSecond = 1;
+                Check("alt sınır 10", w.Timeline.PixelsPerSecond == 10);
+                w.Timeline.Wheel(mx, 50, -120);
+                Check("alt sınırda uzaklaşma sınırı aşmaz", w.Timeline.PixelsPerSecond == 10);
+            }
+        }
+
+        // ---------------------------------------------------------------- 9) seçim senkronu
+
+        private static void Test9SelectionSync()
+        {
+            Section("9) EditorForm: zaman çizgisi ↔ liste ↔ parametre paneli seçim senkronu");
+            using (var form = NewEditorForm())
+            {
+                int events = 0;
+                form.Timeline.SelectedItemChanged += (s, e) => events++;
+                form.EffectList.SelectedItemChanged += (s, e) => events++;
+                form.Timeline.SelectById("fx_1");
+                Application.DoEvents();
+                Check("zaman çizgisinde seç → liste aynı (" + form.EffectList.SelectedItemId + ")", form.EffectList.SelectedItemId == "fx_1");
+                Check("parametre paneli de aynı (" + form.Inspector.ItemId + ")", form.Inspector.ItemId == "fx_1");
+                Check("olay sayısı ≤ 2 (" + events + ")", events <= 2);
+                events = 0;
+                form.EffectList.SelectById("fx_2");
+                Application.DoEvents();
+                Check("listede seç → zaman çizgisi aynı (" + form.Timeline.SelectedItemId + ")", form.Timeline.SelectedItemId == "fx_2");
+                Check("olay sayısı ≤ 2 (" + events + ")", events <= 2);
+            }
+        }
+
+        private static EditorForm NewEditorForm()
+        {
+            var form = new EditorForm(Effects);
+            form.Opacity = 0;
+            form.ShowInTaskbar = false;
+            form.StartPosition = FormStartPosition.Manual;
+            form.Location = new Point(0, 0);
+            form.Show();
+            Must(form.Session.Execute("setMedia", new JObject
+            {
+                ["path"] = @"C:\sahte\video.mp4", ["fps"] = "30/1", ["durationMs"] = 12000, ["width"] = 1920, ["height"] = 1080
+            }));
+            Must(form.Session.Execute("addEffect", Fx("shake", 1000, 100, 300, 600)));
+            Must(form.Session.Execute("addEffect", Fx("flash", 1000, 50, 0, 450)));
+            Must(form.Session.Execute("addEffect", Fx("wave", 3000, 100, 700, 200, "smooth")));
+            form.Session.Execute("addMarker", new JObject { ["atMs"] = 2000, ["label"] = "vuruş" });
+            Application.DoEvents();
+            return form;
+        }
+
+        // ---------------------------------------------------------------- 10) dış bırakma
+
+        private static void Test10Drop()
+        {
+            Section("10) Dışarıdan bırakma → DropRequested → addEffect");
+            using (var form = NewEditorForm())
+            {
+                form.Timeline.PixelsPerSecond = 100;
+                form.Timeline.ScrollMs = 0;
+                TimelineDropEventArgs got = null;
+                form.Timeline.DropRequested += (s, e) => got = e;
+                int count = form.Session.Document.EffectsTrack.Items.Count;
+                int x = form.Timeline.XAtMs(2500);
+                int y = form.Timeline.HeaderHeight + form.Timeline.LaneHeight * 1 + 5; // 2. satır
+                Drop(form.Timeline, new TimelineDropData { Kind = TimelineDropKind.Effect, EffectRef = "vignette", Title = "Vinyet" }, x, y);
+                Check("DropRequested geldi, AtMs = 2500 (bulunan " + (got != null ? got.AtMs.ToString() : "yok") + "), Lane = 1", got != null && got.AtMs == 2500 && got.Lane == 1);
+                Check("addEffect ile 1 öğe eklendi", form.Session.Document.EffectsTrack.Items.Count == count + 1);
+                EffectItem added = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == "vignette");
+                Check("eklenen 'vignette', startMs = 2500 (bulunan " + (added != null ? added.StartMs.ToString() : "yok") + ")", added != null && added.StartMs == 2500);
+                Check("eklenen öğe satır 1'e girdi", added != null && form.Session.Document.EffectsTrack.Items.IndexOf(added) == 1);
+
+                Drop(form.Timeline, new TimelineDropData { Kind = TimelineDropKind.Pack, PackId = 1, Title = "Paket" }, x, y);
+                Check("Paket bırakma: belge değişmedi, durumda 'yakında'", form.Session.Document.EffectsTrack.Items.Count == count + 1 && form.StatusText.Contains("yakında"));
+            }
+        }
+
+        private static void Drop(TimelineView t, TimelineDropData data, int clientX, int clientY)
+        {
+            var obj = new DataObject();
+            obj.SetData(typeof(TimelineDropData), data);
+            Point screen = t.PointToScreen(new Point(clientX, clientY));
+            var args = new DragEventArgs(obj, 0, screen.X, screen.Y, DragDropEffects.Copy, DragDropEffects.Copy);
+            BindingFlags f = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(TimelineView).GetMethod("OnDragEnter", f).Invoke(t, new object[] { args });
+            typeof(TimelineView).GetMethod("OnDragOver", f).Invoke(t, new object[] { args });
+            typeof(TimelineView).GetMethod("OnDragDrop", f).Invoke(t, new object[] { args });
+            Application.DoEvents();
+        }
+
+        // ---------------------------------------------------------------- 11) hata yolu
+
+        private static void Test11Error()
+        {
+            Section("11) Hatalı komut → belge değişmez, StatusChanged hata metni");
+            using (var w = new World())
+            {
+                w.AddThree();
+                w.Playhead = -500; // "Oynatma kafasına taşı" negatif startMs üretir
+                long rev = w.Session.Revision;
+                long start = w.Item("fx_1").StartMs;
+                bool ok = w.Timeline.MoveItemToPlayhead("fx_1");
+                Check("komut reddedildi", !ok);
+                Check("belge değişmedi (revision ve startMs aynı)", w.Session.Revision == rev && w.Item("fx_1").StartMs == start);
+                Check("StatusChanged hata verdi: \"" + (w.Errors.Count > 0 ? w.Errors[0] : "") + "\"", w.Errors.Count == 1 && w.Errors[0].Length > 0);
+                Check("sürüklemede başlangıç 0'a kenetlenir (negatife gitmez)", DragLeftClamped(w));
+            }
+        }
+
+        private static bool DragLeftClamped(World w)
+        {
+            w.Playhead = 9000;
+            w.Timeline.Mods = Keys.Alt;
+            w.Timeline.DragBar("fx_1", -500, 0);
+            return w.Item("fx_1").StartMs == 0;
+        }
+
+        // ---------------------------------------------------------------- 12) görüntüler
+
+        private static void Test12Images()
+        {
+            Section("12) Çizim PNG'leri");
+            using (var w = new World(1100, 300))
+            {
+                w.AddThree();
+                Must(w.Session.Execute("addEffect", Fx("vignette", 5000, 200, 1200, 800, "linear")));
+                Must(w.Session.Execute("addEffect", Fx("rgbsplit", 6500, 50, 100, 1500, "bounce")));
+                w.Session.Execute("addMarker", new JObject { ["atMs"] = 2000, ["label"] = "vuruş" });
+                w.Timeline.PixelsPerSecond = 100;
+                w.Playhead = 4200;
+                w.Timeline.SelectById("fx_2");
+                Application.DoEvents();
+                string path = Path.Combine(_dir, "timeline.png");
+                double sigma = Capture(w.Timeline, path);
+                Check("timeline.png yazıldı, boş değil (σ = " + sigma.ToString("0.0", CultureInfo.InvariantCulture) + ") → " + path, File.Exists(path) && sigma > 5);
+            }
+            using (var form = NewEditorForm())
+            {
+                form.ClientSize = new Size(1280, 800);
+                form.Timeline.SelectById("fx_3");
+                Application.DoEvents();
+                string path = Path.Combine(_dir, "editor_timeline.png");
+                double sigma = Capture(form, path);
+                Check("editor_timeline.png yazıldı, boş değil (σ = " + sigma.ToString("0.0", CultureInfo.InvariantCulture) + ") → " + path, File.Exists(path) && sigma > 5);
+            }
+        }
+
+        private static double Capture(Control c, string path)
+        {
+            using (var bmp = new Bitmap(c.Width, c.Height))
+            {
+                c.DrawToBitmap(bmp, new Rectangle(0, 0, c.Width, c.Height));
+                bmp.Save(path, ImageFormat.Png);
+                double sum = 0, sum2 = 0;
+                long n = 0;
+                for (int y = 0; y < bmp.Height; y += 2)
+                    for (int x = 0; x < bmp.Width; x += 2)
+                    {
+                        Color p = bmp.GetPixel(x, y);
+                        double l = 0.299 * p.R + 0.587 * p.G + 0.114 * p.B;
+                        sum += l; sum2 += l * l; n++;
+                    }
+                double mean = sum / n;
+                return Math.Sqrt(Math.Max(0, sum2 / n - mean * mean));
+            }
+        }
+
+        // ---------------------------------------------------------------- 13) başarım
+
+        private static void Test13Perf()
+        {
+            Section("13) Başarım (50 öğe, tam yeniden çizim)");
+            using (var w = new World(1200, 400))
+            {
+                for (int i = 0; i < 50; i++) Must(w.Session.Execute("addEffect", Fx(i % 2 == 0 ? "shake" : "flash", i * 200, 100, 300, 600)));
+                Application.DoEvents();
+                w.Timeline.Refresh(); // ısınma
+                var sw = Stopwatch.StartNew();
+                const int runs = 20;
+                for (int i = 0; i < runs; i++) w.Timeline.Refresh();
+                double ms = sw.Elapsed.TotalMilliseconds / runs;
+                bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+                string text = "50 öğe, ortalama çizim " + ms.ToString("0.0", CultureInfo.InvariantCulture) + " ms (hedef < 16)";
+                if (strict) Check(text, ms < 16);
+                else Console.WriteLine("  " + (ms < 16 ? "BİLGİ" : "UYARI") + "  " + text + " — VFX_PERF_STRICT=1 değil, kapı değil");
+            }
+        }
+    }
+}

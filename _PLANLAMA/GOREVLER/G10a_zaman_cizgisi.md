@@ -5,7 +5,7 @@
 | Dalga | 4 |
 | Bağımlılık | G07 ✅ (G07-b), G16 ✅ |
 | Boyut | büyük |
-| Durum | 📝 prompt hazır |
+| Durum | ✅ |
 
 > K-029: CapCut tarzı editörün alt bölgesi. G11 (dışa aktarma diyaloğu) ile aynı anda yürür. Sol kütüphane paneli ve yeni düzen G10b'de.
 
@@ -132,9 +132,36 @@ nasıl sabit tutulduğu; neden sürükleme sırasında komut gönderilmeyip bır
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Durum: tamamlandı, commit atılmadı.**
+
+**Eklenen:** `MyProject.UI\Editor\Timeline\TimelineView.cs`, `TimelineDropData.cs` (TimelineDropData, TimelineDropKind, TimelineDropEventArgs — adlar görev metnindeki gibi), `tools\TimelineSandbox\` (csproj + Program.cs; iki çözüme de eklendi).
+**Değişen:** `UiTheme.cs` (Timeline* renkleri + 6 kategori rengi), `EditorForm.cs` (küçük ekleme: `_timeline` alanı + `Timeline` özelliği, Attach/StatusChanged/seçim senkronu/DropRequested bağlantısı, Splitter + zaman çizgisi Transport'un üstüne, Session.Changed'de `RefreshFromDocument`, `UpdateButtons`'ta Enabled, `OnTimelineDrop`; G11'in dışa aktar düğmesi/ProcessCmdKey kodu olduğu gibi duruyor), `EffectListView.cs` ("ya da zaman çizgisine sürükle" ipucu etiketi), `MyProject.sln/.slnx`.
+
+**Bitti sayılır:** ✅ check.ps1 → çıkış 0, 10 sandbox GEÇTİ (EditorUiSandbox, ExportUiSandbox, TimelineSandbox dahil). ✅ TimelineSandbox 1–13 GEÇTİ (53 kontrol). ✅ `Timeline\` altında Color.FromArgb / new Font( / SQL yok (grep boş).
+
+**TimelineSandbox özeti:** 1–13 hepsi GEÇTİ; 13 (50 öğe tam çizim) ≈ 2,8 ms (hedef < 16, VFX_PERF_STRICT yok → yalnız bilgi). Çıktı sonu: `TÜM KONTROLLER GEÇTİ (53)`.
+**PNG'ler:** `C:\Users\Gly\AppData\Local\Temp\TimelineSandbox\timeline.png`, `C:\Users\Gly\AppData\Local\Temp\TimelineSandbox\editor_timeline.png` (baktım: etiketler okunuyor, satırlar üst üste binmiyor, zarf eğrileri, işaret, seçili çerçeve, oynatma kafası görünüyor).
+
+**Görev metninden sapmalar / dikkat:**
+1. Kontrol 1: "±1 ms" 100 px/sn'de mümkün değil (1 px = 10 ms, XAtMs `int`). x→ms→x tam aynı; ms→x→ms en çok yarım piksel (≤5 ms, ölçülen 4); 1000 px/sn'de ±1 ms. Böyle test ettim.
+2. Kontrol 11: sürükleme startMs'yi 0'a kenetlediği için sürüklemeyle negatif değer üretilemez (kenetlemeyi ayrıca test ediyorum). Hata yolunu "Oynatma kafasına taşı" ile (oynatma kafası −500) denedim: komut reddedildi, belge değişmedi, StatusChanged hata metni verdi.
+3. Dış bırakmada yapışma yok (bırakılan ms tam çıksın diye). Hayalet çizgi var.
+4. Alt/Ctrl/Shift için korumalı sanal `CurrentModifiers` (test alt sınıfı değer verir); fare/klavye/sürükle-bırak testleri korumalı OnMouse*/OnKeyDown/OnDrag* çağrılarıyla (Drop için EditorForm testinde yansıma).
+5. `moveItem toIndex` = hedef satır numarası; bırakmada Lane ≥ öğe sayısıysa `index` verilmez (sona eklenir).
+6. Eksik komut yok. Gerçek fare/Splitter/sağ tık menüsü ve gerçek sürükle-bırak (DoDragDrop) elle denenmedi; yalnız olay çağrılarıyla sınandı.
+7. İlk check.ps1 çalıştırmam bir `| head` borusu yüzünden yarıda kesildi, ikinci çalıştırma tam geçti (G11'in yarım işi sorun çıkarmadı).
+
+**git status --short (_PLANLAMA hariç):** ` M MyProject.UI/Editor/EditorForm.cs`, ` M MyProject.UI/Editor/EffectListView.cs`, ` M MyProject.UI/UiTheme.cs`, ` M MyProject.sln`, ` M MyProject.slnx`, `?? MyProject.UI/Editor/Timeline/`, `?? tools/TimelineSandbox/` (+ G11'in `MyProject.UI/Export/`, `tools/ExportUiSandbox/`).
+
+**Tahminler:** ~büyük iş; birkaç kez yarıda kesildi, toplam yaklaşık 2 oturum.
+
+**Ne öğrendik?** Zaman çizgisi bir ölçektir: x = (ms − ScrollMs) × px/sn ÷ 1000, tersi ms = ScrollMs + x × 1000 ÷ px/sn. Yakınlaştırırken önce fare altındaki anı hesaplarız, ölçeği değiştiririz, sonra ScrollMs'yi o an yine aynı x'te kalacak biçimde ayarlarız; böylece bakılan yer yerinde durur. Sürüklerken komut göndermeyiz, yalnız hayalet çubuk çizeriz: her fare hareketi komut olsaydı geri al listesi yüzlerce adımla dolardı; bırakınca TEK komut (ya da yatay+dikey için tek Batch) gider ve tek Ctrl+Z hepsini geri alır. Satır sırası efekt zinciri sırasıdır: üstteki efekt önce uygulanır, bu yüzden bir çubuğu başka satıra taşımak zamanı değil, efektlerin birbirine göre sırasını (ör. önce bükme sonra renk) değiştirir.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G10a-b)
+**2026-10-22 · ✅ ONAY**
+- BM check.ps1: çıkış 0, 10 sandbox (TimelineSandbox 53). timeline.png / editor_timeline.png'ye baktım: cetvel, işaret satırı, satır başına çubuk,
+  kategori renkleri, çubuk içinde zarf eğrisi (rgbsplit'in bounce salınımı bile görünüyor), seçili çerçeve, kırmızı oynatma kafası, video izi — okunur.
+- Sapmalar kabul: ±1 ms yerine piksel çözünürlüğü (100 px/sn'de 1 px = 10 ms); dış bırakmada yapışma yok; negatif başlangıç sürüklemede kenetleniyor.
+- Not: gerçek fare/DoDragDrop/sağ tık menüsü elle denenmedi — öğrenciye "nasıl denerim" listesine; G10b'de kütüphaneden gerçek DoDragDrop ile.

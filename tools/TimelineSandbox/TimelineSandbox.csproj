@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>TimelineSandbox</RootNamespace>
+    <AssemblyName>TimelineSandbox</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\MyProject.UI\MyProject.UI.csproj" />
+    <ProjectReference Include="..\..\MyProject.Engine\MyProject.Engine.csproj" />
+    <ProjectReference Include="..\..\MyProject.Effects\MyProject.Effects.csproj" />
+    <ProjectReference Include="..\..\MyProject.Video\MyProject.Video.csproj" />
+  </ItemGroup>
+</Project>

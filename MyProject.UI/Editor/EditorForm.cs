@@ -27,6 +27,7 @@ namespace MyProject.UI.Editor
         private readonly ToolStripButton _undoButton = new ToolStripButton("Geri Al");
         private readonly ToolStripButton _redoButton = new ToolStripButton("Yinele");
         private readonly ToolStripButton _pngButton = new ToolStripButton("Kareyi PNG Kaydet…");
+        private readonly ToolStripButton _exportButton = new ToolStripButton("Dışa Aktar…") { Alignment = ToolStripItemAlignment.Right, ToolTipText = "Ctrl+E" };
         private readonly StatusStrip _statusStrip = new StatusStrip();
         private readonly ToolStripStatusLabel _statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         private readonly ToolStripProgressBar _progress = new ToolStripProgressBar { Visible = false, Minimum = 0, Maximum = 100 };
@@ -36,6 +37,7 @@ namespace MyProject.UI.Editor
 
         private readonly PreviewView _preview = new PreviewView();
         private readonly TransportBar _transport = new TransportBar();
+        private readonly TimelineView _timeline = new TimelineView();
         private readonly EffectListView _effectList = new EffectListView();
         private readonly ItemInspector _inspector = new ItemInspector();
         private TabControl _tabs;
@@ -67,6 +69,12 @@ namespace MyProject.UI.Editor
             _inspector.Attach(Session, effects, library, ShowStatus);
             _inspector.PresetSaved += (s, e) => _effectList.ReloadPresets();
             _effectList.SelectedItemChanged += (s, e) => _inspector.SetSelection(_effectList.SelectedItemId);
+            // Zaman çizgisi ↔ liste seçim senkronu: olaylar yalnız kimlik gerçekten değişince tetiklendiği için döngü olmaz
+            _timeline.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs);
+            _timeline.StatusChanged += (text, isError) => ShowStatus(text, isError);
+            _timeline.SelectedItemChanged += (s, e) => _effectList.SelectById(_timeline.SelectedItemId);
+            _effectList.SelectedItemChanged += (s, e) => _timeline.SelectById(_effectList.SelectedItemId);
+            _timeline.DropRequested += OnTimelineDrop;
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
@@ -76,6 +84,7 @@ namespace MyProject.UI.Editor
             _undoButton.Click += (s, e) => { if (!Session.Undo()) ShowStatus("Geri alınacak bir şey yok.", false); };
             _redoButton.Click += (s, e) => { if (!Session.Redo()) ShowStatus("Yinelenecek bir şey yok.", false); };
             _pngButton.Click += async (s, e) => await PickAndSavePngAsync();
+            _exportButton.Click += (s, e) => OpenExportDialog();
             _cancelLabel.Click += (s, e) => { if (_importCts != null) _importCts.Cancel(); };
 
             _statsTimer.Interval = 250;
@@ -97,6 +106,7 @@ namespace MyProject.UI.Editor
         public TabControl Tabs { get { return _tabs; } }
         public PreviewView Preview { get { return _preview; } }
         public TransportBar Transport { get { return _transport; } }
+        public TimelineView Timeline { get { return _timeline; } }
         public ToolStripItem UndoButton { get { return _undoButton; } }
         public ToolStripItem RedoButton { get { return _redoButton; } }
         public string StatusText { get { return _statusLabel.Text; } }
@@ -111,7 +121,7 @@ namespace MyProject.UI.Editor
             ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 4, UiTheme.Gap * 100);
             MinimumSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.Gap * 75);
 
-            _toolStrip.Items.AddRange(new ToolStripItem[] { _openButton, new ToolStripSeparator(), _undoButton, _redoButton, new ToolStripSeparator(), _pngButton });
+            _toolStrip.Items.AddRange(new ToolStripItem[] { _openButton, new ToolStripSeparator(), _undoButton, _redoButton, new ToolStripSeparator(), _pngButton, _exportButton });
             _toolStrip.GripStyle = ToolStripGripStyle.Hidden;
             foreach (ToolStripItem item in _toolStrip.Items) item.DisplayStyle = ToolStripItemDisplayStyle.Text;
             _undoButton.ToolTipText = "Ctrl+Z";
@@ -138,8 +148,15 @@ namespace MyProject.UI.Editor
 
             _transport.Dock = DockStyle.Bottom;
 
+            // Zaman çizgisi önizlemenin altında, TransportBar'ın üstünde; Splitter ile büyütülebilir
+            _timeline.Dock = DockStyle.Bottom;
+            _timeline.Height = UiTheme.RowHeight * 8;
+            var timelineSplitter = new Splitter { Dock = DockStyle.Bottom, Height = UiTheme.SmallGap, MinSize = UiTheme.RowHeight * 4 };
+
             // Dock sırası: Fill ilk eklenir, kenar kontrolleri sonra
             Controls.Add(content);
+            Controls.Add(timelineSplitter);
+            Controls.Add(_timeline);
             Controls.Add(_transport);
             Controls.Add(_statusStrip);
             Controls.Add(_toolStrip);
@@ -151,6 +168,7 @@ namespace MyProject.UI.Editor
         {
             Player.SetDocument(Session.Snapshot());
             _effectList.RefreshList();
+            _timeline.RefreshFromDocument();
             _inspector.OnDocumentChanged();
             UpdateButtons();
         }
@@ -171,9 +189,28 @@ namespace MyProject.UI.Editor
             _undoButton.Enabled = idle && Session.CanUndo;
             _redoButton.Enabled = idle && Session.CanRedo;
             _pngButton.Enabled = idle && Session.Document.Media != null;
+            _exportButton.Enabled = idle && Session.Document.Media != null;
             _effectList.Enabled = idle;
             _inspector.Enabled = idle;
             _transport.Enabled = idle;
+            _timeline.Enabled = idle;
+        }
+
+        /// <summary>Kütüphaneden zaman çizgisine bırakılan öğe: efekt → addEffect; preset/paket bağlantısı G10b'de.</summary>
+        private void OnTimelineDrop(object sender, TimelineDropEventArgs e)
+        {
+            if (e.Data.Kind != TimelineDropKind.Effect)
+            {
+                ShowStatus("Preset ve paket bırakma yakında.", false);
+                return;
+            }
+            if (Session.Document.Media == null) { ShowStatus("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
+            var args = new JObject { ["effect"] = e.Data.EffectRef, ["startMs"] = e.AtMs };
+            if (e.Lane < Session.Document.EffectsTrack.Items.Count) args["index"] = e.Lane;
+            CommandResult result = Session.Execute("addEffect", args);
+            if (!result.Ok) { ShowStatus(EffectListView.ErrorText(result), true); return; }
+            if (result.CreatedIds.Count > 0) _effectList.SelectById(result.CreatedIds[0]);
+            ShowStatus("'" + e.Data.EffectRef + "' zaman çizgisine eklendi.", false);
         }
 
         private void UpdateTitle()
@@ -314,6 +351,16 @@ namespace MyProject.UI.Editor
             return r;
         }
 
+        // ---------------------------------------------------------------- Dışa aktar
+
+        private void OpenExportDialog()
+        {
+            if (Session.Document.Media == null) return;
+            if (Player.IsPlaying) Player.Pause();
+            using (var dlg = new Export.ExportDialog(Session.Snapshot(), _effects, _videoName))
+                dlg.ShowDialog(this);
+        }
+
         // ---------------------------------------------------------------- Klavye ve kapanış
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -322,6 +369,7 @@ namespace MyProject.UI.Editor
             {
                 if (keyData == (Keys.Control | Keys.Z)) { _undoButton.PerformClick(); return true; }
                 if (keyData == (Keys.Control | Keys.Y)) { _redoButton.PerformClick(); return true; }
+                if (keyData == (Keys.Control | Keys.E)) { _exportButton.PerformClick(); return true; }
                 if (_transport.HandleKey(keyData)) return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);

@@ -5,6 +5,16 @@
 
 ---
 
+## 2026-10-22 · BM · Oturum 5 — G07 onayı, K-029 (CapCut düzeni), G10a ‖ G11
+
+- G07-b bitti → **G07 ✅** (dar panelde kaydırıcı 216 px, Efekt/Preset etiketleri, hız kapıları `VFX_PERF_STRICT`). check.ps1 (normal) çıkış 0, 8 sandbox.
+  Commit `fc904f7`. Yeniden başlatma sonrası makine yavaş: render 450 ms/kare (önce 56; kod değişmedi) → öğrenciye güç modu soruldu.
+- Öğrenci: "tasarım sonra ama özellikler hazır olsun; diğer editörlere benzesin; katman + sürükle-bırak?" → **K-029**: CapCut düzeni
+  (sol kütüphane, orta önizleme, sağ Parametreler, alt katmanlı zaman çizgisi), fare eylemleri mevcut komutlara eşlenir, Engine değişmez.
+  G10 → **G10a** (TimelineView) + **G10b** (kütüphane paneli + düzen). G10a ‖ G11 (dışa aktarma diyaloğu) başlatıldı; ikisi de high (doğrulandı).
+
+**Sıradaki adım:** G10a + G11 incelemesi (PNG'ler, editörde sürükle → tek Ctrl+Z, gerçek klip dışa aktarma) → G10b promptu.
+
 ## 2026-10-22 · BM · Oturum 4 — Dalga 2 başladı
 
 - Yeni BM devraldı. G06 (Sonnet, high), G17 (Sonnet, high), G03 (Sonnet, medium) worker oturumları aynı anda başlatıldı (C:\Proje, worktree yok) → 🔨.

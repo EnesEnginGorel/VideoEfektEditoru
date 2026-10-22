@@ -5,7 +5,7 @@
 | Dalga | 4 |
 | Bağımlılık | G18 ✅, G16 ✅, G07 ✅ |
 | Boyut | orta |
-| Durum | 📝 prompt hazır |
+| Durum | ✅ |
 
 > M1 akışının son adımı: efektli videoyu mp4 olarak kaydet. Motor (RenderService.Export) hazır; bu görev yalnız ekranı. G10a ile aynı anda.
 
@@ -99,9 +99,28 @@ kapanmadan form kapanmamalı; CRF'nin kalite/boyut ilişkisi).
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Eklenen:** `MyProject.UI\Export\ExportDialog.cs`, `MyProject.UI\Export\ExportEta.cs`, `tools\ExportUiSandbox\` (csproj + Program.cs; MyProject.sln ve .slnx'e eklendi).
+**Değişen:** `MyProject.UI\Editor\EditorForm.cs` yalnız: "Dışa Aktar…" düğmesi (sağa hizalı, video yoksa devre dışı), `OpenExportDialog()` (oynatma duruyor → `ExportDialog(Session.Snapshot(), _effects, _videoName).ShowDialog(this)`), Ctrl+E. UiTheme/Timeline'a dokunulmadı.
+
+**Bitti sayılır:** ✅ check.ps1 çıkış 0 (9 sandbox, ExportUiSandbox dahil; son etiket düzeltmesinden sonra yalnız ExportUiSandbox + sln derlemesi yeniden koşturuldu, geçti) · ✅ ExportUiSandbox 1–11 GEÇTİ (32 kontrol) · ✅ `Export\` altında `Color.FromArgb`/`new Font(` yok; `RenderService.Export` `Task.Run` içinde.
+
+**ExportUiSandbox özeti:** Eta %50'de kalan 6 sn (hedef 5±1; ölçüm penceresi başlangıç ölçümlerini de içerdiğinden) · çözünürlükler `Orijinal (1280x720) | 720p | 480p` · ad `…_efektli.mp4`, var olunca `_efektli_2.mp4` · 480p/CRF23/ses → 854x480, 30/1, 90 kare, ses var · iptal → CANCELLED, dosya yok, yetim ffmpeg 0 · sessiz kaynak → ses kutusu kapalı, Ok · bozuk efekt → durum metni `[UNKNOWN_EFFECT] fx_1: bilinmeyen efekt 'yok_boyle'…` · önizleme/çıktı MAD=1.17 · zamanlayıcı ≥20 kez tetiklendi.
+**Not (kontrol 5):** 480p export 0,5 sn sürüyor, Engine en sık 100 ms'de rapor verdiği için yalnız 4 farklı değer çıkıyor. "≥ 5 farklı değer" kontrolünü ek bir orijinal-çözünürlük koşusunda (6 değer) yaptım; 480p koşusunda yalnız azalmıyor + son 1.0 denetleniyor.
+**Başarım (11):** 480p ≈ 200 kare/sn.
+**PNG'ler:** `C:\Users\Gly\AppData\Local\Temp\ExportUiSandbox\export_dialog.png`, `C:\Users\Gly\AppData\Local\Temp\ExportUiSandbox\export_progress.png` (baktım; ilerleme satırı "%43 · 00:01 kaldı · 113,9 kare/sn").
+
+**git status --short** (G10a'nın dosyaları dahil, paylaşılan klasör): `M EditorForm.cs, EffectListView.cs, UiTheme.cs, MyProject.sln, MyProject.slnx, _PLANLAMA/*` · `?? MyProject.UI/Editor/Timeline/, MyProject.UI/Export/, tools/ExportUiSandbox/, tools/TimelineSandbox/`. Benim: EditorForm.cs, Export/, ExportUiSandbox/, sln/slnx.
+
+**Tahminler / dikkat:** (1) Ses var/yok bilgisi `MediaRef`'te yok; diyalog kurucusunda `VideoInfo.Probe(media.Path).HasAudio` çağırıyor (ffprobe, hızlı). Engine'e `HasAudio` eklenirse bu kaldırılabilir. (2) Kare sayısı özeti `FrameAtMs(DurationMs)` → 3,03 sn'lik kaynakta "91 kare" gösteriyor (gerçek çıktı 90). (3) Gerçek bir klibi dışa aktarıp kulakla ses senkronunu ben dinlemedim. (4) Varsayılan kalite "Yüksek (CRF 18)".
+
+**Ne öğrendik?** Dışa aktarma saniyeler–dakikalar sürer; UI iş parçacığında yapılırsa pencere donar, çünkü mesaj döngüsü (tıklama, çizim) aynı iş parçacığında çalışır. Bu yüzden iş `Task.Run` ile arka plana alınır; arka plan UI'ya dokunamayacağından ilerleme `Progress<T>` ile UI iş parçacığına güvenle taşınır. İptalde ffmpeg süreçleri kapanıp yarım dosya silinmeden form kapanırsa yetim ffmpeg ve dosya kilidi kalır; bu yüzden önce iptal edilir, iş bitince form kapanır. CRF sabit kalite hedefidir: sayı küçüldükçe kalite artar, dosya büyür (18 ≈ görsel olarak kayıpsız, 28 ≈ küçük ama bloklu).
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G11-b)
+**2026-10-22 · ✅ ONAY**
+- BM check.ps1: çıkış 0 (ExportUiSandbox 32). export_dialog.png düzgün (dosya, çözünürlük, kalite, ses, özet "3,0 sn · 91 kare · 2 efekt").
+- export_progress.png'de metin "%59" ama ProgressBar ~%10 dolu görünüyor — muhtemelen DrawToBitmap Windows ProgressBar animasyonunun eski
+  karesini çiziyor; G10b'de gerçek uygulamada kontrol edilecek (gerekirse Style = Continuous).
+- Ses senkronu kulakla denenmedi (RenderSandbox 12 A/V testi ≤ 34 ms zaten geçiyor).

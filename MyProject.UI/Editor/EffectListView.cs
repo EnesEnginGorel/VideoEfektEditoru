@@ -102,7 +102,15 @@ namespace MyProject.UI.Editor
             // Fill denetim önce eklenir (Dock sırası)
             Controls.Add(_list);
             Controls.Add(bottom);
-            Controls.Add(_presetRow);   // iki Top: sonradan eklenen üstte olur
+            Controls.Add(_presetRow);   // Top'lar: sonradan eklenen üstte olur → sıra yukarıdan: Efekt seçici, ipucu, Preset
+            Controls.Add(new Label
+            {
+                Text = "ya da zaman çizgisine sürükle",
+                Dock = DockStyle.Top,
+                Height = UiTheme.RowHeight / 2 + UiTheme.SmallGap,
+                ForeColor = UiTheme.MutedText,
+                TextAlign = System.Drawing.ContentAlignment.MiddleLeft
+            });
             Controls.Add(top);
             Padding = new Padding(UiTheme.SmallGap);
 
