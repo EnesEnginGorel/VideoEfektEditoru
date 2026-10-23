@@ -17,7 +17,10 @@ using MyProject.Engine;
 using MyProject.Engine.Render;
 using MyProject.Entities;
 using MyProject.Helpers;
+using MyProject.UI;
+using MyProject.UI.Controls;
 using MyProject.UI.Presets;
+using MyProject.UI.Settings;
 using Newtonsoft.Json.Linq;
 
 namespace PresetUiSandbox
@@ -50,6 +53,8 @@ namespace PresetUiSandbox
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
             Application.EnableVisualStyles();
+            // Açık tema PNG'si için tema değiştirilir; kullanıcının gerçek settings.json'una dokunma
+            UserSettings.PathOverride = Path.Combine(Path.GetTempPath(), "PresetUiSandbox_settings.json");
 
             try { DbConnectionFactory.ExecuteScalar("SELECT 1;"); }
             catch (Exception ex)
@@ -198,6 +203,8 @@ namespace PresetUiSandbox
                     "fired=" + fired + " " + panel.GetValues());
             }
 
+            RunPanelChecks(shake);
+
             // 4. Türkçe kültür
             var oldCulture = Thread.CurrentThread.CurrentCulture;
             var oldUi = Thread.CurrentThread.CurrentUICulture;
@@ -329,20 +336,31 @@ namespace PresetUiSandbox
                 Check("10a. preset_list.png (3 preset): " + path, RenderToPng(mgr, path, () => mgr.ReloadList()), path);
             }
             var flashPreset = FindByName(userA, "UI Flaş Sıcak");
-            using (var edit = new PresetEditForm(flashPreset))
+            // 10b. İki temada düzenleme formu (flash: kaydırıcı + renk satırı + zarf kartı)
+            foreach (ThemeKind theme in new[] { ThemeKind.Dark, ThemeKind.Light })
             {
-                string path = Path.Combine(dir, "preset_edit.png");
-                Check("10b. preset_edit.png (flash, renk satırlı): " + path, RenderToPng(edit, path, null), path);
+                UiTheme.SetTheme(theme);
+                using (var edit = new PresetEditForm(flashPreset))
+                {
+                    string path = Path.Combine(dir, "preset_edit" + ThemeSuffix(theme) + ".png");
+                    Check("10b. preset_edit" + ThemeSuffix(theme) + ".png (flash, renk satırlı): " + path, RenderToPng(edit, path, () => Pump(() => false, 300)), path);
 
-                // 12. Geniş düzen değişmedi: PresetEditForm'daki kaydırıcı tek satır düzeninde, ≥ 250 px
-                var tracks = new List<TrackBar>();
-                CollectTrackBars(edit, tracks);
-                int minTrack = int.MaxValue;
-                foreach (var t in tracks) minTrack = Math.Min(minTrack, t.Width);
-                Check("12. PresetEditForm: TrackBar genişliği ≥ 250 px (tek satır düzeni): " + (tracks.Count == 0 ? "kaydırıcı yok" : minTrack + " px"),
-                    tracks.Count > 0 && minTrack >= 250);
-                edit.Close();
+                    if (theme == ThemeKind.Dark)
+                    {
+                        // 12. Geniş düzen: PresetEditForm'daki kaydırıcı tam satır genişliğinde (≥ 250 px); kare TrackBar/NumericUpDown kalmadı
+                        var sliders = new List<ModernSlider>();
+                        var legacy = new List<Control>();
+                        CollectSliders(edit, sliders, legacy);
+                        int minSlider = int.MaxValue;
+                        foreach (var t in sliders) minSlider = Math.Min(minSlider, t.Width);
+                        Check("12. PresetEditForm: ModernSlider genişliği ≥ 250 px: " + (sliders.Count == 0 ? "kaydırıcı yok" : minSlider + " px")
+                            + "; TrackBar/NumericUpDown sayısı " + legacy.Count,
+                            sliders.Count > 0 && minSlider >= 250 && legacy.Count == 0);
+                    }
+                    edit.Close();
+                }
             }
+            UiTheme.SetTheme(ThemeKind.Dark);
 
             RunThumbnailChecks();
             RunCardChecks(userA);
@@ -680,21 +698,26 @@ namespace PresetUiSandbox
                 "INSERT INTO EffectPresets (UserId, EffectDefinitionId, Name, ParamValuesJson) VALUES (@U, @E, N'UI Bozuk Efektli', N'{\"schemaVersion\":1}');",
                 new[] { new SqlParameter("@U", userA), new SqlParameter("@E", broken) });
 
-            using (var mgr = new PresetManagerForm())
+            foreach (ThemeKind theme in new[] { ThemeKind.Dark, ThemeKind.Light })
             {
-                mgr.ClientSize = new Size(960, 640);
-                string path = Path.Combine(dir, "preset_cards.png");
-                bool rendered = RenderToPng(mgr, path, () =>
+                UiTheme.SetTheme(theme);
+                using (var mgr = new PresetManagerForm())
                 {
-                    Pump(() => mgr.RowCount >= 7 && mgr.Cards.All(c => c.HasStill || c.HasError), 8000);
-                    mgr.SelectById(FindByName(userA, "UI Flaş Sıcak").EffectPresetId);
-                    Application.DoEvents();
-                });
-                int errorCards = mgr.Cards.Count(c => c.HasError);
-                int selectedCards = mgr.Cards.Count(c => c.Selected);
-                Check("13n. preset_cards.png: " + mgr.RowCount + " kart (≥ 6), " + selectedCards + " seçili, " + errorCards + " hata kartı: " + path,
-                    rendered && mgr.RowCount >= 6 && selectedCards == 1 && errorCards == 1, path);
+                    mgr.ClientSize = new Size(960, 640);
+                    string path = Path.Combine(dir, "preset_cards" + ThemeSuffix(theme) + ".png");
+                    bool rendered = RenderToPng(mgr, path, () =>
+                    {
+                        Pump(() => mgr.RowCount >= 7 && mgr.Cards.All(c => c.HasStill || c.HasError), 8000);
+                        mgr.SelectById(FindByName(userA, "UI Flaş Sıcak").EffectPresetId);
+                        Application.DoEvents();
+                    });
+                    int errorCards = mgr.Cards.Count(c => c.HasError);
+                    int selectedCards = mgr.Cards.Count(c => c.Selected);
+                    Check("13n. preset_cards" + ThemeSuffix(theme) + ".png: " + mgr.RowCount + " kart (≥ 6), " + selectedCards + " seçili, " + errorCards + " hata kartı: " + path,
+                        rendered && mgr.RowCount >= 6 && selectedCards == 1 && errorCards == 1, path);
+                }
             }
+            UiTheme.SetTheme(ThemeKind.Dark);
             using (var edit = new PresetEditForm(FindByName(userA, "UI Flaş Sıcak")))
             {
                 string path = Path.Combine(dir, "preset_edit_preview.png");
@@ -708,13 +731,105 @@ namespace PresetUiSandbox
             }
         }
 
-        private static void CollectTrackBars(Control parent, List<TrackBar> into)
+        private static string ThemeSuffix(ThemeKind theme) { return theme == ThemeKind.Dark ? "_dark" : "_light"; }
+
+        /// <summary>Formdaki tüm ModernSlider'ları toplar; kare TrackBar / NumericUpDown varsa onları legacy listesine koyar.</summary>
+        private static void CollectSliders(Control parent, List<ModernSlider> sliders, List<Control> legacy)
         {
             foreach (Control c in parent.Controls)
             {
-                var t = c as TrackBar;
-                if (t != null) into.Add(t);
-                CollectTrackBars(c, into);
+                var s = c as ModernSlider;
+                if (s != null) sliders.Add(s);
+                if (c is TrackBar || c is NumericUpDown) legacy.Add(c);
+                CollectSliders(c, sliders, legacy);
+            }
+        }
+
+        // ---------- G22: ParamPanel (kit) + zarf grafiği ----------
+
+        private static void RunPanelChecks(EffectDescriptor shake)
+        {
+            // a. Birim tekrarı: "Genlik (px)" → etiket "Genlik", birim yalnız NumberBox'ta
+            using (var panel = new ParamPanel())
+            {
+                panel.Bind(shake, null);
+                string l1 = panel.GetLabelText("amplitude"), l2 = panel.GetLabelText("frequency");
+                Check("14a. 'Genlik (px)' → etiket '" + l1 + "', NumberBox.Unit '" + panel.GetNumeric("amplitude").Unit + "'; 'Frekans (Hz)' → '" + l2 + "' + '" + panel.GetNumeric("frequency").Unit + "'",
+                    l1 == "Genlik" && panel.GetNumeric("amplitude").Unit == "px" && l2 == "Frekans" && panel.GetNumeric("frequency").Unit == "Hz");
+            }
+            int repeated = 0, rows = 0;
+            foreach (var e in BuiltInEffects.LoadAll())
+            {
+                using (var panel = new ParamPanel())
+                {
+                    panel.Bind(e.Descriptor, null);
+                    foreach (var p in e.Descriptor.Params)
+                    {
+                        rows++;
+                        string text = panel.GetLabelText(p.Name);
+                        // Etikette hâlâ " (px)" / " (Hz)" gibi birim parantezi varsa, ya da birim sayı kutusunda yoksa: tekrar
+                        if (text == null || text.EndsWith(")", StringComparison.Ordinal)) repeated++;
+                        else if (p.Type != "color" && !string.IsNullOrEmpty(p.Unit) && panel.GetNumeric(p.Name).Unit != p.Unit) repeated++;
+                    }
+                }
+            }
+            Check("14a2. " + BuiltInEffects.LoadAll().Count() + " yerleşik efektin " + rows + " parametresinde etiket sonunda birim parantezi yok, @unit sayı kutusunda", repeated == 0, "sorunlu satır: " + repeated);
+
+            // b. EnvelopeGraph: çizilen eğri = EnvelopeSpec.Evaluate (motorun fonksiyonu)
+            bool allSame = true;
+            string why = "";
+            foreach (string curve in new[] { "exp", "linear", "smooth", "bounce" })
+            {
+                var graph = new EnvelopeGraph { Width = UiTheme.SidePanelWidth };
+                graph.SetEnvelope(40, 0, 300, curve);
+                PointF[] pts = graph.CurvePoints;
+                List<double> times = graph.SampleTimes();
+                var spec = new EnvelopeSpec { AttackMs = 40, HoldMs = 0, DecayMs = 300, Curve = curve };
+                bool same = pts.Length >= 64 && pts.Length == times.Count;
+                for (int i = 0; same && i < pts.Length; i++)
+                    same = Math.Abs(graph.ValueAtPixelY(pts[i].Y) - spec.Evaluate(times[i])) < 1e-4;
+                if (!same) { allSame = false; why += curve + " "; }
+                graph.Dispose();
+            }
+            Check("14b. EnvelopeGraph: dört eğri için her çizim noktası EnvelopeSpec.Evaluate ile aynı (≥ 64 nokta)", allSame, why);
+
+            var g = new EnvelopeGraph { Width = UiTheme.SidePanelWidth };
+            g.SetEnvelope(40, 0, 300, "exp");
+            PointF[] p2 = g.CurvePoints;
+            float attackX = g.ToPixel(40, 0).X;
+            PointF atAttack = p2.First(pt => Math.Abs(pt.X - attackX) < 0.01f);
+            double yAttack = g.ValueAtPixelY(atAttack.Y), yStart = g.ValueAtPixelY(p2[0].Y), yEnd = g.ValueAtPixelY(p2[p2.Length - 1].Y);
+            Check("14b2. attack 40/hold 0/decay 300 exp: x=attack'ta y≈1 (" + yAttack.ToString("F3", CultureInfo.InvariantCulture) + "), x=0'da ≈0 ("
+                + yStart.ToString("F3", CultureInfo.InvariantCulture) + "), son noktada ≈0 (" + yEnd.ToString("F3", CultureInfo.InvariantCulture) + "); yükseklik " + g.Height,
+                Math.Abs(yAttack - 1) <= 0.03 && Math.Abs(yStart) <= 0.03 && Math.Abs(yEnd) <= 0.03 && g.Height == UiTheme.EnvelopeGraphHeight);
+            g.Dispose();
+
+            // Zarf kutuları grafiği günceller: decay 300 → 600 olunca toplam süre 640
+            using (var panel = new ParamPanel())
+            {
+                panel.Bind(shake, null);
+                panel.DecayBox.Value = 600;
+                Check("14b3. Sönüm kutusu 600 → grafik toplam süresi 640 ms (decay " + panel.Graph.DecayMs + ", curve " + panel.Graph.Curve + ")",
+                    panel.Graph.DecayMs == 600 && panel.Graph.AttackMs == 40 && (int)panel.GetValues()["envelope"]["decayMs"] == 600);
+                panel.CurveTabs.SelectedIndex = 3;
+                Check("14b4. Eğri sekmesi 'bounce' → GetValues ve grafik aynı", (string)panel.GetValues()["envelope"]["curve"] == "bounce" && panel.Graph.Curve == "bounce");
+            }
+
+            // c. ModernSlider: sürükleme sayı kutusunu, çift tık @default'u getirir
+            using (var panel = new ParamPanel())
+            {
+                panel.Bind(shake, null);
+                int fired = 0;
+                panel.ValuesChanged += (s, e) => fired++;
+                var slider = panel.GetSlider("amplitude");
+                slider.Value = 40;
+                bool followed = (double)panel.GetNumeric("amplitude").Value == 40 && fired > 0;
+                panel.GetNumeric("amplitude").Value = 25;
+                bool back = Math.Abs(slider.Value - 25) < 1e-6;
+                var mouseDown = typeof(Control).GetMethod("OnMouseDown", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                mouseDown.Invoke(slider, new object[] { new MouseEventArgs(MouseButtons.Left, 2, 10, 10, 0) });   // çift tık
+                Check("14c. Kaydırıcı → sayı kutusu (40), kutu → kaydırıcı (25); çift tık → @default 12 (kutu " + panel.GetNumeric("amplitude").Value + ", kaydırıcı " + slider.Value + ")",
+                    followed && back && panel.GetNumeric("amplitude").Value == 12 && Math.Abs(slider.Value - 12) < 1e-6);
             }
         }
 

@@ -84,6 +84,15 @@
   <ItemGroup>
     <!-- Tema sandbox'ı UiTheme / ThemePalette gibi internal türleri sınar -->
     <InternalsVisibleTo Include="ThemeUiSandbox" />
+    <!-- G24: koyu/açık ekran görüntüsü ve renklendirme renk kontrolü UiTheme'i kullanır -->
+    <InternalsVisibleTo Include="ShaderUiSandbox" />
+    <InternalsVisibleTo Include="ExportUiSandbox" />
+    <!-- G23: editör testleri tema düğmesini, UiTheme.Current/Background'u ve iki temada ekran görüntüsünü sınar -->
+    <InternalsVisibleTo Include="EditorUiSandbox" />
+    <InternalsVisibleTo Include="TimelineSandbox" />
+    <!-- G22: preset / paket ekranı testleri iki temada ekran görüntüsü alır (UiTheme.SetTheme, UserSettings.PathOverride) -->
+    <InternalsVisibleTo Include="PresetUiSandbox" />
+    <InternalsVisibleTo Include="PackUiSandbox" />
   </ItemGroup>
 
   <ItemGroup>

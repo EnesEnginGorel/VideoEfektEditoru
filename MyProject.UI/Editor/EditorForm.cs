@@ -8,7 +8,9 @@ using System.Linq;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.Entities;
+using MyProject.UI.Controls;
 using MyProject.UI.Effects;
+using MyProject.UI.Theme;
 using MyProject.Engine.Render;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -24,14 +26,18 @@ namespace MyProject.UI.Editor
     {
         private const string TitleBase = "Video Efekt Editörü";
         private const int MaxStatusLength = 300;
+        private const int ThumbTickMs = 250;   // oynatma kafasının durup durmadığını yoklama aralığı
 
         private readonly IEffectSource _effects;
-        private readonly ToolStrip _toolStrip = new ToolStrip();
-        private readonly ToolStripButton _openButton = new ToolStripButton("Video Aç…");
-        private readonly ToolStripButton _undoButton = new ToolStripButton("Geri Al");
-        private readonly ToolStripButton _redoButton = new ToolStripButton("Yinele");
-        private readonly ToolStripButton _pngButton = new ToolStripButton("Kareyi PNG Kaydet…");
-        private readonly ToolStripButton _exportButton = new ToolStripButton("Dışa Aktar…") { Alignment = ToolStripItemAlignment.Right, ToolTipText = "Ctrl+E" };
+        private readonly Panel _toolbar = new Panel();
+        private readonly RoundButton _openButton = new RoundButton { Text = "Video Aç…", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _undoButton = new RoundButton { Text = "Geri Al", Kind = ButtonKind.Ghost };
+        private readonly RoundButton _redoButton = new RoundButton { Text = "Yinele", Kind = ButtonKind.Ghost };
+        private readonly RoundButton _pngButton = new RoundButton { Text = "Kareyi PNG Kaydet…", Kind = ButtonKind.Ghost };
+        private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
+        private readonly RoundButton _exportButton = new RoundButton { Text = "Dışa Aktar…", Kind = ButtonKind.Primary };
+        private readonly ToolTip _toolTip = new ToolTip();
+        private readonly List<Splitter> _splitters = new List<Splitter>();
         private readonly StatusStrip _statusStrip = new StatusStrip();
         private readonly ToolStripStatusLabel _statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         private readonly ToolStripProgressBar _progress = new ToolStripProgressBar { Visible = false, Minimum = 0, Maximum = 100 };
@@ -45,15 +51,24 @@ namespace MyProject.UI.Editor
         private readonly EffectListView _effectList = new EffectListView();
         private readonly ItemInspector _inspector = new ItemInspector();
         private readonly LibraryPanel _libraryPanel = new LibraryPanel();
-        private readonly Label _emptyLabel = new Label();
+        private readonly EmptyStateView _emptyView = new EmptyStateView();
         private readonly IEditorLibrary _library;
         private TabControl _tabs;
+        private SegmentedTabs _rightTabs;
         private readonly List<ShaderEditorForm> _shaderEditors = new List<ShaderEditorForm>();
 
         private CancellationTokenSource _importCts;
         private bool _importing;
         private string _videoName;
+        private bool _statusIsError;
         private string _userEffectsSignature;   // son hazırlanan kullanıcı efektleri (OnActivated değişiklik denetimi)
+
+        // Küçük resimler: tek ThumbnailRenderer'ın sahibi form; kaynak = açık videonun bir karesi (LibraryPanel'e verilir)
+        private readonly ThumbnailRenderer _thumbs;
+        private readonly System.Windows.Forms.Timer _thumbTimer = new System.Windows.Forms.Timer { Interval = ThumbTickMs };
+        private readonly System.Diagnostics.Stopwatch _stillWatch = new System.Diagnostics.Stopwatch();
+        private long _stillFrame = -1;
+        private long _sourceSetFrame = -1;   // kaynak ayarlandığında oynatma kafasının karesi: kafa buradan oynamadıkça kaynak değişmez
 
         /// <summary>Üretim: yerleşik + kullanıcı efektleri (BLL'den).</summary>
         public EditorForm() : this(EditorEffectSource.Create(), new BllEditorLibrary())
@@ -68,9 +83,12 @@ namespace MyProject.UI.Editor
             _library = library;
             Session = new EditorSession(ProjectDocument.CreateEmpty(new FrameRate(30, 1)), effects);
             Player = new PreviewPlayer(effects);
+            _thumbs = new ThumbnailRenderer(effects);   // kütüphane kartlarının küçük resimleri; form kapanınca bırakılır
 
             BuildLayout();
+            ApplyShellTheme();
             UiTheme.Apply(this);
+            UiTheme.ThemeChanged += OnThemeChanged;
 
             _preview.Attach(Player);
             _transport.Attach(Player);
@@ -78,7 +96,7 @@ namespace MyProject.UI.Editor
             _effectList.StatusChanged += (text, isError) => ShowStatus(text, isError);
             _inspector.Attach(Session, effects, library, ShowStatus);
             _inspector.PresetSaved += (s, e) => { _effectList.ReloadPresets(); _libraryPanel.Reload(); };
-            _libraryPanel.Attach(effects, library);
+            _libraryPanel.Attach(effects, library, _thumbs);
             _libraryPanel.Activated += (s, e) => PlaceFromLibrary(e.Data, _transport.PlayheadMs, null);
             _libraryPanel.NewEffectRequested += (s, e) => OpenShaderEditor(EffectTemplates.NewEffectText(UserCodes()), null);
             _libraryPanel.EditEffectRequested += (s, effectRef) => EditEffectCode(effectRef);
@@ -97,11 +115,15 @@ namespace MyProject.UI.Editor
             Player.SetDocument(Session.Snapshot());
 
             _openButton.Click += async (s, e) => await PickAndOpenAsync();
+            _emptyView.OpenRequested += async (s, e) => await PickAndOpenAsync();
             _undoButton.Click += (s, e) => { if (!Session.Undo()) ShowStatus("Geri alınacak bir şey yok.", false); };
             _redoButton.Click += (s, e) => { if (!Session.Redo()) ShowStatus("Yinelenecek bir şey yok.", false); };
             _pngButton.Click += async (s, e) => await PickAndSavePngAsync();
             _exportButton.Click += (s, e) => OpenExportDialog();
+            _themeButton.Click += (s, e) => UiTheme.SetTheme(UiTheme.Current == ThemeKind.Dark ? ThemeKind.Light : ThemeKind.Dark);
             _cancelLabel.Click += (s, e) => { if (_importCts != null) _importCts.Cancel(); };
+            _thumbTimer.Tick += (s, e) => UpdateThumbnailSource();
+            _thumbTimer.Start();
 
             _statsTimer.Interval = 250;
             _statsTimer.Tick += (s, e) => _renderLabel.Text = Player.FramesRendered > 0
@@ -126,13 +148,21 @@ namespace MyProject.UI.Editor
         /// <summary>En son açılan shader editörü penceresi (yoksa null).</summary>
         public ShaderEditorForm LastShaderEditor { get { return _shaderEditors.LastOrDefault(); } }
         /// <summary>Önizleme boşken görünen yönlendirme metni (görünmüyorsa null).</summary>
-        public string EmptyPreviewText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
+        public string EmptyPreviewText { get { return _emptyView.Visible ? _emptyView.Title : null; } }
         public PreviewView Preview { get { return _preview; } }
         public TransportBar Transport { get { return _transport; } }
         public TimelineView Timeline { get { return _timeline; } }
-        public ToolStripItem UndoButton { get { return _undoButton; } }
-        public ToolStripItem RedoButton { get { return _redoButton; } }
+        public Button UndoButton { get { return _undoButton; } }
+        public Button RedoButton { get { return _redoButton; } }
+        /// <summary>Üst araç şeridindeki tema düğmesi (metin: şimdiki temanın adı).</summary>
+        public Button ThemeButton { get { return _themeButton; } }
         public string StatusText { get { return _statusLabel.Text; } }
+        /// <summary>Üst araç şeridi ve düğmeleri (test/tanı için).</summary>
+        public Control Toolbar { get { return _toolbar; } }
+        public Button OpenButton { get { return _openButton; } }
+        public Button ExportButton { get { return _exportButton; } }
+        /// <summary>Küçük resim çizicisi (tek örnek; form kapanınca bırakılır). Test/tanı için.</summary>
+        public ThumbnailRenderer Thumbnails { get { return _thumbs; } }
         public bool IsImporting { get { return _importing; } }
 
         private void BuildLayout()
@@ -144,16 +174,14 @@ namespace MyProject.UI.Editor
             ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 4, UiTheme.Gap * 100);
             MinimumSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.Gap * 75);
 
-            _toolStrip.Items.AddRange(new ToolStripItem[] { _openButton, new ToolStripSeparator(), _undoButton, _redoButton, new ToolStripSeparator(), _pngButton, _exportButton });
-            _toolStrip.GripStyle = ToolStripGripStyle.Hidden;
-            foreach (ToolStripItem item in _toolStrip.Items) item.DisplayStyle = ToolStripItemDisplayStyle.Text;
-            _undoButton.ToolTipText = "Ctrl+Z";
-            _redoButton.ToolTipText = "Ctrl+Y";
+            BuildToolbar();
 
             _statusStrip.Items.AddRange(new ToolStripItem[] { _statusLabel, _progress, _cancelLabel, _renderLabel });
+            ThemeToolStripRenderer.Style(_statusStrip);
 
-            // Sağ panel: parametreler (varsayılan) + belgedeki efektlerin sıralı listesi
-            var tabs = new TabControl { Dock = DockStyle.Right, Width = UiTheme.SidePanelWidth };
+            // Sağ panel: parametreler (varsayılan) + belgedeki efektlerin sıralı listesi. Sekme başlıkları Windows'un değil
+            // SegmentedTabs'ın; asıl TabControl (testler TabPages kullanıyor) başlıksızdır ve SelectedIndex iki yönlü eşlenir.
+            var tabs = new HeaderlessTabControl { Dock = DockStyle.Fill };
             var paramsTab = new TabPage("Parametreler");
             _inspector.Dock = DockStyle.Fill;
             paramsTab.Controls.Add(_inspector);
@@ -164,17 +192,26 @@ namespace MyProject.UI.Editor
             tabs.TabPages.Add(listTab);
             _tabs = tabs;
 
-            // Orta: önizleme (video yokken üstünde yönlendirme metni) + oynatma çubuğu
-            _emptyLabel.Text = "Başlamak için Video Aç… ya da bir video dosyasını buraya sürükle";
-            _emptyLabel.Dock = DockStyle.Fill;
-            _emptyLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            _emptyLabel.Font = UiTheme.HeaderFont;
-            _emptyLabel.ForeColor = UiTheme.MutedText;
-            _emptyLabel.BackColor = UiTheme.PreviewBackground;
+            _rightTabs = new SegmentedTabs { Dock = DockStyle.Fill, AccessibleName = "Sağ panel sekmeleri" };
+            _rightTabs.Items.Add("Parametreler");
+            _rightTabs.Items.Add("Liste");
+            tabs.SelectedIndex = 0;          // TabControl tutamak oluşmadan -1 verebilir: iki yanı açıkça 0'a eşitle
+            _rightTabs.SelectedIndex = 0;
+            _rightTabs.SelectedIndexChanged += (s, e) => { if (_tabs.SelectedIndex != _rightTabs.SelectedIndex) _tabs.SelectedIndex = _rightTabs.SelectedIndex; };
+            tabs.SelectedIndexChanged += (s, e) => { if (_rightTabs.SelectedIndex != _tabs.SelectedIndex) _rightTabs.SelectedIndex = _tabs.SelectedIndex; };
+            int tabBarHeight = UiTheme.ControlHeight + 2 * (UiTheme.FocusRingWidth + UiTheme.FocusRingGap);
+            var tabBar = new Panel { Dock = DockStyle.Top, Height = tabBarHeight + UiTheme.Space2 * 2, Padding = new Padding(UiTheme.Space2) };
+            tabBar.Controls.Add(_rightTabs);
+            var rightPanel = new Panel { Dock = DockStyle.Right, Width = UiTheme.SidePanelWidth, BackColor = UiTheme.Surface };
+            rightPanel.Controls.Add(tabs);
+            rightPanel.Controls.Add(tabBar);
+
+            // Orta: önizleme (video yokken boş durum) + oynatma çubuğu
+            _emptyView.Dock = DockStyle.Fill;
             _preview.Dock = DockStyle.Fill;
             var previewHost = new Panel { Dock = DockStyle.Fill };
             previewHost.Controls.Add(_preview);
-            previewHost.Controls.Add(_emptyLabel);
+            previewHost.Controls.Add(_emptyView);
             _transport.Dock = DockStyle.Bottom;
             var center = new Panel { Dock = DockStyle.Fill };
             center.Controls.Add(previewHost);
@@ -184,35 +221,169 @@ namespace MyProject.UI.Editor
             // her Splitter, boyutlandırdığı panelin hemen içinde durur.
             _libraryPanel.Dock = DockStyle.Left;
             _libraryPanel.Width = UiTheme.SidePanelWidth;
-            var leftSplitter = new Splitter { Dock = DockStyle.Left, Width = UiTheme.SmallGap, MinSize = UiTheme.SidePanelWidth / 2 };
-            var rightSplitter = new Splitter { Dock = DockStyle.Right, Width = UiTheme.SmallGap, MinSize = UiTheme.SidePanelWidth / 2 };
+            var leftSplitter = NewSplitter(DockStyle.Left, UiTheme.SidePanelWidth / 2);
+            var rightSplitter = NewSplitter(DockStyle.Right, UiTheme.SidePanelWidth / 2);
             var upper = new Panel { Dock = DockStyle.Fill };
             upper.Controls.Add(center);
             upper.Controls.Add(rightSplitter);
-            upper.Controls.Add(tabs);
+            upper.Controls.Add(rightPanel);
             upper.Controls.Add(leftSplitter);
             upper.Controls.Add(_libraryPanel);
 
             // Alt: zaman çizgisi tam genişlik; Splitter ile yüksekliği ayarlanır
             _timeline.Dock = DockStyle.Bottom;
             _timeline.Height = UiTheme.RowHeight * 8;
-            var timelineSplitter = new Splitter { Dock = DockStyle.Bottom, Height = UiTheme.SmallGap, MinSize = UiTheme.RowHeight * 4 };
+            var timelineSplitter = NewSplitter(DockStyle.Bottom, UiTheme.RowHeight * 4);
 
             Controls.Add(upper);
             Controls.Add(timelineSplitter);
             Controls.Add(_timeline);
             Controls.Add(_statusStrip);
-            Controls.Add(_toolStrip);
+            Controls.Add(_toolbar);
 
             // Video dosyası forma / önizlemeye sürüklenebilir: bırakmayı kabul eden her kontrol aynı yola gider
             AllowDrop = true;
-            foreach (Control c in new Control[] { center, previewHost, _preview, _preview.Surface, _emptyLabel })
+            foreach (Control c in new Control[] { center, previewHost, _preview, _preview.Surface, _emptyView, _emptyView.OpenButton })
             {
                 c.AllowDrop = true;
                 c.DragEnter += (s, e) => AcceptVideoFile(e);
                 c.DragOver += (s, e) => AcceptVideoFile(e);
                 c.DragDrop += (s, e) => DropVideoFile(e);
             }
+        }
+
+        /// <summary>Üst araç şeridi: Surface zeminli, solda Video Aç / Geri Al / Yinele / PNG / tema, sağda birincil Dışa Aktar.</summary>
+        private void BuildToolbar()
+        {
+            _toolbar.Dock = DockStyle.Top;
+            _toolbar.Height = UiTheme.ToolbarHeight;
+            _toolbar.BackColor = UiTheme.Surface;
+            _toolbar.Padding = new Padding(UiTheme.Space3, UiTheme.Space2, UiTheme.Space3, UiTheme.Space2);
+
+            _openButton.AccessibleName = "Video aç";
+            _undoButton.AccessibleName = "Geri al";
+            _redoButton.AccessibleName = "Yinele";
+            _pngButton.AccessibleName = "Kareyi PNG kaydet";
+            _themeButton.AccessibleName = "Temayı değiştir";
+            _exportButton.AccessibleName = "Dışa aktar";
+            _toolTip.SetToolTip(_undoButton, "Ctrl+Z");
+            _toolTip.SetToolTip(_redoButton, "Ctrl+Y");
+            _toolTip.SetToolTip(_exportButton, "Ctrl+E");
+            _themeButton.Text = ThemeButtonText(ThemeKind.Dark);   // en uzun metne göre genişlik; ApplyShellTheme gerçeğini yazar
+            int themeW = ButtonWidthFor(ThemeButtonText(ThemeKind.Dark));
+            themeW = Math.Max(themeW, ButtonWidthFor(ThemeButtonText(ThemeKind.Light)));
+
+            foreach (RoundButton b in new[] { _openButton, _undoButton, _redoButton, _pngButton, _exportButton })
+                b.Size = new System.Drawing.Size(ButtonWidthFor(b.Text), UiTheme.ControlHeight);
+            _themeButton.Size = new System.Drawing.Size(themeW, UiTheme.ControlHeight);
+
+            var left = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var right = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
+            };
+            foreach (RoundButton b in new[] { _openButton, _undoButton, _redoButton, _pngButton })
+            {
+                b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
+                left.Controls.Add(b);
+            }
+            _openButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);   // "Video Aç…" ile düzenleme düğmeleri arasında ayrım
+            _undoButton.Margin = new Padding(0, 0, 0, 0);
+            _redoButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);
+            _themeButton.Margin = new Padding(0, 0, UiTheme.Space2, 0);
+            _exportButton.Margin = new Padding(0);
+            right.Controls.Add(_themeButton);
+            right.Controls.Add(_exportButton);
+            _toolbar.Controls.Add(left);
+            _toolbar.Controls.Add(right);
+        }
+
+        private static int ButtonWidthFor(string text)
+        {
+            return Math.Max(UiTheme.ButtonWidth * 3 / 4,
+                System.Windows.Forms.TextRenderer.MeasureText(text, UiTheme.BodyFont).Width + 2 * UiTheme.Space4);
+        }
+
+        private static string ThemeButtonText(ThemeKind kind)
+        {
+            return kind == ThemeKind.Dark ? "Koyu tema" : "Açık tema";
+        }
+
+        private Splitter NewSplitter(DockStyle dock, int minSize)
+        {
+            var sp = new Splitter { Dock = dock, MinSize = minSize, BackColor = UiTheme.Border };
+            if (dock == DockStyle.Bottom || dock == DockStyle.Top) sp.Height = UiTheme.SplitterThickness;
+            else sp.Width = UiTheme.SplitterThickness;
+            _splitters.Add(sp);
+            return sp;
+        }
+
+        /// <summary>Tema değişince yeniden boyanması gereken, UiTheme.Apply'ın rolünü bilmediği parçalar (bölücüler, durum çubuğu, tema düğmesi).</summary>
+        private void ApplyShellTheme()
+        {
+            foreach (Splitter sp in _splitters) sp.BackColor = UiTheme.Border;
+            _toolbar.BackColor = UiTheme.Surface;
+            _cancelLabel.LinkColor = UiTheme.Accent;
+            _cancelLabel.ActiveLinkColor = UiTheme.AccentHover;
+            _statusLabel.ForeColor = _statusIsError ? UiTheme.Danger : UiTheme.Text;
+            _themeButton.Text = ThemeButtonText(UiTheme.Current);
+            _toolTip.SetToolTip(_themeButton, UiTheme.Current == ThemeKind.Dark ? "Açık temaya geç" : "Koyu temaya geç");
+        }
+
+        private void OnThemeChanged(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            ApplyShellTheme();
+            _statusStrip.Invalidate();
+        }
+
+        // ---------------------------------------------------------------- Küçük resim kaynağı (açık videonun karesi)
+
+        /// <summary>Kütüphane kartlarındaki küçük resimlerin üzerinde çizildiği an (ms); video yoksa -1. Test/tanı için.</summary>
+        public long ThumbnailSourceAtMs
+        {
+            get { ThumbnailSource s = _libraryPanel.ThumbnailSourceNow; return s == null ? -1 : s.AtMs; }
+        }
+
+        private void SetThumbnailSourceAt(long atMs)
+        {
+            MediaRef media = Session.Document.Media;
+            if (media == null) return;
+            // Son kareye yakın bir an istenirse ffmpeg kare bulamayabilir: iki kare payı bırak
+            long lastSafe = Math.Max(0, media.DurationMs - 2000L * _transport.Fps.Den / Math.Max(1, _transport.Fps.Num));
+            _sourceSetFrame = Player.TargetFrame;
+            _stillFrame = _sourceSetFrame;
+            _stillWatch.Restart();
+            _libraryPanel.SetThumbnailSource(new ThumbnailSource
+            {
+                VideoPath = media.Path,
+                Fps = _transport.Fps,
+                AtMs = Math.Max(0, Math.Min(atMs, lastSafe)),
+                MediaWidth = media.Width,
+                MediaHeight = media.Height
+            });
+        }
+
+        /// <summary>
+        /// Video açılınca kaynak an = min(1000 ms, süre/3). Sonra oynatma kafası DURURKEN ≥ 1 sn aynı yerde kalırsa ve önceki
+        /// kaynaktan ≥ 500 ms uzaktaysa kaynak o an olur. Oynarken kaynak DEĞİŞMEZ (kartlar oynatma sırasında titremesin).
+        /// </summary>
+        private void UpdateThumbnailSource()
+        {
+            if (IsDisposed || Session.Document.Media == null || _libraryPanel.ThumbnailSourceNow == null) return;
+            long frame = Player.TargetFrame;
+            if (Player.IsPlaying || frame != _stillFrame)
+            {
+                _stillFrame = frame;
+                _stillWatch.Restart();   // hareket var: bekleme sayacı baştan
+                return;
+            }
+            if (frame == _sourceSetFrame) return;   // kafa kaynak ayarlandığı yerden kıpırdamadı (ör. video yeni açıldı)
+            if (_stillWatch.ElapsedMilliseconds < UiTheme.ThumbStillSeconds * 1000L) return;
+            long ms = _transport.PlayheadMs;
+            if (Math.Abs(ms - _libraryPanel.ThumbnailSourceNow.AtMs) < UiTheme.ThumbSourceMinDistanceMs) return;
+            SetThumbnailSourceAt(ms);
         }
 
         // ---------------------------------------------------------------- Belge değişimi
@@ -249,7 +420,7 @@ namespace MyProject.UI.Editor
             _timeline.Enabled = idle;
             // Üst üste bindirmek yerine biri gösterilir (SKControl'ün üstüne çizilen etiket yazdırma/ekran görüntüsünde kayboluyordu)
             bool noVideo = Session.Document.Media == null;
-            _emptyLabel.Visible = noVideo;
+            _emptyView.Visible = noVideo;
             _preview.Visible = !noVideo;
         }
 
@@ -460,6 +631,7 @@ namespace MyProject.UI.Editor
         {
             if (text != null && text.Length > MaxStatusLength) text = text.Substring(0, MaxStatusLength) + "…";
             _statusLabel.Text = text;
+            _statusIsError = isError;
             _statusLabel.ForeColor = isError ? UiTheme.Danger : UiTheme.Text;
         }
 
@@ -522,6 +694,7 @@ namespace MyProject.UI.Editor
                 _videoName = Path.GetFileName(path);
                 _timeline.MediaDisplayName = _videoName;
                 _timeline.FitToMedia();
+                SetThumbnailSourceAt(Math.Min(UiTheme.ThumbSourceFirstMs, durationMs / 3));
                 UpdateTitle();
                 string warn = result.Warnings.Count > 0 ? " Uyarı: " + result.Warnings[0] : "";
                 ShowStatus("Video açıldı: " + _videoName + " (" + info.DisplayWidth + "x" + info.DisplayHeight + ", " + info.Fps + " fps)." + warn, result.Warnings.Count > 0);
@@ -619,8 +792,12 @@ namespace MyProject.UI.Editor
         {
             if (disposing)
             {
+                UiTheme.ThemeChanged -= OnThemeChanged;
+                _thumbTimer.Dispose();
+                _toolTip.Dispose();
                 _statsTimer.Dispose();
                 Player.Dispose(); // iki kez çağrılması zararsız
+                _thumbs.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -630,6 +807,8 @@ namespace MyProject.UI.Editor
             base.OnFormClosing(e);
             if (_importCts != null) _importCts.Cancel();
             _statsTimer.Stop();
+            _thumbTimer.Stop();
+            _thumbs.Dispose();
             Player.Dispose();
         }
     }

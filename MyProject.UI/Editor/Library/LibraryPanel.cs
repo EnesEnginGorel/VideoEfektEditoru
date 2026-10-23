@@ -6,6 +6,10 @@ using System.Linq;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
+using MyProject.Engine.Render;
+using MyProject.UI.Controls;
+using MyProject.UI.Theme;
+using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
 {
@@ -16,9 +20,10 @@ namespace MyProject.UI.Editor
     }
 
     /// <summary>
-    /// Sol kütüphane paneli: "Efektler", "Presetler", "Paketler" sekmeleri; her sekmede arama kutusu ve kartlar.
-    /// Karta ÇİFT TIK = Activated olayı (form oynatma kafasına ekler); karttan SÜRÜKLE = zaman çizgisine bırakılacak
-    /// TimelineDropData (ne bırakıldığı veri nesnesinde, nereye bırakıldığı zaman çizgisinde; ikisini form birleştirir).
+    /// Sol kütüphane paneli: "Efektler", "Presetler", "Paketler" sekmeleri (SegmentedTabs); her sekmede arama kutusu ve kart ızgarası.
+    /// Efekt/preset kartları 16:9 küçük resimlidir ve efekt, AÇIK VİDEONUN karesi üzerinde gösterilir (video yoksa örnek kare):
+    /// kareyi form SetThumbnailSource ile verir, küçük resimleri tek ThumbnailRenderer çizer (panel Skia'yı ve DB'yi bilmez).
+    /// Karta ÇİFT TIK = Activated olayı (form oynatma kafasına ekler); karttan SÜRÜKLE = zaman çizgisine bırakılacak TimelineDropData.
     /// İş mantığı ve veritabanı yok: veriyi IEffectSource ve IEditorLibrary verir.
     /// </summary>
     public class LibraryPanel : UserControl
@@ -29,7 +34,9 @@ namespace MyProject.UI.Editor
 
         private const string UserGroup = "Benim efektlerim";
         private const string OtherGroup = "Diğer";
+        private const int ResizeDebounceMs = 120;
         private static readonly string[] GroupOrder = { "Darbe", "Renk", "Bozulma", "Doku", "Çerçeve" };
+        private static readonly string[] TabKeys = { TabEffects, TabPresets, TabPacks };
         private static readonly CultureInfo Turkish = new CultureInfo("tr-TR");
 
         /// <summary>Listedeki bir satır: grup başlığı ya da kart.</summary>
@@ -41,51 +48,100 @@ namespace MyProject.UI.Editor
             public string Tip;
             public Color Strip;
             public TimelineDropData Data;
+            public string Key;
+            public string Signature;
+            public string EffectRef;
+            public JObject Values;          // presetin {"params","envelope"} değerleri; efekt kartında null (varsayılanlar)
+            public bool IsPack;
+            public IList<PackStripItem> StripItems;
+            public LibraryCard Card;
+            public Label Header;            // yalnız grup başlığı girdisinde
         }
 
         /// <summary>Bir sekmenin tüm parçaları.</summary>
         private sealed class Section
         {
             public string Key;
-            public TabPage Page;
-            public TextBox Search;
-            public ListBox List;
+            public Panel Page;
+            public LibrarySearchBox Search;
+            public Panel Host;
             public Label Message;
             public List<Entry> All = new List<Entry>();
+            public List<Entry> Shown = new List<Entry>();
+            public Dictionary<string, LibraryCard> Cards = new Dictionary<string, LibraryCard>(StringComparer.Ordinal);
+            public List<Label> Headers = new List<Label>();
         }
 
-        private readonly TabControl _tabs = new TabControl();
-        private readonly Dictionary<string, Section> _sections = new Dictionary<string, Section>();
-        private readonly ToolTip _tip = new ToolTip();
+        /// <summary>Kartların durduğu kaydırma alanı: Panel odak alamaz, tekerlek de odaktaki denetime gider; bu alan odak alabilir (Tab'a girmez).</summary>
+        private sealed class ScrollHost : Panel
+        {
+            public ScrollHost()
+            {
+                SetStyle(ControlStyles.Selectable, true);
+                TabStop = false;
+            }
+        }
 
-        private readonly Button _newEffectButton = new Button { Text = "+ Yeni efekt…", Dock = DockStyle.Top, Height = UiTheme.ButtonHeight, Visible = false };
+        private readonly SegmentedTabs _tabs = new SegmentedTabs();
+        private readonly Dictionary<string, Section> _sections = new Dictionary<string, Section>();
+        private readonly Dictionary<string, LibraryCard> _cardByKey = new Dictionary<string, LibraryCard>(StringComparer.Ordinal);
+        private readonly RoundButton _newEffectButton = new RoundButton { Text = "+ Yeni efekt…", Kind = ButtonKind.Secondary, Dock = DockStyle.Fill, Visible = false };
+        private Panel _newEffectWrap;
         private readonly ContextMenuStrip _effectMenu = new ContextMenuStrip();
         private readonly ToolStripMenuItem _editMenuItem = new ToolStripMenuItem("Kodu düzenle…");
         private readonly ToolStripMenuItem _copyMenuItem = new ToolStripMenuItem("Kopyasını düzenle…");
+        private readonly Timer _resizeTimer = new Timer { Interval = ResizeDebounceMs };
         private string _menuEffectRef;
+        private bool _layouting;
+        private string _selectedKey;
 
         private IEffectSource _effects;
         private IEditorLibrary _library;
-        private int _downIndex = -1;
-        private Point _downPoint;
-        private int _tipIndex = -1;
+
+        // Küçük resimler
+        private ThumbnailRenderer _thumbs;
+        private ThumbnailSource _source;
+        private bool _sourceBroken;
+        private int _sourceVersion;
+        private int _stillRequests;
+        private int _sourceFailures;
 
         public LibraryPanel()
         {
-            Padding = new Padding(UiTheme.SmallGap);
-            _tabs.Dock = DockStyle.Fill;
-            AddSection(TabEffects, "Efektler");
-            AddSection(TabPresets, "Presetler");
-            AddSection(TabPacks, "Paketler");
-            Controls.Add(_tabs);
+            BackColor = UiTheme.Surface;
+            Padding = new Padding(UiTheme.Space1, UiTheme.Space2, UiTheme.Space1, UiTheme.Space2);
+
+            AddSection(TabEffects);
+            AddSection(TabPresets);
+            AddSection(TabPacks);
 
             // Efekt yazma: "+ Yeni efekt…" ve efekt kartı sağ tık menüsü. Panel DB bilmez; yalnız olay çıkarır, işi form yapar.
+            _newEffectButton.AccessibleName = "Yeni efekt";
             _newEffectButton.Click += (s, e) => RequestNewEffect();
-            _sections[TabEffects].Page.Controls.Add(_newEffectButton);   // son eklenen Top en üstte durur
+            _newEffectWrap = Wrap(_newEffectButton, UiTheme.ControlHeight, UiTheme.Space2);
+            _newEffectWrap.Visible = false;
+            var effectsPage = _sections[TabEffects].Page;
+            effectsPage.Controls.Add(_newEffectWrap);   // Search'ten sonra eklenir → Dock sırasında en üstte
+
             _effectMenu.Items.Add(_editMenuItem);
             _effectMenu.Items.Add(_copyMenuItem);
+            ThemeToolStripRenderer.Style(_effectMenu);
             _editMenuItem.Click += (s, e) => RequestEdit(_menuEffectRef);
             _copyMenuItem.Click += (s, e) => RequestCopy(_menuEffectRef);
+
+            _tabs.Dock = DockStyle.Top;
+            _tabs.Height = UiTheme.ControlHeight + 2 * (UiTheme.FocusRingWidth + UiTheme.FocusRingGap);
+            _tabs.AccessibleName = "Kütüphane sekmeleri";
+            _tabs.Items.Add("Efektler");
+            _tabs.Items.Add("Presetler");
+            _tabs.Items.Add("Paketler");
+            var tabsWrap = Wrap(_tabs, _tabs.Height, UiTheme.Space2);
+            Controls.Add(tabsWrap);
+            tabsWrap.SendToBack();   // Dock sırası: Fill'ler önce, bu en üstte
+            _tabs.SelectedIndexChanged += (s, e) => ShowSelectedSection();
+
+            _resizeTimer.Tick += (s, e) => { _resizeTimer.Stop(); LayoutSelected(); EnsureThumbs(CurrentSection()); };
+            ShowSelectedSection();
         }
 
         /// <summary>"+ Yeni efekt…" düğmesine basıldı.</summary>
@@ -96,6 +152,9 @@ namespace MyProject.UI.Editor
 
         /// <summary>Yerleşik efekt kartında "Kopyasını düzenle…"; değer "shake" gibi yerleşik kod.</summary>
         public event EventHandler<string> CopyEffectRequested;
+
+        /// <summary>Çift tık: karttaki öğeyi oynatma kafasına ekle.</summary>
+        public event EventHandler<LibraryActivateEventArgs> Activated;
 
         /// <summary>Düğme/menüyle aynı yol (test kancası). Kütüphane yoksa (DB'siz kurucu) hiçbir şey yapmaz ve false döner.</summary>
         public bool RequestNewEffect()
@@ -132,28 +191,34 @@ namespace MyProject.UI.Editor
             return effectRef.StartsWith("user/", StringComparison.Ordinal) ? _editMenuItem.Text : _copyMenuItem.Text;
         }
 
-        /// <summary>Çift tık: karttaki öğeyi oynatma kafasına ekle.</summary>
-        public event EventHandler<LibraryActivateEventArgs> Activated;
-
-        public TabControl Tabs { get { return _tabs; } }
-
-        public void Attach(IEffectSource effects, IEditorLibrary library)
+        /// <summary>
+        /// Efekt kaynağı, kütüphane ve (isteğe bağlı) küçük resim çizicisi. Çizici formundur: panel onu bırakmaz.
+        /// Çizici verilmezse kartlarda küçük resim yoktur.
+        /// </summary>
+        public void Attach(IEffectSource effects, IEditorLibrary library, ThumbnailRenderer thumbnails = null)
         {
             _effects = effects;
             _library = library;
+            if (!ReferenceEquals(_thumbs, thumbnails))
+            {
+                if (_thumbs != null) _thumbs.Ready -= OnThumbReady;
+                _thumbs = thumbnails;
+                if (_thumbs != null) _thumbs.Ready += OnThumbReady;
+            }
             Reload();
         }
 
         // ---------------------------------------------------------------- Veri
 
-        /// <summary>Üç listeyi kaynaktan yeniden okur; arama metinleri korunur.</summary>
+        /// <summary>Üç listeyi kaynaktan yeniden okur; arama metinleri korunur. Değişmeyen kartlar (ve küçük resimleri) korunur.</summary>
         public void Reload()
         {
             _newEffectButton.Visible = _library != null;
+            _newEffectWrap.Visible = _library != null;
             LoadEffects();
             LoadPresets();
             LoadPacks();
-            foreach (Section s in _sections.Values) ApplyFilter(s);
+            foreach (Section s in _sections.Values) { SyncCards(s); ApplyFilter(s); }
         }
 
         private void LoadEffects()
@@ -179,7 +244,11 @@ namespace MyProject.UI.Editor
                     Subtitle = code,
                     Tip = d != null && !string.IsNullOrEmpty(d.Meta.Description) ? d.Meta.Description : name,
                     Strip = UiTheme.CategoryColor(category),
-                    Data = new TimelineDropData { Kind = TimelineDropKind.Effect, EffectRef = code, Title = name }
+                    Data = new TimelineDropData { Kind = TimelineDropKind.Effect, EffectRef = code, Title = name },
+                    Key = TabEffects + "|" + code,
+                    // Kullanıcı efektinin kodu değişince küçük resim de yenilensin: imzaya SkSL metni girer
+                    Signature = name + "\u0001" + code + "\u0001" + (isUser && d != null ? d.Sksl : ""),
+                    EffectRef = code
                 });
             }
             foreach (string group in GroupOrder.Concat(new[] { OtherGroup, UserGroup }))
@@ -202,13 +271,22 @@ namespace MyProject.UI.Editor
                 {
                     EffectDescriptor d = _effects != null ? _effects.Resolve(p.EffectRef) : null;
                     string effectName = d != null ? d.Meta.Name : p.EffectRef;
+                    var values = new JObject
+                    {
+                        ["params"] = p.Params != null ? p.Params.DeepClone() : new JObject()
+                    };
+                    if (p.Envelope != null) values["envelope"] = p.Envelope.DeepClone();
                     s.All.Add(new Entry
                     {
                         Title = p.Name,
                         Subtitle = effectName,
                         Tip = p.Name + " · " + effectName,
                         Strip = UiTheme.CategoryColor(d != null ? d.Meta.Category : null),
-                        Data = new TimelineDropData { Kind = TimelineDropKind.Preset, PresetId = p.PresetId, EffectRef = p.EffectRef, Title = p.Name }
+                        Data = new TimelineDropData { Kind = TimelineDropKind.Preset, PresetId = p.PresetId, EffectRef = p.EffectRef, Title = p.Name },
+                        Key = TabPresets + "|" + p.PresetId.ToString(CultureInfo.InvariantCulture),
+                        Signature = p.Name + "\u0001" + p.EffectRef + "\u0001" + values.ToString(Newtonsoft.Json.Formatting.None) + "\u0001" + (d != null && p.EffectRef.StartsWith("user/", StringComparison.Ordinal) ? d.Sksl : ""),
+                        EffectRef = p.EffectRef,
+                        Values = values
                     });
                 }
                 s.Message.Visible = s.All.Count == 0;
@@ -231,13 +309,24 @@ namespace MyProject.UI.Editor
                 foreach (PackChoice p in _library.GetPacks())
                 {
                     string info = p.ItemCount + " öğe · " + (p.TotalMs / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " sn";
+                    var strip = new List<PackStripItem>();
+                    if (p.Items != null)
+                        foreach (PackItemInfo it in p.Items)
+                        {
+                            EffectDescriptor d = _effects != null && it.EffectRef != null ? _effects.Resolve(it.EffectRef) : null;
+                            strip.Add(new PackStripItem { OffsetMs = it.OffsetMs, DurationMs = it.DurationMs, Color = UiTheme.CategoryColor(d != null ? d.Meta.Category : null) });
+                        }
                     s.All.Add(new Entry
                     {
                         Title = p.Name,
                         Subtitle = info,
                         Tip = p.Name + " · " + info,
                         Strip = UiTheme.TimelinePackLine,
-                        Data = new TimelineDropData { Kind = TimelineDropKind.Pack, PackId = p.PackId, Title = p.Name }
+                        Data = new TimelineDropData { Kind = TimelineDropKind.Pack, PackId = p.PackId, Title = p.Name },
+                        Key = TabPacks + "|" + p.PackId.ToString(CultureInfo.InvariantCulture),
+                        Signature = p.Name + "\u0001" + info + "\u0001" + string.Join(";", strip.Select(x => x.OffsetMs + "/" + x.DurationMs + "/" + x.Color.ToArgb())),
+                        IsPack = true,
+                        StripItems = strip
                     });
                 }
                 s.Message.Visible = s.All.Count == 0;
@@ -256,7 +345,108 @@ namespace MyProject.UI.Editor
             s.Message.Visible = true;
         }
 
-        // ---------------------------------------------------------------- Arama
+        /// <summary>Girdilere karşılık kartları kurar: imzası değişmeyen kart aynen kalır (küçük resmi de), yeni olan kurulur, artan atılır.</summary>
+        private void SyncCards(Section s)
+        {
+            var next = new Dictionary<string, LibraryCard>(StringComparer.Ordinal);
+            s.Host.SuspendLayout();
+            foreach (Entry e in s.All)
+            {
+                if (e.IsHeader) continue;
+                LibraryCard card;
+                if (s.Cards.TryGetValue(e.Key, out card) && card.Signature == e.Signature)
+                {
+                    s.Cards.Remove(e.Key);
+                }
+                else
+                {
+                    if (card != null) { s.Cards.Remove(e.Key); RemoveCard(card); }
+                    card = CreateCard(s, e);
+                    s.Host.Controls.Add(card);
+                }
+                card.Title = e.Title;
+                card.Subtitle = e.Subtitle;
+                card.Data = e.Data;
+                card.SetTip(e.Tip);
+                card.CategoryColor = e.Strip;
+                card.Selected = e.Key == _selectedKey;
+                e.Card = card;
+                next[e.Key] = card;
+                _cardByKey[e.Key] = card;
+            }
+            foreach (LibraryCard old in s.Cards.Values) RemoveCard(old);
+            s.Cards = next;
+
+            foreach (Label h in s.Headers) { s.Host.Controls.Remove(h); h.Dispose(); }
+            s.Headers.Clear();
+            foreach (Entry e in s.All)
+            {
+                if (!e.IsHeader) continue;
+                var label = new Label
+                {
+                    Text = e.Title,
+                    AutoSize = false,
+                    Font = UiTheme.BoldFont,
+                    ForeColor = UiTheme.MutedText,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    AutoEllipsis = true,
+                    Visible = false
+                };
+                s.Host.Controls.Add(label);
+                s.Headers.Add(label);
+                e.Header = label;
+            }
+            s.Host.ResumeLayout(false);
+        }
+
+        private LibraryCard CreateCard(Section s, Entry e)
+        {
+            var card = new LibraryCard
+            {
+                Key = e.Key,
+                Signature = e.Signature,
+                IsPack = e.IsPack,
+                StripItems = e.StripItems,
+                RequestedVersion = -1,
+                Visible = false,
+                AccessibleName = e.Title
+            };
+            card.CardClicked += (sender, args) => SelectCard(card.Key);
+            card.CardActivated += (sender, args) => { var entry = FindEntry(card.Key); if (entry != null) RaiseActivated(entry); };
+            card.ContextRequested += (sender, screen) => ShowEffectMenu(card, screen);
+            card.LoopNeeded += (sender, args) => RequestLoop(card);
+            // Fare kartların üstündeyken tekerlek ızgarayı kaydırsın: odak yazı kutusunda değilse kaydırma alanına alınır
+            card.MouseEnter += (sender, args) =>
+            {
+                Form form = FindForm();
+                if (form != null && form.ActiveControl is TextBoxBase) return;
+                s.Host.Focus();
+            };
+            return card;
+        }
+
+        private void RemoveCard(LibraryCard card)
+        {
+            _cardByKey.Remove(card.Key);
+            card.Parent?.Controls.Remove(card);
+            card.Dispose();
+        }
+
+        private Entry FindEntry(string key)
+        {
+            foreach (Section s in _sections.Values)
+                foreach (Entry e in s.All)
+                    if (!e.IsHeader && e.Key == key) return e;
+            return null;
+        }
+
+        private void SelectCard(string key)
+        {
+            _selectedKey = key;
+            foreach (LibraryCard c in _cardByKey.Values) c.Selected = c.Key == key;
+        }
+
+        // ---------------------------------------------------------------- Arama ve yerleşim
 
         /// <summary>
         /// Büyük/küçük harf ve Türkçe karakter duyarsız karşılaştırma için metni sadeleştirir. tr-TR küçültme "I"→"ı", "İ"→"i" yapar
@@ -284,19 +474,177 @@ namespace MyProject.UI.Editor
         private void ApplyFilter(Section s)
         {
             string needle = Normalize(s.Search.Text.Trim());
-            var shown = new List<Entry>();
+            s.Shown.Clear();
             Entry pendingHeader = null;
             foreach (Entry e in s.All)
             {
                 if (e.IsHeader) { pendingHeader = e; continue; }
                 if (needle.Length > 0 && !Normalize(e.Title).Contains(needle) && !Normalize(e.Subtitle).Contains(needle)) continue;
-                if (pendingHeader != null) { shown.Add(pendingHeader); pendingHeader = null; }
-                shown.Add(e);
+                if (pendingHeader != null) { s.Shown.Add(pendingHeader); pendingHeader = null; }
+                s.Shown.Add(e);
             }
-            s.List.BeginUpdate();
-            s.List.Items.Clear();
-            foreach (Entry e in shown) s.List.Items.Add(e);
-            s.List.EndUpdate();
+            LayoutSection(s);
+            if (s == CurrentSection()) EnsureThumbs(s);
+        }
+
+        private Section CurrentSection()
+        {
+            int i = Math.Max(0, _tabs.SelectedIndex);
+            Section s;
+            return _sections.TryGetValue(TabKeys[i], out s) ? s : null;
+        }
+
+        private void LayoutSelected()
+        {
+            LayoutSection(CurrentSection());
+        }
+
+        /// <summary>Görünen girdileri ızgaraya dizer: Efektler/Presetler 2 sütun (panel 480 px ve üstüyse 3), Paketler tek sütun.</summary>
+        private void LayoutSection(Section s)
+        {
+            if (_layouting) return;
+            Panel host = s.Host;
+            if (host.Width <= 0 || s != CurrentSection()) return;
+            _layouting = true;
+            try
+            {
+                host.SuspendLayout();
+                int pad = UiTheme.Space1, gap = UiTheme.Space1;
+                int usable = host.Width - UiTheme.ScrollBarAllowance - 2 * pad;
+                if (usable > 0)
+                {
+                    int cols = s.Key == TabPacks ? 1 : (host.Width >= UiTheme.LibraryThreeColumnWidth ? 3 : 2);
+                    int cardW = (usable - gap * (cols - 1)) / cols;
+                    int y0 = host.AutoScrollPosition.Y;     // kaydırılmışsa negatif: çocuk konumları buna göre
+                    int y = y0 + pad;
+                    int col = 0, rowH = 0;
+
+                    foreach (LibraryCard c in s.Cards.Values) c.Visible = false;
+                    foreach (Label h in s.Headers) h.Visible = false;
+
+                    foreach (Entry e in s.Shown)
+                    {
+                        if (e.IsHeader)
+                        {
+                            if (col > 0) { y += rowH + gap; col = 0; rowH = 0; }
+                            Label label = e.Header;
+                            label.SetBounds(pad, y, usable, UiTheme.RowHeight - UiTheme.Space1);
+                            label.Visible = true;
+                            y += label.Height + UiTheme.Space1;
+                        }
+                        else
+                        {
+                            LibraryCard card = e.Card;
+                            if (card == null) continue;
+                            int h = LibraryCard.HeightFor(cardW, e.IsPack);
+                            card.SetBounds(pad + col * (cardW + gap), y, cardW, h);
+                            card.Visible = true;
+                            rowH = Math.Max(rowH, h);
+                            if (++col >= cols) { y += rowH + gap; col = 0; rowH = 0; }
+                        }
+                    }
+                    if (col > 0) y += rowH + gap;
+                    host.AutoScrollMinSize = new Size(0, y - y0 + pad);
+                }
+                host.ResumeLayout(false);
+            }
+            finally { _layouting = false; }
+        }
+
+        // ---------------------------------------------------------------- Küçük resimler
+
+        /// <summary>Küçük resim kaynağı (açık videonun karesi) ya da null (video yok → örnek kare). Değişince görünen kartlar yeniden istenir.</summary>
+        public void SetThumbnailSource(ThumbnailSource source)
+        {
+            _source = source;
+            _sourceBroken = false;
+            _sourceVersion++;
+            foreach (LibraryCard c in _cardByKey.Values) c.DropLoop();   // eski kaynaklı döngüler geçersiz
+            EnsureThumbs(CurrentSection());
+        }
+
+        /// <summary>Şimdiki küçük resim kaynağı (video yoksa null). Test/tanı için.</summary>
+        public ThumbnailSource ThumbnailSourceNow { get { return _source; } }
+
+        /// <summary>Kaynak kaç kez ayarlandı. Test/tanı için.</summary>
+        public int ThumbSourceVersion { get { return _sourceVersion; } }
+
+        /// <summary>Şimdiye kadar istenen durağan küçük resim sayısı. Test/tanı için.</summary>
+        public int StillRequestCount { get { return _stillRequests; } }
+
+        /// <summary>Kaynak kare okunamadığı için örnek kareye düşülen sayı. Test/tanı için.</summary>
+        public int SourceFailureCount { get { return _sourceFailures; } }
+
+        private ThumbnailSource SourceForRequest()
+        {
+            return _sourceBroken ? null : _source;
+        }
+
+        /// <summary>Sekmenin görünen kartlarından kaynağı/boyutu eski kalanların durağan küçük resmini ister (eski resim yenisi gelene kadar görünür).</summary>
+        private void EnsureThumbs(Section s)
+        {
+            if (_thumbs == null || s == null || !IsHandleCreated) return;
+            foreach (Entry e in s.Shown)
+            {
+                if (e.IsHeader || e.IsPack || e.Card == null || !e.Card.Visible) continue;
+                Size size = e.Card.ThumbRect.Size;
+                if (e.Card.RequestedVersion == _sourceVersion && e.Card.RequestedSize == size) continue;
+                RequestStill(e, e.Card, size);
+            }
+        }
+
+        private void RequestStill(Entry e, LibraryCard card, Size size)
+        {
+            card.RequestedVersion = _sourceVersion;
+            card.RequestedSize = size;
+            _stillRequests++;
+            _thumbs.Request(new ThumbnailRequest
+            {
+                Key = card.Key, EffectRef = e.EffectRef, Values = e.Values, Loop = false,
+                Width = size.Width, Height = size.Height, Source = SourceForRequest()
+            });
+        }
+
+        private void RequestLoop(LibraryCard card)
+        {
+            Entry e = FindEntry(card.Key);
+            if (_thumbs == null || e == null || e.IsPack) return;
+            Size size = card.ThumbRect.Size;
+            _thumbs.Request(new ThumbnailRequest
+            {
+                Key = card.Key, EffectRef = e.EffectRef, Values = e.Values, Loop = true,
+                Width = size.Width, Height = size.Height, Source = SourceForRequest()
+            });
+        }
+
+        // Render iş parçacığından gelir: UI'ya BeginInvoke ile geçer
+        private void OnThumbReady(object sender, ThumbnailResult result)
+        {
+            try
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(() => HandleThumb(result)));
+            }
+            catch (InvalidOperationException) { }   // form kapanıyor
+        }
+
+        private void HandleThumb(ThumbnailResult r)
+        {
+            if (IsDisposed) return;
+            LibraryCard card;
+            if (!_cardByKey.TryGetValue(r.Key ?? "", out card)) return;   // kart artık yok
+
+            if (r.Error != null && r.SourceFailed && !_sourceBroken)
+            {
+                // Videonun karesi okunamadı: kartlar örnek kareye düşer (hata yazısı değil görüntü kalsın)
+                _sourceBroken = true;
+                _sourceFailures++;
+                foreach (LibraryCard c in _cardByKey.Values) c.RequestedVersion = -1;
+                EnsureThumbs(CurrentSection());
+                if (r.Loop) RequestLoop(card);
+                return;
+            }
+            if (r.Error != null && r.SourceFailed) return;   // zaten örnek kareye düşüldü; gecikmiş eski hata
+            card.ApplyResult(r);
         }
 
         // ---------------------------------------------------------------- Test/tanı kancaları
@@ -304,13 +652,13 @@ namespace MyProject.UI.Editor
         /// <summary>Sekmede görünen kartların başlıkları (grup başlıkları HARİÇ). Sekme: "efektler" | "presetler" | "paketler".</summary>
         public IList<string> VisibleTitles(string tab)
         {
-            return Find(tab).List.Items.Cast<Entry>().Where(e => !e.IsHeader).Select(e => e.Title).ToList();
+            return Find(tab).Shown.Where(e => !e.IsHeader).Select(e => e.Title).ToList();
         }
 
         /// <summary>Sekmede görünen grup başlıkları (yalnız Efektler sekmesinde dolu).</summary>
         public IList<string> VisibleGroups(string tab)
         {
-            return Find(tab).List.Items.Cast<Entry>().Where(e => e.IsHeader).Select(e => e.Title).ToList();
+            return Find(tab).Shown.Where(e => e.IsHeader).Select(e => e.Title).ToList();
         }
 
         public void SetSearch(string tab, string text)
@@ -336,14 +684,28 @@ namespace MyProject.UI.Editor
             return true;
         }
 
+        /// <summary>Sekmede başlığı olan kartın denetimi (küçük resim durumu, hover döngüsü için); yoksa null.</summary>
+        public LibraryCard CardFor(string tab, string title)
+        {
+            Entry e = Find(tab).All.FirstOrDefault(x => !x.IsHeader && x.Title == title);
+            return e == null ? null : e.Card;
+        }
+
+        /// <summary>Sekmede küçük resmi gelmiş (durağan) kart sayısı.</summary>
+        public int ThumbnailCount(string tab)
+        {
+            return Find(tab).Cards.Values.Count(c => c.HasStill);
+        }
+
         public void SelectTab(string tab)
         {
-            _tabs.SelectedTab = Find(tab).Page;
+            Find(tab);   // geçersizse açıklayıcı hata
+            _tabs.SelectedIndex = Array.IndexOf(TabKeys, tab.ToLowerInvariant());
         }
 
         public string SelectedTabKey
         {
-            get { return _sections.Values.First(s => s.Page == _tabs.SelectedTab).Key; }
+            get { return TabKeys[Math.Max(0, _tabs.SelectedIndex)]; }
         }
 
         /// <summary>Sekmenin "kapalı/boş" mesajı (görünmüyorsa null).</summary>
@@ -363,18 +725,21 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- Kurulum ve etkileşim
 
-        private void AddSection(string key, string title)
+        /// <summary>Bir denetimi, altında boşluk bırakan bir sarmalayıcıya koyar (Dock'lanan denetimlerde Margin yok sayılır).</summary>
+        private static Panel Wrap(Control c, int height, int bottomGap)
         {
-            var s = new Section { Key = key, Page = new TabPage(title) };
-            s.Search = new TextBox { Dock = DockStyle.Top };
-            s.List = new ListBox
-            {
-                Dock = DockStyle.Fill,
-                DrawMode = DrawMode.OwnerDrawVariable,
-                IntegralHeight = false,
-                BorderStyle = BorderStyle.None,
-                BackColor = UiTheme.Surface
-            };
+            var wrap = new Panel { Dock = DockStyle.Top, Height = height + bottomGap, Padding = new Padding(0, 0, 0, bottomGap) };
+            c.Dock = DockStyle.Fill;
+            wrap.Controls.Add(c);
+            return wrap;
+        }
+
+        private void AddSection(string key)
+        {
+            var s = new Section { Key = key };
+            s.Page = new Panel { Dock = DockStyle.Fill, Visible = false };
+            s.Search = new LibrarySearchBox();
+            s.Host = new ScrollHost { Dock = DockStyle.Fill, AutoScroll = true };
             s.Message = new Label
             {
                 Dock = DockStyle.Top,
@@ -384,78 +749,38 @@ namespace MyProject.UI.Editor
                 Visible = false
             };
 
-            s.Search.TextChanged += (sender, e) => ApplyFilter(s);
-            s.List.MeasureItem += (sender, e) =>
-            {
-                var entry = (Entry)s.List.Items[e.Index];
-                e.ItemHeight = entry.IsHeader ? UiTheme.RowHeight : UiTheme.CardHeight;
-            };
-            s.List.DrawItem += (sender, e) => DrawEntry(s.List, e);
-            s.List.MouseDown += (sender, e) =>
-            {
-                _downIndex = e.Button == MouseButtons.Left ? s.List.IndexFromPoint(e.Location) : -1;
-                _downPoint = e.Location;
-            };
-            s.List.MouseMove += (sender, e) => OnListMouseMove(s, e);
-            s.List.MouseUp += (sender, e) =>
-            {
-                _downIndex = -1;
-                if (e.Button == MouseButtons.Right && s.Key == TabEffects) ShowEffectMenu(s, e.Location);
-            };
-            s.List.MouseDoubleClick += (sender, e) =>
-            {
-                int index = s.List.IndexFromPoint(e.Location);
-                if (index < 0) return;
-                var entry = (Entry)s.List.Items[index];
-                if (!entry.IsHeader) RaiseActivated(entry);
-            };
+            s.Search.TextChangedByUser += (sender, e) => ApplyFilter(s);
+            s.Host.Resize += (sender, e) => { if (s == CurrentSection()) { LayoutSection(s); _resizeTimer.Stop(); _resizeTimer.Start(); } };
 
             // Dock sırası: Fill önce, Top'lar sonra (son eklenen en üstte)
-            s.Page.Controls.Add(s.List);
+            s.Page.Controls.Add(s.Host);
             s.Page.Controls.Add(s.Message);
-            s.Page.Controls.Add(s.Search);
-            _tabs.TabPages.Add(s.Page);
-            _sections[key] = s;
+            s.Page.Controls.Add(Wrap(s.Search, UiTheme.ControlHeight, UiTheme.Space2));
+            _sections[key] = s;   // Controls.Add yerleşimi tetikler (Resize olayları): önce kaydol
+            Controls.Add(s.Page);
+        }
+
+        private void ShowSelectedSection()
+        {
+            Section current = CurrentSection();
+            foreach (Section s in _sections.Values) s.Page.Visible = s == current;
+            PerformLayout();
+            current.Page.PerformLayout();
+            LayoutSection(current);
+            EnsureThumbs(current);
         }
 
         /// <summary>Sağ tıklanan efekt kartını seçer; kullanıcı efektiyse "Kodu düzenle…", yerleşikse "Kopyasını düzenle…" gösterir.</summary>
-        private void ShowEffectMenu(Section s, Point where)
+        private void ShowEffectMenu(LibraryCard card, Point screen)
         {
-            if (_library == null) return;
-            int index = s.List.IndexFromPoint(where);
-            if (index < 0) return;
-            var entry = (Entry)s.List.Items[index];
-            if (entry.IsHeader || entry.Data == null || entry.Data.EffectRef == null) return;
-            s.List.SelectedIndex = index;
+            if (_library == null || !card.Key.StartsWith(TabEffects + "|", StringComparison.Ordinal)) return;
+            Entry entry = FindEntry(card.Key);
+            if (entry == null || entry.Data == null || entry.Data.EffectRef == null) return;
             _menuEffectRef = entry.Data.EffectRef;
             bool isUser = _menuEffectRef.StartsWith("user/", StringComparison.Ordinal);
             _editMenuItem.Visible = isUser;
             _copyMenuItem.Visible = !isUser;
-            _effectMenu.Show(s.List, where);
-        }
-
-        private void OnListMouseMove(Section s, MouseEventArgs e)
-        {
-            int hover = s.List.IndexFromPoint(e.Location);
-            if (hover != _tipIndex)
-            {
-                _tipIndex = hover;
-                var hovered = hover >= 0 ? (Entry)s.List.Items[hover] : null;
-                _tip.SetToolTip(s.List, hovered != null && !hovered.IsHeader ? hovered.Tip : "");
-            }
-
-            if (_downIndex < 0 || (e.Button & MouseButtons.Left) == 0) return;
-            Size drag = SystemInformation.DragSize;
-            if (Math.Abs(e.X - _downPoint.X) < drag.Width && Math.Abs(e.Y - _downPoint.Y) < drag.Height) return;
-
-            int index = _downIndex;
-            _downIndex = -1;   // bir basışta tek sürükleme
-            if (index >= s.List.Items.Count) return;
-            var entry = (Entry)s.List.Items[index];
-            if (entry.IsHeader) return;
-            var data = new DataObject();
-            data.SetData(typeof(TimelineDropData), entry.Data);
-            s.List.DoDragDrop(data, DragDropEffects.Copy);
+            _effectMenu.Show(screen);
         }
 
         private void RaiseActivated(Entry entry)
@@ -464,37 +789,20 @@ namespace MyProject.UI.Editor
             if (handler != null) handler(this, new LibraryActivateEventArgs { Data = entry.Data });
         }
 
-        private static void DrawEntry(ListBox list, DrawItemEventArgs e)
+        protected override void OnHandleCreated(EventArgs e)
         {
-            if (e.Index < 0) return;
-            var entry = (Entry)list.Items[e.Index];
-            Rectangle r = e.Bounds;
-            using (var back = new SolidBrush(UiTheme.Surface)) e.Graphics.FillRectangle(back, r);
-
-            if (entry.IsHeader)
-            {
-                TextRenderer.DrawText(e.Graphics, entry.Title, UiTheme.BoldFont, r, UiTheme.MutedText,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                return;
-            }
-
-            bool selected = (e.State & DrawItemState.Selected) != 0;
-            Rectangle card = Rectangle.Inflate(r, -UiTheme.SmallGap / 2, -UiTheme.SmallGap / 2);
-            using (var cardBrush = new SolidBrush(selected ? UiTheme.CardSelectedBackground : UiTheme.Background)) e.Graphics.FillRectangle(cardBrush, card);
-            using (var strip = new SolidBrush(entry.Strip)) e.Graphics.FillRectangle(strip, new Rectangle(card.X, card.Y, UiTheme.CardStripWidth, card.Height));
-
-            Color text = selected ? UiTheme.CardSelectedText : UiTheme.Text;
-            Color muted = selected ? UiTheme.CardSelectedText : UiTheme.MutedText;
-            int left = card.X + UiTheme.CardStripWidth + UiTheme.Gap;
-            int half = card.Height / 2;
-            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
-            TextRenderer.DrawText(e.Graphics, entry.Title, UiTheme.BoldFont, new Rectangle(left, card.Y, card.Right - left, half), text, flags);
-            TextRenderer.DrawText(e.Graphics, entry.Subtitle ?? "", UiTheme.BodyFont, new Rectangle(left, card.Y + half, card.Right - left, half), muted, flags);
+            base.OnHandleCreated(e);
+            BeginInvoke(new Action(() => { if (!IsDisposed) { LayoutSelected(); EnsureThumbs(CurrentSection()); } }));
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { _tip.Dispose(); _effectMenu.Dispose(); }
+            if (disposing)
+            {
+                if (_thumbs != null) { _thumbs.Ready -= OnThumbReady; _thumbs = null; }
+                _resizeTimer.Dispose();
+                _effectMenu.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

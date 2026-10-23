@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Entities;
+using MyProject.UI.Controls;
+using MyProject.UI.Presets;
 
 namespace MyProject.UI.Packs
 {
@@ -17,7 +19,7 @@ namespace MyProject.UI.Packs
         private const int DescriptionPreviewChars = 60;
 
         private readonly PackService _service = new PackService();
-        private readonly TextBox _searchBox = new TextBox();
+        private readonly RoundTextBox _searchBox = new RoundTextBox();
         private readonly DataGridView _grid = new DataGridView();
         private readonly DataGridView _detailGrid = new DataGridView();
         private readonly Label _emptyLabel = new Label();
@@ -133,24 +135,27 @@ namespace MyProject.UI.Packs
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Gap) };
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Space3) };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space3));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 60f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 40f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
 
+            // Üst şerit: arama kutusu + Yeni (tek birincil) · Düzenle · Kopyala · Sil (tehlike) · Yenile
             var top = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            top.Controls.Add(new Label { Text = "Ara:", AutoSize = false, Width = UiTheme.ButtonWidth / 2, Height = UiTheme.ButtonHeight, TextAlign = System.Drawing.ContentAlignment.MiddleLeft });
             _searchBox.Width = UiTheme.LabelWidth * 2;
+            _searchBox.Margin = new Padding(0, 0, UiTheme.Space3, 0);
+            _searchBox.AccessibleName = "Paket ara";
+            top.Controls.Add(new Label { Text = "Ara:", AutoSize = false, Width = UiTheme.ButtonWidth / 2, Height = UiTheme.ControlHeight, TextAlign = System.Drawing.ContentAlignment.MiddleLeft, ForeColor = UiTheme.MutedText });
             top.Controls.Add(_searchBox);
-            top.Controls.Add(MakeButton("Yeni", (s, e) => AddNew()));
-            top.Controls.Add(MakeButton("Düzenle", (s, e) => EditSelected()));
-            top.Controls.Add(MakeButton("Kopyala", (s, e) => CopySelected()));
-            top.Controls.Add(MakeButton("Sil", (s, e) => DeleteSelected()));
-            top.Controls.Add(MakeButton("Yenile", (s, e) => ReloadList()));
+            top.Controls.Add(MakeButton("Yeni", ButtonKind.Primary, (s, e) => AddNew()));
+            top.Controls.Add(MakeButton("Düzenle", ButtonKind.Secondary, (s, e) => EditSelected()));
+            top.Controls.Add(MakeButton("Kopyala", ButtonKind.Secondary, (s, e) => CopySelected()));
+            top.Controls.Add(MakeButton("Sil", ButtonKind.Danger, (s, e) => DeleteSelected()));
+            top.Controls.Add(MakeButton("Yenile", ButtonKind.Ghost, (s, e) => ReloadList()));
             root.Controls.Add(top, 0, 0);
 
+            // Paket listesi bir kartın içinde (tablo temada kalır); boş durum metni tablonun üstünde
             ConfigureReadOnlyGrid(_grid);
             _grid.Columns.Add("name", "Ad");
             _grid.Columns.Add("count", "Öğe sayısı");
@@ -167,21 +172,24 @@ namespace MyProject.UI.Packs
             _emptyLabel.BackColor = UiTheme.Surface;
             _emptyLabel.Visible = false;
             _grid.Controls.Add(_emptyLabel);
-            root.Controls.Add(_grid, 0, 1);
-
-            root.Controls.Add(new Label { Text = "Seçili paketin öğeleri", Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.BottomLeft }, 0, 2);
+            var listCard = new CardPanel { HeaderText = "Paketlerim", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            listCard.Controls.Add(_grid);
+            root.Controls.Add(listCard, 0, 1);
 
             ConfigureReadOnlyGrid(_detailGrid);
             _detailGrid.Columns.Add("preset", "Preset");
             _detailGrid.Columns.Add("offset", "Gecikme (ms)");
             _detailGrid.Columns.Add("intensity", "Şiddet");
             _detailGrid.Columns.Add("mix", "Karışım");
-            root.Controls.Add(_detailGrid, 0, 3);
+            var detailCard = new CardPanel { HeaderText = "Seçili paketin öğeleri", Dock = DockStyle.Fill };
+            detailCard.Controls.Add(_detailGrid);
+            root.Controls.Add(detailCard, 0, 2);
 
             _statusLabel.Dock = DockStyle.Fill;
+            _statusLabel.ForeColor = UiTheme.MutedText;
             _statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             _statusLabel.AutoEllipsis = true;
-            root.Controls.Add(_statusLabel, 0, 4);
+            root.Controls.Add(_statusLabel, 0, 3);
 
             Controls.Add(root);
         }
@@ -200,9 +208,9 @@ namespace MyProject.UI.Packs
             grid.BackgroundColor = UiTheme.Surface;
         }
 
-        private static Button MakeButton(string text, EventHandler onClick)
+        private static RoundButton MakeButton(string text, ButtonKind kind, EventHandler onClick)
         {
-            var b = new Button { Text = text, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight };
+            var b = new RoundButton { Text = text, Kind = kind, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Margin = new Padding(0, 0, UiTheme.Space2, 0) };
             b.Click += onClick;
             return b;
         }

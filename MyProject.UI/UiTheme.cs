@@ -17,7 +17,7 @@ namespace MyProject.UI
     internal sealed class ThemePalette
     {
         public Color Background, Surface, SurfaceRaised, SurfaceHover, InputBackground, Border;
-        public Color Text, MutedText, Accent, AccentHover, AccentText, Danger, Success, Warning, PreviewBackground;
+        public Color Text, MutedText, Accent, AccentHover, AccentText, Danger, DangerText, Success, Warning, PreviewBackground;
         public Color TimelineBackground, TimelineLane, TimelineLaneAlt, TimelineRuler, TimelineRulerText, TimelineGrid;
         public Color TimelineBarText, TimelineVideoBar, TimelineMarker, TimelineSnapGuide, TimelineGhost, TimelinePackLine;
         public Color GutterBackground, GutterText;
@@ -28,7 +28,7 @@ namespace MyProject.UI
             SurfaceHover = UiTheme.Hex("#353943"), InputBackground = UiTheme.Hex("#191A1E"), Border = UiTheme.Hex("#3E424C"),
             Text = UiTheme.Hex("#E8E9ED"), MutedText = UiTheme.Hex("#A0A4AE"),
             Accent = UiTheme.Hex("#5B8CFF"), AccentHover = UiTheme.Hex("#7AA2FF"), AccentText = UiTheme.Hex("#0B1020"),
-            Danger = UiTheme.Hex("#FF6B6B"), Success = UiTheme.Hex("#3CCB7F"), Warning = UiTheme.Hex("#F5B841"),
+            Danger = UiTheme.Hex("#FF6B6B"), DangerText = UiTheme.Hex("#1A0B0B"), Success = UiTheme.Hex("#3CCB7F"), Warning = UiTheme.Hex("#F5B841"),
             PreviewBackground = UiTheme.Hex("#000000"),
             // Zaman çizgisi (G10a) koyu değerleri
             TimelineBackground = Color.FromArgb(40, 40, 46), TimelineLane = Color.FromArgb(48, 48, 55), TimelineLaneAlt = Color.FromArgb(44, 44, 51),
@@ -44,7 +44,7 @@ namespace MyProject.UI
             SurfaceHover = UiTheme.Hex("#EEF0F3"), InputBackground = UiTheme.Hex("#FFFFFF"), Border = UiTheme.Hex("#D5D9E0"),
             Text = UiTheme.Hex("#1F2328"), MutedText = UiTheme.Hex("#5F6672"),
             Accent = UiTheme.Hex("#2F5BD8"), AccentHover = UiTheme.Hex("#2449B8"), AccentText = UiTheme.Hex("#FFFFFF"),
-            Danger = UiTheme.Hex("#C62F35"), Success = UiTheme.Hex("#1A7F49"), Warning = UiTheme.Hex("#A86B00"),
+            Danger = UiTheme.Hex("#C62F35"), DangerText = UiTheme.Hex("#FFFFFF"), Success = UiTheme.Hex("#1A7F49"), Warning = UiTheme.Hex("#A86B00"),
             PreviewBackground = UiTheme.Hex("#000000"),
             // Zaman çizgisi: koyu temanın aynı anlamdaki açık karşılıkları
             TimelineBackground = UiTheme.Hex("#E9EBEF"), TimelineLane = UiTheme.Hex("#F4F5F7"), TimelineLaneAlt = UiTheme.Hex("#EDEFF2"),
@@ -113,6 +113,8 @@ namespace MyProject.UI
         public static Color AccentHover { get { return _palette.AccentHover; } }
         public static Color AccentText { get { return _palette.AccentText; } }
         public static Color Danger { get { return _palette.Danger; } }
+        /// <summary>Danger zeminli düğmenin yazısı (koyu temada koyu, açık temada beyaz: iki temada da ≥ 4,5 kontrast).</summary>
+        public static Color DangerText { get { return _palette.DangerText; } }
         public static Color Success { get { return _palette.Success; } }
         public static Color Warning { get { return _palette.Warning; } }
         public static Color PreviewBackground { get { return _palette.PreviewBackground; } }
@@ -274,6 +276,15 @@ namespace MyProject.UI
         public const int IconGap = 6;                 // düğmede ikon ile metin arası
         public const int SwatchChipWidth = 28;
 
+        // Parametre paneli, zarf grafiği, paket zaman şeridi (G22)
+        public const int ValueBoxWidth = ButtonWidth * 3 / 4;   // dar panelde sayı kutusu (birim yazısı kadar genişler)
+        public const int EnvelopeGraphHeight = 64;
+        public const float EnvelopeLineWidth = 2f;
+        public const double EnvelopeFillOpacity = 0.20;       // eğrinin altındaki Accent dolgu
+        public const int TimeStripHeight = 56;
+        public const int TimeStripBarHeight = 12;
+        public const float SelectedCardBorderWidth = 2f;     // seçili preset kartının Accent kenarı
+
         // Preset kartları (G14): küçük resim 16:9; canlı önizleme küçük resmin iki katı
         public const int ThumbWidth = 160;
         public const int ThumbHeight = 90;
@@ -288,6 +299,29 @@ namespace MyProject.UI
         public const int GutterWidth = 48;
         public const int ErrorListHeight = 160;
         public const int CodeTabSpaces = 4;
+
+        // G24: ilerleme çubuğu, hap etiket, kod renklendirme
+        public const int ProgressHeight = 8;               // RoundProgressBar yüksekliği (tam yuvarlak uç)
+        public const int ProgressIndeterminateMs = 33;     // belirsiz modda kayan parçanın zamanlayıcısı (~30 fps)
+        public const double ProgressIndeterminateStep = 0.03;   // her adımda iz uzunluğunun kesri
+        public const double ProgressIndeterminateWidth = 0.3;   // kayan parçanın iz içindeki oranı
+        public const double PillTint = 0.20;               // hap etiket zemini: renk %20 yüzey rengine karışır
+        public const int SyntaxDelayMs = 300;              // yazmayı bıraktıktan sonra renklendirme gecikmesi
+        public const int SyntaxMaxLines = 400;             // bundan uzun metin renklendirilmez
+        public const int LoopPreviewMs = 67;               // Efektlerim ayrıntı önizlemesi kare aralığı (ThumbnailRenderer 15 fps)
+
+        // G23: editör kabuğu ve kütüphane kartları
+        public const int ToolbarHeight = 48;               // üst araç şeridi
+        public const int SplitterThickness = 4;            // bölücüler (Border renginde)
+        public const int PlayheadHandleSize = 10;          // zaman çizgisi cetvelindeki yuvarlak tutamak
+        public const int CategoryDotSize = 8;              // kart adının solundaki kategori noktası
+        public const int MiniStripHeight = 18;             // paket kartındaki mini zaman şeridi
+        public const int LibraryThreeColumnWidth = 480;    // kütüphane bu kadar genişse 3 sütun
+        public const int ScrollBarAllowance = 18;          // dikey kaydırma çubuğuna ayrılan genişlik
+        public const int LoopHoverFrameMs = 67;            // kart üstündeyken döngü kare aralığı (ThumbnailRenderer 15 fps)
+        public const int ThumbStillSeconds = 1;            // oynatma kafası bu kadar sn durursa küçük resim kaynağı yenilenir
+        public const int ThumbSourceMinDistanceMs = 500;   // ... ve önceki kaynaktan en az bu kadar uzaksa
+        public const int ThumbSourceFirstMs = 1000;        // video açılınca ilk kaynak an (süre/3 ile küçüğü)
 
         // ---------------------------------------------------------------- Uygulama
 

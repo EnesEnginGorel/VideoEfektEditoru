@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Engine.Render;
 using MyProject.Entities;
+using MyProject.UI.Controls;
 using MyProject.UI.Editor;
 using Newtonsoft.Json.Linq;
 
@@ -22,7 +23,7 @@ namespace MyProject.UI.Presets
         private const int MaxLoopsInCache = 8;
 
         private readonly EffectPresetService _service = new EffectPresetService();
-        private readonly TextBox _searchBox = new TextBox();
+        private readonly RoundTextBox _searchBox = new RoundTextBox();
         private readonly FlowLayoutPanel _flow = new FlowLayoutPanel();
         private readonly Label _emptyLabel = new Label();
         private readonly Label _statusLabel = new Label();
@@ -163,36 +164,37 @@ namespace MyProject.UI.Presets
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Gap) };
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Space3) };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space3));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
 
+            // Üst şerit: arama kutusu + Yeni (tek birincil) · Düzenle · Kopyala · Sil (tehlike) · Yenile
             var top = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            top.Controls.Add(new Label { Text = "Ara:", AutoSize = false, Width = UiTheme.ButtonWidth / 2, Height = UiTheme.ButtonHeight, TextAlign = System.Drawing.ContentAlignment.MiddleLeft });
             _searchBox.Width = UiTheme.LabelWidth * 2;
+            _searchBox.Margin = new Padding(0, 0, UiTheme.Space3, 0);
+            _searchBox.AccessibleName = "Preset ara";
+            top.Controls.Add(new Label { Text = "Ara:", AutoSize = false, Width = UiTheme.ButtonWidth / 2, Height = UiTheme.ControlHeight, TextAlign = System.Drawing.ContentAlignment.MiddleLeft, ForeColor = UiTheme.MutedText });
             top.Controls.Add(_searchBox);
-            top.Controls.Add(MakeButton("Yeni", (s, e) => AddNew()));
-            top.Controls.Add(MakeButton("Düzenle", (s, e) => EditSelected()));
-            top.Controls.Add(MakeButton("Kopyala", (s, e) => CopySelected()));
-            top.Controls.Add(MakeButton("Sil", (s, e) => DeleteSelected()));
-            top.Controls.Add(MakeButton("Yenile", (s, e) => Refresh_Click()));
+            top.Controls.Add(MakeButton("Yeni", ButtonKind.Primary, (s, e) => AddNew()));
+            top.Controls.Add(MakeButton("Düzenle", ButtonKind.Secondary, (s, e) => EditSelected()));
+            top.Controls.Add(MakeButton("Kopyala", ButtonKind.Secondary, (s, e) => CopySelected()));
+            top.Controls.Add(MakeButton("Sil", ButtonKind.Danger, (s, e) => DeleteSelected()));
+            top.Controls.Add(MakeButton("Yenile", ButtonKind.Ghost, (s, e) => Refresh_Click()));
             root.Controls.Add(top, 0, 0);
 
-            // Kart ızgarası: kartlar soldan sağa dizilir, satır dolunca alta akar; sığmayınca dikey kaydırma
+            // Kart ızgarası: kartlar soldan sağa dizilir, satır dolunca alta akar; sığmayınca dikey kaydırma.
+            // Izgara form zemininde durur (kendi rengi yok): Surface zeminli kartlar zeminden ayrılır.
             _flow.Dock = DockStyle.Fill;
             _flow.AutoScroll = true;
             _flow.WrapContents = true;
             _flow.FlowDirection = FlowDirection.LeftToRight;
-            _flow.BackColor = UiTheme.Surface;
 
             _emptyLabel.Text = "Henüz presetiniz yok — 'Yeni' ile başlayın.";
             _emptyLabel.Dock = DockStyle.Top;
-            _emptyLabel.Height = UiTheme.RowHeight * 2;
+            _emptyLabel.Height = UiTheme.ControlHeight * 2;
             _emptyLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            _emptyLabel.Padding = new Padding(UiTheme.Gap, 0, 0, 0);
             _emptyLabel.ForeColor = UiTheme.MutedText;
-            _emptyLabel.BackColor = UiTheme.Surface;
             _emptyLabel.Visible = false;
 
             // Docking sırası: Fill (ızgara) önce eklenir, Top (boş metin) sonra → metin üstte, ızgara kalanı doldurur
@@ -202,6 +204,7 @@ namespace MyProject.UI.Presets
             root.Controls.Add(host, 0, 1);
 
             _statusLabel.Dock = DockStyle.Fill;
+            _statusLabel.ForeColor = UiTheme.MutedText;
             _statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             _statusLabel.AutoEllipsis = true;
             root.Controls.Add(_statusLabel, 0, 2);
@@ -209,9 +212,9 @@ namespace MyProject.UI.Presets
             Controls.Add(root);
         }
 
-        private static Button MakeButton(string text, EventHandler onClick)
+        private static RoundButton MakeButton(string text, ButtonKind kind, EventHandler onClick)
         {
-            var b = new Button { Text = text, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight };
+            var b = new RoundButton { Text = text, Kind = kind, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Margin = new Padding(0, 0, UiTheme.Space2, 0) };
             b.Click += onClick;
             return b;
         }

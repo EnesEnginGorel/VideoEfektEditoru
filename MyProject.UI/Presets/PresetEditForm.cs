@@ -6,6 +6,7 @@ using MyProject.BLL;
 using MyProject.Effects;
 using MyProject.Engine.Render;
 using MyProject.Entities;
+using MyProject.UI.Controls;
 using MyProject.UI.Editor;
 using Newtonsoft.Json.Linq;
 
@@ -25,10 +26,12 @@ namespace MyProject.UI.Presets
 
         private readonly EffectPresetService _presets = new EffectPresetService();
         private readonly EffectLibraryService _library = new EffectLibraryService();
-        private readonly TextBox _nameBox = new TextBox();
-        private readonly ComboBox _effectBox = new ComboBox();
+        private readonly RoundTextBox _nameBox = new RoundTextBox();
+        private readonly RoundSelect _effectBox = new RoundSelect();
         private readonly ParamPanel _panel = new ParamPanel();
         private readonly Label _statusLabel = new Label();
+        private readonly Label _descLabel = new Label();
+        private readonly EnvelopeGraph _sideGraph = new EnvelopeGraph();
         private readonly int _presetId;
         private readonly bool _isExisting;
         private bool _loading;
@@ -36,7 +39,7 @@ namespace MyProject.UI.Presets
         // Canlı önizleme: kendi ThumbnailRenderer'ı (kendi iş parçacığı); kaydırıcı değişince 200 ms sonra yeni döngü istenir
         private const int PreviewDebounceMs = 200;
         private const string PreviewKey = "preview";
-        private readonly PictureBox _previewBox = new PictureBox();
+        private readonly PreviewFrame _previewBox = new PreviewFrame();
         private readonly Label _previewNote = new Label();
         private readonly Timer _debounceTimer = new Timer { Interval = PreviewDebounceMs };
         private readonly Timer _frameTimer = new Timer();
@@ -62,7 +65,7 @@ namespace MyProject.UI.Presets
             Text = _isExisting ? "Preset düzenle" : "Yeni preset";
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2 + UiTheme.PreviewThumbWidth + 2 * UiTheme.Gap, UiTheme.SidePanelWidth * 2);
+            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2);
 
             BuildLayout();
 
@@ -71,9 +74,8 @@ namespace MyProject.UI.Presets
             HandleCreated += (s, e) => DrainLatest();
             _debounceTimer.Tick += (s, e) => { _debounceTimer.Stop(); RequestPreview(); };
             _frameTimer.Tick += (s, e) => ShowNextFrame();
-            _panel.ValuesChanged += (s, e) => SchedulePreview();
+            _panel.ValuesChanged += (s, e) => { UpdateSideGraph(); SchedulePreview(); };
 
-            _effectBox.DropDownStyle = ComboBoxStyle.DropDownList;
             _loading = true;
             foreach (var e in _library.GetEffects()) _effectBox.Items.Add(new EffectItem { Definition = e });
             _loading = false;
@@ -96,7 +98,7 @@ namespace MyProject.UI.Presets
         // ---------- test ve dış kullanım için ----------
 
         public string PresetName { get { return _nameBox.Text; } set { _nameBox.Text = value; } }
-        public ComboBox EffectBox { get { return _effectBox; } }
+        public RoundSelect EffectBox { get { return _effectBox; } }
         public ParamPanel Panel { get { return _panel; } }
 
         /// <summary>Önizlemede oynayan kare var mı.</summary>
@@ -149,74 +151,122 @@ namespace MyProject.UI.Presets
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(UiTheme.Gap) };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth));
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));
+            // Sol: ad, efekt seçimi, parametre paneli (kaydırılır). Sağ: canlı önizleme, efekt açıklaması, zarf grafiği.
+            // Altta: durum satırı + Kaydet (birincil) · Vazgeç · Varsayılanlara dön.
+            var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(UiTheme.Space3) };
+            main.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            main.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space3));
 
-            root.Controls.Add(new Label { Text = "Ad", Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft }, 0, 0);
+            var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.PreviewThumbWidth + UiTheme.Space3));
+            columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            // ---- sol sütun
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(0, 0, UiTheme.Space3, 0) };
+            left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ValueBoxWidth));
+            left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            left.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space2));
+            left.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space2));
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            left.Controls.Add(MakeFieldLabel("Ad"), 0, 0);
             _nameBox.Dock = DockStyle.Fill;
             _nameBox.MaxLength = 100;
-            root.Controls.Add(_nameBox, 1, 0);
+            _nameBox.AccessibleName = "Preset adı";
+            _nameBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
+            left.Controls.Add(_nameBox, 1, 0);
 
-            root.Controls.Add(new Label { Text = "Efekt", Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft }, 0, 1);
+            left.Controls.Add(MakeFieldLabel("Efekt"), 0, 1);
             _effectBox.Dock = DockStyle.Fill;
-            root.Controls.Add(_effectBox, 1, 1);
+            _effectBox.AccessibleName = "Efekt";
+            _effectBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
+            left.Controls.Add(_effectBox, 1, 1);
 
             _panel.Dock = DockStyle.Fill;
-            root.Controls.Add(_panel, 0, 2);
-            root.SetColumnSpan(_panel, 2);
+            left.Controls.Add(_panel, 0, 2);
+            left.SetColumnSpan(_panel, 2);
+            columns.Controls.Add(left, 0, 0);
+
+            // ---- sağ sütun
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.PreviewThumbHeight + UiTheme.Space2));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.EnvelopeGraphHeight + UiTheme.Space2 + UiTheme.ControlHeight + UiTheme.Space3 + UiTheme.Space1 + UiTheme.Space2));
+
+            var caption = new Label { Text = "Önizleme", Font = UiTheme.BoldFont, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            right.Controls.Add(caption, 0, 0);
+
+            _previewBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            _previewBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
+            right.Controls.Add(_previewBox, 0, 1);
+
+            _previewNote.AutoSize = false;
+            _previewNote.Dock = DockStyle.Fill;
+            _previewNote.ForeColor = UiTheme.MutedText;
+            _previewNote.AutoEllipsis = true;
+            right.Controls.Add(_previewNote, 0, 2);
+
+            var descCard = new CardPanel { HeaderText = "Efekt hakkında", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            _descLabel.Dock = DockStyle.Fill;
+            _descLabel.ForeColor = UiTheme.MutedText;
+            _descLabel.AutoSize = false;
+            descCard.Controls.Add(_descLabel);
+            right.Controls.Add(descCard, 0, 3);
+
+            var graphCard = new CardPanel { HeaderText = "Zarf (zamana göre güç)", Dock = DockStyle.Fill };
+            _sideGraph.Dock = DockStyle.Top;
+            graphCard.Controls.Add(_sideGraph);
+            right.Controls.Add(graphCard, 0, 4);
+            columns.Controls.Add(right, 1, 0);
+
+            main.Controls.Add(columns, 0, 0);
+
+            // ---- alt şerit
+            var bottom = new Panel { Dock = DockStyle.Fill };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true };
+            var save = MakeButton("Kaydet", ButtonKind.Primary);
+            save.Click += (s, e) => OnSaveClicked();
+            var cancel = MakeButton("Vazgeç", ButtonKind.Secondary);
+            cancel.DialogResult = DialogResult.Cancel;
+            var reset = MakeButton("Varsayılanlara dön", ButtonKind.Ghost);
+            reset.Width = UiTheme.ButtonWidth + UiTheme.LabelWidth / 2;
+            reset.Click += (s, e) => _panel.ResetToDefaults();
+            buttons.Controls.Add(save);      // RightToLeft: ilk eklenen en sağda
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(reset);
 
             _statusLabel.Dock = DockStyle.Fill;
             _statusLabel.ForeColor = UiTheme.MutedText;
-            _statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            root.Controls.Add(_statusLabel, 0, 3);
-            root.SetColumnSpan(_statusLabel, 2);
+            _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+            _statusLabel.AutoEllipsis = true;
+            bottom.Controls.Add(_statusLabel);   // Fill önce, Right sonra
+            bottom.Controls.Add(buttons);
+            main.Controls.Add(bottom, 0, 1);
 
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
-            var cancel = MakeButton("Vazgeç");
-            cancel.DialogResult = DialogResult.Cancel;
-            var save = MakeButton("Kaydet");
-            save.Click += (s, e) => OnSaveClicked();
-            var reset = MakeButton("Varsayılanlara Dön");
-            reset.Width = UiTheme.ButtonWidth + UiTheme.LabelWidth / 2;
-            reset.Click += (s, e) => _panel.ResetToDefaults();
-            buttons.Controls.Add(cancel);
-            buttons.Controls.Add(save);
-            buttons.Controls.Add(reset);
-            root.Controls.Add(buttons, 0, 4);
-            root.SetColumnSpan(buttons, 2);
-
-            // Sağda canlı önizleme: kaydırıcılar oynadıkça efekt örnek karede döngüde oynar
-            var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
-            outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            outer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.PreviewThumbWidth + 2 * UiTheme.Gap));
-            outer.Controls.Add(root, 0, 0);
-
-            var side = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, UiTheme.Gap, UiTheme.Gap, UiTheme.Gap) };
-            side.Controls.Add(new Label { Text = "Önizleme", Font = UiTheme.BoldFont, AutoSize = false, Width = UiTheme.PreviewThumbWidth, Height = UiTheme.RowHeight, TextAlign = ContentAlignment.MiddleLeft });
-            _previewBox.Size = new Size(UiTheme.PreviewThumbWidth, UiTheme.PreviewThumbHeight);
-            _previewBox.BackColor = UiTheme.PreviewBackground;
-            _previewBox.SizeMode = PictureBoxSizeMode.Normal;
-            side.Controls.Add(_previewBox);
-            _previewNote.AutoSize = false;
-            _previewNote.Width = UiTheme.PreviewThumbWidth;
-            _previewNote.Height = UiTheme.RowHeight * 2;
-            _previewNote.ForeColor = UiTheme.MutedText;
-            side.Controls.Add(_previewNote);
-            outer.Controls.Add(side, 1, 0);
-
-            Controls.Add(outer);
+            Controls.Add(main);
             CancelButton = cancel;
+            AcceptButton = save;
         }
 
-        private static Button MakeButton(string text)
+        private static Label MakeFieldLabel(string text)
         {
-            return new Button { Text = text, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight };
+            return new Label { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+        }
+
+        private static RoundButton MakeButton(string text, ButtonKind kind)
+        {
+            return new RoundButton { Text = text, Kind = kind, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Margin = new Padding(UiTheme.Space2, 0, 0, 0) };
+        }
+
+        /// <summary>Sağdaki zarf grafiği, soldaki paneldeki zarf değerlerini yansıtır.</summary>
+        private void UpdateSideGraph()
+        {
+            JObject env = _panel.GetValues()["envelope"] as JObject;
+            if (env == null || env["attackMs"] == null) return;
+            _sideGraph.SetEnvelope((int)env["attackMs"], (int)env["holdMs"], (int)env["decayMs"], (string)env["curve"]);
         }
 
         private void SelectEffectById(int id)
@@ -245,8 +295,9 @@ namespace MyProject.UI.Presets
                 try { values = JObject.Parse(valuesJson); }
                 catch (Newtonsoft.Json.JsonException) { values = null; }
             }
-            _statusLabel.Text = item.Definition.Description;
+            _descLabel.Text = item.Definition.Description;
             _panel.Bind(parsed.Descriptor, values);
+            UpdateSideGraph();
             SchedulePreview();
         }
 

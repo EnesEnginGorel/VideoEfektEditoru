@@ -194,7 +194,12 @@ namespace MyProject.UI.Controls
             Graphics g = e.Graphics;
             g.Clear(RoundRect.ParentBack(this));
             RoundRect.Smooth(g);
-            RoundRect.Fill(g, new RectangleF(0, 0, Width, Height), UiTheme.Radius, UiTheme.SurfaceRaised);
+            var body = new RectangleF(0, 0, Width, Height);
+            RoundRect.Fill(g, body, UiTheme.Radius, UiTheme.SurfaceRaised);
+            // Açık temada kart zemini (SurfaceRaised) ile sayfa yüzeyi (Surface) ikisi de beyaz: ince Border kartı ayırır.
+            // Koyu temada yüzey tonları zaten farklı, kenar çizilmez.
+            if (UiTheme.Current == ThemeKind.Light)
+                RoundRect.Stroke(g, body, UiTheme.Radius, UiTheme.Border, UiTheme.InputBorderWidth);
         }
 
         protected override void OnPaint(PaintEventArgs e)

@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 using MyProject.Engine;
+using MyProject.UI.Controls;
 using MyProject.Video;
 
 namespace MyProject.UI.Editor
@@ -10,6 +11,7 @@ namespace MyProject.UI.Editor
     /// <summary>
     /// Oynat/Durdur, kare adımı, kaydırıcı ve süre etiketi. Yalnız PreviewPlayer'a komut gönderir; durumu 150 ms'de bir
     /// oynatıcıdan okur (oynatıcı kendi iş parçacığında asenkron ilerlediği için olay yerine yoklama yeterli ve basit).
+    /// Düğmeler RoundButton, konum kaydırıcısı ModernSlider (kullanıcı sürüklerken değer koddan atanmaz: G20 kuralı).
     /// </summary>
     public class TransportBar : UserControl
     {
@@ -17,46 +19,53 @@ namespace MyProject.UI.Editor
         private const int PlayingRefreshMs = 33;    // oynarken (~30 fps): kafa akıcı ilerlesin
         private const int FastStepFrames = 10;
 
-        private readonly Button _play = new Button();
-        private readonly Button _back = new Button();
-        private readonly Button _forward = new Button();
-        private readonly TrackBar _slider = new TrackBar();
+        private readonly RoundButton _play = new RoundButton { Kind = ButtonKind.Primary };
+        private readonly RoundButton _back = new RoundButton { Kind = ButtonKind.Secondary };
+        private readonly RoundButton _forward = new RoundButton { Kind = ButtonKind.Secondary };
+        private readonly ModernSlider _slider = new ModernSlider();
         private readonly Label _label = new Label();
         private readonly Timer _timer = new Timer();
         private PreviewPlayer _player;
         private FrameRate _fps = new FrameRate(30, 1);
+        private bool _assigning;   // kaydırıcıya koddan değer atılıyor: ValueChanged Seek göndermesin
 
         public TransportBar()
         {
             _play.Text = "Oynat";
             _back.Text = "◀ kare";
             _forward.Text = "kare ▶";
-            foreach (Button b in new[] { _play, _back, _forward })
+            _play.AccessibleName = "Oynat / Durdur";
+            _back.AccessibleName = "Önceki kare";
+            _forward.AccessibleName = "Sonraki kare";
+            foreach (RoundButton b in new[] { _play, _back, _forward })
             {
                 b.Dock = DockStyle.Fill;
-                b.TabStop = false;
+                b.TabStop = false;   // Space/oklar forma gider (kısayol), düğme odak çalmaz
             }
 
-            _slider.TickStyle = TickStyle.None;
             _slider.Dock = DockStyle.Fill;
             _slider.Minimum = 0;
             _slider.Maximum = 0;
+            _slider.SmallStep = 1;
+            _slider.LargeStep = FastStepFrames;
             _slider.TabStop = false;
+            _slider.AccessibleName = "Konum";
 
             _label.AutoSize = false;
             _label.Dock = DockStyle.Fill;
-            _label.TextAlign = ContentAlignment.MiddleLeft;
+            _label.TextAlign = ContentAlignment.MiddleRight;
+            _label.Font = UiTheme.MonoFont;
 
             var table = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 5,
                 RowCount = 1,
-                Padding = new Padding(UiTheme.Gap)
+                Padding = new Padding(UiTheme.Space2)
             };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth + UiTheme.SmallGap));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth + UiTheme.SmallGap));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth + UiTheme.SmallGap));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth * 2));
             table.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -66,13 +75,13 @@ namespace MyProject.UI.Editor
             table.Controls.Add(_slider, 3, 0);
             table.Controls.Add(_label, 4, 0);
             Controls.Add(table);
-            Height = UiTheme.ButtonHeight + UiTheme.Gap * 3;
+            Height = UiTheme.ControlHeight + UiTheme.Space2 * 2 + UiTheme.Space1;
 
             _play.Click += (s, e) => TogglePlay();
             _back.Click += (s, e) => Step(-1);
             _forward.Click += (s, e) => Step(1);
-            // Scroll yalnız kullanıcı kaydırınca tetiklenir (kodla Value atamak Seek göndermez)
-            _slider.Scroll += (s, e) => { if (_player != null) _player.Seek(_slider.Value); };
+            // ValueChanged yalnız kullanıcı kaydırınca Seek gönderir (koddan atama _assigning ile ayrılır)
+            _slider.ValueChanged += (s, e) => { if (!_assigning && _player != null) _player.Seek((long)_slider.Value); };
 
             _timer.Interval = RefreshMs;
             _timer.Tick += (s, e) => UpdateFromPlayer();
@@ -101,6 +110,9 @@ namespace MyProject.UI.Editor
         }
 
         public string LabelText { get { return _label.Text; } }
+
+        /// <summary>Konum kaydırıcısı (test/tanı için).</summary>
+        public ModernSlider Slider { get { return _slider; } }
 
         private void TogglePlay()
         {
@@ -143,7 +155,7 @@ namespace MyProject.UI.Editor
         {
             Form form = FindForm();
             Control active = form == null ? null : form.ActiveControl;
-            return active is TextBoxBase || active is ComboBox || active is NumericUpDown;
+            return active is TextBoxBase || active is ComboBox || active is NumericUpDown || active is NumberBox || active is LibrarySearchBox;
         }
 
         public void UpdateFromPlayer()
@@ -152,10 +164,18 @@ namespace MyProject.UI.Editor
             long count = _player.FrameCount;
             long cur = _player.TargetFrame;   // istenen kare: kullanıcı kaydırırken kaydırıcı/etiket geri atlamaz
             int max = (int)Math.Max(0, count - 1);
-            if (_slider.Maximum != max) _slider.Maximum = max;
             int value = (int)Math.Min(Math.Max(0, cur), max);
             // Kullanıcı kaydırıcıyı tutuyorken koddan değer atanmaz
-            if (_slider.Value != value && !_slider.Capture) _slider.Value = value;
+            if (!_slider.IsDragging)
+            {
+                _assigning = true;
+                try
+                {
+                    if ((int)_slider.Maximum != max) _slider.Maximum = max;
+                    if ((int)_slider.Value != value) _slider.Value = value;
+                }
+                finally { _assigning = false; }
+            }
 
             bool playing = _player.IsPlaying;
             _play.Text = playing ? "Durdur" : "Oynat";

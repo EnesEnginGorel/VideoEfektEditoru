@@ -125,7 +125,7 @@ namespace MyProject.UI.Controls
                 case ButtonKind.Danger:
                     fill = active && _pressed ? UiTheme.Darken(UiTheme.Danger, UiTheme.PressedDarken)
                          : active && _hover ? UiTheme.Blend(UiTheme.Danger, UiTheme.Text, 0.2) : UiTheme.Danger;
-                    text = UiTheme.AccentText;
+                    text = UiTheme.DangerText;   // Accent'in yazısı değil: kırmızı zeminde koyu temada koyu yazı, açıkta beyaz (kontrast ≥ 4,5)
                     break;
                 case ButtonKind.Ghost:
                     fill = active && _pressed ? UiTheme.Darken(UiTheme.SurfaceHover, UiTheme.PressedDarken) : active && _hover ? UiTheme.SurfaceHover : Color.Transparent;

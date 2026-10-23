@@ -18,6 +18,7 @@ using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.Engine;
 using MyProject.Engine.Render;
+using MyProject.UI;
 using MyProject.UI.Editor;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -91,6 +92,9 @@ namespace EditorUiSandbox
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
             Directory.CreateDirectory(_dir);
             MediaImporter.CacheDirectory = Path.Combine(_dir, "cache");
+            // Tema düğmesi/SetTheme ayarı KAYDEDER: kullanıcının gerçek ayar dosyasına dokunulmasın (ThemeUiSandbox ile aynı yöntem)
+            MyProject.UI.Settings.UserSettings.PathOverride = Path.Combine(_dir, "settings.json");
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
             Console.WriteLine("Çalışma klasörü: " + _dir);
 
             try
@@ -101,6 +105,7 @@ namespace EditorUiSandbox
                 RunFormTests(landscape);
                 RunInspectorTests(landscape);
                 RunLayoutTests();
+                RunShellTests(landscape);
                 RunLibraryTests();
             }
             catch (Exception ex)
@@ -573,7 +578,19 @@ namespace EditorUiSandbox
             // Sahte paket: shake@0, flash@0, shake@250 (sourcePackId 99)
             public IList<PackChoice> GetPacks()
             {
-                return new List<PackChoice> { new PackChoice { PackId = 99, Name = "Sahte Darbe", ItemCount = 3, TotalMs = 590 } };
+                return new List<PackChoice>
+                {
+                    new PackChoice
+                    {
+                        PackId = 99, Name = "Sahte Darbe", ItemCount = 3, TotalMs = 590,
+                        Items = new List<PackItemInfo>
+                        {
+                            new PackItemInfo { OffsetMs = 0, DurationMs = 340, EffectRef = "shake" },
+                            new PackItemInfo { OffsetMs = 0, DurationMs = 283, EffectRef = "flash" },
+                            new PackItemInfo { OffsetMs = 250, DurationMs = 340, EffectRef = "shake" }
+                        }
+                    }
+                };
             }
 
             public DataResult<JObject> GetPackPlacement(int packId)
@@ -668,7 +685,7 @@ namespace EditorUiSandbox
                 form.Inspector.ParamPanel.FloatRowCount == 1 && form.Inspector.ParamPanel.ColorRowCount == 1 && form.Inspector.ParamPanel.GetNumeric("strength") != null);
 
             Section("16) 20 tiklik sürükleme = tek Geri Al, panel yeniden kurulmadı");
-            NumericUpDown num = form.Inspector.ParamPanel.GetNumeric("strength");
+            MyProject.UI.Controls.NumberBox num = form.Inspector.ParamPanel.GetNumeric("strength");
             int rebinds = form.Inspector.RebindCount;
             long revBefore = form.Session.Revision;
             for (int i = 0; i <= 20; i++)
@@ -679,7 +696,7 @@ namespace EditorUiSandbox
             }
             Application.DoEvents();
             Check("belgede strength 0.70 (" + Inv(Strength(form, "fx_2")) + ")", Math.Abs(Strength(form, "fx_2") - 0.70) < 0.001);
-            Check("sürükleme boyunca panel yeniden kurulmadı (sayaç " + rebinds + " → " + form.Inspector.RebindCount + ", aynı NumericUpDown nesnesi)",
+            Check("sürükleme boyunca panel yeniden kurulmadı (sayaç " + rebinds + " → " + form.Inspector.RebindCount + ", aynı NumberBox nesnesi)",
                 form.Inspector.RebindCount == rebinds && ReferenceEquals(num, form.Inspector.ParamPanel.GetNumeric("strength")));
             Console.WriteLine("   (bilgi) 21 değişim, " + (form.Session.Revision - revBefore) + " belge sürümü");
             form.UndoButton.PerformClick();
@@ -770,20 +787,51 @@ namespace EditorUiSandbox
             Section("25) Dar panelde kullanılabilir boyutlar");
             form.Inspector.PerformLayout();
             Application.DoEvents();
-            var tracks = new List<TrackBar>();
-            var nums = new List<NumericUpDown>();
+            var tracks = new List<MyProject.UI.Controls.ModernSlider>();
+            var nums = new List<MyProject.UI.Controls.NumberBox>();
+            var legacy = new List<Control>();
             CollectControls(form.Inspector, tracks);
             CollectControls(form.Inspector, nums);
+            CollectControls(form.Inspector, legacy);
             int minTrack = int.MaxValue, minNum = int.MaxValue;
             foreach (var t in tracks) minTrack = Math.Min(minTrack, t.Width);
             foreach (var n in nums) minNum = Math.Min(minNum, n.Width);
-            Check("her TrackBar ≥ 150 px (" + tracks.Count + " adet, en dar " + minTrack + ")", tracks.Count > 0 && minTrack >= 150);
-            Check("her NumericUpDown ≥ 70 px (" + nums.Count + " adet, en dar " + minNum + ")", nums.Count > 0 && minNum >= 70);
+            Check("her ModernSlider ≥ 150 px (" + tracks.Count + " adet, en dar " + minTrack + ")", tracks.Count > 0 && minTrack >= 150);
+            Check("her NumberBox ≥ 70 px (" + nums.Count + " adet, en dar " + minNum + ")", nums.Count > 0 && minNum >= 70);
             Check("Etiket kutusu ≥ 150 px (" + form.Inspector.LabelBox.Width + ")", form.Inspector.LabelBox.Width >= 150);
+            int squares = 0;
+            foreach (Control c in legacy) if (c is TrackBar || c is NumericUpDown) squares++;
+            Check("Parametreler panelinde kare TrackBar / NumericUpDown kalmadı (" + squares + ")", squares == 0);
+            Check("üç kart var: Ortak ayarlar / Parametreler / Zarf (" + form.Inspector.CommonCard.HeaderText + " · " + form.Inspector.ParametersCard.HeaderText + " · " + form.Inspector.EnvelopeCard.HeaderText + ")",
+                form.Inspector.CommonCard.HeaderText == "Ortak ayarlar" && form.Inspector.ParametersCard.HeaderText == "Parametreler" && form.Inspector.EnvelopeCard.HeaderText == "Zarf");
+            Check("Zarf kartında grafik + 3 kutu + eğri sekmesi çalışıyor (grafik " + form.Inspector.ParamPanel.Graph.Height + " px)",
+                form.Inspector.ParamPanel.Graph.Height == MyProject.UI.UiTheme.EnvelopeGraphHeight && form.Inspector.ParamPanel.CurveTabs.Items.Count == 4);
+            // Kart açık/kapalı durumu seçim değişince sıfırlanmaz
+            form.Inspector.ParametersCard.Collapsed = true;
+            form.EffectList.SelectById("fx_1");
+            Application.DoEvents();
+            form.EffectList.SelectById("fx_2");
+            Application.DoEvents();
+            Check("Parametreler kartı kapalı kaldı (seçim değişti, durum korundu)", form.Inspector.ParametersCard.Collapsed);
+            form.Inspector.ParametersCard.Collapsed = false;
+            Application.DoEvents();
 
+            // Üç kartın hepsi görünsün diye pencere PNG için uzatılır (Parametreler paneli kaydırma gerektirmesin)
+            Size normalSize = form.ClientSize;
+            form.ClientSize = new Size(normalSize.Width, normalSize.Height + 460);
+            Application.DoEvents();
+            form.Inspector.ScrollToTop();
             string pngParams = Path.Combine(_dir, "editor_params.png");
             ShowFrameAndCapture(form, 46, pngParams);
             Console.WriteLine("   PNG: " + pngParams);
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Light);
+            Application.DoEvents();
+            string pngParamsLight = Path.Combine(_dir, "editor_params_light.png");
+            ShowFrameAndCapture(form, 46, pngParamsLight);
+            Console.WriteLine("   PNG: " + pngParamsLight);
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
+            form.ClientSize = normalSize;
+            Application.DoEvents();
 
             form.Close();
             Application.DoEvents();
@@ -887,7 +935,12 @@ namespace EditorUiSandbox
             {
                 if (!c.Visible || c is TabPage && c != ((TabControl)c.Parent).SelectedTab) continue;
                 Rectangle r = InForm(form, c);
-                if (r.Width > 0 && r.Height > 0 && !new Rectangle(Point.Empty, form.ClientSize).Contains(r)) { childrenInside = false; Console.WriteLine("   taşan: " + c.GetType().Name + " " + r); }
+                // Kaydırılabilir kartlı alanın (AutoScroll) çocukları kaydırma ile görünür olur: dikeyde ekran dışı normal, yatayda taşmamalı
+                var scroller = c.Parent as ScrollableControl;
+                bool scrolled = scroller != null && scroller.AutoScroll;
+                Rectangle bounds = new Rectangle(Point.Empty, form.ClientSize);
+                bool ok = scrolled ? r.Left >= bounds.Left && r.Right <= bounds.Right : bounds.Contains(r);
+                if (r.Width > 0 && r.Height > 0 && !ok) { childrenInside = false; Console.WriteLine("   taşan: " + c.GetType().Name + " " + r); }
             }
             Check("kütüphane ve sağ panelin görünür alt kontrolleri de form içinde", childrenInside);
             Check("video açık: boş durum metni gizli", form.EmptyPreviewText == null);
@@ -951,14 +1004,37 @@ namespace EditorUiSandbox
             Application.DoEvents();
             Check("TEK Geri Al → paket öğeleri gitti", form.Session.Document.EffectsTrack.Items.Count == before && !form.Session.Document.EffectsTrack.Items.Any(i => i.SourcePackId.HasValue));
 
-            Section("33a) editor_layout.png");
+            Section("33a) editor_layout_dark.png / editor_layout_light.png / library_cards_dark.png");
             form.Tabs.SelectedIndex = 0;
             form.Library.SelectTab("efektler");
             form.EffectList.SelectById("fx_2");
-            string layoutPng = Path.Combine(_dir, "editor_layout.png");
+            Pump(() => form.Library.ThumbnailCount("efektler") == 16, 5000);
+            Pump(() => false, 400);   // son kare güncellemeleri otursun
+            string layoutPng = Path.Combine(_dir, "editor_layout_dark.png");
             ShowFrameAndCapture(form, 31, layoutPng);
             Check("PNG yazıldı: " + layoutPng, File.Exists(layoutPng));
             Console.WriteLine("   PNG: " + layoutPng);
+            string cardsPng = Path.Combine(_dir, "library_cards_dark.png");
+            SaveControlPng(form.Library, cardsPng);
+            Check("PNG yazıldı: " + cardsPng, File.Exists(cardsPng));
+            Console.WriteLine("   PNG: " + cardsPng);
+            string packsPng = Path.Combine(_dir, "library_packs_dark.png");
+            form.Library.SelectTab("paketler");
+            Pump(() => false, 200);
+            SaveControlPng(form.Library, packsPng);
+            Console.WriteLine("   PNG: " + packsPng);
+            form.Library.SelectTab("efektler");
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Light);
+            Pump(() => false, 200);
+            layoutPng = Path.Combine(_dir, "editor_layout_light.png");
+            ShowFrameAndCapture(form, 31, layoutPng);
+            Check("PNG yazıldı: " + layoutPng, File.Exists(layoutPng));
+            Console.WriteLine("   PNG: " + layoutPng);
+            string cardsLight = Path.Combine(_dir, "library_cards_light.png");
+            SaveControlPng(form.Library, cardsLight);
+            Console.WriteLine("   PNG: " + cardsLight);
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
+            Pump(() => false, 200);
 
             Section("(ek) Karışım 0 ipucu");
             form.Inspector.MixBox.Value = 0m;
@@ -976,18 +1052,27 @@ namespace EditorUiSandbox
             empty.Timeline.PixelsPerSecond = 100;
 
             Section("31) Video yokken bırakma → belge değişmedi, 'Önce bir video açın'");
-            Check("boş durum metni görünür: " + empty.EmptyPreviewText, empty.EmptyPreviewText == "Başlamak için Video Aç… ya da bir video dosyasını buraya sürükle");
+            Check("boş durum metni görünür: " + empty.EmptyPreviewText, empty.EmptyPreviewText == "Başlamak için bir video açın");
             long erev = empty.Session.Revision;
             empty.Library.ActivateTitle("efektler", "Vinyet");
             Check("çift tık: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
             DropOnTimeline(empty.Timeline, empty.Library.DataFor("Sahte Darbe"), 1000, 0);
             Check("paket bırakma: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
 
-            Section("33b) editor_empty.png");
-            string emptyPng = Path.Combine(_dir, "editor_empty.png");
+            Section("33b) editor_empty_dark.png / editor_empty_light.png");
+            Pump(() => empty.Library.ThumbnailCount("efektler") == 16, 5000);
+            string emptyPng = Path.Combine(_dir, "editor_empty_dark.png");
             SavePng(empty, emptyPng);
             Check("PNG yazıldı: " + emptyPng, File.Exists(emptyPng));
             Console.WriteLine("   PNG: " + emptyPng);
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Light);
+            Pump(() => false, 200);
+            emptyPng = Path.Combine(_dir, "editor_empty_light.png");
+            SavePng(empty, emptyPng);
+            Check("PNG yazıldı: " + emptyPng, File.Exists(emptyPng));
+            Console.WriteLine("   PNG: " + emptyPng);
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
+            Pump(() => false, 200);
 
             Section("32) Video dosyası sürükle-bırak: .txt reddedilir, .mp4 açılır");
             string txt = Path.Combine(_dir, "not.txt");
@@ -999,6 +1084,157 @@ namespace EditorUiSandbox
             Check("açılınca boş durum metni gizlendi", empty.EmptyPreviewText == null);
             empty.Close();
             Application.DoEvents();
+        }
+
+        private static void SaveControlPng(Control c, string pngPath)
+        {
+            Application.DoEvents();
+            using (var bmp = new Bitmap(c.Width, c.Height))
+            {
+                c.DrawToBitmap(bmp, new Rectangle(0, 0, c.Width, c.Height));
+                bmp.Save(pngPath, ImageFormat.Png);
+            }
+        }
+
+        // ---------------------------------------------------------------- F) Kabuk, küçük resim kaynağı, tema (G23)
+
+        private static void RunShellTests(Media m)
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== F) Kabuk, küçük resimler (açık videonun karesi), tema (G23; ekran dışı, DB'siz) ===");
+            string video = Path.Combine(_dir, "yatay_src.mp4");
+            EditorForm form = NewOffscreenForm(new FakeLibrary());
+            var readyErrors = new List<string>();
+            form.Thumbnails.Ready += (s, r) => { if (r.Error != null) lock (readyErrors) readyErrors.Add(r.Key + ": " + r.Error); };
+
+            Section("35e) Video yokken efekt kartlarında küçük resim (örnek kare, ≤ 5 sn)");
+            bool got = Pump(() => form.Library.ThumbnailCount("efektler") == 16, 5000);
+            Check("16 efekt kartının hepsinde küçük resim (" + form.Library.ThumbnailCount("efektler") + ")", got);
+            Check("kaynak yok → örnek kare (ThumbnailSourceAtMs = " + form.ThumbnailSourceAtMs + ")", form.ThumbnailSourceAtMs == -1);
+            LibraryCard flash = form.Library.CardFor("efektler", "Flaş");
+            Check("'Flaş' kartı hatasız ve küçük resimli", flash != null && flash.HasStill && !flash.HasError);
+            Size thumbSize = flash == null ? Size.Empty : flash.ThumbRect.Size;
+            Console.WriteLine("   (ölçüm) küçük resim " + thumbSize.Width + "x" + thumbSize.Height + ", kart " + (flash == null ? "-" : flash.Width + "x" + flash.Height));
+            Check("küçük resim 16:9 (" + thumbSize.Width + "x" + thumbSize.Height + ")", flash != null && Math.Abs(thumbSize.Width * 9 - thumbSize.Height * 16) <= 16);
+            Check("panel 320 px: 2 sütun (ikinci kart ilkinin sağında)", TwoColumns(form));
+
+            Section("35f) Video açılınca kaynak değişti, küçük resimler yeniden istendi");
+            int v0 = form.Library.ThumbSourceVersion, req0 = form.Library.StillRequestCount;
+            int rendered0 = form.Thumbnails.RenderedCount, reads0 = form.Thumbnails.SourceReadCount;
+            Task open = form.OpenVideoAsync(video);
+            Check("OpenVideoAsync ≤ 30 sn", Pump(() => open.IsCompleted, 30000));
+            Check("kaynak an = min(1000, süre/3) = 1000 ms (bulunan " + form.ThumbnailSourceAtMs + ")", form.ThumbnailSourceAtMs == 1000);
+            Check("kaynak sürümü arttı (" + v0 + " → " + form.Library.ThumbSourceVersion + ")", form.Library.ThumbSourceVersion == v0 + 1);
+            Check("durağan küçük resimler yeniden istendi (+" + (form.Library.StillRequestCount - req0) + " istek, ≥ 16)", form.Library.StillRequestCount - req0 >= 16);
+            Check("kaynak kare okundu ve istekler bitti", Pump(() => form.Thumbnails.SourceReadCount > reads0 && form.Thumbnails.RenderedCount >= rendered0 + 16, 8000));
+            lock (readyErrors) Check("küçük resim hatası yok" + (readyErrors.Count > 0 ? ": " + readyErrors[0] : ""), readyErrors.Count == 0);
+            Check("kartlar küçük resimli kaldı (16)", form.Library.ThumbnailCount("efektler") == 16);
+            Check("durumda hata yok: " + form.StatusText, !form.StatusText.Contains("açılamadı"));
+
+            Section("35g) Kafa 1 sn durunca bir kez yenilendi; oynarken yenilenmedi");
+            int v1 = form.Library.ThumbSourceVersion;
+            form.Player.Seek(90);   // 3000 ms
+            bool changed = Pump(() => form.Library.ThumbSourceVersion == v1 + 1, 4000);
+            Check("kafa 3000 ms'de ≥ 1 sn durunca kaynak yenilendi (an " + form.ThumbnailSourceAtMs + ")", changed && form.ThumbnailSourceAtMs == 3000);
+            Pump(() => false, 1600);
+            Check("bir kez yenilendi, tekrarlanmadı (sürüm " + form.Library.ThumbSourceVersion + ")", form.Library.ThumbSourceVersion == v1 + 1);
+            int v2 = form.Library.ThumbSourceVersion;
+            long headBefore = form.Transport.PlayheadMs;
+            form.Player.Play();
+            Pump(() => false, 600);   // video 4 sn: 3000 ms'den 600 ms oynarsa bitişe (4000) varmaz, hâlâ oynuyor
+            long headDuring = form.Transport.PlayheadMs;
+            bool playing = form.Player.IsPlaying;
+            Check("oynarken kaynak yenilenmedi (kafa " + headBefore + " → " + headDuring + " ms, sürüm " + form.Library.ThumbSourceVersion + ")",
+                playing && headDuring > headBefore && form.Library.ThumbSourceVersion == v2 && form.ThumbnailSourceAtMs == 3000);
+            form.Player.Pause();
+
+            Section("35h) Karta fare gelince küçük resim döngüde oynar; çıkınca durur");
+            LibraryCard hoverCard = form.Library.CardFor("efektler", "Flaş");
+            Pump(() => form.Library.ThumbnailCount("efektler") == 16, 4000);
+            hoverCard.SimulateHover(true);
+            bool animating = Pump(() => hoverCard.IsAnimating && hoverCard.HasLoop, 5000);
+            Check("döngü oynuyor (IsAnimating, HasLoop)", animating);
+            int frame0 = hoverCard.ShownFrameIndex;
+            Pump(() => hoverCard.ShownFrameIndex != frame0, 1500);
+            Check("kare ilerliyor (" + frame0 + " → " + hoverCard.ShownFrameIndex + ")", hoverCard.ShownFrameIndex != frame0);
+            hoverCard.SimulateHover(false);
+            Check("fare çıkınca döngü durdu", !hoverCard.IsAnimating);
+
+            Section("35i) Sürükleme/çift tık verisi aynı");
+            TimelineDropData data = form.Library.DataFor("Flaş");
+            Check("DataFor = kartın verisi (Effect, flash)", data != null && ReferenceEquals(data, hoverCard.Data) && data.Kind == TimelineDropKind.Effect && data.EffectRef == "flash");
+            int n0 = form.Session.Document.EffectsTrack.Items.Count;
+            hoverCard.SimulateActivate();
+            Application.DoEvents();
+            Check("karta çift tık → addEffect (öğe sayısı " + n0 + " → " + form.Session.Document.EffectsTrack.Items.Count + ")",
+                form.Session.Document.EffectsTrack.Items.Count == n0 + 1 && form.Session.Document.EffectsTrack.Items.Last().Effect == "flash");
+            form.UndoButton.PerformClick();
+            Application.DoEvents();
+
+            Section("35j) Tema düğmesi: UiTheme.Current ve form zemini değişir");
+            ThemeKind before = MyProject.UI.UiTheme.Current;
+            string textBefore = form.ThemeButton.Text;
+            form.ThemeButton.PerformClick();
+            Application.DoEvents();
+            ThemeKind after = MyProject.UI.UiTheme.Current;
+            Check("tema değişti (" + before + " → " + after + ")", after != before);
+            Check("form zemini yeni Background", form.BackColor.ToArgb() == MyProject.UI.UiTheme.Background.ToArgb());
+            Check("araç şeridi zemini yeni Surface", form.Toolbar.BackColor.ToArgb() == MyProject.UI.UiTheme.Surface.ToArgb());
+            Check("düğme metni değişti ('" + textBefore + "' → '" + form.ThemeButton.Text + "')", form.ThemeButton.Text != textBefore);
+            form.ThemeButton.PerformClick();
+            Application.DoEvents();
+            Check("ikinci tık eski temaya döndürdü", MyProject.UI.UiTheme.Current == before && form.BackColor.ToArgb() == MyProject.UI.UiTheme.Background.ToArgb());
+
+            Section("35k) Kabuk: ToolStripButton yok, sağ sekmeler SegmentedTabs ile eşli, tarama kutusu");
+            var strips = new List<ToolStrip>();
+            CollectControls(form.Toolbar, strips);
+            Check("araç şeridinde Windows ToolStrip yok", strips.Count == 0);
+            var segs = new List<MyProject.UI.Controls.SegmentedTabs>();
+            CollectControls(form, segs);
+            MyProject.UI.Controls.SegmentedTabs right = segs.FirstOrDefault(s => s.Items.Count == 2 && s.Items[0] == "Parametreler");
+            Check("sağ sekmeler SegmentedTabs ('Parametreler', 'Liste')", right != null && right.Items[1] == "Liste");
+            form.Tabs.SelectedIndex = 1;
+            Application.DoEvents();
+            Check("TabControl → SegmentedTabs eşlemesi (Liste)", right != null && right.SelectedIndex == 1);
+            if (right != null) right.SelectedIndex = 0;
+            Application.DoEvents();
+            Check("SegmentedTabs → TabControl eşlemesi (Parametreler)", form.Tabs.SelectedIndex == 0 && form.Tabs.TabPages.Count == 2);
+            Check("tüm düğmeler RoundButton: Video Aç, Geri Al, Yinele, PNG, Dışa Aktar, tema",
+                new Control[] { form.OpenButton, form.UndoButton, form.RedoButton, form.ExportButton, form.ThemeButton }.All(c => c is MyProject.UI.Controls.RoundButton));
+            var search = new List<MyProject.UI.Editor.LibrarySearchBox>();
+            CollectControls(form.Library, search);
+            Check("her sekmede yuvarlak çerçeveli arama kutusu (" + search.Count + ")", search.Count == 3);
+            Check("kütüphane sekmeleri SegmentedTabs (Efektler, Presetler, Paketler)",
+                FindSegmented(form.Library, "Efektler") != null);
+
+            Section("35l) Kaynak kare okunamazsa kartlar örnek kareye düşer (hata yazısı değil görüntü)");
+            int failures0 = form.Library.SourceFailureCount;
+            form.Library.SetThumbnailSource(new ThumbnailSource
+            {
+                VideoPath = Path.Combine(_dir, "silinmis_video.mp4"), Fps = m.Fps, AtMs = 500, MediaWidth = m.Width, MediaHeight = m.Height
+            });
+            Check("kaynak hatası bir kez sayıldı", Pump(() => form.Library.SourceFailureCount == failures0 + 1, 8000));
+            Pump(() => form.Library.ThumbnailCount("efektler") == 16, 5000);
+            Check("16 kartın hepsi yine küçük resimli, hata kartı yok",
+                form.Library.ThumbnailCount("efektler") == 16 && form.Library.VisibleTitles("efektler").All(t => !form.Library.CardFor("efektler", t).HasError));
+
+            form.Close();
+            Application.DoEvents();
+        }
+
+        private static MyProject.UI.Controls.SegmentedTabs FindSegmented(Control root, string firstItem)
+        {
+            var segs = new List<MyProject.UI.Controls.SegmentedTabs>();
+            CollectControls(root, segs);
+            return segs.FirstOrDefault(s => s.Items.Count > 0 && s.Items[0] == firstItem);
+        }
+
+        /// <summary>Efektler sekmesinde ilk iki kartın yan yana (aynı satır) durduğunu söyler.</summary>
+        private static bool TwoColumns(EditorForm form)
+        {
+            LibraryCard a = form.Library.CardFor("efektler", form.Library.VisibleTitles("efektler")[0]);
+            LibraryCard b = form.Library.CardFor("efektler", form.Library.VisibleTitles("efektler")[1]);
+            return a != null && b != null && a.Top == b.Top && b.Left > a.Right - 1;
         }
 
         // ---------------------------------------------------------------- D) Gerçek kütüphane köprüsü (DB'li)

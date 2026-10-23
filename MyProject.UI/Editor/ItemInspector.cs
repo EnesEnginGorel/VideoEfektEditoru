@@ -1,51 +1,79 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
+using MyProject.UI.Controls;
 using MyProject.UI.Presets;
+using MyProject.UI.Theme;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
 {
     /// <summary>
-    /// "Parametreler" sekmesi: seçili efekt öğesinin ortak ayarları + ParamPanel (parametreler ve zarf).
+    /// "Parametreler" sekmesi: seçili efekt öğesinin ortak ayarları + ParamPanel (parametreler ve zarf), üç kart olarak.
     /// İş mantığı yok: her değişiklik bir EditorSession komutu (setParam / setItem).
     ///
     /// GERİ BESLEME DÖNGÜSÜ: kendi komutumuz Session.Changed'i tetikler; o da paneli yeniden kurarsa sürüklenen kaydırıcı
     /// elimizden kayar. Bu yüzden komut çalışırken (_executing) belge değişimi YOK sayılır; panel yalnız seçim değişince,
     /// geri al/yinele ya da öğe başka yoldan değişince (değerler panelinkinden farklıysa) yeniden kurulur.
+    ///
+    /// KARTLAR: "Ortak ayarlar", "Parametreler", "Zarf" kalıcıdır (seçim değişince yeniden yaratılmaz) → açık/kapalı durumları
+    /// oturum boyunca korunur. Kart yükseklikleri içerikten hesaplanır (LayoutCards); dikey kaydırma çubuğu gerekirse görünür.
     /// </summary>
     public class ItemInspector : UserControl
     {
         private const double ValueTolerance = 0.0001;
 
+        /// <summary>Tohum satırı: 8 haneli tohum sığsın diye sayı kutusu geniş; "Yeni tohum" düğmesinin metni kesilmesin.</summary>
+        private static readonly int SeedBoxWidth = UiTheme.ButtonWidth * 9 / 10;
+        private static readonly int SeedButtonWidth = UiTheme.ButtonWidth * 4 / 5;
+
         private readonly Label _emptyLabel = new Label();
         private readonly Panel _content = new Panel();
-        private readonly Label _title = new Label();
+        private readonly HeaderStrip _header = new HeaderStrip();
         private readonly Label _warning = new Label();
+        private readonly Panel _scroll = new Panel();
+        private readonly Panel _buttons = new Panel();
+        private readonly Panel _buttonGap = new Panel();
         private readonly ParamPanel _panel = new ParamPanel();
-        private readonly NumericUpDown _start = new NumericUpDown();
-        private readonly NumericUpDown _intensity = new NumericUpDown();
-        private readonly NumericUpDown _mix = new NumericUpDown();
+        private readonly NumberBox _start = new NumberBox();
+        private readonly NumberBox _intensity = new NumberBox();
+        private readonly NumberBox _mix = new NumberBox();
         private readonly Label _mixHint = new Label();
-        private readonly NumericUpDown _seed = new NumericUpDown();
-        private readonly Button _newSeed = new Button();
-        private readonly TextBox _label = new TextBox();
-        private readonly Button _savePreset = new Button();
-        private readonly Button _defaults = new Button();
+        private readonly NumberBox _seed = new NumberBox();
+        private readonly RoundButton _newSeed = new RoundButton();
+        private readonly RoundTextBox _label = new RoundTextBox();
+        private readonly RoundButton _savePreset = new RoundButton();
+        private readonly RoundButton _defaults = new RoundButton();
+        private readonly Label _noParams = new Label();
         private readonly ToolTip _tips = new ToolTip();
+
+        private readonly CardPanel _commonCard = new CardPanel();
+        private readonly CardPanel _paramsCard = new CardPanel();
+        private readonly CardPanel _envelopeCard;
+        private readonly List<Control> _commonItems = new List<Control>();   // ortak ayarlar kartının satırları (görsel sırayla)
+        private readonly Panel _commonHost = new Panel();
+        private readonly Panel _paramsHost = new Panel();
+        private readonly Panel _envelopeHost = new Panel();
 
         private EditorSession _session;
         private IEffectSource _effects;
         private IEditorLibrary _library;
         private Action<string, bool> _report;
         private string _itemId;
+        private string _titleText = string.Empty;
         private JObject _lastValues;   // panelin bildiği son değerler (hangi parametrenin değiştiğini bulmak için)
         private bool _executing;
         private bool _loading;
         private int _rebinds;
+        // Control.Visible üst kontrol gizliyken false döner; düzen hesabı kendi bayraklarını kullanır
+        private bool _canSavePreset;
+        private bool _mixHintOn;
+        private bool _noParamsOn;
+        private bool _paramsShown = true;
 
         public ItemInspector()
         {
@@ -54,20 +82,19 @@ namespace MyProject.UI.Editor
             _emptyLabel.Text = "Bir efekt seçin";
             _emptyLabel.Dock = DockStyle.Fill;
             _emptyLabel.ForeColor = UiTheme.MutedText;
-            _emptyLabel.Padding = new Padding(UiTheme.Gap);
+            _emptyLabel.Padding = new Padding(UiTheme.Space2);
 
-            _title.Dock = DockStyle.Top;
-            _title.Font = UiTheme.HeaderFont;
-            _title.Height = UiTheme.RowHeight;
-            _title.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            _header.Dock = DockStyle.Top;
 
             _warning.Dock = DockStyle.Top;
             _warning.ForeColor = UiTheme.Danger;
-            _warning.Height = UiTheme.RowHeight * 2;
+            _warning.Height = UiTheme.ControlHeight * 3;
+            _warning.Padding = new Padding(0, UiTheme.Space1, 0, UiTheme.Space1);
             _warning.Visible = false;
 
             _start.Minimum = 0;
             _start.Maximum = int.MaxValue;
+            _start.Unit = "ms";
             _intensity.DecimalPlaces = 2;
             _intensity.Increment = 0.05m;
             _intensity.Minimum = 0;
@@ -79,8 +106,17 @@ namespace MyProject.UI.Editor
             _seed.Minimum = 1;
             _seed.Maximum = 16777215;
             _newSeed.Text = "Yeni tohum";
+            _newSeed.Kind = ButtonKind.Ghost;
             _savePreset.Text = "Preset olarak kaydet…";
+            _savePreset.Kind = ButtonKind.Primary;
             _defaults.Text = "Varsayılanlara dön";
+            _defaults.Kind = ButtonKind.Secondary;
+            _start.AccessibleName = "Başlangıç (ms)";
+            _intensity.AccessibleName = "Şiddet";
+            _mix.AccessibleName = "Karışım";
+            _seed.AccessibleName = "Tohum";
+            _label.AccessibleName = "Etiket";
+            _label.MaxLength = 100;
             _tips.SetToolTip(_start, "Efektin başladığı an (ms).");
             _tips.SetToolTip(_intensity, "Genel şiddet çarpanı: 0 = etkisiz, 1 = normal, 4 = en güçlü.");
             _tips.SetToolTip(_mix, "Orijinal görüntüyle karışım: 0 = efekt yok, 1 = tam efekt.");
@@ -88,49 +124,76 @@ namespace MyProject.UI.Editor
             _tips.SetToolTip(_savePreset, "Preset = efekt + parametreler + zarf. Şiddet, karışım, tohum ve başlangıç presete GİRMEZ: onlar paket öğesinin alanıdır.");
             _tips.SetToolTip(_defaults, "Parametreleri ve zarfı efektin varsayılanlarına çeker (tek Geri Al adımı).");
 
-            var common = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-            // Dar panel: etiket sütunu küçük, giriş kutuları kalan genişliği doldurur (sayı kutuları ≥ ~80 px)
-            common.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth * 3 / 4));
-            common.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            common.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth * 3 / 4));
-            AddHeaderRow(common, "Ortak ayarlar");
-            AddRow(common, "Başlangıç ms", _start, null);
-            AddRow(common, "Şiddet", _intensity, null);
-            AddRow(common, "Karışım", _mix, null);
-            AddHintRow(common, _mixHint);
-            AddRow(common, "Tohum", _seed, _newSeed);
-            AddRow(common, "Etiket", _label, null);
+            // Parametre paneli kart içinde durur: kendi içinde kaydırmaz, yüksekliğini içeriğe eşitler; zarf kartı ayrı kart olur
+            _panel.EnvelopeExternal = true;
+            _panel.FitToContent = true;
+            _panel.Dock = DockStyle.Top;
+            _envelopeCard = _panel.EnvelopeCard;
 
-            var buttons = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, RowCount = 1, Height = UiTheme.ButtonHeight + UiTheme.Gap };
-            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-            buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            _savePreset.Dock = DockStyle.Fill;
-            _defaults.Dock = DockStyle.Fill;
-            buttons.Controls.Add(_savePreset, 0, 0);
-            buttons.Controls.Add(_defaults, 1, 0);
+            BuildCommonCard();
 
-            _panel.Dock = DockStyle.Fill;
+            _noParams.Text = "Bu efektin ayarlanabilir parametresi yok.";
+            _noParams.ForeColor = UiTheme.MutedText;
+            _noParams.Dock = DockStyle.Top;
+            _noParams.Height = UiTheme.ControlHeight;
+            _noParams.TextAlign = ContentAlignment.MiddleLeft;
+            _noParams.Visible = false;
+            _paramsCard.HeaderText = "Parametreler";
+            _paramsCard.Collapsible = true;
+            _paramsCard.Controls.Add(_noParams);
+            _paramsCard.Controls.Add(_panel);
+
+            _envelopeCard.HeaderText = "Zarf";
+            _envelopeCard.Collapsible = true;
+
+            // Kartlar birer sarmalayıcıda durur: sarmalayıcının alt dolgusu kartlar arası boşluktur (Space2)
+            WrapCard(_commonHost, _commonCard);
+            WrapCard(_paramsHost, _paramsCard);
+            WrapCard(_envelopeHost, _envelopeCard);
+            // Dock = Top: SON eklenen en üstte → görsel sıranın tersiyle ekle
+            _scroll.Controls.Add(_envelopeHost);
+            _scroll.Controls.Add(_paramsHost);
+            _scroll.Controls.Add(_commonHost);
+            _scroll.Dock = DockStyle.Fill;
+            _scroll.AutoScroll = true;
+
+            // Alt düğmeler alt alta: "Preset olarak kaydet…" (birincil) üstte, "Varsayılanlara dön" altta; araları Space2
+            _buttons.Dock = DockStyle.Bottom;
+            _buttons.Padding = new Padding(0, UiTheme.Space2, 0, 0);
+            _savePreset.Dock = DockStyle.Top;
+            _defaults.Dock = DockStyle.Top;
+            _buttonGap.Dock = DockStyle.Top;
+            _buttonGap.Height = UiTheme.Space2;
+            _savePreset.Height = UiTheme.ControlHeight;
+            _defaults.Height = UiTheme.ControlHeight;
+            _buttons.Controls.Add(_defaults);       // Dock = Top: son eklenen en üstte
+            _buttons.Controls.Add(_buttonGap);
+            _buttons.Controls.Add(_savePreset);
+            UpdateButtonsHeight();
 
             // Dock sırası: Fill önce, kenarlar sonra (son eklenen en üstte)
             _content.Dock = DockStyle.Fill;
-            _content.Controls.Add(_panel);
-            _content.Controls.Add(buttons);
-            _content.Controls.Add(common);
+            _content.Controls.Add(_scroll);
+            _content.Controls.Add(_buttons);
             _content.Controls.Add(_warning);
-            _content.Controls.Add(_title);
+            _content.Controls.Add(_header);
             Controls.Add(_content);
             Controls.Add(_emptyLabel);
-            Padding = new Padding(UiTheme.SmallGap);
+            Padding = new Padding(UiTheme.Space1);
 
             _panel.ValuesChanged += OnPanelValuesChanged;
+            _panel.ContentHeightChanged += (s, e) => LayoutCards();
+            // Kart açılırken CardPanel çocukları "daraltmadan önceki" görünürlüğe döndürür; o sırada değişen ipuçlarını yeniden eşle
+            _commonCard.CollapsedChanged += (s, e) => { if (!_commonCard.Collapsed) _mixHint.Visible = _mixHintOn; LayoutCards(); };
+            _paramsCard.CollapsedChanged += (s, e) => { if (!_paramsCard.Collapsed) _noParams.Visible = _noParamsOn; LayoutCards(); };
+            _envelopeCard.CollapsedChanged += (s, e) => LayoutCards();
             _start.ValueChanged += (s, e) => SendCommon("startMs", (long)_start.Value);
             _intensity.ValueChanged += (s, e) => SendCommon("intensity", (double)_intensity.Value);
             _mix.ValueChanged += (s, e) => SendCommon("mix", (double)_mix.Value);
             _seed.ValueChanged += (s, e) => SendCommon("seed", (int)_seed.Value);
             _newSeed.Click += (s, e) => _seed.Value = NewSeed();
-            _label.Validated += (s, e) => SendLabel();
-            _label.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SendLabel(); } };
+            _label.InnerTextBox.Validated += (s, e) => SendLabel();
+            _label.InnerTextBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SendLabel(); } };
             _defaults.Click += (s, e) => ResetDefaults();
             _savePreset.Click += (s, e) => SavePreset();
 
@@ -139,21 +202,28 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- Dış yüz (form + sandbox)
 
-        /// <summary>Sağ üstte gösterilen başlık: "fx_2 · Flaş".</summary>
-        public string TitleText { get { return _title.Text; } }
+        /// <summary>Başlık şeridindeki metin: "fx_2 · Flaş" (kimlik + efekt adı).</summary>
+        public string TitleText { get { return _titleText; } }
         public string WarningText { get { return _warning.Visible ? _warning.Text : null; } }
         public string EmptyText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
         public ParamPanel ParamPanel { get { return _panel; } }
         public string ItemId { get { return _itemId; } }
         /// <summary>Panelin baştan kurulma sayısı (geri besleme döngüsü testi için).</summary>
         public int RebindCount { get { return _rebinds; } }
-        public NumericUpDown StartBox { get { return _start; } }
-        public NumericUpDown IntensityBox { get { return _intensity; } }
-        public NumericUpDown MixBox { get { return _mix; } }
-        public NumericUpDown SeedBox { get { return _seed; } }
-        public TextBox LabelBox { get { return _label; } }
-        public Button DefaultsButton { get { return _defaults; } }
-        public Button SavePresetButton { get { return _savePreset; } }
+        public NumberBox StartBox { get { return _start; } }
+        public NumberBox IntensityBox { get { return _intensity; } }
+        public NumberBox MixBox { get { return _mix; } }
+        public NumberBox SeedBox { get { return _seed; } }
+        public RoundTextBox LabelBox { get { return _label; } }
+        public RoundButton DefaultsButton { get { return _defaults; } }
+        public RoundButton SavePresetButton { get { return _savePreset; } }
+        public RoundButton NewSeedButton { get { return _newSeed; } }
+        public CardPanel CommonCard { get { return _commonCard; } }
+        public CardPanel ParametersCard { get { return _paramsCard; } }
+        public CardPanel EnvelopeCard { get { return _envelopeCard; } }
+
+        /// <summary>Karışım 0 iken görünen ipucu satırı görünüyor mu (test).</summary>
+        public bool MixHintVisible { get { return _mixHintOn; } }
 
         /// <summary>Preset kaydedilince (ad, başarılı mı): form preset listesini yeniler.</summary>
         public event EventHandler PresetSaved;
@@ -167,8 +237,16 @@ namespace MyProject.UI.Editor
             _effects = effects;
             _library = library;
             _report = report;
-            _savePreset.Visible = library != null;
+            _canSavePreset = library != null;
+            _savePreset.Visible = _canSavePreset;
+            UpdateButtonsHeight();
             if (AskName == null) AskName = AskNameDialog;
+        }
+
+        /// <summary>Kart listesini en üste kaydırır (yeni öğe seçilince ya da görüntü alırken).</summary>
+        public void ScrollToTop()
+        {
+            _scroll.AutoScrollPosition = new Point(0, 0);
         }
 
         /// <summary>Seçili öğe değişti (EffectListView.SelectedItemChanged).</summary>
@@ -203,7 +281,9 @@ namespace MyProject.UI.Editor
             _emptyLabel.Visible = false;
             _content.Visible = true;
             EffectDescriptor desc = _effects.Resolve(item.Effect);
-            _title.Text = item.Id + " · " + (desc != null ? desc.Meta.Name : item.Effect);
+            string name = desc != null ? desc.Meta.Name : item.Effect;
+            _titleText = item.Id + " · " + name;
+            _header.SetContent(name, item.Id, UiTheme.CategoryColor(desc != null ? desc.Meta.Category : null));
 
             _loading = true;
             try
@@ -220,20 +300,26 @@ namespace MyProject.UI.Editor
             {
                 _loading = false;
             }
+            SetMixHint();
 
             if (desc == null)
             {
                 _warning.Text = "Bu öğenin efekti ('" + item.Effect + "') kaynakta yok (silinmiş kullanıcı efekti olabilir). Parametreler salt okunur; öğeyi silebilir ya da başka efekt ekleyebilirsiniz.";
                 _warning.Visible = true;
-                _panel.Visible = false;
+                _paramsShown = false;
+                _paramsHost.Visible = false;
+                _envelopeHost.Visible = false;
                 _defaults.Enabled = false;
                 _savePreset.Enabled = false;
                 _lastValues = null;
+                LayoutCards();
                 return;
             }
 
             _warning.Visible = false;
-            _panel.Visible = true;
+            _paramsShown = true;
+            _paramsHost.Visible = true;
+            _envelopeHost.Visible = true;
             _defaults.Enabled = true;
             _savePreset.Enabled = true;
             BindPanel(desc, item);
@@ -247,6 +333,8 @@ namespace MyProject.UI.Editor
             finally { _loading = false; }
             _rebinds++;
             _lastValues = _panel.GetValues();
+            SetNoParams();
+            LayoutCards();
         }
 
         private static JObject EnvelopeToJson(EnvelopeData e)
@@ -254,13 +342,13 @@ namespace MyProject.UI.Editor
             return new JObject { ["attackMs"] = e.AttackMs, ["holdMs"] = e.HoldMs, ["decayMs"] = e.DecayMs, ["curve"] = e.Curve };
         }
 
-        private static decimal Clamp(double v, NumericUpDown n)
+        private static decimal Clamp(double v, NumberBox n)
         {
             decimal d = (decimal)v;
             return d < n.Minimum ? n.Minimum : (d > n.Maximum ? n.Maximum : d);
         }
 
-        private static decimal Clamp(long v, NumericUpDown n)
+        private static decimal Clamp(long v, NumberBox n)
         {
             decimal d = v;
             return d < n.Minimum ? n.Minimum : (d > n.Maximum ? n.Maximum : d);
@@ -273,7 +361,7 @@ namespace MyProject.UI.Editor
             if (Math.Abs((double)_intensity.Value - item.Intensity) > ValueTolerance) return false;
             if (Math.Abs((double)_mix.Value - item.Mix) > ValueTolerance) return false;
             if (_label.Text != (item.Label ?? "")) return false;
-            if (!_panel.Visible) return true;
+            if (!_paramsShown) return true;
 
             JObject now = _panel.GetValues();
             var nowParams = (JObject)now["params"];
@@ -460,17 +548,21 @@ namespace MyProject.UI.Editor
                 dlg.MinimizeBox = false;
                 dlg.MaximizeBox = false;
                 dlg.ShowInTaskbar = false;
-                dlg.ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth, UiTheme.ButtonHeight * 3 + UiTheme.Gap * 2);
+                dlg.Padding = new Padding(UiTheme.Space3);
+                dlg.ClientSize = new Size(UiTheme.SidePanelWidth, UiTheme.ControlHeight * 3 + UiTheme.Space3 * 2 + UiTheme.Space2);
 
-                var prompt = new Label { Text = "Preset adı:", Dock = DockStyle.Top, Height = UiTheme.RowHeight, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-                var box = new TextBox { Text = suggestion, Dock = DockStyle.Top };
-                var ok = new Button { Text = "Kaydet", DialogResult = DialogResult.OK, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight, Left = dlg.ClientSize.Width - UiTheme.ButtonWidth * 2 - UiTheme.Gap * 2, Top = dlg.ClientSize.Height - UiTheme.ButtonHeight - UiTheme.Gap };
-                var cancel = new Button { Text = "Vazgeç", DialogResult = DialogResult.Cancel, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight, Left = dlg.ClientSize.Width - UiTheme.ButtonWidth - UiTheme.Gap, Top = ok.Top };
-                dlg.Padding = new Padding(UiTheme.Gap);
+                var prompt = new Label { Text = "Preset adı:", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var box = new RoundTextBox { Text = suggestion, Dock = DockStyle.Top, MaxLength = 100, AccessibleName = "Preset adı" };
+                var ok = new RoundButton { Text = "Kaydet", Kind = ButtonKind.Primary, DialogResult = DialogResult.OK, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth };
+                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, DialogResult = DialogResult.Cancel, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth };
+                var gap = new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 };
+                var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
+                bar.Controls.Add(ok);       // Dock = Right: son eklenen en sağda → Kaydet · Vazgeç
+                bar.Controls.Add(gap);
+                bar.Controls.Add(cancel);
                 dlg.Controls.Add(box);
                 dlg.Controls.Add(prompt);
-                dlg.Controls.Add(ok);
-                dlg.Controls.Add(cancel);
+                dlg.Controls.Add(bar);
                 dlg.AcceptButton = ok;
                 dlg.CancelButton = cancel;
                 box.SelectAll();
@@ -483,57 +575,153 @@ namespace MyProject.UI.Editor
             if (_report != null) _report(text, isError);
         }
 
-        // ---------------------------------------------------------------- Yerleşim yardımcıları
+        // ---------------------------------------------------------------- Düzen
 
-        private void AddHeaderRow(TableLayoutPanel t, string text)
+        private void BuildCommonCard()
         {
-            int row = t.RowCount++;
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
-            var l = new Label { Text = text, Font = UiTheme.HeaderFont, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-            t.Controls.Add(l, 0, row);
-            t.SetColumnSpan(l, 3);
+            _commonCard.HeaderText = "Ortak ayarlar";
+            _commonCard.Collapsible = true;
+
+            // Tohum satırı: sayı kutusu + "Yeni tohum" düğmesi yan yana
+            var seedHost = new Panel { Height = UiTheme.ControlHeight };
+            seedHost.Controls.Add(_seed);
+            seedHost.Controls.Add(_newSeed);
+            seedHost.Resize += (s, e) =>
+            {
+                _seed.SetBounds(0, 0, SeedBoxWidth, UiTheme.ControlHeight);
+                _newSeed.SetBounds(SeedBoxWidth + UiTheme.Space1, 0, Math.Max(0, seedHost.Width - SeedBoxWidth - UiTheme.Space1), UiTheme.ControlHeight);
+            };
+
+            _mixHint.Text = "Karışım 0 = efekt görünmez";
+            _mixHint.ForeColor = UiTheme.Warning;
+            _mixHint.Dock = DockStyle.Top;
+            _mixHint.Height = UiTheme.CardTextLineHeight;
+            _mixHint.Visible = false;
+            _mix.ValueChanged += (s, e) => { SetMixHint(); LayoutCards(); };
+
+            var items = new List<Control>
+            {
+                new ParamRow("Başlangıç", "Efektin başladığı an (ms).", _start, ParamRow.EditorWidth("ms"), null),
+                new ParamRow("Şiddet", "Genel şiddet çarpanı: 0 = etkisiz, 1 = normal, 4 = en güçlü.", _intensity, ParamRow.EditorWidth(null), null),
+                new ParamRow("Karışım", "Orijinal görüntüyle karışım: 0 = efekt yok, 1 = tam efekt.", _mix, ParamRow.EditorWidth(null), null),
+                _mixHint,
+                new ParamRow("Tohum", "Rastgelelik tohumu: aynı tohum her seferinde aynı sonucu verir.", seedHost, SeedBoxWidth + UiTheme.Space1 + SeedButtonWidth, null),
+                new ParamRow("Etiket", "Zaman çizgisinde ve listede görünen kısa ad.", _label, 0, null)
+            };
+            _commonItems.AddRange(items);
+            for (int i = items.Count - 1; i >= 0; i--) _commonCard.Controls.Add(items[i]);
         }
 
-        /// <summary>Karışım 0 iken görünen ipucu satırı: kullanıcı "efekt neden görünmüyor" diye şaşırmasın.</summary>
-        private void AddHintRow(TableLayoutPanel t, Label hint)
+        private void SetMixHint()
         {
-            int row = t.RowCount++;
-            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            hint.Text = "Karışım 0 = efekt görünmez";
-            hint.ForeColor = UiTheme.Danger;
-            hint.Dock = DockStyle.Fill;
-            hint.AutoSize = true;
-            hint.Visible = false;
-            t.Controls.Add(hint, 0, row);
-            t.SetColumnSpan(hint, 3);
-            _mix.ValueChanged += (s, e) => hint.Visible = _mix.Value == 0;
+            _mixHintOn = _mix.Value == 0;
+            _mixHint.Visible = _mixHintOn;
         }
 
-        /// <summary>Karışım ipucu görünüyor mu (test).</summary>
-        public bool MixHintVisible { get { return _mixHint.Visible; } }
-
-        private void AddRow(TableLayoutPanel t, string text, Control input, Control extra)
+        private void SetNoParams()
         {
-            int row = t.RowCount++;
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
-            t.Controls.Add(new Label { Text = text, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft, AutoEllipsis = true }, 0, row);
-            input.Dock = DockStyle.Fill;
-            t.Controls.Add(input, 1, row);
-            if (extra != null)
-            {
-                extra.Dock = DockStyle.Fill;
-                t.Controls.Add(extra, 2, row);
-            }
-            else
-            {
-                t.SetColumnSpan(input, 2); // ekstra düğme yoksa satırın kalanını doldurur
-            }
+            _noParamsOn = _panel.FloatRowCount + _panel.ColorRowCount == 0;
+            _noParams.Visible = _noParamsOn;
+        }
+
+        private static void WrapCard(Panel host, CardPanel card)
+        {
+            host.Dock = DockStyle.Top;
+            host.Padding = new Padding(0, 0, 0, UiTheme.Space2);
+            card.Dock = DockStyle.Fill;
+            host.Controls.Add(card);
+        }
+
+        private void UpdateButtonsHeight()
+        {
+            _buttonGap.Visible = _canSavePreset;
+            int rows = _canSavePreset ? 2 : 1;
+            _buttons.Height = _buttons.Padding.Vertical + rows * UiTheme.ControlHeight + (rows - 1) * UiTheme.Space2;
+        }
+
+        /// <summary>Kart yüksekliği: açıksa kart dolgusu + içerik, kapalıysa yalnız başlık şeridi.</summary>
+        private static int CardHeight(CardPanel card, int contentHeight)
+        {
+            return card.Collapsed ? card.HeaderHeight + UiTheme.Space1 : card.Padding.Vertical + contentHeight;
+        }
+
+        /// <summary>Üç kartın yüksekliğini içerikten hesaplar ve kaydırma alanını ayarlar.</summary>
+        private void LayoutCards()
+        {
+            int commonContent = 0;
+            foreach (Control c in _commonItems) if (!ReferenceEquals(c, _mixHint) || _mixHintOn) commonContent += c.Height;
+            int paramsContent = _panel.ParamsHeight + (_noParamsOn ? _noParams.Height : 0);
+
+            int total = 0;
+            total += SetHostHeight(_commonHost, CardHeight(_commonCard, commonContent));
+            total += SetHostHeight(_paramsHost, CardHeight(_paramsCard, paramsContent));
+            total += SetHostHeight(_envelopeHost, CardHeight(_envelopeCard, _panel.EnvelopeCardHeight - _envelopeCard.Padding.Vertical));
+            _scroll.AutoScrollMinSize = new Size(0, total);
+        }
+
+        private int SetHostHeight(Panel host, int cardHeight)
+        {
+            if (!ReferenceEquals(host, _commonHost) && !_paramsShown) return 0;
+            int h = cardHeight + host.Padding.Vertical;
+            if (host.Height != h) host.Height = h;
+            return h;
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing) _tips.Dispose();
             base.Dispose(disposing);
+        }
+
+        // ---------------------------------------------------------------- Başlık şeridi
+
+        /// <summary>
+        /// Seçili öğenin başlığı: solda kategori renginde ince şerit, efekt adı (kalın), sağda "fx_2" (soluk).
+        /// Renk anlamlıdır: zaman çizgisindeki çubukla aynı kategori rengi.
+        /// </summary>
+        private sealed class HeaderStrip : Control, IThemeAware
+        {
+            private string _name = string.Empty;
+            private string _id = string.Empty;
+            private Color _color = Color.Empty;
+
+            public HeaderStrip()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                         | ControlStyles.ResizeRedraw, true);
+                Height = UiTheme.ControlHeight + UiTheme.Space1;
+            }
+
+            public void SetContent(string name, string id, Color categoryColor)
+            {
+                _name = name ?? string.Empty;
+                _id = id ?? string.Empty;
+                _color = categoryColor;
+                AccessibleName = _id + " · " + _name;
+                Invalidate();
+            }
+
+            public void ApplyTheme() { Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(RoundRect.ParentBack(this));
+                RoundRect.Smooth(g);
+
+                float stripTop = UiTheme.Space1, stripHeight = Height - UiTheme.Space1 - UiTheme.Space1;
+                if (!_color.IsEmpty)
+                    RoundRect.Fill(g, new RectangleF(0, stripTop, UiTheme.CardStripWidth, stripHeight), UiTheme.CardStripWidth / 2f, _color);
+
+                const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding
+                    | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+                int left = UiTheme.CardStripWidth + UiTheme.Space2;
+                int idWidth = TextRenderer.MeasureText(_id, UiTheme.BodyFont, new Size(int.MaxValue, Height), flags & ~TextFormatFlags.EndEllipsis).Width;
+                var idRect = new Rectangle(Width - idWidth, 0, idWidth, Height);
+                var nameRect = new Rectangle(left, 0, Math.Max(0, idRect.Left - UiTheme.Space2 - left), Height);
+                TextRenderer.DrawText(g, _name, UiTheme.HeaderFont, nameRect, UiTheme.Text, flags | TextFormatFlags.Left);
+                TextRenderer.DrawText(g, _id, UiTheme.BodyFont, idRect, UiTheme.MutedText, flags | TextFormatFlags.Right);
+            }
         }
     }
 }

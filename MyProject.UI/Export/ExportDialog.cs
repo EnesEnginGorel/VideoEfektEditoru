@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.Engine.Render;
+using MyProject.UI.Controls;
 using MyProject.Video;
 
 namespace MyProject.UI.Export
@@ -16,11 +17,12 @@ namespace MyProject.UI.Export
     /// <summary>
     /// Dışa aktarma diyaloğu (Movie Maker tarzı). İş mantığı yok: form seçenekleri toplar, RenderService.Export'u ARKA PLAN
     /// iş parçacığında çağırır (Task.Run), ilerlemeyi Progress&lt;double&gt; ile UI iş parçacığında gösterir.
+    /// İlerleme çubuğu ile yüzde yazısı TEK kaynaktan (aynı yuvarlanmış yüzde) beslenir; bkz. UpdateProgress.
     /// </summary>
     public class ExportDialog : Form
     {
         private static readonly CultureInfo Tr = new CultureInfo("tr-TR");   // yalnız ekranda gösterilen sayılar (ondalık virgül)
-        private static readonly int?[] HeightSteps = { 1080, 720, 480 };
+        private static readonly int[] HeightSteps = { 480, 720, 1080 };       // sekmelerde küçükten büyüğe; kaynaktan büyük olanlar çıkarılır
         private static readonly int[] CrfSteps = { 18, 23, 28 };
         private static readonly string[] QualityNames = { "Yüksek (CRF 18)", "Orta (CRF 23)", "Küçük dosya (CRF 28)" };
 
@@ -28,23 +30,24 @@ namespace MyProject.UI.Export
         private readonly IEffectSource _effects;
         private readonly bool _hasAudio;
         private readonly long _totalFrames;
-        private readonly List<int?> _resolutionHeights = new List<int?>();
+        private readonly List<int?> _resolutionHeights = new List<int?>();   // sekme sırasıyla aynı; null = kaynak boyutu
         private readonly ExportEta _eta = new ExportEta();
 
-        private readonly TextBox _pathBox = new TextBox();
-        private readonly Button _browseButton = new Button { Text = "Gözat…" };
-        private readonly ComboBox _resolutionBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly ComboBox _qualityBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly CheckBox _audioCheck = new CheckBox { Text = "Sesi dahil et", AutoSize = true };
+        private readonly RoundInputBox _pathBox = new RoundInputBox { AccessibleName = "Çıktı dosyası" };
+        private readonly RoundButton _browseButton = new RoundButton { Text = "Gözat…", Kind = ButtonKind.Secondary };
+        private readonly SegmentedTabs _resolutionTabs = new SegmentedTabs { AccessibleName = "Çözünürlük" };
+        private readonly SegmentedTabs _qualityTabs = new SegmentedTabs { AccessibleName = "Kalite" };
+        private readonly ToggleSwitch _audioToggle = new ToggleSwitch { Text = "Sesi dahil et", AccessibleName = "Sesi dahil et" };
         private readonly Label _audioNote = new Label { AutoSize = true };
+        private readonly ToggleSwitch _openFolderToggle = new ToggleSwitch { Text = "Klasörü aç", AccessibleName = "Bitince klasörü aç" };
         private readonly Label _summaryLabel = new Label { AutoSize = true };
-        private readonly ProgressBar _progressBar = new ProgressBar { Minimum = 0, Maximum = 1000 };
+        private readonly RoundProgressBar _progressBar = new RoundProgressBar { AccessibleName = "Dışa aktarma ilerlemesi" };
         private readonly Label _progressLabel = new Label { AutoSize = true };
         private readonly TextBox _statusBox = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None };
-        private readonly Button _exportButton = new Button { Text = "Dışa Aktar" };
-        private readonly Button _cancelButton = new Button { Text = "İptal", Enabled = false };
-        private readonly Button _showButton = new Button { Text = "Klasörde göster", Enabled = false };
-        private readonly Button _closeButton = new Button { Text = "Kapat" };
+        private readonly RoundButton _exportButton = new RoundButton { Text = "Başlat", Kind = ButtonKind.Primary };
+        private readonly RoundButton _cancelButton = new RoundButton { Text = "İptal", Kind = ButtonKind.Secondary, Enabled = false };
+        private readonly RoundButton _showButton = new RoundButton { Text = "Klasörde göster", Kind = ButtonKind.Secondary, Enabled = false };
+        private readonly RoundButton _closeButton = new RoundButton { Text = "Kapat", Kind = ButtonKind.Ghost };
 
         private CancellationTokenSource _cts;
         private Stopwatch _stopwatch;
@@ -73,11 +76,12 @@ namespace MyProject.UI.Export
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 14);
+            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 15);
 
             BuildLayout();
             FillChoices(displayName);
             UpdateSummary(hasMedia, fpsOk);
+            UpdateProgress(0.0);
 
             if (!hasMedia)
             {
@@ -100,7 +104,7 @@ namespace MyProject.UI.Export
         /// <summary>Durum kutusundaki metin ("Bitti: …", hata listesi, "İptal edildi…").</summary>
         public string StatusText { get { return _statusBox.Text; } }
 
-        /// <summary>"%37 · 01:12 kaldı · 14,2 kare/sn" satırı.</summary>
+        /// <summary>"%37 · 12,3 kare/sn · kalan 01:12" satırı.</summary>
         public string ProgressText { get { return _progressLabel.Text; } }
 
         /// <summary>Son gösterilen ilerleme (0–1).</summary>
@@ -108,19 +112,23 @@ namespace MyProject.UI.Export
 
         public bool IsRunning { get { return _running; } }
         public bool WasCancelled { get; private set; }
-        public ComboBox ResolutionBox { get { return _resolutionBox; } }
-        public ComboBox QualityBox { get { return _qualityBox; } }
-        public CheckBox AudioCheck { get { return _audioCheck; } }
+
+        /// <summary>Çözünürlük sekmeleri (480p · 720p · 1080p · Kaynak; kaynaktan büyükler yok).</summary>
+        public SegmentedTabs ResolutionTabs { get { return _resolutionTabs; } }
+        public SegmentedTabs QualityTabs { get { return _qualityTabs; } }
+        public CheckBox AudioCheck { get { return _audioToggle; } }
+        public CheckBox OpenFolderCheck { get { return _openFolderToggle; } }
+        public RoundProgressBar ProgressBar { get { return _progressBar; } }
         public Button ExportButton { get { return _exportButton; } }
         public Button CancelExportButton { get { return _cancelButton; } }
 
-        /// <summary>Çözünürlük seçenekleri (görünen metinler); kaynaktan büyük olanlar yoktur.</summary>
+        /// <summary>Çözünürlük seçenekleri (görünen metinler).</summary>
         public IList<string> ResolutionChoices
         {
             get
             {
                 var list = new List<string>();
-                foreach (object o in _resolutionBox.Items) list.Add((string)o);
+                foreach (string s in _resolutionTabs.Items) list.Add(s);
                 return list;
             }
         }
@@ -128,14 +136,14 @@ namespace MyProject.UI.Export
         /// <summary>Formdaki seçimlerden dışa aktarma ayarlarını kurar.</summary>
         public ExportOptions BuildOptions()
         {
-            int resIndex = Math.Max(0, _resolutionBox.SelectedIndex);
-            int qualityIndex = Math.Max(0, _qualityBox.SelectedIndex);
+            int resIndex = Math.Max(0, _resolutionTabs.SelectedIndex);
+            int qualityIndex = Math.Max(0, _qualityTabs.SelectedIndex);
             return new ExportOptions
             {
                 OutputPath = _pathBox.Text.Trim(),
                 MaxHeight = _resolutionHeights[resIndex],
                 Crf = CrfSteps[qualityIndex],
-                IncludeAudio = _hasAudio && _audioCheck.Checked
+                IncludeAudio = _hasAudio && _audioToggle.Checked
             };
         }
 
@@ -199,6 +207,7 @@ namespace MyProject.UI.Export
             SetRunning(true);
             SetStatus("Dışa aktarılıyor…");
             UpdateProgress(0.0);
+            _progressBar.Indeterminate = true;   // ffmpeg ve efektler hazırlanırken: ilk gerçek ilerleme gelene kadar kayan parça
 
             // Progress<T> burada (UI iş parçacığında) kurulur: raporlar UI'ya geri gelir
             var progress = new Progress<double>(UpdateProgress);
@@ -240,6 +249,7 @@ namespace MyProject.UI.Export
             if (_cts != null) { _cts.Dispose(); _cts = null; }
             SetRunning(false);
             _showButton.Enabled = result.Ok && File.Exists(path);
+            if (result.Ok && _openFolderToggle.Checked && File.Exists(path)) ShowInFolder();
             if (_closeRequested && !IsDisposed) BeginInvoke(new Action(Close));
             return result;
         }
@@ -289,37 +299,47 @@ namespace MyProject.UI.Export
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(UiTheme.Gap) };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(UiTheme.Space3) };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
-            // Dosya satırı: kutu + Gözat
+            // Dosya satırı: yuvarlak kutu + Gözat…
             var fileRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
             fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth + UiTheme.Space2));
             _pathBox.Dock = DockStyle.Fill;
-            _browseButton.Dock = DockStyle.Fill;
+            _browseButton.Dock = DockStyle.Right;
+            _browseButton.Width = UiTheme.ButtonWidth;
             fileRow.Controls.Add(_pathBox, 0, 0);
             fileRow.Controls.Add(_browseButton, 1, 0);
 
-            AddRow(root, "Dosya:", fileRow, UiTheme.RowHeight);
-            _resolutionBox.Dock = DockStyle.Fill;
-            AddRow(root, "Çözünürlük:", _resolutionBox, UiTheme.RowHeight);
-            _qualityBox.Dock = DockStyle.Fill;
-            AddRow(root, "Kalite:", _qualityBox, UiTheme.RowHeight);
+            int rowHeight = UiTheme.ControlHeight + UiTheme.Space2;
+            AddRow(root, "Dosya:", fileRow, rowHeight);
+            _resolutionTabs.Dock = DockStyle.Fill;
+            AddRow(root, "Çözünürlük:", _resolutionTabs, rowHeight);
+            _qualityTabs.Dock = DockStyle.Fill;
+            AddRow(root, "Kalite:", _qualityTabs, rowHeight);
 
             var audioRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = false };
-            audioRow.Controls.Add(_audioCheck);
+            audioRow.Controls.Add(_audioToggle);
             audioRow.Controls.Add(_audioNote);
-            AddRow(root, "Ses:", audioRow, UiTheme.RowHeight);
+            _audioToggle.Width = UiTheme.LabelWidth + UiTheme.Space4;
+            _audioNote.Margin = new Padding(0, UiTheme.Space2, 0, 0);
+            AddRow(root, "Ses:", audioRow, rowHeight);
+            _openFolderToggle.Width = UiTheme.LabelWidth + UiTheme.Space4;
+            AddRow(root, "Bitince:", _openFolderToggle, rowHeight);
 
             _summaryLabel.AutoSize = false;
             _summaryLabel.Dock = DockStyle.Fill;
+            _summaryLabel.ForeColor = UiTheme.MutedText;
+            _summaryLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             _progressLabel.AutoSize = false;
             _progressLabel.Dock = DockStyle.Fill;
+            _progressLabel.ForeColor = UiTheme.MutedText;
+            _progressLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             AddSpanRow(root, _summaryLabel, UiTheme.RowHeight);
             _progressBar.Dock = DockStyle.Fill;
-            AddSpanRow(root, _progressBar, UiTheme.RowHeight);
+            AddSpanRow(root, _progressBar, UiTheme.ProgressHeight + UiTheme.Space2);
             AddSpanRow(root, _progressLabel, UiTheme.RowHeight);
 
             _statusBox.Dock = DockStyle.Fill;
@@ -329,13 +349,16 @@ namespace MyProject.UI.Export
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             root.RowCount++;
 
+            // Düğmeler sağdan sola: Başlat (tek birincil) · İptal · Klasörde göster · Kapat (hayalet)
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0) };
-            foreach (Button b in new[] { _closeButton, _showButton, _cancelButton, _exportButton })
+            foreach (RoundButton b in new[] { _exportButton, _cancelButton, _showButton, _closeButton })
             {
-                b.Size = new System.Drawing.Size(UiTheme.ButtonWidth + UiTheme.Gap, UiTheme.ButtonHeight);
+                b.Size = new System.Drawing.Size(UiTheme.ButtonWidth + UiTheme.Space2, UiTheme.ControlHeight);
+                b.AccessibleName = b.Text;
                 buttons.Controls.Add(b);
             }
-            AddSpanRow(root, buttons, UiTheme.ButtonHeight + UiTheme.Gap);
+            _showButton.Width = UiTheme.ButtonWidth + UiTheme.LabelWidth / 2;
+            AddSpanRow(root, buttons, UiTheme.ControlHeight + UiTheme.Space3);
 
             Controls.Add(root);
         }
@@ -363,24 +386,24 @@ namespace MyProject.UI.Export
             MediaRef media = _doc.Media;
             int sourceHeight = media != null ? media.Height : 0;
 
-            // Orijinal + kaynaktan büyük olmayan basamaklar (büyütme yok)
-            _resolutionBox.Items.Add("Orijinal (" + (media != null ? media.Width + "x" + media.Height : "-") + ")");
-            _resolutionHeights.Add(null);
-            foreach (int? h in HeightSteps)
+            // Kaynaktan büyük olmayan basamaklar (büyütme yok) küçükten büyüğe, en sonda "Kaynak" (varsayılan)
+            foreach (int h in HeightSteps)
             {
-                if (media != null && h.Value <= sourceHeight)
+                if (media != null && h <= sourceHeight)
                 {
-                    _resolutionBox.Items.Add(h.Value + "p");
+                    _resolutionTabs.Items.Add(h + "p");
                     _resolutionHeights.Add(h);
                 }
             }
-            _resolutionBox.SelectedIndex = 0;
+            _resolutionTabs.Items.Add("Kaynak");
+            _resolutionHeights.Add(null);
+            _resolutionTabs.SelectedIndex = _resolutionTabs.Items.Count - 1;
 
-            foreach (string q in QualityNames) _qualityBox.Items.Add(q);
-            _qualityBox.SelectedIndex = 0;
+            foreach (string q in QualityNames) _qualityTabs.Items.Add(q);
+            _qualityTabs.SelectedIndex = 0;
 
-            _audioCheck.Checked = _hasAudio;
-            _audioCheck.Enabled = _hasAudio;
+            _audioToggle.Checked = _hasAudio;
+            _audioToggle.Enabled = _hasAudio;
             _audioNote.Text = _hasAudio || media == null ? "" : "Videoda ses yok";
             _audioNote.ForeColor = UiTheme.MutedText;
 
@@ -394,7 +417,8 @@ namespace MyProject.UI.Export
             if (!hasMedia) { _summaryLabel.Text = ""; return; }
             int effectCount = _doc.EffectsTrack != null ? _doc.EffectsTrack.Items.Count : 0;
             string seconds = (_doc.Media.DurationMs / 1000.0).ToString("0.0", Tr);
-            _summaryLabel.Text = seconds + " sn · " + (fpsOk ? _totalFrames.ToString(Tr) : "?") + " kare · " + effectCount + " efekt";
+            _summaryLabel.Text = seconds + " sn · " + (fpsOk ? _totalFrames.ToString(Tr) : "?") + " kare · " + effectCount + " efekt · kaynak "
+                + _doc.Media.Width + "x" + _doc.Media.Height;
         }
 
         // ---------------------------------------------------------------- Durum
@@ -404,11 +428,14 @@ namespace MyProject.UI.Export
             _running = running;
             _pathBox.Enabled = !running;
             _browseButton.Enabled = !running;
-            _resolutionBox.Enabled = !running;
-            _qualityBox.Enabled = !running;
-            _audioCheck.Enabled = !running && _hasAudio;
+            _resolutionTabs.Enabled = !running;
+            _qualityTabs.Enabled = !running;
+            _audioToggle.Enabled = !running && _hasAudio;
+            _openFolderToggle.Enabled = !running;
             _exportButton.Enabled = !running && _doc.Media != null;
             _cancelButton.Enabled = running;
+            _cancelButton.Kind = running ? ButtonKind.Danger : ButtonKind.Secondary;   // iptal sürerken dikkat çeksin
+            if (!running) _progressBar.Indeterminate = false;
             if (running) _showButton.Enabled = false;
         }
 
@@ -417,19 +444,26 @@ namespace MyProject.UI.Export
             _statusBox.Text = text;
         }
 
+        /// <summary>
+        /// İlerleme çubuğu ve yazı AYNI sayıdan beslenir: yüzde bir kez yuvarlanır (percent), çubuğa da yazıya da o verilir.
+        /// Çubuğa p*100'ü, yazıya yuvarlanmışı verseydik %36,6'da çubuk 36,6'yı, yazı "%37"yi gösterirdi: ikisi uyuşmazdı.
+        /// </summary>
         private void UpdateProgress(double p)
         {
             if (p < 0) p = 0;
             if (p > 1) p = 1;
             ProgressFraction = p;
-            _progressBar.Value = (int)Math.Round(p * _progressBar.Maximum);
+            double percent = Math.Round(p * 100);
+            if (p > 0) _progressBar.Indeterminate = false;
+            _progressBar.Value = percent;
 
             TimeSpan elapsed = _stopwatch != null ? _stopwatch.Elapsed : TimeSpan.Zero;
             _eta.Update(p, elapsed);
             string rate = "";
             if (p > 0 && elapsed.TotalSeconds > 0 && _totalFrames > 0)
                 rate = " · " + (p * _totalFrames / elapsed.TotalSeconds).ToString("0.0", Tr) + " kare/sn";
-            _progressLabel.Text = "%" + Math.Round(p * 100).ToString("0", Tr) + " · " + _eta.Text + rate;
+            string remaining = _eta.Remaining.HasValue ? "kalan " + ExportEta.Format(_eta.Remaining.Value) : "kalan süre hesaplanıyor…";
+            _progressLabel.Text = "%" + percent.ToString("0", Tr) + rate + " · " + remaining;
         }
 
         private static string DescribeErrors(ExportResult result)

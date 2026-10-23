@@ -15,8 +15,9 @@ Tema motoru: `MyProject.UI\Theme\` (`ThemeApplier`, `NativeTheme`, `IThemeAware`
 | Text / MutedText | #E8E9ED / #A0A4AE | #1F2328 / #5F6672 | ana / ikincil metin |
 | Accent / AccentHover / AccentText | #5B8CFF / #7AA2FF / #0B1020 | #2F5BD8 / #2449B8 / #FFFFFF | birincil düğme, seçim, dolgu / üstündeki metin |
 | Danger / Success / Warning | #FF6B6B / #3CCB7F / #F5B841 | #C62F35 / #1A7F49 / #A86B00 | hata / başarı / uyarı |
+| DangerText | #1A0B0B | #FFFFFF | Danger zeminli düğmenin yazısı (G24: koyu temada beyaz yazı zayıftı) |
 Zaman çizgisi (`Timeline*`), `Gutter*`, `CardSelected*` da temaya göre değişir; kategori çubuk renkleri iki temada aynıdır.
-Kontrast kapısı `ThemeUiSandbox`'ta: Text ≥ 7, MutedText ≥ 4,5, AccentText/Accent ≥ 4,5, Danger/Surface ≥ 4,5, Accent/Surface ≥ 3 (WCAG).
+Kontrast kapısı `ThemeUiSandbox`'ta: Text ≥ 7, MutedText ≥ 4,5, AccentText/Accent ≥ 4,5, DangerText/Danger ≥ 4,5, Danger/Surface ≥ 4,5, Accent/Surface ≥ 3 (WCAG).
 
 ## Ölçüler (96 dpi, `UiTheme` sabitleri)
 Köşe: `RadiusSmall` 6 (giriş kutusu), `Radius` 8 (düğme, kart), `RadiusLarge` 12 (büyük panel). `ControlHeight` 32.
@@ -33,7 +34,18 @@ Kitin kendi ölçüleri de burada: `SliderTrackHeight`, `SliderThumbSize`, `Togg
 | `SegmentedTabs` | TabControl başlıkları | içeriği değiştirmek kullananın işi |
 | `ToggleSwitch` | CheckBox | "Ses" gibi aç/kapa |
 | `ColorSwatch` | renk düğmesi + ColorDialog | `Color`, `ColorChanged`; hex MonoFont |
+| `RoundProgressBar` (`Value` 0..100, `Indeterminate`) | ProgressBar | 8 px hap; iz Border, dolgu Accent. Belirsizde kayan parça, 30 fps zamanlayıcı yalnız görünürken. Yüzde yazısıyla AYNI sayıdan beslenir |
+| `RoundInputBox` (`Text`, `PlaceholderText`) | TextBox (arama, dosya yolu) | yuvarlak çerçeve + odakta Accent kenar; boşken soluk ipucu |
 | `RoundRect.Path` | — | tüm yuvarlak çizimlerin ortak yolu (GraphicsPath + AntiAlias) |
+
+`CardPanel`: açık temada kart zemini ile yüzey ikisi de beyaz olduğundan 1 px `Border` kenarı çizilir; koyu temada kenar yok.
+
+## Shader editörü (G24): kod renklendirme
+`CodeEditorBox` yazmayı bıraktıktan 300 ms sonra (en çok 400 satır) metni tarar: yorumlar `MutedText`, `@label @min @max @default @unit @desc @color`
+işaretleri `Accent`, anahtar sözcükler (`uniform half4 float … return if else for const`) `Warning`, sayılar `Success`, gerisi `Text`.
+Boyama yalnız karakter rengidir; metin, imleç, seçim, kaydırma ve geri al yığını değişmez (RichEdit'in TOM `ITextDocument.Undo(tomSuspend)` ile geri alma
+kaydı boyama sırasında durdurulur). Geçerli satırın numarası kenar sütununda `SurfaceHover` bandıyla işaretlenir.
+Ağırlık "hapı" (`WeightPill`): hafif = Success, orta = Warning, ağır / çok ağır / hatalı = Danger; zemin o rengin %20'si, yazı aynı renk.
 
 ## Yeni form şablonu
 ```csharp

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using MyProject.Engine.Render;
+using MyProject.UI.Controls;
 
 namespace MyProject.UI.Presets
 {
@@ -41,8 +42,8 @@ namespace MyProject.UI.Presets
                      | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
             TabStop = true;
             Font = UiTheme.BodyFont;
-            Size = new Size(UiTheme.ThumbWidth + 2 * UiTheme.Gap,
-                UiTheme.Gap + UiTheme.ThumbHeight + 2 * UiTheme.CardTextLineHeight + UiTheme.Gap);
+            Size = new Size(UiTheme.ThumbWidth + 2 * UiTheme.Space2,
+                UiTheme.Space2 + UiTheme.ThumbHeight + 2 * UiTheme.CardTextLineHeight + UiTheme.Space2);
             Margin = new Padding(UiTheme.SmallGap);
             _timer.Tick += (s, e) => AdvanceFrame();
         }
@@ -212,39 +213,42 @@ namespace MyProject.UI.Presets
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            Color back = _selected ? UiTheme.CardSelectedBackground : UiTheme.Surface;
-            Color fore = _selected ? UiTheme.CardSelectedText : UiTheme.Text;
-            Color muted = _selected ? UiTheme.CardSelectedText : UiTheme.MutedText;
-            using (var b = new SolidBrush(back)) g.FillRectangle(b, ClientRectangle);
+            g.Clear(RoundRect.ParentBack(this));          // köşelerin dışı ebeveyn rengi: "kare leke" kalmaz
+            RoundRect.Smooth(g);
 
-            var thumb = new Rectangle(UiTheme.Gap, UiTheme.Gap, UiTheme.ThumbWidth, UiTheme.ThumbHeight);
+            // Yuvarlak kart gövdesi: seçili kartın VURGUSU kenarda (Accent, 2 px); zemin hep aynı, küçük resim okunsun
+            var body = new RectangleF(0, 0, Width, Height);
+            RoundRect.Fill(g, body, UiTheme.Radius, UiTheme.Surface);
+            if (_selected) RoundRect.Stroke(g, body, UiTheme.Radius, UiTheme.Accent, UiTheme.SelectedCardBorderWidth);
+            else if (Focused) RoundRect.Stroke(g, body, UiTheme.Radius, UiTheme.Accent, UiTheme.InputBorderWidth);
+            else RoundRect.Stroke(g, body, UiTheme.Radius, UiTheme.Border, UiTheme.InputBorderWidth);
+
+            var thumb = new Rectangle(UiTheme.Space2, UiTheme.Space2, UiTheme.ThumbWidth, UiTheme.ThumbHeight);
             Bitmap shown = null;
             if (IsShowingLoop()) shown = _loopBitmaps[_frameIndex % _loopBitmaps.Count];
             else shown = _still;
 
             if (shown != null)
             {
-                // 1:1 çizim (160x90 küçük resim ezilmez, ölçeklenmez)
-                g.DrawImageUnscaled(shown, thumb.Location);
+                // 1:1 (160x90 küçük resim ezilmez, ölçeklenmez); yalnız köşeler yuvarlanır
+                ThumbBitmap.DrawRounded(g, shown, thumb, UiTheme.RadiusSmall);
             }
             else
             {
-                using (var b = new SolidBrush(UiTheme.PreviewBackground)) g.FillRectangle(b, thumb);
+                RoundRect.Fill(g, thumb, UiTheme.RadiusSmall, UiTheme.PreviewBackground);
                 string text = _error != null ? ShortError(_error) : "…";
                 var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis;
                 var inner = Rectangle.Inflate(thumb, -UiTheme.SmallGap, -UiTheme.SmallGap);
                 TextRenderer.DrawText(g, text, UiTheme.BodyFont, inner, _error != null ? UiTheme.Danger : UiTheme.MutedText, flags);
             }
 
-            int lineLeft = UiTheme.Gap;
+            int lineLeft = UiTheme.Space2;
             int lineWidth = UiTheme.ThumbWidth;
             var nameRect = new Rectangle(lineLeft, thumb.Bottom + UiTheme.SmallGap / 2, lineWidth, UiTheme.CardTextLineHeight);
             var effectRect = new Rectangle(lineLeft, nameRect.Bottom, lineWidth, UiTheme.CardTextLineHeight);
             var lineFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(g, PresetName, UiTheme.BoldFont, nameRect, fore, lineFlags);
-            TextRenderer.DrawText(g, EffectName, UiTheme.BodyFont, effectRect, muted, lineFlags);
-
-            if (Focused) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -1, -1), fore, back);
+            TextRenderer.DrawText(g, PresetName, UiTheme.BoldFont, nameRect, UiTheme.Text, lineFlags);
+            TextRenderer.DrawText(g, EffectName, UiTheme.BodyFont, effectRect, UiTheme.MutedText, lineFlags);
         }
 
         /// <summary>Küçük resim yerine kısa metin: hatanın ilk cümlesi (tamamı tooltip'te).</summary>

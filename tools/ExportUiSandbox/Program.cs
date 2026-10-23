@@ -11,7 +11,10 @@ using System.Threading;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.Engine.Render;
+using MyProject.UI;
+using MyProject.UI.Controls;
 using MyProject.UI.Export;
+using MyProject.UI.Settings;
 using MyProject.Video;
 using SkiaSharp;
 
@@ -38,7 +41,7 @@ namespace ExportUiSandbox
         /// <summary>Onay kutularını susturan test diyaloğu.</summary>
         private sealed class TestDialog : ExportDialog
         {
-            public TestDialog(ProjectDocument doc, string name) : base(doc, Effects, name) { }
+            public TestDialog(ProjectDocument doc, string name) : base(doc, Effects, name) { EnsureWinFormsContext(); }
             protected override bool ConfirmOverwrite(string path) { return true; }
             protected override bool ConfirmCancelOnClose() { return true; }
         }
@@ -52,13 +55,18 @@ namespace ExportUiSandbox
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
             Application.EnableVisualStyles();
-            // Konsol uygulamasında Progress<T> UI iş parçacığına dönebilsin
+            // Konsol uygulamasında Progress<T> UI iş parçacığına dönebilsin (gerçek uygulamadaki gibi): bağlam yoksa rapor havuz
+            // iş parçacığında çalışır ve ilerleme çubuğu ile yazı "yarım güncellenmiş" okunabilir (test yarışı)
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
 
             _dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ExportUiSandbox");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
             Directory.CreateDirectory(_dir);
             MediaImporter.CacheDirectory = System.IO.Path.Combine(_dir, "cache");
             Console.WriteLine("Çalışma klasörü: " + _dir);
+            // Koyu/açık PNG için SetTheme çağrılır: gerçek kullanıcının settings.json'una dokunma
+            UserSettings.PathOverride = System.IO.Path.Combine(_dir, "settings.json");
+            UiTheme.SetTheme(ThemeKind.Dark);
 
             try
             {
@@ -72,6 +80,7 @@ namespace ExportUiSandbox
                 T06_Cancel(doc);
                 T07_Silent();
                 T08_BadEffect(m);
+                T12_Controls(doc);
             }
             catch (Exception ex)
             {
@@ -199,9 +208,40 @@ namespace ExportUiSandbox
             }
         }
 
+        /// <summary>
+        /// Gerçek uygulamada (Application.Run) Progress&lt;T&gt; raporları UI iş parçacığına döner. Konsol testinde pencereler kapanınca WinForms
+        /// bağlamı kalkar (düz SynchronizationContext kalır → raporlar havuz iş parçacığında koşar ve çubuk/yazı "yarım güncel" okunur):
+        /// her diyalogtan önce WinForms bağlamını geri koy.
+        /// </summary>
+        private static void EnsureWinFormsContext()
+        {
+            if (!(SynchronizationContext.Current is WindowsFormsSynchronizationContext))
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        }
+
+        private static System.Threading.Tasks.Task<ExportResult> Start(ExportDialog d)
+        {
+            EnsureWinFormsContext();   // Progress<T> bağlamı StartAsync anında yakalar
+            return d.StartAsync();
+        }
+
+        private static int _sampled, _mismatch;
+
+        /// <summary>İlerleme çubuğunun değeri ile yazıdaki yüzde AYNI olmalı (aynı kaynaktan beslenir).</summary>
+        private static void SampleProgress(ExportDialog d)
+        {
+            string t = d.ProgressText;
+            if (!t.StartsWith("%")) return;
+            int end = 1;
+            while (end < t.Length && char.IsDigit(t[end])) end++;
+            int pct = int.Parse(t.Substring(1, end - 1), CultureInfo.InvariantCulture);
+            _sampled++;
+            if (Math.Abs(d.ProgressBar.Value - pct) > 1e-9) { _mismatch++; Console.WriteLine("   uyuşmazlık: çubuk=" + d.ProgressBar.Value + " yazı=" + t); }
+        }
+
         private static void SelectResolution(ExportDialog d, string text)
         {
-            d.ResolutionBox.SelectedIndex = d.ResolutionChoices.IndexOf(text);
+            d.ResolutionTabs.SelectedIndex = d.ResolutionChoices.IndexOf(text);
         }
 
         // ---------------------------------------------------------------- Kontroller
@@ -228,9 +268,10 @@ namespace ExportUiSandbox
             {
                 IList<string> c = d.ResolutionChoices;
                 Console.WriteLine("   seçenekler: " + string.Join(" | ", c));
-                Check("'Orijinal', '720p', '480p' var",
-                    c.Any(s => s.StartsWith("Orijinal")) && c.Contains("720p") && c.Contains("480p"));
+                Check("'480p', '720p', 'Kaynak' var, küçükten büyüğe, Kaynak en sonda",
+                    c.Count == 3 && c[0] == "480p" && c[1] == "720p" && c[2] == "Kaynak");
                 Check("'1080p' YOK (büyütme yok)", !c.Contains("1080p"));
+                Check("varsayılan seçim 'Kaynak' (MaxHeight null)", d.BuildOptions().MaxHeight == null && d.ResolutionTabs.SelectedIndex == 2);
             }
         }
 
@@ -258,7 +299,6 @@ namespace ExportUiSandbox
             string mp4 = System.IO.Path.Combine(_dir, "out480.mp4");
             var values = new List<double>();
             int ticks = 0;
-            bool shotTaken = false;
             ExportResult r;
             using (var timer = new System.Windows.Forms.Timer { Interval = 20 })
             using (var d = new TestDialog(doc, "demo"))
@@ -266,22 +306,26 @@ namespace ExportUiSandbox
                 timer.Tick += (s, e) => ticks++;
                 d.OutputPath = mp4;
                 SelectResolution(d, "480p");
-                d.QualityBox.SelectedIndex = 1;
+                d.QualityTabs.SelectedIndex = 1;
                 d.AudioCheck.Checked = true;
                 d.Show();
                 Application.DoEvents();
-                Snapshot(d, "export_dialog.png");
+                Snapshot(d, "export_dialog_dark.png");
+                UiTheme.SetTheme(ThemeKind.Light);
+                Snapshot(d, "export_dialog_light.png");
+                UiTheme.SetTheme(ThemeKind.Dark);
 
                 ExportOptions o = d.BuildOptions();
                 Check("BuildOptions: MaxHeight=480, CRF=23, ses", o.MaxHeight == 480 && o.Crf == 23 && o.IncludeAudio);
 
                 timer.Start();
-                var task = d.StartAsync();
+                var task = Start(d);
                 r = Pump(task, () =>
                 {
                     double v = d.ProgressFraction;
                     if (values.Count == 0 || v != values[values.Count - 1]) values.Add(v);
-                    if (!shotTaken && v >= 0.5) { shotTaken = true; Snapshot(d, "export_progress.png"); }
+                    SampleProgress(d);
+                    // (ara durum PNG'si 5b'de: 480p o kadar hızlı biter ki %50 anı yakalanamaz)
                 });
                 timer.Stop();
                 double last = d.ProgressFraction;
@@ -300,7 +344,10 @@ namespace ExportUiSandbox
                 Check("ilerleme azalmıyor, son 1.0 (480p, " + values.Distinct().Count() + " değer)",
                     monotone && values.Count > 0 && values[values.Count - 1] == 1.0, string.Join(",", values.Select(Inv)));
                 Check("UI yanıt verdi: zamanlayıcı " + ticks + " kez tetiklendi (≥ 5)", ticks >= 5);
-                Check("export_progress.png alındı", shotTaken);
+                // export_progress_dark.png: 5b'de, orijinal boyutta (yavaş) ara durumda alınır
+                Check("İlerleme çubuğu ile yüzde yazısı hep aynı (" + _sampled + " örnek, " + _mismatch + " uyuşmazlık)", _sampled >= 5 && _mismatch == 0);
+                Check("Bitince çubuk 100, yazı %100, belirsiz mod kapalı", d.ProgressBar.Value == 100 && d.ProgressText.StartsWith("%100") && !d.ProgressBar.Indeterminate,
+                    d.ProgressBar.Value + " / " + d.ProgressText);
                 d.Close();
             }
 
@@ -308,21 +355,26 @@ namespace ExportUiSandbox
             // geldiğini orijinal çözünürlükte (daha yavaş) doğrularız.
             Section("5b) İlerleme ayrıntısı (orijinal çözünürlük)");
             var fullValues = new List<double>();
+            bool midShot = false;
             using (var d = new TestDialog(doc, "demo"))
             {
                 d.OutputPath = System.IO.Path.Combine(_dir, "outfull.mp4");
                 d.Show();
-                ExportResult fr = Pump(d.StartAsync(), () =>
+                ExportResult fr = Pump(Start(d), () =>
                 {
                     double v = d.ProgressFraction;
+                    SampleProgress(d);
+                    if (!midShot && v >= 0.4 && v < 0.9) { midShot = true; Snapshot(d, "export_progress_dark.png"); }
                     if (fullValues.Count == 0 || v != fullValues[fullValues.Count - 1]) fullValues.Add(v);
                 });
                 if (fullValues.Count == 0 || d.ProgressFraction != fullValues[fullValues.Count - 1]) fullValues.Add(d.ProgressFraction);
                 bool mono = true;
                 for (int i = 1; i < fullValues.Count; i++) if (fullValues[i] < fullValues[i - 1]) mono = false;
                 Check("orijinal boy Ok", fr.Ok);
+                Check("export_progress_dark.png ara durumda (%40–90) alındı", midShot);
                 Check("ilerleme azalmıyor, son 1.0, " + fullValues.Distinct().Count() + " farklı değer (≥ 5)",
                     mono && fullValues[fullValues.Count - 1] == 1.0 && fullValues.Distinct().Count() >= 5, string.Join(",", fullValues.Select(Inv)));
+                Check("orijinal boy: çubuk ile yüzde yazısı hep aynı (toplam " + _sampled + " örnek, " + _mismatch + " uyuşmazlık)", _sampled >= 20 && _mismatch == 0);
                 d.Close();
             }
 
@@ -362,11 +414,14 @@ namespace ExportUiSandbox
             {
                 d.OutputPath = mp4;
                 d.Show();
-                var task = d.StartAsync();
+                var task = Start(d);
+                var cancelBtn = (RoundButton)d.CancelExportButton;
+                bool dangerWhileRunning = false;
                 r = Pump(task, () =>
                 {
-                    if (!cancelled && d.ProgressFraction >= 0.25) { cancelled = true; d.Cancel(); }
+                    if (!cancelled && d.ProgressFraction >= 0.25) { cancelled = true; dangerWhileRunning = cancelBtn.Kind == ButtonKind.Danger && cancelBtn.Enabled; d.Cancel(); }
                 });
+                Check("çalışırken İptal düğmesi Danger türünde ve etkin; bitince Secondary", dangerWhileRunning && cancelBtn.Kind == ButtonKind.Secondary);
                 Check("sonuç iptal (CANCELLED), WasCancelled", !r.Ok && r.Errors[0].Code == ErrorCodes.Cancelled && d.WasCancelled, d.StatusText);
                 Check("StatusText: " + d.StatusText, d.StatusText.Contains("İptal edildi"));
                 d.Close();
@@ -388,10 +443,58 @@ namespace ExportUiSandbox
                 Check("'Sesi dahil et' devre dışı", !d.AudioCheck.Enabled && !d.AudioCheck.Checked);
                 d.OutputPath = mp4;
                 SelectResolution(d, "480p");
-                ExportResult r = Pump(d.StartAsync(), null);
+                ExportResult r = Pump(Start(d), null);
                 Check("dışa aktarma Ok (" + string.Join("; ", r.Errors.Select(e => e.Message)) + ")", r.Ok && File.Exists(mp4));
                 if (File.Exists(mp4)) Check("çıktıda ses yok", !VideoInfo.Probe(mp4).HasAudio);
             }
+        }
+
+        private static void T12_Controls(ProjectDocument doc)
+        {
+            Section("12) Kit kontrolleri: ToggleSwitch (Ses), SegmentedTabs (çözünürlük, kalite)");
+            using (var d = new TestDialog(doc, "kit"))
+            {
+                d.Show();
+                Application.DoEvents();
+                Check("'Ses' ve 'Bitince klasörü aç' ToggleSwitch", d.AudioCheck is ToggleSwitch && d.OpenFolderCheck is ToggleSwitch && !d.OpenFolderCheck.Checked);
+                Check("çözünürlük ve kalite SegmentedTabs", d.ResolutionTabs is SegmentedTabs && d.QualityTabs is SegmentedTabs);
+                Check("kaynakta ses var → 'Ses' açık ve etkin", d.AudioCheck.Checked && d.AudioCheck.Enabled);
+
+                d.AudioCheck.Checked = false;
+                Check("ToggleSwitch kapalı → IncludeAudio = false", !d.BuildOptions().IncludeAudio);
+                d.AudioCheck.Checked = true;
+                Check("ToggleSwitch açık → IncludeAudio = true", d.BuildOptions().IncludeAudio);
+
+                SelectResolution(d, "480p");
+                int h480 = d.BuildOptions().MaxHeight ?? -1;
+                SelectResolution(d, "720p");
+                int h720 = d.BuildOptions().MaxHeight ?? -1;
+                SelectResolution(d, "Kaynak");
+                int? hSource = d.BuildOptions().MaxHeight;
+                Check("SegmentedTabs çözünürlük: 480p → 480, 720p → 720, Kaynak → boyutu değiştirme (null)", h480 == 480 && h720 == 720 && hSource == null, h480 + "/" + h720 + "/" + hSource);
+
+                // Gerçek tıklama yolu: 720p hapına fare mesajı
+                int idx720 = d.ResolutionChoices.IndexOf("720p");
+                Rectangle pill = d.ResolutionTabs.PillRect(idx720);
+                d.ResolutionTabs.SelectedIndex = 0;
+                SendClick(d.ResolutionTabs, pill.Left + pill.Width / 2, pill.Top + pill.Height / 2);
+                Check("720p hapına tıklama → seçim 720p", d.ResolutionTabs.SelectedIndex == idx720 && d.BuildOptions().MaxHeight == 720, d.ResolutionTabs.SelectedIndex.ToString());
+
+                d.QualityTabs.SelectedIndex = 2;
+                Check("SegmentedTabs kalite: 3. seçenek → CRF 28", d.BuildOptions().Crf == 28);
+                d.Close();
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        private static void SendClick(Control c, int x, int y)
+        {
+            IntPtr pt = (IntPtr)((y << 16) | (x & 0xFFFF));
+            SendMessage(c.Handle, 0x200, IntPtr.Zero, pt);        // WM_MOUSEMOVE
+            SendMessage(c.Handle, 0x201, (IntPtr)1, pt);          // WM_LBUTTONDOWN
+            SendMessage(c.Handle, 0x202, IntPtr.Zero, pt);        // WM_LBUTTONUP
         }
 
         private static void T08_BadEffect(Media m)
@@ -407,7 +510,7 @@ namespace ExportUiSandbox
             using (var d = new TestDialog(loaded.Document, "bozuk"))
             {
                 d.OutputPath = mp4;
-                ExportResult r = Pump(d.StartAsync(), null);
+                ExportResult r = Pump(Start(d), null);
                 Check("Ok=false, dosya yok", !r.Ok && !File.Exists(mp4));
                 Console.WriteLine("   StatusText: " + d.StatusText.Replace("\r\n", " / "));
                 Check("StatusText hata kodunu ve mesajı gösteriyor", d.StatusText.Contains("UNKNOWN_EFFECT") && d.StatusText.Contains("yok_boyle"));

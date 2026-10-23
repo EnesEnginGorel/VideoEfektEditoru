@@ -14,6 +14,7 @@ using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.UI;
 using MyProject.UI.Packs;
+using MyProject.UI.Settings;
 
 namespace PackUiSandbox
 {
@@ -48,6 +49,8 @@ namespace PackUiSandbox
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
             Application.EnableVisualStyles();
+            // Açık tema PNG'si için tema değiştirilir; kullanıcının gerçek settings.json'una dokunma
+            UserSettings.PathOverride = Path.Combine(Path.GetTempPath(), "PackUiSandbox_settings.json");
 
             try { DbConnectionFactory.ExecuteScalar("SELECT 1;"); }
             catch (Exception ex)
@@ -275,10 +278,30 @@ namespace PackUiSandbox
                 Check("12a. pack_list.png (2 paket, biri seçili, detay dolu): " + path,
                     RenderToPng(mgr, path, () => { mgr.ReloadList(); mgr.SelectById(source.PackId); }) && mgr.RowCount == 2 && mgr.DetailRowCount == 3, path);
             }
+            foreach (ThemeKind theme in new[] { ThemeKind.Dark, ThemeKind.Light })
+            {
+                UiTheme.SetTheme(theme);
+                string suffix = theme == ThemeKind.Dark ? "_dark" : "_light";
+                using (var edit = new PackEditForm(FindPack("UI Darbe")))
+                {
+                    string path = Path.Combine(dir, "pack_edit" + suffix + ".png");
+                    bool png = RenderToPng(edit, path, () => edit.SelectRow(1));
+                    Check("12b. pack_edit" + suffix + ".png (3 öğeli, 2. satır seçili): " + path, png && edit.ItemsGrid.Rows.Count == 3, path);
+                    Check("12c. Zaman şeridinde öğe sayısı kadar çubuk (" + edit.TimeStripBarCount + ") ve toplam süre 590 ms (" + edit.TimeStripTotalMs + ")",
+                        edit.TimeStripBarCount == 3 && edit.TimeStripTotalMs == 590, edit.TotalText);
+                }
+            }
+            UiTheme.SetTheme(ThemeKind.Dark);
+
+            // 12d. Seçili öğe alanları (NumberBox) tabloyla iki yönlü eşlenir
             using (var edit = new PackEditForm(FindPack("UI Darbe")))
             {
-                string path = Path.Combine(dir, "pack_edit.png");
-                Check("12b. pack_edit.png (3 öğeli): " + path, RenderToPng(edit, path, null) && edit.ItemsGrid.Rows.Count == 3, path);
+                edit.SelectRow(2);   // shake, gecikme 250
+                bool loaded = edit.OffsetBox.Enabled && edit.OffsetBox.Value == 250 && Math.Abs((double)edit.IntensityBox.Value - 0.5) < 1e-6;
+                edit.OffsetBox.Value = 500;
+                bool written = Convert.ToInt32(edit.ItemsGrid.Rows[2].Cells[2].Value) == 500;
+                Check("12d. Seçili öğe: kutular tablodan doldu (gecikme 250, şiddet 0.5); kutu 500 → hücre 500, toplam " + edit.TotalText + ", şerit " + edit.TimeStripTotalMs + " ms",
+                    loaded && written && edit.TimeStripTotalMs == 840 && edit.TotalText == "Paket süresi: 0.840 sn", edit.TotalText);
             }
 
             // 9. Sil

@@ -23,6 +23,15 @@ namespace MyProject.UI.Editor
         public override string ToString() { return Name + " · " + EffectRef; }
     }
 
+    /// <summary>Paket kartındaki mini zaman şeridi için bir öğe: paket başından gecikme, süre ve hangi efekt (renk için).</summary>
+    public sealed class PackItemInfo
+    {
+        public int OffsetMs;
+        public int DurationMs;
+        /// <summary>"shake" ya da "user/&lt;code&gt;"; bilinmiyorsa null.</summary>
+        public string EffectRef;
+    }
+
     /// <summary>Kütüphanedeki bir paket (kart için özet): kaç öğe, ne kadar sürer.</summary>
     public sealed class PackChoice
     {
@@ -31,6 +40,8 @@ namespace MyProject.UI.Editor
         public int ItemCount;
         /// <summary>Paketin başından en geç biten öğenin bitişine kadar süre (ms).</summary>
         public long TotalMs;
+        /// <summary>Öğe bilgisi (mini zaman şeridi için); null ya da boşsa kart yalnız metin gösterir.</summary>
+        public IList<PackItemInfo> Items;
 
         public override string ToString() { return Name; }
     }
@@ -63,9 +74,11 @@ namespace MyProject.UI.Editor
         {
             var result = new List<PackChoice>();
             List<EffectPreset> allPresets = _presets.GetPresets();
+            List<EffectDefinition> defs = _effects.GetEffects();
             foreach (Pack p in _packs.GetPacks())
             {
                 long total = 0;
+                var infos = new List<PackItemInfo>();
                 DataResult<Pack> full = _packs.GetPack(p.PackId);
                 if (full.Success)
                 {
@@ -73,11 +86,19 @@ namespace MyProject.UI.Editor
                     foreach (PackItem item in full.Data.Items)
                     {
                         EffectPreset preset = allPresets.FirstOrDefault(x => x.EffectPresetId == item.EffectPresetId);
-                        pairs.Add(new KeyValuePair<int, string>(item.OffsetMs, preset != null ? preset.ParamValuesJson : null));
+                        string json = preset != null ? preset.ParamValuesJson : null;
+                        pairs.Add(new KeyValuePair<int, string>(item.OffsetMs, json));
+                        EffectDefinition def = preset == null ? null : defs.FirstOrDefault(d => d.EffectDefinitionId == preset.EffectDefinitionId);
+                        infos.Add(new PackItemInfo
+                        {
+                            OffsetMs = item.OffsetMs,
+                            DurationMs = PackTiming.EndMs(0, json),
+                            EffectRef = def == null ? null : RefOf(def)
+                        });
                     }
                     total = PackTiming.TotalMs(pairs);
                 }
-                result.Add(new PackChoice { PackId = p.PackId, Name = p.Name, ItemCount = p.ItemCount, TotalMs = total });
+                result.Add(new PackChoice { PackId = p.PackId, Name = p.Name, ItemCount = p.ItemCount, TotalMs = total, Items = infos });
             }
             return result;
         }

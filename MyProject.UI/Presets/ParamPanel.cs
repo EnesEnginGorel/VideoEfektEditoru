@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Text;
 using System.Windows.Forms;
 using MyProject.Effects;
+using MyProject.UI.Controls;
+using MyProject.UI.Theme;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Presets
@@ -11,64 +14,77 @@ namespace MyProject.UI.Presets
     /// <summary>
     /// Bir efektin parametre paneli. Satırlar efektin ŞEMASINDAN (EffectDescriptor) otomatik kurulur: efekt dosyasına
     /// yeni parametre yazılınca ekran koduna dokunmak gerekmez. DB ve BLL bilmez; preset ekranı da editör de kullanır.
+    /// Her parametre bir blok: üstte etiket + değer kutusu (NumberBox, birim kutuda), altında tam genişlik kaydırıcı.
+    /// Altta "Zarf" kartı: zarf grafiği + yükseliş / tutma / sönüm + eğri seçimi.
     /// Değer biçimi: {"schemaVersion":1,"params":{ad: sayı | "#RRGGBB"},"envelope":{attackMs,holdMs,decayMs,curve}}
     /// </summary>
     public class ParamPanel : UserControl
     {
-        /// <summary>TrackBar adım sayısı: kaydırıcı min..max aralığını bu kadar parçaya böler.</summary>
-        private const int TrackSteps = 1000;
         private const int MaxEnvelopeMs = 60000;
         private const int EnvelopeStepMs = 10;
+        private const string EnvelopeUnit = "ms";
+        /// <summary>Geçerli sönüm eğrileri (motorun EnvelopeSpec.Evaluate'i bunları tanır; sıra SegmentedTabs sırasıdır).</summary>
         private static readonly string[] Curves = { "exp", "linear", "smooth", "bounce" };
 
         private sealed class FloatRow
         {
             public EffectParam Param;
-            public TrackBar Track;
-            public NumericUpDown Numeric;
+            public ModernSlider Slider;
+            public NumberBox Number;
+            public ParamRow Row;
         }
 
         private sealed class ColorRow
         {
             public EffectParam Param;
-            public Label Swatch;
-            public Label HexLabel;
-            public string Hex;
+            public ColorSwatch Swatch;
+            public ParamRow Row;
         }
 
-        private readonly TableLayoutPanel _table = new TableLayoutPanel();
         private readonly ToolTip _tips = new ToolTip();
+        private readonly ContextMenuStrip _menu = new ContextMenuStrip();
         private readonly List<FloatRow> _floatRows = new List<FloatRow>();
         private readonly List<ColorRow> _colorRows = new List<ColorRow>();
-        private NumericUpDown _attack, _hold, _decay;
-        private ComboBox _curve;
-        private EffectDescriptor _descriptor;
-        private bool _binding;
+        private readonly List<ParamRow> _blocks = new List<ParamRow>();      // şu an panelde olan parametre blokları (görsel sırayla)
+        private readonly List<ParamRow> _envelopeRows = new List<ParamRow>();
 
-        /// <summary>Dar panelde sayı kutusunun/düğmenin sabit genişliği (düğme genişliğinin dörtte üçü).</summary>
-        private static readonly int NarrowFieldWidth = UiTheme.ButtonWidth * 3 / 4;
-        /// <summary>Kaydırıcıya tanınan en az genişlik: panel LabelWidth + bu değerden darsa satırlar iki satıra bölünür.</summary>
-        private const int MinTrackWidth = 260;
-        private bool _narrow;
-        private int _rowCursor;
+        // Zarf bölümü kalıcıdır (Bind yalnız değerlerini günceller)
+        private readonly CardPanel _envelopeCard = new CardPanel();
+        private readonly EnvelopeGraph _graph = new EnvelopeGraph();
+        private readonly NumberBox _attack = new NumberBox();
+        private readonly NumberBox _hold = new NumberBox();
+        private readonly NumberBox _decay = new NumberBox();
+        private readonly SegmentedTabs _curve = new SegmentedTabs();
+
+        private EffectDescriptor _descriptor;
+        private string _signature = string.Empty;
+        private bool _binding;
+        private bool _envelopeExternal;
+        private bool _fitToContent;
+        private bool _envelopeShown;     // Bind edildi mi (Control.Visible üst gizliyken false döner; yükseklik hesabı kendi bayrağını kullanır)
+        private Action _menuAction;
 
         /// <summary>Kullanıcı herhangi bir değeri değiştirince (kaydırıcı sürüklerken de) tetiklenir.</summary>
         public event EventHandler ValuesChanged;
+
+        /// <summary>İçeriğin yüksekliği değişti (Bind sonrası): FitToContent kullanan kapsayıcı kartı yeniden ölçer.</summary>
+        public event EventHandler ContentHeightChanged;
 
         public ParamPanel()
         {
             UiTheme.Apply(this);
             AutoScroll = true;
 
-            _table.ColumnCount = 3;
-            _table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth));
-            _table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            _table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
-            _table.Dock = DockStyle.Top;
-            _table.AutoSize = true;
-            _table.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Controls.Add(_table);
+            var reset = new ToolStripMenuItem("Varsayılana dön");
+            reset.Click += (s, e) => { var a = _menuAction; if (a != null) a(); };
+            _menu.Items.Add(reset);
+            ThemeToolStripRenderer.Style(_menu);
+
+            BuildEnvelopeCard();
+            Controls.Add(_envelopeCard);
         }
+
+        // ---------------------------------------------------------------- Dış yüz
 
         /// <summary>Kurulu parametre (float) satırı sayısı.</summary>
         public int FloatRowCount { get { return _floatRows.Count; } }
@@ -77,19 +93,108 @@ namespace MyProject.UI.Presets
         public int ColorRowCount { get { return _colorRows.Count; } }
 
         /// <summary>Bir float parametrenin sayı kutusu (yoksa null) — test ve dış kullanım için.</summary>
-        public NumericUpDown GetNumeric(string paramName)
+        public NumberBox GetNumeric(string paramName)
         {
-            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Numeric;
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Number;
             return null;
         }
+
+        /// <summary>Bir float parametrenin kaydırıcısı (yoksa null).</summary>
+        public ModernSlider GetSlider(string paramName)
+        {
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Slider;
+            return null;
+        }
+
+        /// <summary>Bir parametre bloğunda ekranda görünen etiket (birimsiz; yoksa null).</summary>
+        public string GetLabelText(string paramName)
+        {
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Row.LabelText;
+            foreach (var r in _colorRows) if (r.Param.Name == paramName) return r.Row.LabelText;
+            return null;
+        }
+
+        /// <summary>Bir renk parametresinin seçicisi (yoksa null).</summary>
+        public ColorSwatch GetSwatch(string paramName)
+        {
+            foreach (var r in _colorRows) if (r.Param.Name == paramName) return r.Swatch;
+            return null;
+        }
+
+        public NumberBox AttackBox { get { return _attack; } }
+        public NumberBox HoldBox { get { return _hold; } }
+        public NumberBox DecayBox { get { return _decay; } }
+        public SegmentedTabs CurveTabs { get { return _curve; } }
+        public EnvelopeGraph Graph { get { return _graph; } }
+
+        /// <summary>Zarf kartı. EnvelopeExternal iken kapsayıcı (ItemInspector) onu kendi yerine koyar.</summary>
+        public CardPanel EnvelopeCard { get { return _envelopeCard; } }
+
+        /// <summary>
+        /// true: zarf kartı bu panelin içinde durmaz; kapsayıcı EnvelopeCard'ı kendi düzenine yerleştirir (ItemInspector'ın "Zarf" kartı).
+        /// Bind'dan önce ayarlanmalıdır.
+        /// </summary>
+        public bool EnvelopeExternal
+        {
+            get { return _envelopeExternal; }
+            set
+            {
+                if (_envelopeExternal == value) return;
+                _envelopeExternal = value;
+                if (value) Controls.Remove(_envelopeCard); else Controls.Add(_envelopeCard);
+                UpdateContentSize();
+            }
+        }
+
+        /// <summary>
+        /// true: panel kendi içinde kaydırmaz; yüksekliğini içeriğe eşitler (kart içinde durunca). Yatay yerleşimi kapsayıcı verir.
+        /// </summary>
+        public bool FitToContent
+        {
+            get { return _fitToContent; }
+            set { _fitToContent = value; AutoScroll = !value; UpdateContentSize(); }
+        }
+
+        /// <summary>İçeriğin toplam yüksekliği (parametre blokları + zarf kartı, o kart içerdeyse).</summary>
+        public int ContentHeight
+        {
+            get
+            {
+                int h = ParamsHeight;
+                if (!_envelopeExternal && _envelopeShown) h += _envelopeCard.Height;
+                return h;
+            }
+        }
+
+        /// <summary>Yalnız parametre bloklarının yüksekliği.</summary>
+        public int ParamsHeight
+        {
+            get
+            {
+                int h = 0;
+                foreach (var b in _blocks) h += b.Height;
+                return h;
+            }
+        }
+
+        /// <summary>Zarf kartının açık haldeki yüksekliği (kart dolgusu + satırlar).</summary>
+        public int EnvelopeCardHeight
+        {
+            get
+            {
+                int h = _envelopeCard.Padding.Vertical;
+                foreach (var r in _envelopeRows) h += r.Height;
+                return h;
+            }
+        }
+
+        // ---------------------------------------------------------------- Bind / değerler
 
         /// <summary>Panele efektin şemasını kurar. values null (ya da eksik) ise eksikler efektin varsayılanıyla dolar.</summary>
         public void Bind(EffectDescriptor descriptor, JObject values)
         {
             if (descriptor == null) throw new ArgumentNullException("descriptor");
             _descriptor = descriptor;
-            _narrow = IsNarrow();
-            _table.ColumnStyles[2].Width = _narrow ? NarrowFieldWidth : UiTheme.ButtonWidth;
 
             // Değerleri efektin şemasına göre ayrıştır; geçersizse varsayılana dön (kayıtta BLL zaten kesin doğrular).
             PresetValues pv = null;
@@ -104,42 +209,26 @@ namespace MyProject.UI.Presets
             SuspendLayout();
             try
             {
-                ClearRows();
-                // Satır imleci: her Add... kullandığı satır kadar ilerletir (dar düzende parametre 2 satır tutar)
-                _rowCursor = 0;
+                string signature = SignatureOf(descriptor);
+                if (signature == _signature && _blocks.Count == descriptor.Params.Count) UpdateRows(pv);   // aynı şema: yerinde güncelle (titreme yok)
+                else RebuildRows(descriptor, pv);
 
-                foreach (var p in descriptor.Params)
-                {
-                    if (p.Type == "color") AddColorRow(_rowCursor, p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor);
-                    else AddFloatRow(_rowCursor, p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
-                }
-
-                AddHeader(_rowCursor, "Zarf (ne zaman, ne kadar güçlü)");
-                var env = pv.Envelope ?? descriptor.Meta.Envelope;
-                _attack = AddEnvelopeRow(_rowCursor, "Yükseliş (attackMs)", env.AttackMs, "Efektin sıfırdan tepeye çıkma süresi (ms).");
-                _hold = AddEnvelopeRow(_rowCursor, "Tutma (holdMs)", env.HoldMs, "Tepe değerde kalma süresi (ms).");
-                _decay = AddEnvelopeRow(_rowCursor, "Sönüm (decayMs)", env.DecayMs, "Tepeden sıfıra inme süresi (ms).");
-                _curve = AddCurveRow(_rowCursor, env.Curve);
+                EnvelopeSpec env = pv.Envelope ?? descriptor.Meta.Envelope;
+                _attack.Value = env.AttackMs;
+                _hold.Value = env.HoldMs;
+                _decay.Value = env.DecayMs;
+                int idx = Array.IndexOf(Curves, env.Curve);
+                _curve.SelectedIndex = idx >= 0 ? idx : 0;
+                UpdateGraph();
+                _envelopeCard.Visible = true;
+                _envelopeShown = true;
             }
             finally
             {
                 ResumeLayout(true);
                 _binding = false;
             }
-        }
-
-        /// <summary>Panel kaydırıcıya yetecek kadar geniş değil mi? (Dar: etiket üstte, kaydırıcı + sayı kutusu altta.)</summary>
-        private bool IsNarrow()
-        {
-            return ClientSize.Width < UiTheme.LabelWidth + MinTrackWidth;
-        }
-
-        /// <summary>Genişlik eşiği geçilince düzeni (tek satır ↔ iki satır) mevcut değerleri koruyarak yeniden kurar.</summary>
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            if (_descriptor == null || _binding || IsNarrow() == _narrow) return;
-            Bind(_descriptor, GetValues());
+            UpdateContentSize();
         }
 
         /// <summary>Tüm değerleri efektin varsayılanına döndürür (ValuesChanged tetiklenir).</summary>
@@ -154,16 +243,16 @@ namespace MyProject.UI.Presets
         public JObject GetValues()
         {
             var ps = new JObject();
-            foreach (var r in _floatRows) ps[r.Param.Name] = (float)r.Numeric.Value;
-            foreach (var r in _colorRows) ps[r.Param.Name] = r.Hex;
+            foreach (var r in _floatRows) ps[r.Param.Name] = (float)r.Number.Value;
+            foreach (var r in _colorRows) ps[r.Param.Name] = r.Swatch.Hex;
 
             var env = new JObject();
-            if (_attack != null)
+            if (_descriptor != null)
             {
                 env["attackMs"] = (int)_attack.Value;
                 env["holdMs"] = (int)_hold.Value;
                 env["decayMs"] = (int)_decay.Value;
-                env["curve"] = Convert.ToString(_curve.SelectedItem, CultureInfo.InvariantCulture);
+                env["curve"] = Curves[Math.Max(0, _curve.SelectedIndex)];
             }
             return new JObject { ["schemaVersion"] = 1, ["params"] = ps, ["envelope"] = env };
         }
@@ -175,110 +264,157 @@ namespace MyProject.UI.Presets
             if (handler != null) handler(this, EventArgs.Empty);
         }
 
+        // ---------------------------------------------------------------- Parametre blokları
+
+        private static string SignatureOf(EffectDescriptor d)
+        {
+            var sb = new StringBuilder();
+            foreach (var p in d.Params)
+                sb.Append(p.Name).Append('|').Append(p.Type).Append('|').Append(p.Label).Append('|').Append(p.Unit).Append('|')
+                  .Append(p.Min.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.Max.ToString("R", CultureInfo.InvariantCulture)).Append('|')
+                  .Append(p.Default.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.DefaultColor).Append(';');
+            return sb.ToString();
+        }
+
+        private void UpdateRows(PresetValues pv)
+        {
+            foreach (var r in _floatRows)
+            {
+                decimal v = Clamp((decimal)(pv.Floats.ContainsKey(r.Param.Name) ? pv.Floats[r.Param.Name] : (float)r.Param.Default), r.Number.Minimum, r.Number.Maximum);
+                r.Number.Value = v;
+                r.Slider.Value = (double)r.Number.Value;
+            }
+            foreach (var r in _colorRows)
+                r.Swatch.Color = ColorTranslator.FromHtml(pv.Colors.ContainsKey(r.Param.Name) ? pv.Colors[r.Param.Name] : r.Param.DefaultColor);
+        }
+
+        private void RebuildRows(EffectDescriptor descriptor, PresetValues pv)
+        {
+            ClearRows();
+            var built = new List<ParamRow>();
+            foreach (var p in descriptor.Params)
+            {
+                if (p.Type == "color") built.Add(MakeColorRow(p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor));
+                else built.Add(MakeFloatRow(p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default));
+            }
+            _blocks.AddRange(built);
+            // Dock = Top: SON eklenen en üstte durur → görsel sıranın tersiyle ekle (zarf kartı daha önce eklendiği için altta kalır)
+            for (int i = built.Count - 1; i >= 0; i--) Controls.Add(built[i]);
+            _signature = SignatureOf(descriptor);
+        }
+
         private void ClearRows()
         {
-            var old = new List<Control>();
-            foreach (Control c in _table.Controls) old.Add(c);
-            _table.Controls.Clear();
-            foreach (var c in old) c.Dispose();
-            _table.RowStyles.Clear();
-            _table.RowCount = 0;
+            foreach (var b in _blocks)
+            {
+                Controls.Remove(b);
+                b.Dispose();
+            }
+            _blocks.Clear();
             _floatRows.Clear();
             _colorRows.Clear();
-            _attack = _hold = _decay = null;
-            _curve = null;
         }
 
-        private void AddRowStyle()
+        /// <summary>
+        /// Etiket sonundaki " (birim)" parçasını etiketten atar ve birim olarak döndürür ("Genlik (px)" → "Genlik" + "px").
+        /// Birim yalnız sayı kutusunda görünür; etikette tekrarlanmaz. Boşluk içeren parantez (açıklama) birim sayılmaz.
+        /// </summary>
+        internal static void SplitUnit(EffectParam p, out string label, out string unit)
         {
-            _table.RowCount++;
-            _table.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
+            label = string.IsNullOrEmpty(p.Label) ? p.Name : p.Label;
+            unit = p.Unit ?? string.Empty;
+            int open = label.LastIndexOf(" (", StringComparison.Ordinal);
+            if (open <= 0 || !label.EndsWith(")", StringComparison.Ordinal)) return;
+            string inner = label.Substring(open + 2, label.Length - open - 3).Trim();
+            if (inner.Length == 0 || inner.IndexOf(' ') >= 0) return;
+            label = label.Substring(0, open).TrimEnd();
+            if (unit.Length == 0) unit = inner;
         }
 
-        private Label MakeLabel(string text, string tip)
+        private ParamRow MakeFloatRow(EffectParam p, float value)
         {
-            var l = new Label { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-            if (!string.IsNullOrEmpty(tip)) _tips.SetToolTip(l, tip);
-            return l;
-        }
-
-        private void AddHeader(int row, string text)
-        {
-            AddRowStyle();
-            var l = new Label { Text = text, Font = UiTheme.HeaderFont, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
-            _table.Controls.Add(l, 0, row);
-            _table.SetColumnSpan(l, 3);
-            _rowCursor = row + 1;
-        }
-
-        // ---------- float parametre: etiket + kaydırıcı + sayı kutusu ----------
-
-        private void AddFloatRow(int row, EffectParam p, float value)
-        {
-            AddRowStyle();
-            string text = p.Label + (p.Unit != null ? " (" + p.Unit + ")" : "");
-            var label = MakeLabel(text, p.Description);
+            string label, unit;
+            SplitUnit(p, out label, out unit);
 
             double range = p.Max - p.Min;
-            var track = new TrackBar
+            int places = range >= 10 ? 2 : 3;
+            var num = new NumberBox
             {
-                Minimum = 0,
-                Maximum = TrackSteps,
-                TickStyle = TickStyle.None,
-                Dock = DockStyle.Fill,
-                Enabled = range > 0
-            };
-            var num = new NumericUpDown
-            {
-                DecimalPlaces = range >= 10 ? 2 : 3,
+                DecimalPlaces = places,
                 Minimum = (decimal)p.Min,
                 Maximum = (decimal)p.Max,
                 Increment = range > 0 ? (decimal)(range / 100.0) : 1m,
-                Dock = DockStyle.Fill
+                Unit = unit,
+                AccessibleName = label
             };
             num.Value = Clamp((decimal)value, num.Minimum, num.Maximum);
-            track.Value = ToTrack(num.Value, p);
-            if (!string.IsNullOrEmpty(p.Description)) { _tips.SetToolTip(track, p.Description); _tips.SetToolTip(num, p.Description); }
 
-            var fr = new FloatRow { Param = p, Track = track, Numeric = num };
+            var slider = new ModernSlider
+            {
+                Minimum = p.Min,
+                Maximum = Math.Max(p.Min, p.Max),
+                SmallStep = range > 0 ? range / 100.0 : 1,
+                LargeStep = range > 0 ? range / 10.0 : 1,
+                DefaultValue = p.Default,
+                Enabled = range > 0,
+                AccessibleName = label,
+                Value = (double)num.Value
+            };
+
+            var row = new ParamRow(label, p.Description, num, ParamRow.EditorWidth(unit), slider);
+            string tip = (p.Description ?? string.Empty);
+            if (tip.Length > 0)
+            {
+                _tips.SetToolTip(row, tip);
+                _tips.SetToolTip(num, tip);
+                _tips.SetToolTip(slider, tip + " (çift tık / sağ tık: varsayılan " + p.Default.ToString("0.###", CultureInfo.InvariantCulture) + ")");
+            }
+
+            var fr = new FloatRow { Param = p, Slider = slider, Number = num, Row = row };
             bool syncing = false;
-            track.ValueChanged += (s, e) =>
+            slider.ValueChanged += (s, e) =>
             {
                 if (syncing || _binding) return;
                 syncing = true;
-                decimal v = (decimal)p.Min + (decimal)range * track.Value / TrackSteps;
-                num.Value = Clamp(Math.Round(v, num.DecimalPlaces), num.Minimum, num.Maximum);
-                syncing = false;
-                OnValuesChanged();
+                decimal before = num.Value;
+                try { num.Value = Clamp(Math.Round((decimal)slider.Value, places), num.Minimum, num.Maximum); }
+                finally { syncing = false; }
+                if (num.Value != before) OnValuesChanged();
             };
             num.ValueChanged += (s, e) =>
             {
                 if (syncing || _binding) return;
                 syncing = true;
-                track.Value = ToTrack(num.Value, p);
-                syncing = false;
+                try { slider.Value = (double)num.Value; }
+                finally { syncing = false; }
                 OnValuesChanged();
             };
 
-            if (_narrow)
-            {
-                // Dar: üstte etiket (tam genişlik), altta kaydırıcı (kalanı doldurur) + sabit genişlikli sayı kutusu
-                _table.Controls.Add(label, 0, row);
-                _table.SetColumnSpan(label, 3);
-                AddRowStyle();
-                _table.Controls.Add(track, 0, row + 1);
-                _table.SetColumnSpan(track, 2);
-                _table.Controls.Add(num, 2, row + 1);
-                _rowCursor = row + 2;
-            }
-            else
-            {
-                _table.Controls.Add(label, 0, row);
-                _table.Controls.Add(track, 1, row);
-                _table.Controls.Add(num, 2, row);
-                _rowCursor = row + 1;
-            }
+            // Sağ tık: "Varsayılana dön" (çift tık ModernSlider'ın kendi işi)
+            Action resetOne = () => { num.Value = Clamp((decimal)p.Default, num.Minimum, num.Maximum); };
+            MouseEventHandler rightClick = (s, e) => { if (e.Button == MouseButtons.Right) ShowResetMenu((Control)s, e.Location, resetOne); };
+            slider.MouseUp += rightClick;
+            row.MouseUp += rightClick;
+
             _floatRows.Add(fr);
+            return row;
+        }
+
+        private ParamRow MakeColorRow(EffectParam p, string hex)
+        {
+            string label = string.IsNullOrEmpty(p.Label) ? p.Name : p.Label;
+            var swatch = new ColorSwatch { Color = ColorTranslator.FromHtml(hex), AccessibleName = label };
+            var row = new ParamRow(label, p.Description, swatch, UiTheme.ButtonWidth, null);
+            if (!string.IsNullOrEmpty(p.Description)) { _tips.SetToolTip(row, p.Description); _tips.SetToolTip(swatch, p.Description); }
+            swatch.ColorChanged += (s, e) => OnValuesChanged();
+            _colorRows.Add(new ColorRow { Param = p, Swatch = swatch, Row = row });
+            return row;
+        }
+
+        private void ShowResetMenu(Control owner, Point at, Action action)
+        {
+            _menuAction = action;
+            _menu.Show(owner, at);
         }
 
         private static decimal Clamp(decimal v, decimal min, decimal max)
@@ -286,125 +422,106 @@ namespace MyProject.UI.Presets
             return v < min ? min : (v > max ? max : v);
         }
 
-        /// <summary>Değerin kaydırıcıdaki konumu: (değer - min) / (max - min) oranı × adım sayısı.</summary>
-        private static int ToTrack(decimal value, EffectParam p)
+        // ---------------------------------------------------------------- Zarf kartı
+
+        private void BuildEnvelopeCard()
         {
-            double range = p.Max - p.Min;
-            if (range <= 0) return 0;
-            int t = (int)Math.Round((double)(value - (decimal)p.Min) / range * TrackSteps);
-            return Math.Max(0, Math.Min(TrackSteps, t));
+            _envelopeCard.HeaderText = "Zarf (ne zaman, ne kadar güçlü)";
+            _envelopeCard.Dock = DockStyle.Top;
+            _envelopeCard.Visible = false;
+
+            ConfigureEnvelopeBox(_attack, "Yükseliş");
+            ConfigureEnvelopeBox(_hold, "Tutma");
+            ConfigureEnvelopeBox(_decay, "Sönüm");
+            foreach (string c in Curves) _curve.Items.Add(c);
+            _curve.AccessibleName = "Eğri";
+            _curve.Height = UiTheme.ControlHeight;
+
+            const string attackTip = "Efektin sıfırdan tepeye çıkma süresi (ms).";
+            const string holdTip = "Tepe değerde kalma süresi (ms).";
+            const string decayTip = "Tepeden sıfıra inme süresi (ms).";
+            const string curveTip = "Sönüm eğrisi: exp = hızlı düşüp uzun kuyruk, linear = düz, smooth = yumuşak, bounce = sekme.";
+
+            _envelopeRows.Add(new ParamRow(string.Empty, null, null, 0, _graph));
+            _envelopeRows.Add(MakeEnvelopeRow("Yükseliş", attackTip, _attack));
+            _envelopeRows.Add(MakeEnvelopeRow("Tutma", holdTip, _hold));
+            _envelopeRows.Add(MakeEnvelopeRow("Sönüm", decayTip, _decay));
+            var curveRow = new ParamRow("Eğri", curveTip, null, 0, _curve);
+            _tips.SetToolTip(curveRow, curveTip);
+            _tips.SetToolTip(_curve, curveTip);
+            _envelopeRows.Add(curveRow);
+
+            // Dock = Top: görsel sıranın tersiyle ekle
+            for (int i = _envelopeRows.Count - 1; i >= 0; i--) _envelopeCard.Controls.Add(_envelopeRows[i]);
+            _envelopeCard.Height = EnvelopeCardHeight;
+
+            _attack.ValueChanged += OnEnvelopeChanged;
+            _hold.ValueChanged += OnEnvelopeChanged;
+            _decay.ValueChanged += OnEnvelopeChanged;
+            _curve.SelectedIndexChanged += OnEnvelopeChanged;
         }
 
-        // ---------- renk parametresi: örnek + #RRGGBB + "Seç…" ----------
-
-        private void AddColorRow(int row, EffectParam p, string hex)
+        private static void ConfigureEnvelopeBox(NumberBox box, string name)
         {
-            AddRowStyle();
-            var label = MakeLabel(p.Label, p.Description);
-            var swatch = new Label { Dock = DockStyle.Left, Width = UiTheme.ButtonWidth / 2, BorderStyle = BorderStyle.FixedSingle, BackColor = ColorFromHex(hex) };
-            var hexLabel = new Label { Text = hex, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = UiTheme.MonoFont };
-            var pick = new Button { Text = "Seç…", Dock = DockStyle.Fill };
-            if (!string.IsNullOrEmpty(p.Description)) { _tips.SetToolTip(swatch, p.Description); _tips.SetToolTip(pick, p.Description); }
+            box.Minimum = 0;
+            box.Maximum = MaxEnvelopeMs;
+            box.Increment = EnvelopeStepMs;
+            box.DecimalPlaces = 0;
+            box.Unit = EnvelopeUnit;
+            box.AccessibleName = name;
+        }
 
-            var cr = new ColorRow { Param = p, Swatch = swatch, HexLabel = hexLabel, Hex = hex };
-            pick.Click += (s, e) =>
+        private ParamRow MakeEnvelopeRow(string label, string tip, NumberBox box)
+        {
+            var row = new ParamRow(label, tip, box, ParamRow.EditorWidth(EnvelopeUnit), null);
+            _tips.SetToolTip(row, tip);
+            _tips.SetToolTip(box, tip);
+            return row;
+        }
+
+        private void OnEnvelopeChanged(object sender, EventArgs e)
+        {
+            UpdateGraph();
+            OnValuesChanged();
+        }
+
+        private void UpdateGraph()
+        {
+            _graph.SetEnvelope((int)_attack.Value, (int)_hold.Value, (int)_decay.Value, Curves[Math.Max(0, _curve.SelectedIndex)]);
+        }
+
+        // ---------------------------------------------------------------- Boyut
+
+        /// <summary>İçerik yüksekliğine göre kaydırma alanını (ya da FitToContent'te panelin kendisini) ayarlar ve haber verir.</summary>
+        private void UpdateContentSize()
+        {
+            if (!_envelopeExternal) _envelopeCard.Height = EnvelopeCardHeight;   // dışarıdaysa yüksekliği (daraltma dahil) kapsayıcı verir
+            if (_fitToContent)
             {
-                using (var dlg = new ColorDialog { Color = swatch.BackColor, FullOpen = true })
-                {
-                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                    cr.Hex = "#" + dlg.Color.R.ToString("X2") + dlg.Color.G.ToString("X2") + dlg.Color.B.ToString("X2");
-                    swatch.BackColor = ColorFromHex(cr.Hex);
-                    hexLabel.Text = cr.Hex;
-                    OnValuesChanged();
-                }
-            };
-
-            var holder = new Panel { Dock = DockStyle.Fill };
-            holder.Controls.Add(hexLabel);   // Fill önce eklenir, Left sonra: Left kenara yaslanır
-            holder.Controls.Add(swatch);
-            hexLabel.Padding = new Padding(UiTheme.SmallGap, 0, 0, 0);
-            hexLabel.BringToFront();
-
-            if (_narrow)
-            {
-                // Dar: üstte etiket, altta örnek + #RRGGBB (kalanı doldurur) + "Seç…" düğmesi
-                _table.Controls.Add(label, 0, row);
-                _table.SetColumnSpan(label, 3);
-                AddRowStyle();
-                _table.Controls.Add(holder, 0, row + 1);
-                _table.SetColumnSpan(holder, 2);
-                _table.Controls.Add(pick, 2, row + 1);
-                _rowCursor = row + 2;
+                AutoScrollMinSize = Size.Empty;
+                if (Height != ContentHeight) Height = ContentHeight;
             }
             else
             {
-                _table.Controls.Add(label, 0, row);
-                _table.Controls.Add(holder, 1, row);
-                _table.Controls.Add(pick, 2, row);
-                _rowCursor = row + 1;
+                AutoScrollMinSize = new Size(0, ContentHeight);
             }
-            _colorRows.Add(cr);
+            var handler = ContentHeightChanged;
+            if (handler != null) handler(this, EventArgs.Empty);
         }
 
-        private static Color ColorFromHex(string hex)
+        /// <summary>
+        /// Panel kendi başına boyanmış olabilir (Apply: zemin = Background); bir karta/forma konunca zemini ebeveyninden alsın
+        /// (kartın içinde kart zemini, formda form zemini) — tema değişince de ebeveynin rolünü izler.
+        /// </summary>
+        protected override void OnParentChanged(EventArgs e)
         {
-            // "#RRGGBB": iki hane kırmızı, iki hane yeşil, iki hane mavi (onaltılık)
-            return ColorTranslator.FromHtml(hex);
-        }
-
-        // ---------- zarf ----------
-
-        private NumericUpDown AddEnvelopeRow(int row, string text, int value, string tip)
-        {
-            AddRowStyle();
-            var label = MakeLabel(text, tip);
-            var num = new NumericUpDown
-            {
-                Minimum = 0,
-                Maximum = MaxEnvelopeMs,
-                Increment = EnvelopeStepMs,
-                Dock = DockStyle.Fill
-            };
-            num.Value = Clamp(value, num.Minimum, num.Maximum);
-            _tips.SetToolTip(num, tip);
-            num.ValueChanged += (s, e) => OnValuesChanged();
-            _table.Controls.Add(label, 0, row);
-            AddInput(num, row);
-            return num;
-        }
-
-        private ComboBox AddCurveRow(int row, string curve)
-        {
-            AddRowStyle();
-            var label = MakeLabel("Eğri (curve)", "Sönüm eğrisi: exp = hızlı düşüp uzun kuyruk, linear = düz, smooth = yumuşak, bounce = sekme.");
-            var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-            combo.Items.AddRange(Curves);
-            int idx = Array.IndexOf(Curves, curve);
-            combo.SelectedIndex = idx >= 0 ? idx : 0;
-            combo.SelectedIndexChanged += (s, e) => OnValuesChanged();
-            _table.Controls.Add(label, 0, row);
-            AddInput(combo, row);
-            return combo;
-        }
-
-        /// <summary>Zarf satırının giriş kutusu: geniş düzende sağ sütunda; dar düzende boş orta sütunu da kullanır.</summary>
-        private void AddInput(Control input, int row)
-        {
-            if (_narrow)
-            {
-                _table.Controls.Add(input, 1, row);
-                _table.SetColumnSpan(input, 2);
-            }
-            else
-            {
-                _table.Controls.Add(input, 2, row);
-            }
-            _rowCursor = row + 1;
+            base.OnParentChanged(e);
+            if (Parent != null) ResetBackColor();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tips.Dispose();
+            if (disposing) { _tips.Dispose(); _menu.Dispose(); }
             base.Dispose(disposing);
         }
     }

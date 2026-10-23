@@ -17,8 +17,10 @@ using MyProject.Engine;
 using MyProject.Engine.Render;
 using MyProject.Entities;
 using MyProject.Helpers;
+using MyProject.UI;
 using MyProject.UI.Editor;
 using MyProject.UI.Effects;
+using MyProject.UI.Settings;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
 
@@ -79,6 +81,9 @@ namespace ShaderUiSandbox
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
             Directory.CreateDirectory(_dir);
             Console.WriteLine("Çalışma klasörü: " + _dir);
+            // Koyu/açık tema PNG'leri için SetTheme çağrılır: gerçek kullanıcının settings.json'una dokunma
+            UserSettings.PathOverride = Path.Combine(_dir, "settings.json");
+            UiTheme.SetTheme(ThemeKind.Dark);
 
             try
             {
@@ -395,16 +400,30 @@ namespace ShaderUiSandbox
             Check("8b. Kod bozulunca Problems[0].Line = " + n + "; GoToLine(" + n + ") → CaretLine = " + n,
                 lineOk && form.CaretLine == n, "satır=" + (form.Problems.Count > 0 ? form.Problems[0].Line : -1) + " imleç=" + form.CaretLine);
 
-            // 9. PNG'ler (kendin bak)
+            // 8c. Sözdizimi renklendirme (G24)
             form.Code = good;
             await form.CompileNowAsync();
-            string pngOk = Path.Combine(_dir, "shader_editor.png");
-            Check("9a. shader_editor.png (geçerli efekt, önizleme dolu, ağırlık etiketi): " + pngOk, Capture(form, pngOk) && form.PreviewHasImage, pngOk);
+            TestSyntaxHighlight(form, good);
+
+            // 8d. Ağırlık hapı türü ve hata listesi (DataGridView) satırları
+            Check("8d. Derlenmiş şablon: hap türü hafif/orta, hata listesi boş", (form.WeightKind == "hafif" || form.WeightKind == "orta") && form.ErrorRowCount == 0, form.WeightKind + " / " + form.ErrorRowCount);
+
+            // 9. PNG'ler (kendin bak): koyu + açık geçerli efekt, koyu hatalı efekt
+            form.Code = good;
+            await form.CompileNowAsync();
+            UiTheme.SetTheme(ThemeKind.Dark);
+            string pngOk = Path.Combine(_dir, "shader_editor_dark.png");
+            Check("9a. shader_editor_dark.png (geçerli efekt, önizleme dolu, ağırlık hapı): " + pngOk, Capture(form, pngOk) && form.PreviewHasImage, pngOk);
+            UiTheme.SetTheme(ThemeKind.Light);
+            string pngLight = Path.Combine(_dir, "shader_editor_light.png");
+            Check("9a2. shader_editor_light.png (aynı ekran açık temada): " + pngLight, Capture(form, pngLight) && form.PreviewHasImage, pngLight);
+            UiTheme.SetTheme(ThemeKind.Dark);
 
             form.Code = InsertAfterLine(good, "float a = amplitude", "    float x = undefinedThing;", out n);
             await form.CompileNowAsync();
-            string pngErr = Path.Combine(_dir, "shader_editor_error.png");
-            Check("9b. shader_editor_error.png (hata listesi dolu): " + pngErr, Capture(form, pngErr) && form.Problems.Count > 0, pngErr);
+            string pngErr = Path.Combine(_dir, "shader_editor_error_dark.png");
+            Check("9b. shader_editor_error_dark.png (hata listesi dolu, hap Danger): " + pngErr,
+                Capture(form, pngErr) && form.Problems.Count > 0 && form.ErrorRowCount == form.Problems.Count && form.WeightKind == "hatalı", pngErr);
 
             // Kaydedilmemiş değişiklikle kapatma onayı
             string asked = null;
@@ -424,6 +443,109 @@ namespace ShaderUiSandbox
                 Check("9d. Kütüphanesiz LibraryPanel: \"+ Yeni efekt…\" gizli, istek yok sayılır, menü yok",
                     !panel.NewEffectButtonVisible && !panel.RequestNewEffect() && !raised && panel.EffectMenuTextFor("shake") == null);
             }
+        }
+
+        private static bool Same(Color a, Color b) { return a.ToArgb() == b.ToArgb(); }
+        private static string Hex(Color c) { return "#" + (c.ToArgb() & 0xFFFFFF).ToString("X6"); }
+
+        /// <summary>Koşul doğru olana kadar (UI mesaj döngüsü işlerken) bekler; süre dolarsa false.</summary>
+        private static async Task<bool> WaitFor(Func<bool> condition, int timeoutMs)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!condition())
+            {
+                if (sw.ElapsedMilliseconds > timeoutMs) return false;
+                await Task.Delay(30);
+            }
+            return true;
+        }
+
+        /// <summary>Metindeki ilk "needle"ın bulunduğu indeksi verir; yoksa testi anlaşılır biçimde patlatır.</summary>
+        private static int At(string text, string needle)
+        {
+            int i = text.IndexOf(needle, StringComparison.Ordinal);
+            if (i < 0) throw new InvalidOperationException("Şablonda '" + needle + "' yok.");
+            return i;
+        }
+
+        /// <summary>
+        /// Sözdizimi renklendirme (CodeEditorBox): renkler, metnin/imlecin/kaydırmanın bozulmaması, geri al yığını, 400 satır sınırı, tema geçişi.
+        /// Renk okuma: kutudaki karakterin gerçek RichEdit rengi (ColorAt).
+        /// </summary>
+        private static void TestSyntaxHighlight(ShaderEditorForm form, string good)
+        {
+            UiTheme.SetTheme(ThemeKind.Dark);
+            CodeEditorBox box = form.CodeBox;
+            RichTextBox rtb = box.InnerTextBox;
+            box.Code = good;
+            string text = box.Code;
+            bool applied = box.HighlightNow();
+            Check("8c1. HighlightNow: kısa metin renklendirildi (" + Inv(box.LastHighlightMs) + " ms)", applied && box.LastHighlightApplied);
+
+            int uniformAt = At(text, "uniform float amplitude");
+            int markerAt = At(text, "// @label");
+            int commentAt = At(text, "// Görsel");
+            int numberAt = At(text, "40.0");
+            int identAt = At(text, "float a = amplitude") + "float a = ".Length;
+            Check("8c2. \"uniform\" sözcüğü Warning renginde", Same(box.ColorAt(uniformAt + 2), UiTheme.Warning), Hex(box.ColorAt(uniformAt + 2)) + " beklenen " + Hex(UiTheme.Warning));
+            Check("8c3. \"// @label\" içindeki @label Accent, başındaki \"//\" MutedText",
+                Same(box.ColorAt(markerAt + 4), UiTheme.Accent) && Same(box.ColorAt(markerAt), UiTheme.MutedText),
+                Hex(box.ColorAt(markerAt + 4)) + " / " + Hex(box.ColorAt(markerAt)));
+            Check("8c4. Yorum metni MutedText", Same(box.ColorAt(commentAt + 6), UiTheme.MutedText), Hex(box.ColorAt(commentAt + 6)));
+            Check("8c5. Sayı (40.0) Success", Same(box.ColorAt(numberAt + 1), UiTheme.Success), Hex(box.ColorAt(numberAt + 1)));
+            Check("8c6. Sıradan tanımlayıcı (amplitude) taban yazı rengi Text", Same(box.ColorAt(identAt + 2), UiTheme.Text), Hex(box.ColorAt(identAt + 2)));
+            Check("8c7. Üst bilgi bloğu (/*{ ... }*/) MutedText", Same(box.ColorAt(At(text, "schemaVersion")), UiTheme.MutedText));
+
+            // Metin, imleç ve seçim bozulmadı
+            rtb.Select(At(text, "return image.eval") + 4, 0);
+            int selStart = rtb.SelectionStart, line = box.CaretLine;
+            box.HighlightNow();
+            Check("8c8. Renklendirme sonrası metin, imleç konumu ve CaretLine aynı",
+                box.Code == text && rtb.SelectionStart == selStart && rtb.SelectionLength == 0 && box.CaretLine == line,
+                selStart + "/" + rtb.SelectionStart + " satır " + line + "/" + box.CaretLine);
+            rtb.Select(uniformAt, 25);
+            box.HighlightNow();
+            Check("8c9. Seçili aralık (25 karakter) renklendirme sonrası aynı", rtb.SelectionStart == uniformAt && rtb.SelectionLength == 25, rtb.SelectionStart + "+" + rtb.SelectionLength);
+
+            // Kaydırma konumu bozulmadı (uzun metin, sona kaydırılmış)
+            var longLines = new List<string>();
+            for (int i = 1; i <= 120; i++) longLines.Add("float v" + i + " = " + i + ".0;   // satır " + i);
+            box.Code = string.Join("\n", longLines);
+            rtb.Select(rtb.TextLength, 0);
+            rtb.ScrollToCaret();
+            Application.DoEvents();
+            int firstBefore = rtb.GetCharIndexFromPosition(new Point(1, 1));
+            box.HighlightNow();
+            int firstAfter = rtb.GetCharIndexFromPosition(new Point(1, 1));
+            Check("8c10. Kaydırma konumu aynı (ilk görünen karakter " + firstBefore + " → " + firstAfter + ", 0'dan farklı)", firstBefore > 0 && firstBefore == firstAfter);
+
+            // Geri al: Ctrl+Z son KULLANICI düzenlemesini geri alır, renk değişimini değil
+            box.Code = good;                  // Code atamak geri al yığınını temizler
+            string before = box.Code;
+            box.HighlightNow();               // renklendirme (yığına girmemeli)
+            rtb.Select(rtb.TextLength, 0);
+            rtb.SelectedText = "// kullanıcı satırı\n";              // kullanıcı düzenlemesi
+            box.HighlightNow();               // yeni metni de boya
+            bool canUndo = rtb.CanUndo;
+            rtb.Undo();                       // Ctrl+Z ile aynı (EM_UNDO)
+            Check("8c11. Ctrl+Z: TEK geri alma kullanıcının düzenlemesini siler (renk değişimi yığını kirletmedi)", canUndo && box.Code == before, "CanUndo=" + canUndo + " eşit=" + (box.Code == before));
+
+            // 400+ satır: renklendirme atlanır, hızlıdır
+            var big = new List<string>();
+            for (int i = 0; i < 500; i++) big.Add("float x" + i + " = 1.0;   // @min satır");
+            box.Code = string.Join("\n", big);
+            bool bigApplied = box.HighlightNow();
+            Check("8c12. 500 satırlık metin renklendirilmez (süre " + Inv(box.LastHighlightMs) + " ms < 50)", !bigApplied && box.LastHighlightMs < 50, "uygulandı=" + bigApplied + " " + Inv(box.LastHighlightMs));
+            Check("8c13. Atlanan uzun metinde \"float\" taban rengi Text", Same(box.ColorAt(2), UiTheme.Text), Hex(box.ColorAt(2)));
+
+            // Tema geçişi: renkler yeni temanın belirteçleriyle yeniden boyanır
+            box.Code = good;
+            box.HighlightNow();
+            UiTheme.SetTheme(ThemeKind.Light);
+            Check("8c14. Açık temaya geçince \"uniform\" açık temanın Warning'i (" + Hex(UiTheme.Warning) + ")", Same(box.ColorAt(uniformAt + 2), UiTheme.Warning), Hex(box.ColorAt(uniformAt + 2)));
+            UiTheme.SetTheme(ThemeKind.Dark);
+            Check("8c15. Koyuya dönünce \"uniform\" koyu temanın Warning'i", Same(box.ColorAt(uniformAt + 2), UiTheme.Warning), Hex(box.ColorAt(uniformAt + 2)));
+            box.Code = good;
         }
 
         /// <summary>Formu ekrana çıkarmadan çizer, PNG yazar; istemci alanı tek renk değilse true.</summary>
@@ -543,6 +665,23 @@ namespace ShaderUiSandbox
             Check("11c. Efektlerim araması büyük/küçük harf duyarsız (\"SHAKE_KOPYA\" → 1)", mgr.RowCount == 1, "satır=" + mgr.RowCount);
             mgr.ReloadList("");
 
+            // 11d. Efektlerim ayrıntı kartı (G24): seçim → ≤ 3 sn içinde döngü kareleri + ağırlık etiketi; hızlı değişimde son seçim kazanır
+            EffectDefinition shakeCopy = MyEffects().First(e => e.Code == "shake_kopya");
+            EffectDefinition mineDef = MyEffects().First(e => e.Code == "benim_efektim");
+            mgr.ReloadList();
+            var detailTimer = Stopwatch.StartNew();
+            mgr.SelectById(mineDef.EffectDefinitionId);
+            mgr.SelectById(shakeCopy.EffectDefinitionId);   // art arda seçim: ilkinin sonucu atılmalı
+            bool detailShown = await WaitFor(() => mgr.DetailFrameCount > 0 && mgr.DetailWeightKind != "ölçülüyor", 3000);
+            detailTimer.Stop();
+            int shakeParams = EffectDescriptor.Parse(shakeCopy.SkslCode).Descriptor.Params.Count;
+            Check("11d. Efektlerim ayrıntı kartı: seçim sonrası " + detailTimer.ElapsedMilliseconds + " ms'de " + mgr.DetailFrameCount + " döngü karesi + \"" + mgr.DetailWeightText + "\"",
+                detailShown && mgr.DetailFrameCount >= 6 && mgr.DetailMessage == null && mgr.DetailWeightText.Contains("ms/kare 1080p"),
+                "kare=" + mgr.DetailFrameCount + " etiket=" + mgr.DetailWeightText + " mesaj=" + mgr.DetailMessage);
+            Check("11e. Ayrıntı kartı son seçimi gösterir (ad, user/<kod>, parametre sayısı)",
+                mgr.DetailName == shakeCopy.Name && mgr.DetailCode == "user/shake_kopya" && mgr.DetailParamCount == shakeParams,
+                mgr.DetailName + " | " + mgr.DetailCode + " | " + mgr.DetailParamCount + " (beklenen " + shakeParams + ")");
+
             // 12. EditorForm: yeni efekt → kütüphanede → belgeye eklenir; kod değişince önizleme/render değişir
             Ffmpeg("-f lavfi -i \"testsrc2=size=320x180:rate=30:duration=2\" -c:v libx264 -pix_fmt yuv420p \"" + Path.Combine(_dir, "klip.mp4") + "\"");
             var editor = Offscreen(new EditorForm());
@@ -597,8 +736,15 @@ namespace ShaderUiSandbox
 
             // Efektlerim ekran görüntüsü
             mgr.ReloadList();
-            string pngMgr = Path.Combine(_dir, "effect_manager.png");
-            Check("13b. effect_manager.png: " + pngMgr, Capture(mgr, pngMgr), pngMgr);
+            mgr.SelectById(shakeCopy.EffectDefinitionId);
+            bool mgrFrames = await WaitFor(() => mgr.DetailFrameCount > 0 && mgr.DetailWeightKind != "ölçülüyor", 3000);
+            UiTheme.SetTheme(ThemeKind.Dark);
+            string pngMgrDark = Path.Combine(_dir, "effect_manager_dark.png");
+            Check("13b. effect_manager_dark.png (liste + ayrıntı kartı + döngü karesi): " + pngMgrDark, mgrFrames && Capture(mgr, pngMgrDark), pngMgrDark);
+            UiTheme.SetTheme(ThemeKind.Light);
+            string pngMgrLight = Path.Combine(_dir, "effect_manager_light.png");
+            Check("13c. effect_manager_light.png: " + pngMgrLight, Capture(mgr, pngMgrLight), pngMgrLight);
+            UiTheme.SetTheme(ThemeKind.Dark);
             mgr.Close();
         }
     }

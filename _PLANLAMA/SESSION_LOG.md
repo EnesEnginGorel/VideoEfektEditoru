@@ -5,6 +5,15 @@
 
 ---
 
+## 2026-10-23 · BM · Oturum 9 — Dalga 7 (tasarım)
+
+- G22 ‖ G23 ‖ G24 başlatıldı (üçü Sonnet high, get_session ile doğrulandı; başlangıç `6cf164e`, ağaç temiz). → üçü **✅**:
+  BM strict check.ps1 (tek başına) çıkış 0, 12 sandbox, 133 sn; worker'ların KALDI'ları paralel %TEMP%/ffmpeg çakışmasıydı (bilinen ders).
+  PNG'ler iki temada: kare/beyaz sistem parçası neredeyse yok; kütüphane küçük resimleri videonun karesinde; zarf grafiği motor fonksiyonuyla.
+  Kalan küçükler → **G25 tasarım cilası** (yerli kaydırma çubukları koyuda açık, devre dışı Ghost metni, iki yuvarlak metin kutusu, çift zarf grafiği).
+
+**Devam:** commit (öğrenci onayı) → G25 (tasarım cilası) ‖ G15 (sunum senaryosu + README + kategori listesi) → sağlamlaştırma günü + mimari özeti → M2.
+
 ## 2026-10-22 · BM · Oturum 8 — G19, G12 ‖ G14
 
 - Yeni BM devraldı. **G19** başlatıldı (Sonnet, medium — get_session ile doğrulandı) → **✅**: BM strict koşusu çıkış 0, 109 sn; 1080p 3 efekt

@@ -5,6 +5,7 @@ using System.Text;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
+using MyProject.UI.Controls;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
@@ -31,14 +32,14 @@ namespace MyProject.UI.Editor
         }
 
         private readonly ComboBox _picker = new ComboBox();
-        private readonly Button _add = new Button();
-        private readonly Button _remove = new Button();
-        private readonly Button _up = new Button();
-        private readonly Button _down = new Button();
+        private readonly Button _add = new RoundButton();
+        private readonly Button _remove = new RoundButton();
+        private readonly Button _up = new RoundButton();
+        private readonly Button _down = new RoundButton();
         private readonly ListBox _list = new ListBox();
 
         private readonly ComboBox _presetPicker = new ComboBox();
-        private readonly Button _presetApply = new Button();
+        private readonly Button _presetApply = new RoundButton();
         private readonly TableLayoutPanel _presetRow = new TableLayoutPanel();
 
         private EditorSession _session;

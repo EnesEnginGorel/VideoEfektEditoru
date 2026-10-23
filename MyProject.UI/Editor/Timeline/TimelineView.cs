@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
+using MyProject.UI.Controls;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
@@ -686,6 +687,7 @@ namespace MyProject.UI.Editor
         private void ShowItemMenu(string id, Point at)
         {
             var menu = new ContextMenuStrip();
+            MyProject.UI.Theme.ThemeToolStripRenderer.Style(menu);
             menu.Items.Add("Sil", null, (s, e) => DeleteItem(id));
             menu.Items.Add("Oynatma kafasına taşı", null, (s, e) => MoveItemToPlayhead(id));
             menu.Items.Add("Çoğalt", null, (s, e) => DuplicateItem(id));
@@ -792,7 +794,7 @@ namespace MyProject.UI.Editor
         private void InvalidatePlayheadStrip(long ms)
         {
             if (ms < 0) { Invalidate(); return; }
-            int half = UiTheme.SmallGap + 2;
+            int half = UiTheme.PlayheadHandleSize / 2 + 2;
             int x = XAtMs(ms);
             Invalidate(new Rectangle(x - half, 0, half * 2 + 1, Height));
         }
@@ -905,7 +907,12 @@ namespace MyProject.UI.Editor
             string name = d != null ? d.Meta.Name : item.Effect;
             if (!string.IsNullOrEmpty(item.Label)) name += " · " + item.Label;
 
-            using (var b = new SolidBrush(fill)) g.FillRectangle(b, r);
+            // Yuvarlak köşeli çubuk (RadiusSmall); köşe yarıçapı çubuk alçaksa yüksekliğin yarısıyla sınırlanır
+            SmoothingMode oldMode = g.SmoothingMode;
+            RoundRect.Smooth(g);
+            RoundRect.Fill(g, r, UiTheme.RadiusSmall, fill);
+            g.SmoothingMode = oldMode;
+            float cornerInset = Math.Min(UiTheme.RadiusSmall, r.Height / 2f);
 
             // zarf eğrisi: öğrenci uEnv'in şeklini görsün (0..1 → çubuk yüksekliğinin %70'i)
             if (item.Envelope != null && item.Envelope.TotalMs > 0)
@@ -936,7 +943,7 @@ namespace MyProject.UI.Editor
 
             if (item.SourcePackId.HasValue)
                 using (var pen = new Pen(UiTheme.TimelinePackLine, 2f))
-                    g.DrawLine(pen, r.Left, r.Bottom - 1, r.Right, r.Bottom - 1);
+                    g.DrawLine(pen, r.Left + cornerInset, r.Bottom - 2, r.Right - cornerInset, r.Bottom - 2);
 
             Rectangle textRect = new Rectangle(Math.Max(r.Left, 0) + UiTheme.SmallGap, r.Top, Math.Max(0, Math.Min(r.Right, canvasWidth) - Math.Max(r.Left, 0) - UiTheme.SmallGap), UiTheme.RowHeight / 2);
             TextRenderer.DrawText(g, name, UiTheme.BodyFont, textRect, UiTheme.TimelineBarText,
@@ -944,9 +951,10 @@ namespace MyProject.UI.Editor
 
             if (item.Id == _selectedId)
             {
-                Rectangle inner = r;
-                inner.Inflate(-1, -1);
-                using (var pen = new Pen(UiTheme.Accent, 3f)) g.DrawRectangle(pen, inner);
+                oldMode = g.SmoothingMode;
+                RoundRect.Smooth(g);
+                RoundRect.Stroke(g, r, UiTheme.RadiusSmall, UiTheme.Accent, UiTheme.SelectedCardBorderWidth + 1f);
+                g.SmoothingMode = oldMode;
             }
         }
 
@@ -986,7 +994,10 @@ namespace MyProject.UI.Editor
             int x0 = XAtMs(0);
             int x1 = XAtMs(media.DurationMs);
             Rectangle bar = new Rectangle(x0, footerTop + UiTheme.SmallGap / 2, Math.Max(MinBarWidth, x1 - x0), UiTheme.RowHeight - UiTheme.SmallGap);
-            using (var b = new SolidBrush(UiTheme.TimelineVideoBar)) g.FillRectangle(b, bar);
+            SmoothingMode oldMode = g.SmoothingMode;
+            RoundRect.Smooth(g);
+            RoundRect.Fill(g, bar, UiTheme.RadiusSmall, UiTheme.TimelineVideoBar);
+            g.SmoothingMode = oldMode;
             string file = !string.IsNullOrEmpty(MediaDisplayName) ? MediaDisplayName : string.IsNullOrEmpty(media.Path) ? "video" : System.IO.Path.GetFileName(media.Path);
             Rectangle tr = new Rectangle(Math.Max(bar.Left, 0) + UiTheme.SmallGap, bar.Top, Math.Max(0, Math.Min(bar.Right, cw) - Math.Max(bar.Left, 0) - UiTheme.SmallGap), bar.Height);
             TextRenderer.DrawText(g, file, UiTheme.BodyFont, tr, UiTheme.TimelineBarText,
@@ -1033,9 +1044,14 @@ namespace MyProject.UI.Editor
         {
             int x = XAtMs(PlayheadNow);
             if (x < 0 || x >= cw) return;
+            // Oynatma kafası: Danger renkli 2 px çizgi + cetvelin üstünde yuvarlak tutamak (iki temada da aynı rol)
+            SmoothingMode oldMode = g.SmoothingMode;
+            RoundRect.Smooth(g);
             using (var pen = new Pen(UiTheme.Danger, 2f)) g.DrawLine(pen, x, 0, x, bottom);
+            float d = UiTheme.PlayheadHandleSize;
             using (var b = new SolidBrush(UiTheme.Danger))
-                g.FillPolygon(b, new[] { new Point(x - UiTheme.SmallGap, 0), new Point(x + UiTheme.SmallGap, 0), new Point(x, UiTheme.Gap) });
+                g.FillEllipse(b, x - d / 2f, 1f, d, d);
+            g.SmoothingMode = oldMode;
         }
     }
 }

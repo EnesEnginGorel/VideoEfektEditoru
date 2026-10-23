@@ -139,6 +139,9 @@ namespace TimelineSandbox
             _dir = Path.Combine(Path.GetTempPath(), "TimelineSandbox");
             if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
             Directory.CreateDirectory(_dir);
+            // SetTheme ayarı KAYDEDER (iki temada PNG): kullanıcının gerçek ayar dosyasına dokunulmasın
+            MyProject.UI.Settings.UserSettings.PathOverride = Path.Combine(_dir, "settings.json");
+            MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
             Console.WriteLine("Çalışma klasörü: " + _dir);
 
             try
@@ -533,6 +536,20 @@ namespace TimelineSandbox
                 string path = Path.Combine(_dir, "timeline.png");
                 double sigma = Capture(w.Timeline, path);
                 Check("timeline.png yazıldı, boş değil (σ = " + sigma.ToString("0.0", CultureInfo.InvariantCulture) + ") → " + path, File.Exists(path) && sigma > 5);
+
+                // Açık tema: G21'in açık zaman çizgisi renkleri (Timeline* belirteçleri) kullanılır
+                MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Light);
+                Application.DoEvents();
+                string lightPath = Path.Combine(_dir, "timeline_light.png");
+                double lightSigma = Capture(w.Timeline, lightPath);
+                Check("timeline_light.png yazıldı, boş değil (σ = " + lightSigma.ToString("0.0", CultureInfo.InvariantCulture) + ") → " + lightPath, File.Exists(lightPath) && lightSigma > 5);
+                using (var bmp = new Bitmap(lightPath))
+                {
+                    Color bg = bmp.GetPixel(bmp.Width - 5, bmp.Height / 2 + 40);
+                    Check("açık temada zaman çizgisi zemini açık renk (R+G+B = " + (bg.R + bg.G + bg.B) + " > 600)", bg.R + bg.G + bg.B > 600);
+                }
+                MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
+                Application.DoEvents();
             }
             using (var form = NewEditorForm())
             {

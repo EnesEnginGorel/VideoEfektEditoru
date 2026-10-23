@@ -3,7 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using MyProject.BLL;
+using System.Drawing;
+using MyProject.Effects;
 using MyProject.Entities;
+using MyProject.UI.Controls;
+using MyProject.UI.Presets;
 
 namespace MyProject.UI.Packs
 {
@@ -27,15 +31,27 @@ namespace MyProject.UI.Packs
         private const double MaxIntensity = 4;
         private const int MaxSeed = 16777215;
 
+        /// <summary>Kart başlığındaki düğmeler başlık şeridinden biraz kısa: kartın yuvarlak üst kenarına binmesin.</summary>
+        private static readonly int HeaderActionHeight = UiTheme.ControlHeight - 2 * UiTheme.Space1;
+
         private readonly PackService _packs = new PackService();
-        private readonly TextBox _nameBox = new TextBox();
-        private readonly TextBox _descBox = new TextBox();
+        private readonly RoundTextBox _nameBox = new RoundTextBox();
+        private readonly RoundTextBox _descBox = new RoundTextBox();
         private readonly DataGridView _grid = new DataGridView();
         private readonly Label _totalLabel = new Label();
         private readonly Label _statusLabel = new Label();
-        private readonly Button _addButton = new Button();
-        private readonly Button _saveButton = new Button();
+        private readonly RoundButton _addButton = new RoundButton();
+        private readonly RoundButton _saveButton = new RoundButton();
         private readonly Dictionary<int, string> _presetJson = new Dictionary<int, string>();
+        private readonly Dictionary<int, string> _presetCategory = new Dictionary<int, string>();   // presetId → efekt kategorisi (şerit rengi)
+        private readonly PackTimeStrip _strip = new PackTimeStrip();
+
+        // Seçili öğenin alanları (tabloyla iki yönlü eşlenir)
+        private readonly NumberBox _offsetBox = new NumberBox();
+        private readonly NumberBox _intensityBox = new NumberBox();
+        private readonly NumberBox _mixBox = new NumberBox();
+        private readonly NumberBox _seedBox = new NumberBox();
+        private bool _syncingItem;
         private readonly int _packId;
         private readonly bool _isPublic;
         private bool _updating;
@@ -96,6 +112,18 @@ namespace MyProject.UI.Packs
         public string TotalText { get { return _totalLabel.Text; } }
         public string StatusText { get { return _statusLabel.Text; } }
         public bool AddItemEnabled { get { return _addButton.Enabled; } }
+
+        /// <summary>Zaman şeridindeki çubuk sayısı (öğe sayısına eşit olmalı).</summary>
+        public int TimeStripBarCount { get { return _strip.BarCount; } }
+
+        /// <summary>Zaman şeridinin gösterdiği toplam süre (ms); TotalText ile aynı hesap.</summary>
+        public int TimeStripTotalMs { get { return _strip.TotalMs; } }
+
+        /// <summary>Seçili öğenin alan kutuları (test).</summary>
+        public NumberBox OffsetBox { get { return _offsetBox; } }
+        public NumberBox IntensityBox { get { return _intensityBox; } }
+        public NumberBox MixBox { get { return _mixBox; } }
+        public NumberBox SeedBox { get { return _seedBox; } }
 
         /// <summary>Tabloya bir öğe ekler (aralık denetimi yapılmaz; kayıtta servis denetler).</summary>
         public void AddItem(int presetId, int offsetMs, double intensity, double mix, int seed)
@@ -177,70 +205,139 @@ namespace MyProject.UI.Packs
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(UiTheme.Gap) };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth));
+            // Üstten alta: ad + açıklama, öğeler kartı (tablo + seçili öğe alanları), zaman şeridi kartı, alt şerit
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(UiTheme.Space3) };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));                       // ad
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight * 2));                   // açıklama
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));                                     // tablo
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));      // öğe düğmeleri
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));                       // toplam süre
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));                       // durum
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));      // Kaydet/Vazgeç
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space2));                       // ad
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight * 2 + UiTheme.Space2));                   // açıklama
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));                                                         // öğeler kartı
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space1 + UiTheme.TimeStripHeight + UiTheme.Space3 * 2 + UiTheme.Space2)); // zaman şeridi kartı
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space3));                      // alt şerit
 
-            root.Controls.Add(new Label { Text = "Ad", Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft }, 0, 0);
+            root.Controls.Add(MakeFieldLabel("Ad", ContentAlignment.MiddleLeft), 0, 0);
             _nameBox.Dock = DockStyle.Fill;
             _nameBox.MaxLength = 100;
+            _nameBox.AccessibleName = "Paket adı";
+            _nameBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             root.Controls.Add(_nameBox, 1, 0);
 
-            root.Controls.Add(new Label { Text = "Açıklama", Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.TopLeft }, 0, 1);
+            root.Controls.Add(MakeFieldLabel("Açıklama", ContentAlignment.TopLeft), 0, 1);
             _descBox.Dock = DockStyle.Fill;
             _descBox.Multiline = true;
             _descBox.MaxLength = 500;
+            _descBox.AccessibleName = "Paket açıklaması";
+            _descBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             root.Controls.Add(_descBox, 1, 1);
 
+            // Öğeler kartı: başlıkta ekle / sil / yukarı / aşağı, altta seçili öğenin alanları
             BuildGrid();
-            root.Controls.Add(_grid, 0, 2);
-            root.SetColumnSpan(_grid, 2);
-
-            var itemButtons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            _addButton.Text = "Öğe Ekle";
+            var itemsCard = new CardPanel { HeaderText = "Öğeler", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            _addButton.Text = "Öğe ekle";
+            _addButton.Kind = ButtonKind.Secondary;
             _addButton.Width = UiTheme.ButtonWidth;
-            _addButton.Height = UiTheme.ButtonHeight;
+            _addButton.Height = HeaderActionHeight;
             _addButton.Click += (s, e) => AddDefaultItem();
-            itemButtons.Controls.Add(_addButton);
-            itemButtons.Controls.Add(MakeButton("Öğe Sil", (s, e) => RemoveSelectedItem()));
-            itemButtons.Controls.Add(MakeButton("Yukarı", (s, e) => MoveItem(CurrentRow(), -1)));
-            itemButtons.Controls.Add(MakeButton("Aşağı", (s, e) => MoveItem(CurrentRow(), 1)));
-            root.Controls.Add(itemButtons, 0, 3);
-            root.SetColumnSpan(itemButtons, 2);
+            var removeButton = MakeButton("Öğe sil", ButtonKind.Secondary, (s, e) => RemoveSelectedItem());
+            var downButton = MakeButton("Aşağı", ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), 1));
+            var upButton = MakeButton("Yukarı", ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), -1));
+            foreach (RoundButton b in new[] { removeButton, downButton, upButton }) b.Height = HeaderActionHeight;
+            // AddHeaderAction sağdan sola dizer: ilk eklenen en sağda
+            itemsCard.AddHeaderAction(downButton);
+            itemsCard.AddHeaderAction(upButton);
+            itemsCard.AddHeaderAction(removeButton);
+            itemsCard.AddHeaderAction(_addButton);
 
-            _totalLabel.Dock = DockStyle.Fill;
-            _totalLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            root.Controls.Add(_totalLabel, 0, 4);
-            root.SetColumnSpan(_totalLabel, 2);
+            var fields = BuildItemFields();
+            _grid.Dock = DockStyle.Fill;
+            itemsCard.Controls.Add(_grid);       // Fill önce, Bottom sonra
+            itemsCard.Controls.Add(fields);
+            root.Controls.Add(itemsCard, 0, 2);
+            root.SetColumnSpan(itemsCard, 2);
+
+            // Zaman şeridi kartı: başlığın sağında toplam süre
+            var stripCard = new CardPanel { HeaderText = "Zaman şeridi", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            _totalLabel.AutoSize = false;
+            _totalLabel.Width = UiTheme.ButtonWidth * 2;
+            _totalLabel.Height = UiTheme.ControlHeight;
+            _totalLabel.TextAlign = ContentAlignment.MiddleRight;
+            _totalLabel.ForeColor = UiTheme.MutedText;
+            stripCard.AddHeaderAction(_totalLabel);
+            _strip.Dock = DockStyle.Top;
+            stripCard.Controls.Add(_strip);
+            root.Controls.Add(stripCard, 0, 3);
+            root.SetColumnSpan(stripCard, 2);
+
+            // Alt şerit: durum satırı + Kaydet (birincil) · Vazgeç
+            var bottom = new Panel { Dock = DockStyle.Fill };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true };
+            _saveButton.Text = "Kaydet";
+            _saveButton.Kind = ButtonKind.Primary;
+            _saveButton.Width = UiTheme.ButtonWidth;
+            _saveButton.Height = UiTheme.ControlHeight;
+            _saveButton.Margin = new Padding(UiTheme.Space2, 0, 0, 0);
+            _saveButton.Click += (s, e) => OnSaveClicked();
+            var cancel = MakeButton("Vazgeç", ButtonKind.Secondary, null);
+            cancel.Margin = new Padding(UiTheme.Space2, 0, 0, 0);
+            cancel.DialogResult = DialogResult.Cancel;
+            buttons.Controls.Add(_saveButton);   // RightToLeft: ilk eklenen en sağda
+            buttons.Controls.Add(cancel);
 
             _statusLabel.Dock = DockStyle.Fill;
             _statusLabel.ForeColor = UiTheme.MutedText;
-            _statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
             _statusLabel.AutoEllipsis = true;
-            root.Controls.Add(_statusLabel, 0, 5);
-            root.SetColumnSpan(_statusLabel, 2);
-
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
-            var cancel = MakeButton("Vazgeç", null);
-            cancel.DialogResult = DialogResult.Cancel;
-            _saveButton.Text = "Kaydet";
-            _saveButton.Width = UiTheme.ButtonWidth;
-            _saveButton.Height = UiTheme.ButtonHeight;
-            _saveButton.Click += (s, e) => OnSaveClicked();
-            buttons.Controls.Add(cancel);
-            buttons.Controls.Add(_saveButton);
-            root.Controls.Add(buttons, 0, 6);
-            root.SetColumnSpan(buttons, 2);
+            bottom.Controls.Add(_statusLabel);   // Fill önce, Right sonra
+            bottom.Controls.Add(buttons);
+            root.Controls.Add(bottom, 0, 4);
+            root.SetColumnSpan(bottom, 2);
 
             Controls.Add(root);
             CancelButton = cancel;
+        }
+
+        /// <summary>Seçili öğenin dört alanı yan yana: üstte küçük etiket, altında sayı kutusu.</summary>
+        private Control BuildItemFields()
+        {
+            var table = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 4, RowCount = 1, Height = UiTheme.CardTextLineHeight + UiTheme.ControlHeight + UiTheme.Space2 };
+            for (int i = 0; i < 4; i++) table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+            table.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            _offsetBox.Minimum = 0; _offsetBox.Maximum = MaxOffsetMs; _offsetBox.DecimalPlaces = 0; _offsetBox.Increment = 10; _offsetBox.Unit = "ms";
+            _intensityBox.Minimum = 0; _intensityBox.Maximum = (decimal)MaxIntensity; _intensityBox.DecimalPlaces = 2; _intensityBox.Increment = 0.05m;
+            _mixBox.Minimum = 0; _mixBox.Maximum = 1; _mixBox.DecimalPlaces = 2; _mixBox.Increment = 0.05m;
+            _seedBox.Minimum = 0; _seedBox.Maximum = MaxSeed; _seedBox.DecimalPlaces = 0; _seedBox.Increment = 1;
+            _offsetBox.AccessibleName = "Gecikme (ms)";
+            _intensityBox.AccessibleName = "Şiddet";
+            _mixBox.AccessibleName = "Karışım";
+            _seedBox.AccessibleName = "Tohum";
+            _offsetBox.Enabled = _intensityBox.Enabled = _mixBox.Enabled = _seedBox.Enabled = false;   // satır seçilince açılır
+
+            table.Controls.Add(MakeFieldCell("Gecikme (başlangıç kayması)", _offsetBox), 0, 0);
+            table.Controls.Add(MakeFieldCell("Şiddet (0–4)", _intensityBox), 1, 0);
+            table.Controls.Add(MakeFieldCell("Karışım (0–1)", _mixBox), 2, 0);
+            table.Controls.Add(MakeFieldCell("Tohum (0 = kayıtta atanır)", _seedBox), 3, 0);
+
+            _offsetBox.ValueChanged += (s, e) => WriteCell(ColOffset, (int)_offsetBox.Value);
+            _intensityBox.ValueChanged += (s, e) => WriteCell(ColIntensity, (double)_intensityBox.Value);
+            _mixBox.ValueChanged += (s, e) => WriteCell(ColMix, (double)_mixBox.Value);
+            _seedBox.ValueChanged += (s, e) => WriteCell(ColSeed, (int)_seedBox.Value);
+            return table;
+        }
+
+        private static Control MakeFieldCell(string caption, NumberBox box)
+        {
+            var cell = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, UiTheme.Space2, 0) };
+            var label = new Label { Text = caption, Dock = DockStyle.Top, Height = UiTheme.CardTextLineHeight, ForeColor = UiTheme.MutedText, Font = UiTheme.CaptionFont, AutoEllipsis = true };
+            box.Dock = DockStyle.Top;
+            cell.Controls.Add(box);      // Dock = Top: son eklenen en üstte
+            cell.Controls.Add(label);
+            return cell;
+        }
+
+        private static Label MakeFieldLabel(string text, ContentAlignment align)
+        {
+            return new Label { Text = text, Dock = DockStyle.Fill, TextAlign = align, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
         }
 
         private void BuildGrid()
@@ -260,7 +357,8 @@ namespace MyProject.UI.Packs
             {
                 HeaderText = "Preset",
                 FillWeight = 200,
-                DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox,
+                DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing,   // düzenlenmeyen hücre düz metin gibi görünür (beyaz kutu yok)
+                DisplayStyleForCurrentCellOnly = true,
                 DisplayMember = "Display",
                 ValueMember = "Id",
                 ValueType = typeof(int)
@@ -274,7 +372,13 @@ namespace MyProject.UI.Packs
 
             _grid.CellValidating += OnCellValidating;
             _grid.DataError += OnDataError;
-            _grid.CellValueChanged += (s, e) => { if (!_updating && e.ColumnIndex != ColEnd && e.ColumnIndex != ColOrder) RecalcEnds(); };
+            _grid.CellValueChanged += (s, e) =>
+            {
+                if (_updating || e.ColumnIndex == ColEnd || e.ColumnIndex == ColOrder) return;
+                RecalcEnds();
+                if (e.RowIndex == CurrentRow()) LoadSelectedItem();   // tabloya elle yazıldıysa alan kutuları da güncellensin
+            };
+            _grid.CurrentCellChanged += (s, e) => LoadSelectedItem();
             // Açılır kutu seçimi hemen işlensin ki Bitiş sütunu anında güncellensin
             _grid.CurrentCellDirtyStateChanged += (s, e) =>
             {
@@ -282,9 +386,9 @@ namespace MyProject.UI.Packs
             };
         }
 
-        private static Button MakeButton(string text, EventHandler onClick)
+        private static RoundButton MakeButton(string text, ButtonKind kind, EventHandler onClick)
         {
-            var b = new Button { Text = text, Width = UiTheme.ButtonWidth, Height = UiTheme.ButtonHeight };
+            var b = new RoundButton { Text = text, Kind = kind, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight };
             if (onClick != null) b.Click += onClick;
             return b;
         }
@@ -294,10 +398,19 @@ namespace MyProject.UI.Packs
         private void LoadPresets()
         {
             var choices = new List<PresetChoice>();
+            var categoryByCode = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                foreach (var d in new EffectLibraryService().GetEffects()) categoryByCode[d.Code] = d.Category;
+            }
+            catch (Exception) { /* kategori okunamadı: çubuklar "diğer" renginde çizilir */ }
+
             foreach (var p in new EffectPresetService().GetPresets())
             {
                 choices.Add(new PresetChoice { Id = p.EffectPresetId, Display = p.Name + " · " + p.EffectName });
                 _presetJson[p.EffectPresetId] = p.ParamValuesJson;
+                string category;
+                if (categoryByCode.TryGetValue(p.EffectCode ?? string.Empty, out category)) _presetCategory[p.EffectPresetId] = category;
             }
             ((DataGridViewComboBoxColumn)_grid.Columns[ColPreset]).DataSource = choices;
 
@@ -354,6 +467,7 @@ namespace MyProject.UI.Packs
             }
             _updating = false;
             UpdateTotal(all);
+            UpdateStrip();
         }
 
         private KeyValuePair<int, string> RowTiming(DataGridViewRow r)
@@ -377,6 +491,59 @@ namespace MyProject.UI.Packs
                 foreach (DataGridViewRow r in _grid.Rows) all.Add(RowTiming(r));
             }
             _totalLabel.Text = "Paket süresi: " + PackTiming.FormatSeconds(PackTiming.TotalMs(all));
+        }
+
+        /// <summary>Zaman şeridini tablodan yeniden kurar: her satır = kategori renginde bir çubuk [gecikme, gecikme + zarf süresi).</summary>
+        private void UpdateStrip()
+        {
+            var bars = new List<PackTimeStrip.Bar>();
+            foreach (DataGridViewRow r in _grid.Rows)
+            {
+                var pair = RowTiming(r);
+                string category = null;
+                int presetId;
+                object pv = r.Cells[ColPreset].Value;
+                if (pv != null && int.TryParse(Convert.ToString(pv, CultureInfo.InvariantCulture), out presetId)) _presetCategory.TryGetValue(presetId, out category);
+                bars.Add(new PackTimeStrip.Bar { StartMs = pair.Key, EndMs = PackTiming.EndMs(pair.Key, pair.Value), Color = UiTheme.CategoryColor(category) });
+            }
+            _strip.SetBars(bars);
+        }
+
+        /// <summary>Seçili satırın değerlerini alan kutularına yazar (satır yoksa kutular kapanır).</summary>
+        private void LoadSelectedItem()
+        {
+            if (_syncingItem) return;
+            int row = CurrentRow();
+            bool has = row >= 0 && row < _grid.Rows.Count;
+            _offsetBox.Enabled = _intensityBox.Enabled = _mixBox.Enabled = _seedBox.Enabled = has;
+            if (!has) return;
+
+            _syncingItem = true;
+            try
+            {
+                var cells = _grid.Rows[row].Cells;
+                _offsetBox.Value = ToDecimal(cells[ColOffset].Value);
+                _intensityBox.Value = ToDecimal(cells[ColIntensity].Value);
+                _mixBox.Value = ToDecimal(cells[ColMix].Value);
+                _seedBox.Value = ToDecimal(cells[ColSeed].Value);
+            }
+            finally { _syncingItem = false; }
+        }
+
+        private static decimal ToDecimal(object value)
+        {
+            decimal d;
+            return value != null && decimal.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : 0m;
+        }
+
+        /// <summary>Alan kutusu değişti → seçili satırın hücresine yazılır (CellValueChanged Bitiş sütununu ve şeridi yeniler).</summary>
+        private void WriteCell(int column, object value)
+        {
+            if (_syncingItem) return;
+            int row = CurrentRow();
+            if (row < 0 || row >= _grid.Rows.Count) return;
+            _grid.EndEdit();
+            _grid.Rows[row].Cells[column].Value = value;
         }
 
         private void OnCellValidating(object sender, DataGridViewCellValidatingEventArgs e)

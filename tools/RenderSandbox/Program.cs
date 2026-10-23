@@ -71,6 +71,7 @@ namespace RenderSandbox
                 T14_Cli(m);
                 T15_Performance();
                 T16_Scrub();
+                T17_ThumbnailSource(m);
             }
             catch (Exception ex)
             {
@@ -802,6 +803,124 @@ namespace RenderSandbox
                 bool playingStill = p.IsPlaying;
                 p.Pause();
                 Check("f) oynarken Seek(300) → 400 ms sonra CurrentFrame " + afterPlaySeek + " (> 300), oynatma sürüyor", afterPlaySeek > 300 && playingStill);
+            }
+        }
+
+        // ---------------------------------------------------------------- 17) Küçük resim kaynağı (G23)
+
+        /// <summary>ThumbnailRenderer'a istekleri verir; her anahtar için sonuç gelene kadar bekler (≤ timeoutMs). Sonuçlar "anahtar|S" biçiminde döner.</summary>
+        private static Dictionary<string, ThumbnailResult> RunThumbs(ThumbnailRenderer tr, IList<ThumbnailRequest> requests, int timeoutMs, out long elapsedMs)
+        {
+            var got = new Dictionary<string, ThumbnailResult>();
+            EventHandler<ThumbnailResult> handler = (s, r) => { lock (got) got[r.Key + "|" + (r.Loop ? "L" : "S")] = r; };
+            tr.Ready += handler;
+            var sw = Stopwatch.StartNew();
+            foreach (ThumbnailRequest r in requests) tr.Request(r);
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                lock (got) if (got.Count >= requests.Count) break;
+                Thread.Sleep(2);
+            }
+            elapsedMs = sw.ElapsedMilliseconds;
+            tr.Ready -= handler;
+            lock (got) return new Dictionary<string, ThumbnailResult>(got);
+        }
+
+        private static ThumbnailSource SourceOf(Media m, long atMs)
+        {
+            return new ThumbnailSource { VideoPath = m.Path, Fps = m.Fps, AtMs = atMs, MediaWidth = m.Width, MediaHeight = m.Height };
+        }
+
+        private static void T17_ThumbnailSource(Media m)
+        {
+            Section("17) Küçük resim kaynağı: açık videonun karesi");
+            using (var tr = new ThumbnailRenderer(Effects))
+            {
+                long ms;
+                const int W = 160, H = 90;
+                var flash0 = new JObject { ["params"] = new JObject { ["strength"] = 0.0 } };
+
+                // a) kaynaklı istek → videonun o anındaki ölçeklenmiş kare; örnek kareden farklı
+                var reqs = new List<ThumbnailRequest>
+                {
+                    new ThumbnailRequest { Key = "kaynakli", EffectRef = "flash", Values = flash0, Width = W, Height = H, Source = SourceOf(m, 1000) },
+                    new ThumbnailRequest { Key = "ornek", EffectRef = "flash", Values = flash0, Width = W, Height = H },
+                    new ThumbnailRequest { Key = "ters", EffectRef = "invert", Width = W, Height = H, Source = SourceOf(m, 1000) }
+                };
+                Dictionary<string, ThumbnailResult> res = RunThumbs(tr, reqs, 15000, out ms);
+                ThumbnailResult withSrc = res.ContainsKey("kaynakli|S") ? res["kaynakli|S"] : null;
+                ThumbnailResult sample = res.ContainsKey("ornek|S") ? res["ornek|S"] : null;
+                ThumbnailResult inv = res.ContainsKey("ters|S") ? res["ters|S"] : null;
+                bool ok = withSrc != null && withSrc.Error == null && withSrc.Frames.Count == 1 && sample != null && sample.Error == null;
+                Check("a) üç istek de bitti, hatasız (" + ms + " ms)", ok && inv != null && inv.Error == null, withSrc != null ? withSrc.Error : "sonuç yok");
+                if (ok)
+                {
+                    byte[] reference = ReadFrame(m.Path, W, H, m.Fps, 30);   // 1000 ms = 30. kare; ffmpeg'in doğrudan 160x90 küçültmesi
+                    double near = Mad(withSrc.Frames[0], reference);
+                    double far = Mad(sample.Frames[0], withSrc.Frames[0]);
+                    Console.WriteLine("   Ölçüm: kaynaklı ↔ ffmpeg 160x90 referansı MAD " + Inv(near) + "; kaynaklı ↔ örnek kare MAD " + Inv(far));
+                    Check("a1) kaynaklı kare (efekt gücü 0) videonun 1000 ms karesine yakın (MAD " + Inv(near) + " ≤ 12)", near <= 12);
+                    Check("a2) kaynaklı kare örnek kareden FARKLI (MAD " + Inv(far) + " ≥ 20)", far >= 20);
+                    if (inv != null && inv.Error == null)
+                    {
+                        var flipped = new byte[reference.Length];
+                        for (int i = 0; i < flipped.Length; i++) flipped[i] = (i % 4 == 3) ? (byte)255 : (byte)(255 - reference[i]);
+                        double nearInv = Mad(inv.Frames[0], flipped);
+                        Check("a3) invert → kaynak karenin tersi (MAD " + Inv(nearInv) + " ≤ 12)", nearInv <= 12);
+                    }
+                }
+
+                // b) dikey video, 160x90 küçük resim: cover → sol/sağ sütunlar siyah değil
+                Media portrait = MakeMedia("dikey", "testsrc2=size=720x1280:rate=30:duration=2", false);
+                res = RunThumbs(tr, new List<ThumbnailRequest>
+                {
+                    new ThumbnailRequest { Key = "dikey", EffectRef = "flash", Values = flash0, Width = W, Height = H, Source = SourceOf(portrait, 500) }
+                }, 15000, out ms);
+                ThumbnailResult pres = res.ContainsKey("dikey|S") ? res["dikey|S"] : null;
+                if (pres != null && pres.Error == null)
+                {
+                    byte[] px = pres.Frames[0];
+                    Func<int, double> columnLuma = x =>
+                    {
+                        double sum = 0;
+                        for (int y = 0; y < H; y++) { int i = (y * W + x) * 4; sum += 0.114 * px[i] + 0.587 * px[i + 1] + 0.299 * px[i + 2]; }
+                        return sum / H;
+                    };
+                    double left = columnLuma(0), right = columnLuma(W - 1), mid = columnLuma(W / 2);
+                    Console.WriteLine("   Ölçüm: dikey kaynak sütun parlaklığı sol " + Inv(left) + ", orta " + Inv(mid) + ", sağ " + Inv(right));
+                    Check("b) 720x1280 kaynak → 160x90 küçük resimde sol/sağ sütunlar siyah DEĞİL (cover)", left > 20 && right > 20);
+                }
+                else Check("b) dikey kaynak çizildi", false, pres != null ? pres.Error : "sonuç yok");
+
+                // c) aynı kaynakla tüm yerleşik efektler: TEK okuma, toplam ≤ 1000 ms
+                var codes = Effects.Codes.ToList();
+                int reads0 = tr.SourceReadCount;
+                var many = codes.Select(c => new ThumbnailRequest { Key = "efekt-" + c, EffectRef = c, Width = W, Height = H, Source = SourceOf(m, 2000) }).ToList();
+                res = RunThumbs(tr, many, 20000, out ms);
+                int errors = res.Values.Count(r => r.Error != null);
+                int reads = tr.SourceReadCount - reads0;
+                Console.WriteLine("   Ölçüm: " + codes.Count + " küçük resim " + ms + " ms; kaynak okuma sayısı " + reads + "; son okuma " + tr.LastSourceReadMs + " ms");
+                Check("c1) " + codes.Count + " efektin hepsi çizildi, hatasız (" + res.Count + " sonuç, " + errors + " hata)", res.Count == codes.Count && errors == 0);
+                Check("c2) aynı kaynak karesi TEK kez okundu (" + reads + ")", reads == 1);
+                bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+                if (ms > 1000 && !strict) Console.WriteLine("   UYARI (efektler ilk kez derleniyor / makine yüklü olabilir): " + ms + " ms > 1000");
+                Check("c3) toplam süre " + ms + " ms (sınır 1000; yalnız VFX_PERF_STRICT=1 iken kapı)", !strict || ms <= 1000);
+
+                // d) bozuk yol → Error dolu (istisna yok), sonraki istek çalışıyor
+                ThumbnailSource bad = SourceOf(m, 500);
+                bad.VideoPath = System.IO.Path.Combine(_dir, "yok_boyle_dosya.mp4");
+                res = RunThumbs(tr, new List<ThumbnailRequest>
+                {
+                    new ThumbnailRequest { Key = "bozuk", EffectRef = "flash", Width = W, Height = H, Source = bad }
+                }, 10000, out ms);
+                ThumbnailResult broken = res.ContainsKey("bozuk|S") ? res["bozuk|S"] : null;
+                Check("d1) bozuk yol → Error dolu ve SourceFailed (" + (broken != null ? broken.Error : "sonuç yok") + ")",
+                    broken != null && !string.IsNullOrEmpty(broken.Error) && broken.SourceFailed && broken.Frames.Count == 0);
+                res = RunThumbs(tr, new List<ThumbnailRequest>
+                {
+                    new ThumbnailRequest { Key = "sonra", EffectRef = "flash", Width = W, Height = H, Source = SourceOf(m, 500) }
+                }, 10000, out ms);
+                Check("d2) bozuk istekten sonraki istek çalışıyor", res.ContainsKey("sonra|S") && res["sonra|S"].Error == null && res["sonra|S"].Frames.Count == 1);
             }
         }
     }

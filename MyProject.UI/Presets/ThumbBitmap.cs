@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using MyProject.UI.Controls;
 
 namespace MyProject.UI.Presets
 {
@@ -29,6 +31,21 @@ namespace MyProject.UI.Presets
                 bmp.UnlockBits(data);
             }
             return bmp;
+        }
+
+        /// <summary>
+        /// Resmi yuvarlak köşeli dikdörtgenin İÇİNE çizer. Resim "fırça" yapılıp yuvarlak yol doldurulur: köşeler yumuşatılır
+        /// (kırpma bölgesi kenarı pürüzlü bırakırdı). dest boyutu resimden farklıysa resim ölçeklenir.
+        /// </summary>
+        public static void DrawRounded(Graphics g, Image image, Rectangle dest, float radius)
+        {
+            using (var brush = new TextureBrush(image, WrapMode.Clamp))
+            using (var path = RoundRect.Path(dest, radius))
+            {
+                brush.TranslateTransform(dest.X, dest.Y);
+                brush.ScaleTransform(dest.Width / (float)image.Width, dest.Height / (float)image.Height);
+                g.FillPath(brush, path);
+            }
         }
     }
 }

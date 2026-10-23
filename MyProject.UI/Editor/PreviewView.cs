@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using MyProject.Engine;
+using MyProject.UI.Controls;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 
@@ -28,7 +29,6 @@ namespace MyProject.UI.Editor
             _surface.Dock = DockStyle.Fill;
             _surface.PaintSurface += OnPaintSurface;
             Controls.Add(_surface);
-            BackColor = UiTheme.PreviewBackground;
         }
 
         /// <summary>Ekrana çizilmek üzere alınan en son karenin numarası (-1: hiç kare yok). Sandbox/tanı için.</summary>
@@ -91,16 +91,29 @@ namespace MyProject.UI.Editor
         {
             Interlocked.Increment(ref _paintCount);
             SKCanvas canvas = e.Surface.Canvas;
-            Color bg = UiTheme.PreviewBackground;
-            canvas.Clear(new SKColor(bg.R, bg.G, bg.B, bg.A));
-            if (_bitmap == null) return;
+            // Dış zemin ebeveynin rengi; içinde RadiusLarge köşeli siyah önizleme alanı yüzer
+            Color outer = RoundRect.ParentBack(this);
+            canvas.Clear(new SKColor(outer.R, outer.G, outer.B, outer.A));
 
-            // Oranı koruyarak sığdır ve ortala
-            float scale = Math.Min((float)e.Info.Width / _bitmap.Width, (float)e.Info.Height / _bitmap.Height);
-            float dw = _bitmap.Width * scale, dh = _bitmap.Height * scale;
-            float left = (e.Info.Width - dw) / 2f, top = (e.Info.Height - dh) / 2f;
-            using (var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium })
-                canvas.DrawBitmap(_bitmap, new SKRect(left, top, left + dw, top + dh), paint);
+            float pad = UiTheme.Space2;
+            var area = new SKRect(pad, pad, Math.Max(pad + 1, e.Info.Width - pad), Math.Max(pad + 1, e.Info.Height - pad));
+            using (var rounded = new SKRoundRect(area, UiTheme.RadiusLarge, UiTheme.RadiusLarge))
+            {
+                canvas.Save();
+                canvas.ClipRoundRect(rounded, SKClipOperation.Intersect, true);
+                Color bg = UiTheme.PreviewBackground;
+                canvas.Clear(new SKColor(bg.R, bg.G, bg.B, bg.A));
+                if (_bitmap != null)
+                {
+                    // Oranı koruyarak alana sığdır ve ortala (kalan siyah)
+                    float scale = Math.Min(area.Width / _bitmap.Width, area.Height / _bitmap.Height);
+                    float dw = _bitmap.Width * scale, dh = _bitmap.Height * scale;
+                    float left = area.Left + (area.Width - dw) / 2f, top = area.Top + (area.Height - dh) / 2f;
+                    using (var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium })
+                        canvas.DrawBitmap(_bitmap, new SKRect(left, top, left + dw, top + dh), paint);
+                }
+                canvas.Restore();
+            }
         }
 
         protected override void Dispose(bool disposing)

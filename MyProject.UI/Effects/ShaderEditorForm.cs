@@ -11,6 +11,7 @@ using MyProject.BLL;
 using MyProject.Effects;
 using MyProject.Engine.Render;
 using MyProject.Entities;
+using MyProject.UI.Controls;
 using MyProject.UI.Presets;
 using Newtonsoft.Json.Linq;
 
@@ -37,16 +38,15 @@ namespace MyProject.UI.Effects
         private readonly EffectLibraryService _library = new EffectLibraryService();
         private readonly CodeEditorBox _code = new CodeEditorBox();
         private readonly ParamPanel _params = new ParamPanel();
-        private readonly PictureBox _previewBox = new PictureBox();
-        private readonly Label _previewMessage = new Label();
-        private readonly TrackBar _timeSlider = new TrackBar();
+        private readonly RoundImageBox _previewBox = new RoundImageBox();
+        private readonly ModernSlider _timeSlider = new ModernSlider { AccessibleName = "Önizleme zamanı" };
         private readonly Label _timeLabel = new Label();
-        private readonly ListView _errors = new ListView();
-        private readonly Label _weightLabel = new Label();
+        private readonly DataGridView _errors = new DataGridView();
+        private readonly WeightPill _weightPill = new WeightPill();
         private readonly Label _statusLabel = new Label();
-        private readonly Button _compileButton = new Button();
-        private readonly Button _saveButton = new Button();
-        private readonly Button _closeButton = new Button();
+        private readonly RoundButton _compileButton = new RoundButton { Kind = ButtonKind.Secondary };
+        private readonly RoundButton _saveButton = new RoundButton { Kind = ButtonKind.Primary };
+        private readonly RoundButton _closeButton = new RoundButton { Kind = ButtonKind.Ghost };
         private readonly Timer _autoTimer = new Timer { Interval = AutoCompileDelayMs };
 
         private readonly Bitmap _previewBitmap = new Bitmap(UiTheme.ShaderPreviewWidth, UiTheme.ShaderPreviewHeight, PixelFormat.Format32bppPArgb);
@@ -96,8 +96,8 @@ namespace MyProject.UI.Effects
             _compileButton.Click += async (s, e) => await CompileNowAsync();
             _saveButton.Click += (s, e) => SaveNow();
             _closeButton.Click += (s, e) => Close();
-            _errors.DoubleClick += (s, e) => GoToSelectedProblem();
-            _errors.Resize += (s, e) => FitMessageColumn();
+            _errors.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) GoToSelectedProblem(); };
+            _errors.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { GoToSelectedProblem(); e.Handled = true; } };
             Load += async (s, e) => await CompileNowAsync();
             UpdateTitle();
         }
@@ -124,7 +124,16 @@ namespace MyProject.UI.Effects
 
         public IList<EffectProblem> Problems { get { return _problems; } }
 
-        public string WeightLabelText { get { return _weightLabel.Text; } }
+        public string WeightLabelText { get { return _weightPill.Label; } }
+
+        /// <summary>Ağırlık hapının türü: "hafif" | "orta" | "ağır" | "çok ağır" | "hatalı" | "" (test).</summary>
+        public string WeightKind { get { return _weightPill.Weight; } }
+
+        /// <summary>Hata listesindeki satır sayısı (test).</summary>
+        public int ErrorRowCount { get { return _errors.Rows.Count; } }
+
+        /// <summary>Kod kutusu (renklendirme testleri için).</summary>
+        internal CodeEditorBox CodeBox { get { return _code; } }
 
         public string StatusText { get { return _statusLabel.Text; } }
 
@@ -132,7 +141,7 @@ namespace MyProject.UI.Effects
         public bool PreviewHasImage { get; private set; }
 
         /// <summary>Önizleme yerine görünen metin (görünmüyorsa null).</summary>
-        public string PreviewMessageText { get { return _previewMessage.Visible ? _previewMessage.Text : null; } }
+        public string PreviewMessageText { get { return _previewBox.Message.Length > 0 ? _previewBox.Message : null; } }
 
         public ParamPanel ParamPanel { get { return _params; } }
 
@@ -185,16 +194,14 @@ namespace MyProject.UI.Effects
 
             if (!trial.Ok)
             {
-                _weightLabel.Text = "hatalı · " + trial.Problems.Count + " hata";
-                _weightLabel.ForeColor = UiTheme.Danger;
+                _weightPill.SetWeight(WeightText.Kind(trial), WeightText.For(trial));
                 SetStatus("Derlenemedi: " + trial.Problems.Count + " hata. " + trial.Problems[0], true);
                 return;
             }
 
             ApplyDescriptor(trial.Descriptor);
             _tooHeavy = trial.Weight == "çok ağır";
-            _weightLabel.Text = _tooHeavy ? "çok ağır · önizleme kapalı" : trial.Weight + " · ~" + FormatMs(trial.Estimated1080pMs) + " ms/kare 1080p";
-            _weightLabel.ForeColor = trial.Weight == "hafif" ? UiTheme.Text : (trial.Weight == "orta" ? UiTheme.Accent : UiTheme.Danger);
+            _weightPill.SetWeight(WeightText.Kind(trial), WeightText.For(trial));
             SetStatus("Derlendi. " + trial.WeightText, _tooHeavy);
         }
 
@@ -254,14 +261,13 @@ namespace MyProject.UI.Effects
                 if (_tooHeavy)
                 {
                     PreviewHasImage = false;
-                    _previewMessage.Text = "Efekt çok ağır; önizleme kapalı";
-                    _previewMessage.Visible = true;
+                    _previewBox.Message = "Efekt çok ağır; önizleme kapalı";
                     continue;
                 }
 
                 EffectDescriptor d = _descriptor;
                 JObject values = _params.GetValues();
-                long at = _timeSlider.Value;
+                long at = TimeMs;
                 string error = null;
                 bool ok = await Task.Run(() => EffectTrial.RenderPreview(d, values, at, _previewBuffer, UiTheme.ShaderPreviewWidth, UiTheme.ShaderPreviewHeight, out error));
                 if (IsDisposed) return;
@@ -269,8 +275,8 @@ namespace MyProject.UI.Effects
                 if (ok)
                 {
                     CopyToBitmap();
+                    _previewBox.Message = null;
                     _previewBox.Invalidate();
-                    _previewMessage.Visible = false;
                     PreviewHasImage = true;
                 }
                 else
@@ -302,14 +308,18 @@ namespace MyProject.UI.Effects
             int attack = env != null && env["attackMs"] != null ? (int)env["attackMs"] : 0;
             int total = attack + (env != null && env["holdMs"] != null ? (int)env["holdMs"] : 0) + (env != null && env["decayMs"] != null ? (int)env["decayMs"] : 0);
             _timeSlider.Maximum = Math.Max(1, total);
-            _timeSlider.TickFrequency = Math.Max(1, _timeSlider.Maximum / 10);
+            _timeSlider.SmallStep = Math.Max(1, _timeSlider.Maximum / 100);
+            _timeSlider.LargeStep = Math.Max(1, _timeSlider.Maximum / 10);
             _timeSlider.Value = Math.Min(_timeSlider.Maximum, resetToPeak ? attack : _timeSlider.Value);
             UpdateTimeLabel();
         }
 
+        /// <summary>Önizleme zamanı (ms, tamsayı): kaydırıcı ondalıklı olabilir, efekt motoru ms ister.</summary>
+        private long TimeMs { get { return (long)Math.Round(_timeSlider.Value); } }
+
         private void UpdateTimeLabel()
         {
-            _timeLabel.Text = "Zaman: " + _timeSlider.Value + " / " + _timeSlider.Maximum + " ms";
+            _timeLabel.Text = "Zaman: " + TimeMs + " / " + (long)_timeSlider.Maximum + " ms";
         }
 
         // ---------------------------------------------------------------- Kaydet
@@ -379,29 +389,26 @@ namespace MyProject.UI.Effects
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Gap) };
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.Gap));
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Space3) };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space3));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ErrorListHeight));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
 
-            // Araç şeridi: düğmeler solda, ağırlık etiketi sağda
-            var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            // Araç şeridi: düğmeler solda, ağırlık hapı sağda
+            var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = new Padding(0) };
             SetupButton(_compileButton, "Derle (F5)");
             SetupButton(_saveButton, "Kaydet (Ctrl+S)");
             SetupButton(_closeButton, "Kapat");
             buttons.Controls.Add(_compileButton);
             buttons.Controls.Add(_saveButton);
             buttons.Controls.Add(_closeButton);
-            _weightLabel.Dock = DockStyle.Fill;
-            _weightLabel.TextAlign = ContentAlignment.MiddleRight;
-            _weightLabel.Font = UiTheme.BoldFont;
-            _weightLabel.AutoEllipsis = true;
+            _weightPill.Dock = DockStyle.Fill;
             bar.Controls.Add(buttons, 0, 0);
-            bar.Controls.Add(_weightLabel, 1, 0);
+            bar.Controls.Add(_weightPill, 1, 0);
             root.Controls.Add(bar, 0, 0);
 
             // Orta: sol kod kutusu | sağ önizleme + zaman + parametreler
@@ -414,16 +421,24 @@ namespace MyProject.UI.Effects
             root.Controls.Add(middle, 0, 1);
 
             // Hata listesi
+            // (DataGridView: UiTheme.Apply başlığı, zemini ve kaydırma çubuğunu temaya boyar; eski liste kontrolünün beyaz başlığı olmaz)
             _errors.Dock = DockStyle.Fill;
-            _errors.View = View.Details;
-            _errors.FullRowSelect = true;
-            _errors.GridLines = true;
+            _errors.ReadOnly = true;
+            _errors.AllowUserToAddRows = false;
+            _errors.AllowUserToDeleteRows = false;
+            _errors.AllowUserToResizeRows = false;
             _errors.MultiSelect = false;
-            _errors.HideSelection = false;
-            _errors.BackColor = UiTheme.Surface;
-            _errors.Columns.Add("Satır", UiTheme.ButtonWidth / 2);
-            _errors.Columns.Add("Tür", UiTheme.ButtonWidth);
-            _errors.Columns.Add("Mesaj", UiTheme.SidePanelWidth * 2);
+            _errors.RowHeadersVisible = false;
+            _errors.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            _errors.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            _errors.AccessibleName = "Hata listesi";
+            _errors.Columns.Add("line", "Satır");
+            _errors.Columns.Add("kind", "Tür");
+            _errors.Columns.Add("message", "Mesaj");
+            _errors.Columns[0].Width = UiTheme.ButtonWidth / 2;
+            _errors.Columns[1].Width = UiTheme.ButtonWidth;
+            _errors.Columns[2].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;   // Mesaj kalan genişliği doldurur
+            foreach (DataGridViewColumn c in _errors.Columns) c.SortMode = DataGridViewColumnSortMode.NotSortable;
             root.Controls.Add(_errors, 0, 2);
 
             _statusLabel.Dock = DockStyle.Fill;
@@ -436,29 +451,22 @@ namespace MyProject.UI.Effects
 
         private Control BuildRightPanel()
         {
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Gap, 0, 0, 0) };
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ShaderPreviewHeight + UiTheme.Gap));
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(UiTheme.Space3, 0, 0, 0) };
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ShaderPreviewHeight + UiTheme.Space3));
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.RowHeight));
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ButtonHeight + UiTheme.SmallGap));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.SliderHeight + UiTheme.Space2));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             _previewBox.Size = new Size(UiTheme.ShaderPreviewWidth, UiTheme.ShaderPreviewHeight);
             _previewBox.Image = _previewBitmap;
-            _previewBox.SizeMode = PictureBoxSizeMode.Normal;
-            _previewBox.BackColor = UiTheme.PreviewBackground;
-            _previewMessage.Text = "";
-            _previewMessage.Dock = DockStyle.Fill;
-            _previewMessage.TextAlign = ContentAlignment.MiddleCenter;
-            _previewMessage.ForeColor = UiTheme.CardSelectedText;
-            _previewMessage.BackColor = UiTheme.PreviewBackground;
-            _previewMessage.Visible = false;
-            _previewBox.Controls.Add(_previewMessage);
+            _previewBox.AccessibleName = "Efekt önizlemesi";
             var previewHost = new Panel { Dock = DockStyle.Fill };
             previewHost.Controls.Add(_previewBox);
             right.Controls.Add(previewHost, 0, 0);
 
             _timeLabel.Dock = DockStyle.Fill;
             _timeLabel.TextAlign = ContentAlignment.MiddleLeft;
+            _timeLabel.ForeColor = UiTheme.MutedText;
             right.Controls.Add(_timeLabel, 0, 1);
 
             _timeSlider.Dock = DockStyle.Fill;
@@ -471,35 +479,23 @@ namespace MyProject.UI.Effects
             return right;
         }
 
-        private static void SetupButton(Button b, string text)
+        private static void SetupButton(RoundButton b, string text)
         {
             b.Text = text;
-            b.Width = UiTheme.ButtonWidth + UiTheme.Gap * 2;
-            b.Height = UiTheme.ButtonHeight;
+            b.Width = UiTheme.ButtonWidth + UiTheme.Space4;
+            b.Height = UiTheme.ControlHeight;
+            b.AccessibleName = text;
         }
 
         private void FillErrorList()
         {
-            _errors.BeginUpdate();
-            _errors.Items.Clear();
+            _errors.Rows.Clear();
             foreach (EffectProblem p in _problems)
             {
-                var item = new ListViewItem(p.Line > 0 ? p.Line.ToString(CultureInfo.InvariantCulture) : "—");
-                item.SubItems.Add(KindText(p.Kind));
-                item.SubItems.Add(p.Message);
-                item.Tag = p;
-                _errors.Items.Add(item);
+                int row = _errors.Rows.Add(p.Line > 0 ? p.Line.ToString(CultureInfo.InvariantCulture) : "—", KindText(p.Kind), p.Message);
+                _errors.Rows[row].Tag = p;
             }
-            _errors.EndUpdate();
-            FitMessageColumn();
-        }
-
-        /// <summary>Son sütun (Mesaj) kalan genişliği doldurur; uzun mesaj kesilmesin diye listenin sonuna kadar uzanır.</summary>
-        private void FitMessageColumn()
-        {
-            if (_errors.Columns.Count < 3) return;
-            int used = _errors.Columns[0].Width + _errors.Columns[1].Width;
-            _errors.Columns[2].Width = Math.Max(UiTheme.SidePanelWidth, _errors.ClientSize.Width - used);
+            if (_errors.Rows.Count > 0) { _errors.ClearSelection(); _errors.Rows[0].Selected = true; }
         }
 
         private static string KindText(string kind)
@@ -514,8 +510,8 @@ namespace MyProject.UI.Effects
 
         private void GoToSelectedProblem()
         {
-            if (_errors.SelectedItems.Count == 0) return;
-            var p = _errors.SelectedItems[0].Tag as EffectProblem;
+            if (_errors.SelectedRows.Count == 0) return;
+            var p = _errors.SelectedRows[0].Tag as EffectProblem;
             if (p != null && p.Line > 0) _code.GoToLine(p.Line);
         }
 
@@ -531,12 +527,6 @@ namespace MyProject.UI.Effects
             if (_savedRef != null) title = (_lastTrial != null && _lastTrial.Descriptor != null ? _lastTrial.Descriptor.Meta.Name : BaseTitle) + " — " + _savedRef;
             else title = BaseTitle;
             Text = IsDirty && _savedRef != null ? title + " *" : title;
-        }
-
-        private static string FormatMs(double ms)
-        {
-            var turkish = new CultureInfo("tr-TR");
-            return ms >= 10 ? ms.ToString("0", turkish) : ms.ToString("0.0", turkish);
         }
 
         // ---------------------------------------------------------------- Klavye ve kapanış

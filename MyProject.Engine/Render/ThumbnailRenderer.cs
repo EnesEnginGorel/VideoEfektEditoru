@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -19,6 +20,23 @@ namespace MyProject.Engine.Render
         public bool Loop { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
+        /// <summary>İsteğe bağlı kaynak: efekt bu videonun karesine uygulanır. null = örnek kare (SampleFrame), bugünkü davranış.</summary>
+        public ThumbnailSource Source { get; set; }
+    }
+
+    /// <summary>
+    /// Küçük resmin üzerinde çizileceği gerçek video karesi. MediaWidth/MediaHeight GÖRÜNEN boyuttur (telefon videosunda döndürme sonrası,
+    /// VideoInfo.DisplayWidth/Height): kare ffmpeg'den bu boyutla beklenir.
+    /// </summary>
+    public sealed class ThumbnailSource
+    {
+        /// <summary>Çalışma kopyasının yolu (bt709 etiketli).</summary>
+        public string VideoPath { get; set; }
+        public FrameRate Fps { get; set; }
+        /// <summary>Videonun hangi anından kare alınsın (ms).</summary>
+        public long AtMs { get; set; }
+        public int MediaWidth { get; set; }
+        public int MediaHeight { get; set; }
     }
 
     /// <summary>Bitmiş küçük resim. Frames BGRA bayt dizileridir (Width*Height*4); hata varsa boştur ve Error doludur.</summary>
@@ -33,6 +51,8 @@ namespace MyProject.Engine.Render
         public int FrameIntervalMs { get; set; }
         /// <summary>null = başarılı; aksi halde Türkçe tek satır.</summary>
         public string Error { get; set; }
+        /// <summary>Hata, istekteki kaynak videonun karesi okunamadığı için mi? (Çağıran örnek kareyle yeniden isteyebilir.)</summary>
+        public bool SourceFailed { get; set; }
     }
 
     /// <summary>
@@ -54,6 +74,7 @@ namespace MyProject.Engine.Render
         private const int LoopMaxMs = 2000;
         private const int LoopTailMs = 300;   // döngünün sonunda efektsiz bırakılan süre: başa sararken "nefes" alır
         private const int LoopMinFrames = 6;
+        private const int SourceCacheSize = 2;   // en son 2 kaynak kare saklanır
 
         private readonly IEffectSource _effects;
         private readonly Thread _thread;
@@ -69,6 +90,10 @@ namespace MyProject.Engine.Render
         private Renderer _renderer;
         private readonly Dictionary<long, byte[]> _samples = new Dictionary<long, byte[]>();
         private readonly Dictionary<long, byte[]> _outBuffers = new Dictionary<long, byte[]>();
+        private readonly List<SourceEntry> _sourceCache = new List<SourceEntry>();
+        private byte[] _readBuffer;   // kaynak okuma tamponu: yeniden kullanılır, kare başına yeni dizi yok
+        private int _sourceReads;
+        private long _lastSourceReadMs;
 
         public ThumbnailRenderer(IEffectSource effects)
         {
@@ -89,6 +114,12 @@ namespace MyProject.Engine.Render
 
         /// <summary>Şimdiye kadar çizilen (Ready tetiklenen) istek sayısı.</summary>
         public int RenderedCount { get { return Volatile.Read(ref _rendered); } }
+
+        /// <summary>Kaynak videodan kaç kez kare OKUNDU (önbellekten verilenler sayılmaz; hatalı denemeler sayılır). Tanı/test için.</summary>
+        public int SourceReadCount { get { return Volatile.Read(ref _sourceReads); } }
+
+        /// <summary>En son kaynak okumanın süresi (ms). Tanı/test için.</summary>
+        public long LastSourceReadMs { get { return Interlocked.Read(ref _lastSourceReadMs); } }
 
         /// <summary>Render iş parçacığı bitti mi (Dispose sonrası true). Tanı/test için.</summary>
         public bool IsStopped { get { return !_thread.IsAlive; } }
@@ -167,12 +198,12 @@ namespace MyProject.Engine.Render
             catch (Exception) { /* dinleyicinin hatası çizim iş parçacığını öldürmesin */ }
         }
 
-        private static ThumbnailResult Fail(ThumbnailRequest req, string error)
+        private static ThumbnailResult Fail(ThumbnailRequest req, string error, bool sourceFailed = false)
         {
             return new ThumbnailResult
             {
                 Key = req.Key, Loop = req.Loop, Width = req.Width, Height = req.Height,
-                Frames = new List<byte[]>(), FrameIntervalMs = 0, Error = error
+                Frames = new List<byte[]>(), FrameIntervalMs = 0, Error = error, SourceFailed = sourceFailed
             };
         }
 
@@ -207,7 +238,14 @@ namespace MyProject.Engine.Render
                 if (!prep.Ok) return Fail(req, OneLine(prep.Errors[0]));
 
                 int w = req.Width, h = req.Height;
-                byte[] sample = SampleOf(w, h);
+                byte[] sample;
+                if (req.Source != null)
+                {
+                    string sourceError;
+                    sample = SourceSampleOf(req.Source, w, h, out sourceError);
+                    if (sample == null) return Fail(req, sourceError, true);
+                }
+                else sample = SampleOf(w, h);
                 byte[] scratch = OutBufferOf(w, h);
                 var frames = new List<byte[]>();
                 int interval = 0;
@@ -262,6 +300,98 @@ namespace MyProject.Engine.Render
                 _samples[key] = s;
             }
             return s;
+        }
+
+        /// <summary>Okunmuş kaynak karenin (kırpılmış, istek boyutunda) önbellek kaydı.</summary>
+        private sealed class SourceEntry
+        {
+            public string Path;
+            public long AtMs;
+            public int Width, Height;
+            public byte[] Pixels;
+        }
+
+        /// <summary>
+        /// Kaynak videodan istek boyutunda "cover" karesi: kare, kısa kenarı hedefi kaplayacak kadar büyütülür, fazlalık ORTADAN kırpılır
+        /// (16:9 karta dikey 9:16 video konunca siyah şerit yok, üst-alt kesilir).
+        ///   ölçek s = max(W / mediaW, H / mediaH)  → ikisinden büyüğü: hem genişlik hem yükseklik hedefi doldurur.
+        /// Kalite için kare 2 katı boyutta okunur, ortadan 2W x 2H kırpılır, 2x2 pikseller ortalanıp W x H yapılır (kutu süzgeci;
+        /// ffmpeg'in bilinear küçültmesi 7-8 kat küçültmede tırtıklanırdı). Medya zaten küçükse katsayı 1 olur.
+        /// Son 2 kare (yol, an, boyut) saklanır: aynı kaynaklı istekler yeniden okumaz.
+        /// </summary>
+        private byte[] SourceSampleOf(ThumbnailSource src, int w, int h, out string error)
+        {
+            error = null;
+            foreach (SourceEntry c in _sourceCache)
+            {
+                if (c.AtMs == src.AtMs && c.Width == w && c.Height == h && string.Equals(c.Path, src.VideoPath, StringComparison.Ordinal))
+                {
+                    _sourceCache.Remove(c);
+                    _sourceCache.Insert(0, c);   // en son kullanılan başa
+                    return c.Pixels;
+                }
+            }
+
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                if (string.IsNullOrWhiteSpace(src.VideoPath) || !System.IO.File.Exists(src.VideoPath))
+                { error = "Küçük resim için video bulunamadı: " + src.VideoPath + "."; return null; }
+                if (src.MediaWidth <= 0 || src.MediaHeight <= 0 || !src.Fps.IsValid || src.AtMs < 0)
+                { error = "Küçük resim kaynağı geçersiz: " + src.MediaWidth + "x" + src.MediaHeight + ", " + src.Fps + ", an " + src.AtMs + " ms."; return null; }
+
+                double s = Math.Max((double)w / src.MediaWidth, (double)h / src.MediaHeight);
+                int coverW = Math.Max(w, (int)Math.Ceiling(src.MediaWidth * s));
+                int coverH = Math.Max(h, (int)Math.Ceiling(src.MediaHeight * s));
+                int k = (coverW * 2 <= src.MediaWidth && coverH * 2 <= src.MediaHeight) ? 2 : 1;
+                int readW = Math.Max(w * k, (int)Math.Ceiling(src.MediaWidth * s * k));
+                int readH = Math.Max(h * k, (int)Math.Ceiling(src.MediaHeight * s * k));
+
+                int bytes = readW * readH * 4;
+                if (_readBuffer == null || _readBuffer.Length < bytes) _readBuffer = new byte[bytes];
+                // Çalışma kopyası her zaman "bt709" etiketlidir (MediaImporter): ffprobe'a gerek yok
+                using (var reader = new FrameReader(src.VideoPath, readW, readH, src.Fps, src.AtMs / 1000.0, "bt709"))
+                {
+                    if (!reader.ReadFrame(_readBuffer))
+                    { error = "Videodan " + src.AtMs + " ms'deki kare okunamadı. " + OneLine(reader.LastError); return null; }
+                }
+
+                // Ortadan kırp + k x k ortalama
+                var pixels = new byte[w * h * 4];
+                int cropX = (readW - w * k) / 2, cropY = (readH - h * k) / 2;
+                int area = k * k;
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        int b = 0, g = 0, r = 0;
+                        for (int dy = 0; dy < k; dy++)
+                        {
+                            int i = ((cropY + y * k + dy) * readW + cropX + x * k) * 4;
+                            for (int dx = 0; dx < k; dx++, i += 4) { b += _readBuffer[i]; g += _readBuffer[i + 1]; r += _readBuffer[i + 2]; }
+                        }
+                        int o = (y * w + x) * 4;
+                        pixels[o] = (byte)((b + area / 2) / area);
+                        pixels[o + 1] = (byte)((g + area / 2) / area);
+                        pixels[o + 2] = (byte)((r + area / 2) / area);
+                        pixels[o + 3] = 255;
+                    }
+                }
+
+                _sourceCache.Insert(0, new SourceEntry { Path = src.VideoPath, AtMs = src.AtMs, Width = w, Height = h, Pixels = pixels });
+                while (_sourceCache.Count > SourceCacheSize) _sourceCache.RemoveAt(_sourceCache.Count - 1);
+                return pixels;
+            }
+            catch (Exception ex)
+            {
+                error = "Küçük resim için video karesi okunamadı: " + OneLine(ex.Message);
+                return null;
+            }
+            finally
+            {
+                Interlocked.Increment(ref _sourceReads);
+                Interlocked.Exchange(ref _lastSourceReadMs, sw.ElapsedMilliseconds);
+            }
         }
 
         private byte[] OutBufferOf(int w, int h)

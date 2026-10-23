@@ -74,6 +74,10 @@ namespace MyProject.UI.Controls
 
         public void ApplyTheme() { Invalidate(); }
 
+        /// <summary>Kullanıcı şu an tutamağı sürüklüyor mu? (Salt okunur; oynatma çubuğu sürüklerken değeri koddan atmaz.)</summary>
+        [Browsable(false)]
+        public bool IsDragging { get { return _dragging; } }
+
         // ---------------------------------------------------------------- Geometri
 
         // Tutamak kenara taşmasın ve odak halkası sığsın diye iz, kontrol yüksekliğinin yarısı kadar içeriden başlar

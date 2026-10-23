@@ -108,9 +108,55 @@ testlerin "davranış" ve "tür" ayrımı).
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Özet:** Parametreler paneli, ItemInspector, preset/paket düzenleme ve yönetici ekranları kitle yeniden kuruldu; TrackBar/NumericUpDown/kare düğme kalmadı. Davranış (komutlar, BLL, geri al birleştirme, doğrulama) değişmedi. `check.ps1` çıkış **0** (12 sandbox GEÇTİ; PresetUiSandbox 39, PackUiSandbox 18, EditorUiSandbox 168 kontrol).
+
+### Değişen / eklenen dosyalar
+- Yeni: `MyProject.UI\Controls\EnvelopeGraph.cs` (zarf grafiği, `EnvelopeSpec.Evaluate` ile örnekler), `Presets\ParamRow.cs` (etiket + `?` + değer kutusu + alt satır bloğu), `Presets\RoundTextBox.cs` (yuvarlak metin kutusu), `Presets\RoundSelect.cs` (yuvarlak açılır seçim kutusu), `Presets\PreviewFrame.cs` (yuvarlak canlı önizleme çerçevesi), `Packs\PackTimeStrip.cs` (paket zaman şeridi).
+- Yeniden yazıldı: `Presets\ParamPanel.cs`, `Editor\ItemInspector.cs`.
+- Değişti: `Presets\PresetEditForm.cs`, `PresetManagerForm.cs`, `PresetCard.cs`, `ThumbBitmap.cs` (+`DrawRounded`), `Packs\PackEditForm.cs`, `PackManagerForm.cs`.
+- Ek (listede yoktu, gerekti): `UiTheme.cs` yalnız YENİ sabitler (`ValueBoxWidth`, `EnvelopeGraphHeight`, `EnvelopeLineWidth`, `EnvelopeFillOpacity`, `TimeStripHeight`, `TimeStripBarHeight`, `SelectedCardBorderWidth`); `MyProject.UI.csproj` → `InternalsVisibleTo` PresetUiSandbox + PackUiSandbox (iki temada PNG için `UiTheme.SetTheme`/`UserSettings.PathOverride`; ThemeUiSandbox/EditorUiSandbox'ta olan kalıbın aynısı).
+- Testler: `tools\PresetUiSandbox`, `tools\PackUiSandbox` (iki temada PNG, yeni kontroller), `tools\EditorUiSandbox` (yalnız ParamPanel/ItemInspector bölümü: NumericUpDown→NumberBox, TrackBar→ModernSlider, + kart/zarf kontrolleri, `editor_params_light.png`).
+
+### Bitti sayılır
+- ✅ `check.ps1` → çıkış 0 (kendi çalıştırmamda başka bir oturum EditorUiSandbox'ı çalıştırırken bir derleme `MyProject.UI.exe` kilidi yüzünden bir kez düştü; kilit kalkınca yeniden derlenip hepsi geçti).
+- ✅ Yeni kontroller a–d, PackUiSandbox, EditorUiSandbox uyarlamaları GEÇTİ: 14a ("Genlik (px)" → etiket `Genlik`, `NumberBox.Unit = "px"`; "Frekans (Hz)" → `Frekans` + `Hz`; 16 yerleşik efektin 36 parametresinde etiket sonunda birim parantezi yok), 14b/14b2 (dört eğri için her çizim noktası `EnvelopeSpec.Evaluate` ile aynı, ≥ 64 nokta; attack 40/hold 0/decay 300 exp: x=attack'ta y=1.000, x=0'da 0.000, son noktada 0.000; yükseklik 64), 14b3/14b4 (zarf kutuları/eğri sekmesi grafiği günceller), 14c (kaydırıcı↔kutu eşleşmesi, çift tık → @default 12), PackUiSandbox 12c (çubuk sayısı = öğe sayısı = 3, toplam 590 ms) + 12d (seçili öğe kutuları tabloyla iki yönlü), Editor 25 (her ModernSlider ≥ 150 px → en dar 271; her NumberBox ≥ 70 px → en dar 82; etiket kutusu 166 px; kare TrackBar/NumericUpDown yok; Parametreler kartı kapalıyken seçim değişince kapalı kalır).
+- ✅ PNG'ler (≥ 8, hepsi `%TEMP%` altında): aşağıda.
+- ✅ grep: `Presets\`, `Packs\`, `ItemInspector.cs`, `EnvelopeGraph.cs` içinde `TrackBar` / `NumericUpDown` / `Color.FromArgb` / `new Font(` YOK.
+
+### PNG'ler ve gözlemler (hepsine bakıldı)
+- `C:\Users\Gly\AppData\Local\Temp\PresetUiSandbox\preset_edit_dark.png` / `preset_edit_light.png` — solda ad (yuvarlak kutu), yuvarlak efekt seçimi, "Güç" kaydırıcısı + renk satırı, altında "Zarf" kartı (grafik, attack noktası tepede, 33 ms / 283 ms etiketleri, ms birimli kutular, eğri hapları); sağda yuvarlak köşeli 320x180 önizleme, "Efekt hakkında" ve "Zarf (zamana göre güç)" kartları; köşeler yuvarlak, metin kesik değil, boş büyük alan yok.
+- `...\PresetUiSandbox\preset_cards_dark.png` / `preset_cards_light.png` — yuvarlak köşeli 7 kart, seçili kartın kenarı 2 px Accent (zemin değil), küçük resimler yuvarlak köşeli ve okunur, hata kartı Danger metinli, uzun ad "…" ile kısalmış; üst şeritte yuvarlak arama + Yeni (tek birincil) · Düzenle · Kopyala · Sil (Danger) · Yenile (Ghost).
+- `...\PackUiSandbox\pack_edit_dark.png` / `pack_edit_light.png` — "Öğeler" kartı (başlıkta ekle/sil/yukarı/aşağı RoundButton, tablo, altında seçili öğenin 4 NumberBox'ı), "Zaman şeridi" kartı (3 öğe = 3 çubuk, kategori rengi, 0 … 0.590 sn), Kaydet birincil; köşeler yuvarlak, kesik metin yok.
+- `...\EditorUiSandbox\editor_params.png` / `editor_params_light.png` — sağ panel 320 px: başlık şeridi (kategori şeridi + "Flaş" + "fx_2"), üç kart (Ortak ayarlar / Parametreler / Zarf), "Karışım 0 = efekt görünmez" Warning renginde, "Yeni tohum" ve tüm etiketler tam, "Preset olarak kaydet…" (birincil) + "Varsayılanlara dön" alt alta; "Genlik (px) (px)" biçimi yok, yatay taşma yok. (PNG için pencere dikeyde uzatılıp geri alınıyor; normal 800 px'te kartlar dikey kaydırmayla gezilir.)
+- Ek: `...\PresetUiSandbox\preset_list.png`, `preset_edit_preview.png`, `...\PackUiSandbox\pack_list.png` (kart içinde listeler, yuvarlak arama, düğmeler RoundButton).
+
+### Kararlar / sapmalar
+- Zarf kartı `ParamPanel` içinde kalıcı (Bind yalnız değerleri günceller); ItemInspector `EnvelopeExternal=true` ile aynı kartı kendi "Zarf" kartı olarak yerleştiriyor, `FitToContent` ile Parametreler kartına sığdırıyor. Kartlar kalıcı → açık/kapalı durum seçim değişince korunur.
+- Birim kuralı: etiket sonundaki boşluksuz " (…)" parçası atılır; `@unit` yoksa parantez içi sayı kutusunun birimi olur (`Hz`, `°`, `desen/sn`…). Sayı kutusu birim kadar genişler.
+- Aynı şema ile tekrar `Bind` (geri al/yinele) satırları yeniden kurmadan yerinde günceller (titreme yok).
+- Sağ tık "Varsayılana dön" menüsü `ThemeToolStripRenderer.Style` ile temalı (G23'ün dosyası, yalnız çağırdım). Menü için ayrı test yazmadım; çift tık testli.
+- PresetEditForm'daki efekt `ComboBox`'ı da yuvarlak olsun diye `RoundSelect` yazdım (genel `RoundTextBox`/`RoundSelect` Presets\ içinde; Controls'a dokunulmadı). PackEditForm tablosundaki Preset sütunu `DataGridViewComboBoxColumn` kaldı (hücre düzenlenirken Windows açılır kutusu; düzenlenmeyen hücre düz metin).
+
+### Belirsiz noktalar / not
+- `Controls\RoundInputBox.cs` (G24) aynı işi yapan bir kit kontrolü; ben görevin izin verdiği gibi `Presets\RoundTextBox`'ı yazdım. İleride ikisi birleştirilebilir (başmühendis kararı).
+- Geçerli eğri listesi (`exp·linear·smooth·bounce`) hâlâ `ParamPanel`'de sabit: `EnvelopeSpec`'te halka açık liste yok (motor tarafında `EffectCommands.Curves` private). Effects'e dokunmak yasak olduğundan kopya bıraktım.
+- `CardPanel` başlık eylemleri başlık şeridi yüksekliğiyle (32) tam örtüşünce kartın yuvarlak üst kenarını eziyor; PackEditForm'daki başlık düğmelerini 24 px yaptım. Açık temada "Yukarı/Aşağı" (Ghost) düğmelerinin üstünde kart kenar çizgisinin 1 px'lik bir kesintisi kalıyor (G24'ün kit sahipliği).
+- İlk EditorUiSandbox çalıştırmalarımda G23'ün bölümlerinden iki kontrol arada KALDI (`kütüphane ... form içinde`, `oynarken kaynak yenilenmedi`); sonraki çalıştırmalarda ve `check.ps1`'de GEÇTİ (zamanlama / yarım hâl; benim bölümümle ilgili değil).
+
+### `git status --short` (çalışma ağacı, diğer görevlerin dosyaları da var)
+Benim: `M MyProject.UI/Editor/ItemInspector.cs`, `M MyProject.UI/Presets/{ParamPanel,PresetCard,PresetEditForm,PresetManagerForm,ThumbBitmap}.cs`, `M MyProject.UI/Packs/{PackEditForm,PackManagerForm}.cs`, `M MyProject.UI/UiTheme.cs` (yalnız yeni sabitler), `M MyProject.UI/MyProject.UI.csproj` (InternalsVisibleTo ×2), `M tools/{PresetUiSandbox,PackUiSandbox,EditorUiSandbox}/Program.cs`, `?? MyProject.UI/Controls/EnvelopeGraph.cs`, `?? MyProject.UI/Presets/{ParamRow,PreviewFrame,RoundSelect,RoundTextBox}.cs`, `?? MyProject.UI/Packs/PackTimeStrip.cs`. Gerisi (G23/G24 dosyaları) bana ait değil. Commit atılmadı.
+
+### Ne öğrendik?
+Zarf grafiği, motorun render sırasında kullandığı `EnvelopeSpec.Evaluate` fonksiyonundan çiziliyor; ayrı bir "çizim formülü" yazsaydık ekrandaki şekil ile videodaki gerçek zarf zamanla birbirinden ayrışabilir, öğrenci yanlış şeyi öğrenirdi — tek kaynak olunca grafik her zaman doğrudur ve testte "çizilen y = Evaluate" diye kanıtlanabilir. Görünümü değiştirip davranışı korumak için testleri ikiye ayırdık: **davranış** kontrolleri (değer değişince ne olur: tek Geri Al, 0.70, varsayılana dön) aynen kaldı, **tür** kontrolleri (TrackBar→ModernSlider, NumericUpDown→NumberBox) yalnız tür adını güncelledi. Böylece "yeni görünüm eski işi hâlâ yapıyor mu" sorusuna sandbox'ın eski kontrolleri cevap veriyor; yeni kontroller yalnızca yeni özellikleri (birim tekrarı yok, çift tık varsayılan, çubuk sayısı) sınıyor.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G22-b)
+**2026-10-23 · ✅ ONAY (küçükler G25'e)**
+- BM strict koşusu (tek başına): check.ps1 çıkış 0, 12 sandbox, 133 sn; hız etkilenmedi (1080p 51,5 ms, uzun koşu 0,998).
+- PNG: editor_layout_dark/light'ta Parametreler üç kart, "(px) (px)" yok, NumberBox birimli, kaydırıcılar modern; preset_edit_dark: zarf grafiği tepe
+  noktası attack'ta, eğri hapları, yuvarlak ad/efekt kutuları. Test 14b: çizilen y = EnvelopeSpec.Evaluate (≥ 64 nokta, 4 eğri).
+- G25'e: (1) PresetEditForm'da zarf grafiği İKİ kez (sol Zarf kartı + sağ "Zarf (zamana göre güç)") — benim promptumdan; sağdakini kaldır.
+  (2) Presets\RoundTextBox + RoundSelect ile G24'ün Controls\RoundInputBox'ı aynı iş → tek kit kontrolü. (3) CardPanel başlık eylemi köşeyi eziyor.
+  (4) Eğri listesi ParamPanel'de kopya (EnvelopeSpec'te public liste yok) — M2'de Effects'e public liste.

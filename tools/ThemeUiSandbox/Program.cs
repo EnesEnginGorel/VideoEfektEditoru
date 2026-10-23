@@ -83,6 +83,9 @@ namespace ThemeUiSandbox
             TestNumberBox();
             Console.WriteLine("== 6) RoundButton / SegmentedTabs / ToggleSwitch ==");
             TestSimpleControls();
+            Console.WriteLine("== 6b) CardPanel kenarı / RoundProgressBar (G24) ==");
+            TestCardBorder();
+            TestProgressBar();
             Console.WriteLine("== 7) Galeri PNG ==");
             TestGallery();
             UiTheme.SetTheme(ThemeKind.Dark);
@@ -143,6 +146,7 @@ namespace ThemeUiSandbox
                 GateContrast(n + " MutedText/Background", p.MutedText, p.Background, 4.5);
                 GateContrast(n + " MutedText/SurfaceRaised", p.MutedText, p.SurfaceRaised, 4.5);
                 GateContrast(n + " AccentText/Accent", p.AccentText, p.Accent, 4.5);
+                GateContrast(n + " DangerText/Danger", p.DangerText, p.Danger, 4.5);   // Danger düğmesinin yazısı (G24)
                 GateContrast(n + " Danger/Surface", p.Danger, p.Surface, 4.5);
                 GateContrast(n + " Accent/Surface", p.Accent, p.Surface, 3.0);
             }
@@ -415,6 +419,93 @@ namespace ThemeUiSandbox
             f.Dispose();
         }
 
+        // ================================================================ 6b) CardPanel kenarı ve RoundProgressBar (G24)
+
+        /// <summary>Kartı Surface zeminli bir panelin üstüne koyup bitmap'e çizer; (x, y) pikselini döner.</summary>
+        private static Color CardPixel(ThemeKind kind, int x, int y, out Color parentBack)
+        {
+            UiTheme.SetTheme(kind);
+            var f = NewShownForm(300, 200);
+            var panel = new Panel { Left = 10, Top = 10, Width = 200, Height = 150, BackColor = UiTheme.Surface };
+            var card = new CardPanel { Left = 20, Top = 20, Width = 120, Height = 80, HeaderText = "Kart" };
+            panel.Controls.Add(card);
+            f.Controls.Add(panel);
+            UiTheme.Apply(f);
+            Application.DoEvents();
+            parentBack = panel.BackColor;
+            using (var bmp = new Bitmap(card.Width, card.Height))
+            {
+                card.DrawToBitmap(bmp, new Rectangle(0, 0, card.Width, card.Height));
+                Color c = bmp.GetPixel(x < 0 ? card.Width / 2 : x, y);
+                f.Dispose();
+                return c;
+            }
+        }
+
+        private static void TestCardBorder()
+        {
+            Color parent;
+            // Açık tema: kartın üst kenarındaki piksel Border (kart beyaz, sayfa yüzeyi de beyaz: kenar kartı ayırır)
+            Color lightEdge = CardPixel(ThemeKind.Light, -1, 0, out parent);
+            Check("CardPanel (açık): üst kenar pikseli ≈ Border, sayfa yüzeyinden ayrı (" + Hex(lightEdge) + " / Border " + Hex(UiTheme.Border) + ")",
+                Near(lightEdge, UiTheme.Border, 12) && !Same(lightEdge, parent), Hex(lightEdge));
+            Color lightCorner = CardPixel(ThemeKind.Light, 0, 0, out parent);
+            Check("CardPanel (açık): köşe pikseli ebeveyn rengi (yuvarlak)", Same(lightCorner, parent), Hex(lightCorner) + " / " + Hex(parent));
+
+            // Koyu tema: kenar çizgisi yok, üst kenar pikseli kart rengi
+            Color darkEdge = CardPixel(ThemeKind.Dark, -1, 0, out parent);
+            Check("CardPanel (koyu): kenar çizgisi yok, üst kenar pikseli SurfaceRaised (" + Hex(darkEdge) + ")", Same(darkEdge, UiTheme.SurfaceRaised), Hex(darkEdge));
+            UiTheme.SetTheme(ThemeKind.Dark);
+        }
+
+        private static bool Near(Color a, Color b, int tolerance)
+        {
+            return Math.Abs(a.R - b.R) <= tolerance && Math.Abs(a.G - b.G) <= tolerance && Math.Abs(a.B - b.B) <= tolerance;
+        }
+
+        private static void TestProgressBar()
+        {
+            UiTheme.SetTheme(ThemeKind.Dark);
+            var f = NewShownForm(400, 100);
+            var bar = new RoundProgressBar { Left = 20, Top = 20, Width = 300 };
+            f.Controls.Add(bar);
+            Application.DoEvents();
+            Check("RoundProgressBar: yükseklik = ProgressHeight (8)", bar.Height == UiTheme.ProgressHeight, bar.Height.ToString());
+
+            bar.Value = 50;
+            Application.DoEvents();
+            Check("RoundProgressBar: Value 50 → dolgu genişliği izin %50'si (±2 px): " + bar.FillWidth, Math.Abs(bar.FillWidth - bar.Width / 2) <= 2);
+            using (var bmp = new Bitmap(bar.Width, bar.Height))
+            {
+                bar.DrawToBitmap(bmp, new Rectangle(0, 0, bar.Width, bar.Height));
+                Color filled = bmp.GetPixel(bar.Width / 4, bar.Height / 2), empty = bmp.GetPixel(bar.Width * 3 / 4, bar.Height / 2);
+                Color cornerPx = bmp.GetPixel(0, 0);
+                Check("RoundProgressBar: %25'te dolgu (Accent), %75'te iz (Border), köşe ebeveyn rengi",
+                    Same(filled, UiTheme.Accent) && Same(empty, UiTheme.Border) && Same(cornerPx, f.BackColor),
+                    Hex(filled) + " / " + Hex(empty) + " / " + Hex(cornerPx));
+            }
+            bar.Value = 140;
+            Check("RoundProgressBar: Value 0..100'e kırpılır (140 → 100)", bar.Value == 100);
+            bar.Value = -5;
+            Check("RoundProgressBar: Value 0..100'e kırpılır (-5 → 0)", bar.Value == 0);
+
+            Check("RoundProgressBar: belirsiz değilken zamanlayıcı kapalı", !bar.IsAnimating);
+            bar.Indeterminate = true;
+            Application.DoEvents();
+            Check("RoundProgressBar: Indeterminate + görünür → zamanlayıcı çalışır", bar.IsAnimating);
+            f.Hide();
+            Application.DoEvents();
+            System.Threading.Thread.Sleep(UiTheme.ProgressIndeterminateMs * 3);   // bir zamanlayıcı adımı: gizliyse kendini durdurur
+            Application.DoEvents();
+            Check("RoundProgressBar: gizlenince zamanlayıcı durur (görünmezken CPU yemez)", !bar.IsAnimating);
+            f.Show();
+            Application.DoEvents();
+            Check("RoundProgressBar: tekrar görünür → zamanlayıcı yeniden çalışır", bar.IsAnimating);
+            bar.Indeterminate = false;
+            Check("RoundProgressBar: Indeterminate kapanınca zamanlayıcı durur", !bar.IsAnimating);
+            f.Dispose();
+        }
+
         // ================================================================ 7) Galeri
 
         private static Form BuildGallery()
@@ -464,7 +555,13 @@ namespace ThemeUiSandbox
             var offSlider = new ModernSlider { Left = rx, Top = ry + 236, Width = 170, Value = 60, Enabled = false };
             var offToggle = new ToggleSwitch { Text = "Pasif", Left = rx + 200, Top = ry + 232, Width = 130, Checked = true, Enabled = false };
 
-            f.Controls.AddRange(new Control[] { title, caption, primary, secondary, ghost, danger, disabled, focused, tabs, card, box, combo, grid, note, offSlider, offToggle });
+            // G24: ilerleme çubukları + Surface zeminli panelin üstünde kart (açık temada kart kenarı görünsün)
+            var progress = new RoundProgressBar { Left = rx, Top = ry + 276, Width = 360, Value = 60 };
+            var waiting = new RoundProgressBar { Left = rx, Top = ry + 296, Width = 360, Indeterminate = true };
+            var surface = new Panel { Left = x, Top = y + 360, Width = 380, Height = 92, BackColor = UiTheme.Surface };
+            surface.Controls.Add(new CardPanel { Left = 10, Top = 10, Width = 360, Height = 72, HeaderText = "Yüzeyin üstünde kart" });
+
+            f.Controls.AddRange(new Control[] { title, caption, primary, secondary, ghost, danger, disabled, focused, tabs, card, box, combo, grid, note, offSlider, offToggle, progress, waiting, surface });
             return f;
         }
 
