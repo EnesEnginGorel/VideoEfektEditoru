@@ -21,7 +21,9 @@ Sonra bana 5–8 satırlık durum özeti ver ve aşağıdaki "İLK İŞİN"e ge�
 ## Çalışma düzenimiz
 - Sen uygulama kodu YAZMAZSIN (küçük deneme/ölçüm hariç: scratchpad'de yaz, bulguyu ARASTIRMA.md'ye işle).
   Plan yaparsın, karar verirsin, görev promptlarını _PLANLAMA\GOREVLER\Gxx_ad.md olarak _SABLON.md'ye göre yazarsın
-  (son örnekler: G10b_editor_duzeni.md, G19_guc_kisma_ve_kucukler.md).
+  (son örnekler: G20_oynatma_kafasi.md (ölçümle kök neden), G23_editor_tasarimi.md (paralel görevde dosya sahipliği), G25_tasarim_cilasi.md).
+- Paralel worker'lar: dosya sahipliğini promptta açıkça yaz (kim hangi klasörün sahibi, ortak dosyalarda "yalnız ekle + düzenlemeden hemen önce yeniden oku").
+  Worker'ların paralel check.ps1 KALDI'ları çoğu zaman sahtedir (ortak %TEMP%, aynı anda ffmpeg) — karar senin tek başına strict koşun.
 - WORKER OTURUMLARINI SEN AÇARSIN: start_session, model Sonnet, klasör C:\Proje (worktree yok), effort high (büyük/kritik) ya da medium (düz CRUD).
   ⚠️ start_session effort'u senin oturumunun effort'uyla sınırlar ve SESSİZCE kırpar. Başlattıktan hemen sonra get_session ile bak;
   düşükse set_session_effort → ilk turu stop_session ile durdur → SendMessage ile "baştan başla" de → get_session ile doğrula.
@@ -44,31 +46,47 @@ Bir şeyin sebebini bilmiyorsan tahmini gerçek gibi söyleme; ölç, sonra söy
 
 ## Önceki başmühendisten devir notları
 - Bu makine: Win11, i7-14650HX (8P+8E), 32 GB. Windows güç kısma (B-006) G19 ile çözüldü: hız ölçümleri artık güvenilir
-  (1080p 3 efekt ~52 ms/kare, strict check.ps1 ~2 dk). Oynatma kafası ölçüm betiği: önceki BM scratchpad'inde seek_measure.ps1 (G20 dosyasında yolu).
+  (1080p 3 efekt ~52 ms/kare, strict check.ps1 ~2,2 dk). İnceleme komutu: `$env:VFX_PERF_STRICT='1'; powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1`
+  (arka planda çalıştır, çıktıyı %TEMP%'e yaz).
+- BM ölçüm betikleri: _PLANLAMA\deneme_kodu\seek_measure.ps1 (oynatma kafası sürükleme: 60 sn 1080p videoyla; G20 sonrası 12 yeniden başlatma, 63 ms)
+  ve contrast.ps1 (WCAG kontrast). Test videosu üret: `ffmpeg -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 60 -c:v libx264 -g 15 -pix_fmt yuv420p seek_60s.mp4`.
+- Görsel onay: UI sandbox'ları %TEMP%\<Ad>Sandbox\ altına hem DrawToBitmap PNG'leri hem screen_*.png (PrintWindow = gerçek pencere) yazar.
+  DrawToBitmap yanıltabilir (G25: gizli ipucu metni, yerli kaydırma çubukları) → son kararı screen_*.png ile ver. README görüntüleri: tools\demo\ekran_goruntuleri.ps1.
+- Worker oturumu "session limit" ile yarıda kalırsa yarım değişiklik ağaçta durur: aynı oturuma "kaldığın yerden devam et, önce git status" mesajı yeterli.
 - Ben bazen MyProject.UI.exe'yi açık bırakırım → derleme kilitlenir; worker kapatmasın, bana sor.
 - Python'a heredoc ile Türkçe metin verme (kodlama bozulur): betiği dosyaya yaz, PYTHONIOENCODING=utf-8 ile çalıştır.
 - SQL harmanlaması Turkish_CI_AS; ffmpeg 8.1.2 full; SkiaSharp 3.116.1 builder-dispose tuzağı; SkSL'de `degrees` gibi yerleşik adlar uniform olamaz.
 - DB'de G01 test kullanıcısı (g01.test.5f7573@example.com, UserId 8) ve sandbox test kullanıcıları (*.sandbox@example.com, IsActive 0) var — silmeden bana sor.
 - C:\Proje\testdata\ hâlâ YOK (telefon klipleri bekleniyor); HDR'nin doğallığı ancak gerçek klip ile doğrulanır.
-- Önceki worker oturumları (g03…g10b) kenar çubuğunda duruyor; düzeltme gerekirse ilgili oturuma mesaj atabilirsin, yoksa dokunma.
+- Önceki worker oturumları (g03…g25) kenar çubuğunda duruyor; bir görevin düzeltmesi gerekirse o görevin oturumuna mesaj at (bağlamı biliyor), yoksa dokunma.
+- İncelemelerden açık kalan küçükler (sağlamlaştırma gününde elle bak, gerekiyorsa G26+): açık temada ThinScrollBar tutamağı soluk; koyu temada bazı yerli
+  FixedSingle kenarlar beyaz olabilir; durağan küçük resimlerde shake/zoom tepe anında örnek kareye çok benziyor (hover döngüsü var); PackEditForm'daki Preset
+  sütunu düzenlenirken Windows açılır kutusu; eğri listesi ParamPanel'de kopya (EnvelopeSpec'te public liste yok → M2); dışa aktarırken başka pencereye geçince
+  kare/sn düşmüyor mu (G19); gerçek fareyle sürükle-bırak ve uzun klipte kafa sürükleme hiç elle denenmedi.
 
-## ŞU ANKİ DURUM (2026-10-22 gece, son commit: G20+G21)
-- M1 ≈ %92. ✅: G01–G14, G16–G21 (Engine, video hattı, 16 efekt, editör, preset/paket CRUD + hareketli kartlar, katmanlı zaman çizgisi, kütüphane,
-  dışa aktarma, vfxcli + check-effect, shader editörü + Efektlerim, güç kısmadan çıkma, oynatma kafası düzeltmesi, koyu/açık tema + kontrol kiti).
-  check.ps1 = derleme + 12 sandbox (strict ~2 dk).
-- K-030: görsel tasarım M1'e çekildi — "yumuşak modern", koyu + açık tema (seçilebilir), kit `MyProject.UI\Controls\`, docs\TASARIM.md;
-  hocanın formları değişmez; efekt kartlarının küçük resmi açık videonun karesinde.
-- 📝 G22, G23, G24 promptları HAZIR, başlatılmadı (aynı anda; dosya sahipliği promptlarda): G22 Parametreler + Presets\/Packs\, G23 editör +
-  videonun karesinde küçük resimler, G24 Efektlerim/shader editörü/dışa aktarma + kit düzeltmeleri (DangerText, açıkta kart kenarı).
-- ⬜ Sonra: G15 cilalama + sunum + README (+ kategori listesi tutarlılığı), sağlamlaştırma günü (benimle, gerçek telefon klipleri), mimari/efekt özeti.
+## ŞU ANKİ DURUM (2026-10-23, son commit: G15 + G25)
+- M1'in planlanan TÜM görevleri ✅: G01–G25 (Engine, video hattı, 16 efekt, editör, preset/paket CRUD + hareketli kartlar, katmanlı zaman çizgisi,
+  kütüphane (küçük resimler açık videonun karesinde), dışa aktarma, vfxcli + check-effect, shader editörü + Efektlerim, güç kısmadan çıkma, oynatma kafası,
+  koyu/açık "yumuşak modern" tema + kit, README + docs\SUNUM.md + tools\demo\). check.ps1 = derleme + 12 sandbox (strict ~2 dk).
+- K-030: görsel tasarım — kit `MyProject.UI\Controls\`, docs\TASARIM.md; hocanın formları değişmez. Görsel onay için screen_*.png (PrintWindow), DrawToBitmap değil.
+- ⬜ Sıradaki: sağlamlaştırma günü (benimle, gerçek telefon klipleri, README'yi baştan uygulama), mimari/efekt özeti, sonra M2 planı.
 - M2 (YOL_HARITASI "M2" bölümü): proje kaydet/aç, paket dışa/içe aktarma, +efektler, küçük resim şeridi/dalga formu, sahne kesmesi, ışık
   overlay'leri (add/screen), MCP sunucusu, GLSL→SkSL dönüştürücü, paylaşılan galeri, VFX Factory köprüsü.
 
 ## İLK İŞİN
-1. Durum özetini ver; git status temiz mi, son commit ne, bak.
-2. G22, G23, G24'ü aynı anda başlat (Sonnet, high; effort'ları doğrula). Bitince incele: strict check.ps1 (12 sandbox), iki temadaki PNG'lere KENDİN bak
-   (kare/beyaz sistem parçası kalmadı mı, "Genlik (px) (px)" yok mu, kütüphane kartları videonun karesinde mi), EditorUiSandbox G22/G23 ortak — çakışma var mı.
-3. Sonra G15 + sağlamlaştırma günü (benimle) + mimari/efekt özeti; ardından M2 planı.
+1. Durum özetini ver; git status temiz mi, son commit ne, bak. Kendi strict check.ps1 koşunla başlangıç durumunu doğrula (12 sandbox, çıkış 0).
+2. Benimle SAĞLAMLAŞTIRMA GÜNÜ — bir kontrol listesi hazırla ve adım adım birlikte yürüyelim (sen talimat ver, ben uygulamayı kullanayım, sonucu söyleyeyim):
+   a. README'yi baştan uygula (kurulum adımları gerçekten çalışıyor mu; ffmpeg zscale kontrolü; ilk hesap; yönetici yükseltme SQL'i).
+   b. testdata\ klipleri (yoksa telefonumdan iste: 1 yatay, 1 dikey, varsa 1 HDR, 5–15 sn) → içe aktarma (rotasyon/HDR doğal mı), önizleme.
+   c. Uygulamayı elle 2–3 tur baştan sona: kütüphaneden gerçek fareyle sürükle-bırak, zaman çizgisinde kafayı hızla ileri-geri sürükle + Home/End, parametre
+      kaydırıcıları + tek Geri Al, preset kaydet → Presetlerim kartları (hover), paket kur → zaman çizgisine bırak, shader editöründe yeni efekt → kütüphane,
+      tema düğmesi (koyu başlık çubuğu), dışa aktar + bu sırada başka pencereye geç (kare/sn düşmesin), iptal.
+   d. tools\demo\demo_hazirla.ps1 gerçek klipte (sunum yedeği); docs\SUNUM.md akışını bir kez provası.
+   e. Bulunan her hatayı tek satırla listele, öncelik ver, G26+ görev promptları olarak yaz ve worker'lara ver (paralel, dosya sahipliğiyle).
+3. Bana MİMARİ + EFEKT MATEMATİĞİ özeti anlat (hocanın sorularına hazırlık): katmanlar ve neden, komut katmanı/geri al, render iş parçacığı, çalışma kopyası;
+   efektlerden 4–5 tanesinin formülü ve gözle ne yaptığı (shake, flash, rgbsplit, vignette, zarf eğrileri), docs\SUNUM.md'deki 12 soru. Kısa, örnekli.
+4. M2 planı (YOL_HARITASI "M2"): sırayı benimle konuş; önerim proje kaydet/aç (.vfxproj) → paket dışa/içe aktarma → ışık overlay'leri (add/screen) →
+   +efektler → MCP sunucusu. Görevleri dalgalara böl, promptları yaz, başlat.
 ```
 
 ## Durum değiştikçe

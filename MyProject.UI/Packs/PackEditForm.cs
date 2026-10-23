@@ -31,12 +31,9 @@ namespace MyProject.UI.Packs
         private const double MaxIntensity = 4;
         private const int MaxSeed = 16777215;
 
-        /// <summary>Kart başlığındaki düğmeler başlık şeridinden biraz kısa: kartın yuvarlak üst kenarına binmesin.</summary>
-        private static readonly int HeaderActionHeight = UiTheme.ControlHeight - 2 * UiTheme.Space1;
-
         private readonly PackService _packs = new PackService();
-        private readonly RoundTextBox _nameBox = new RoundTextBox();
-        private readonly RoundTextBox _descBox = new RoundTextBox();
+        private readonly RoundInputBox _nameBox = new RoundInputBox();
+        private readonly RoundInputBox _descBox = new RoundInputBox();
         private readonly DataGridView _grid = new DataGridView();
         private readonly Label _totalLabel = new Label();
         private readonly Label _statusLabel = new Label();
@@ -236,12 +233,10 @@ namespace MyProject.UI.Packs
             _addButton.Text = "Öğe ekle";
             _addButton.Kind = ButtonKind.Secondary;
             _addButton.Width = UiTheme.ButtonWidth;
-            _addButton.Height = HeaderActionHeight;
             _addButton.Click += (s, e) => AddDefaultItem();
             var removeButton = MakeButton("Öğe sil", ButtonKind.Secondary, (s, e) => RemoveSelectedItem());
             var downButton = MakeButton("Aşağı", ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), 1));
             var upButton = MakeButton("Yukarı", ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), -1));
-            foreach (RoundButton b in new[] { removeButton, downButton, upButton }) b.Height = HeaderActionHeight;
             // AddHeaderAction sağdan sola dizer: ilk eklenen en sağda
             itemsCard.AddHeaderAction(downButton);
             itemsCard.AddHeaderAction(upButton);

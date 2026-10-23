@@ -10,6 +10,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Gerçek ekran görüntüsü yardımcısı (tools\Shared) -->
+    <Compile Include="..\Shared\ScreenCapture.cs" Link="ScreenCapture.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\MyProject.UI\MyProject.UI.csproj" />
     <ProjectReference Include="..\..\MyProject.BLL\MyProject.BLL.csproj" />
     <ProjectReference Include="..\..\MyProject.DAL\MyProject.DAL.csproj" />

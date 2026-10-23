@@ -35,10 +35,24 @@ Kitin kendi ölçüleri de burada: `SliderTrackHeight`, `SliderThumbSize`, `Togg
 | `ToggleSwitch` | CheckBox | "Ses" gibi aç/kapa |
 | `ColorSwatch` | renk düğmesi + ColorDialog | `Color`, `ColorChanged`; hex MonoFont |
 | `RoundProgressBar` (`Value` 0..100, `Indeterminate`) | ProgressBar | 8 px hap; iz Border, dolgu Accent. Belirsizde kayan parça, 30 fps zamanlayıcı yalnız görünürken. Yüzde yazısıyla AYNI sayıdan beslenir |
-| `RoundInputBox` (`Text`, `PlaceholderText`) | TextBox (arama, dosya yolu) | yuvarlak çerçeve + odakta Accent kenar; boşken soluk ipucu |
+| `RoundInputBox` (`Text`, `PlaceholderText`, `Multiline`, `ReadOnly`, `MaxLength`) | TextBox (arama, ad, açıklama, dosya yolu) | kitin TEK metin kutusu: yuvarlak çerçeve + odakta Accent kenar; boşken soluk ipucu; `TextChanged`, `KeyDown`; iç kutu `InnerTextBox` |
+| `RoundComboBox` (`Items`, `SelectedIndex`, `SelectedItem`) | ComboBox | kapalıyken seçili metin + ▾; tıklayınca temalı açılır menü; ↑ ↓ seçimi değiştirir |
+| `ThinScrollBar` (`Orientation`, `Minimum`/`Maximum`/`LargeChange`/`SmallChange`/`Value`, `Scroll`) | HScrollBar / VScrollBar | 8 px'lik yuvarlak uçlu tutamak (Border; fare üstünde MutedText), iz yok; tekerlek + sürükleme + iz tıklaması. `Value` en çok `Maximum - LargeChange + 1` (HScrollBar kuralı) |
 | `RoundRect.Path` | — | tüm yuvarlak çizimlerin ortak yolu (GraphicsPath + AntiAlias) |
 
+`CardPanel` başlık eylemleri (`AddHeaderAction`) kartın yuvarlak üst köşesine binmez: kart eylemin yüksekliğini `HeaderHeight - Radius`'a kısar, yukarıdan `Radius/2` içeride durur.
 `CardPanel`: açık temada kart zemini ile yüzey ikisi de beyaz olduğundan 1 px `Border` kenarı çizilir; koyu temada kenar yok.
+
+## Yerli kaydırma çubukları ve kategori listesi (G25)
+- Windows'un kendi çizdiği kaydırma çubukları (`ScrollableControl.AutoScroll` panelleri, `RichTextBox`, çok satırlı `TextBox`, `ListBox`, `DataGridView`) `ThemeApplier` tarafından
+  `SetWindowTheme("DarkMode_Explorer" / "Explorer")` ile temalanır; kapsayıcıda bir kez **tutamak oluşunca** ve her tema değişiminde yinelenir. Ölçüm (gerçek görünüm,
+  `PrintWindow`): koyu temada hepsi koyu, açıkta açık, geçişte geri dönüyor. **Dikkat:** `DrawToBitmap` ile alınan PNG yerli çubukları yanlış gösterebilir; görünümü
+  `tools\Shared\ScreenCapture.cs` (gerçek ekran/PrintWindow) ile kontrol et.
+- `HScrollBar`/`VScrollBar` kullanma: `SetWindowTheme` onlarda etkisiz kalabilir ve boyutları temaya uymaz; yerine `ThinScrollBar` (zaman çizgisi bunu kullanır).
+- **Efekt kategorileri tek kaynaktan**: `MyProject.Effects\EffectCategories.cs` — sıra `Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel`. `Normalize` büyük/küçük harf ve
+  Türkçe karakteri (ı/ş/ğ/ü/ö/ç) yok sayar, bilinmeyen/boş → `Genel`. Kütüphane grup sırası, `UiTheme.CategoryColor` ve zaman çizgisi çubuk rengi aynı listeyi kullanır;
+  renk tablosu yalnız `UiTheme.CategoryColor`'da (iki temada aynı; hepsi beyaz çubuk metniyle ≥ 3 kontrast): Işık `#B9832A`, Genel gri.
+- Devre dışı `RoundButton`: metin alfayla değil, **zeminle karışmış opak renkle** solar (GDI `TextRenderer` alfayı yok sayar); kontrast 1.8 ile 3.0 arasında kalır.
 
 ## Shader editörü (G24): kod renklendirme
 `CodeEditorBox` yazmayı bıraktıktan 300 ms sonra (en çok 400 satır) metni tarar: yorumlar `MutedText`, `@label @min @max @default @unit @desc @color`

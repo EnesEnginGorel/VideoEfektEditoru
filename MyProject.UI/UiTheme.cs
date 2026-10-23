@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+using MyProject.Effects;
 using MyProject.UI.Settings;
 using MyProject.UI.Theme;
 
@@ -132,12 +133,6 @@ namespace MyProject.UI
         public static Color TimelineSnapGuide { get { return _palette.TimelineSnapGuide; } }
         public static Color TimelineGhost { get { return _palette.TimelineGhost; } }
         public static Color TimelinePackLine { get { return _palette.TimelinePackLine; } }
-        public static Color TimelineCategoryPulse { get { return Color.FromArgb(190, 70, 60); } }       // Darbe
-        public static Color TimelineCategoryColor { get { return Color.FromArgb(40, 140, 90); } }       // Renk
-        public static Color TimelineCategoryDistortion { get { return Color.FromArgb(130, 80, 180); } } // Bozulma
-        public static Color TimelineCategoryTexture { get { return Color.FromArgb(160, 120, 40); } }    // Doku
-        public static Color TimelineCategoryFrame { get { return Color.FromArgb(40, 120, 170); } }      // Çerçeve
-        public static Color TimelineCategoryOther { get { return Color.FromArgb(110, 110, 120); } }
 
         // Kütüphane paneli (G10b): seçili kart rengi
         public static Color CardSelectedBackground { get { return _palette.Accent; } }
@@ -147,17 +142,21 @@ namespace MyProject.UI
         public static Color GutterBackground { get { return _palette.GutterBackground; } }
         public static Color GutterText { get { return _palette.GutterText; } }
 
-        /// <summary>Efekt kategorisinin rengi (zaman çizgisi çubuğu ve kütüphane kartı aynı rengi kullanır).</summary>
+        /// <summary>
+        /// Efekt kategorisinin rengi (zaman çizgisi çubuğu, kütüphane kartı ve paket şeridi aynı rengi kullanır; iki temada aynı).
+        /// Adlar EffectCategories listesindendir; bilinmeyen/boş ad "Genel" sayılır. Hepsi çubuktaki beyaz yazıyla ≥ 3 kontrastlıdır.
+        /// </summary>
         public static Color CategoryColor(string category)
         {
-            switch (category)
+            switch (EffectCategories.Normalize(category))
             {
-                case "Darbe": return TimelineCategoryPulse;
-                case "Renk": return TimelineCategoryColor;
-                case "Bozulma": return TimelineCategoryDistortion;
-                case "Doku": return TimelineCategoryTexture;
-                case "Çerçeve": return TimelineCategoryFrame;
-                default: return TimelineCategoryOther;
+                case "Darbe": return Color.FromArgb(190, 70, 60);       // kırmızımsı
+                case "Renk": return Color.FromArgb(40, 140, 90);        // yeşil
+                case "Bozulma": return Color.FromArgb(130, 80, 180);    // mor
+                case "Doku": return Color.FromArgb(160, 120, 40);       // kahve-sarı
+                case "Çerçeve": return Color.FromArgb(40, 120, 170);    // mavi
+                case "Işık": return Hex("#B9832A");                     // amber
+                default: return Color.FromArgb(110, 110, 120);          // Genel: nötr gri
             }
         }
 
@@ -261,6 +260,8 @@ namespace MyProject.UI
         public const float InputFocusBorderWidth = 1.5f;
         public const double PressedDarken = 0.10;     // basılı düğme: %10 koyu
         public const double DisabledOpacity = 0.40;   // devre dışı: %40 görünür
+        public const double DisabledTextMix = 0.65;   // devre dışı düğme yazısı: metnin %65'i zemine karışır (opak renk; GDI alfayı yok sayar)
+        public const double DisabledTextMinContrast = 1.8;   // ... ama yazı zeminden en az bu kadar ayırt edilir kalır
         public const int SliderHeight = 24;      // tutamak (16) + odak halkası (2 + 2) iki yanda
         public const int SliderTrackHeight = 4;
         public const int SliderThumbSize = 14;
@@ -318,6 +319,13 @@ namespace MyProject.UI
         public const int MiniStripHeight = 18;             // paket kartındaki mini zaman şeridi
         public const int LibraryThreeColumnWidth = 480;    // kütüphane bu kadar genişse 3 sütun
         public const int ScrollBarAllowance = 18;          // dikey kaydırma çubuğuna ayrılan genişlik
+
+        // G25: ThinScrollBar (kendi çizdiğimiz ince kaydırma çubuğu)
+        public const int ScrollBarSize = 12;               // kontrolün kalınlığı (tıklama alanı)
+        public const int ScrollBarThickness = 8;           // çizilen tutamağın kalınlığı (tam yuvarlak uç)
+        public const int ScrollBarEndPad = 2;              // izin iki ucunda boşluk
+        public const int ScrollBarMinThumb = 24;           // tutamak bundan kısa olmaz
+        public const int ScrollBarWheelLines = 3;          // bir tekerlek adımı = 3 × SmallChange
         public const int LoopHoverFrameMs = 67;            // kart üstündeyken döngü kare aralığı (ThumbnailRenderer 15 fps)
         public const int ThumbStillSeconds = 1;            // oynatma kafası bu kadar sn durursa küçük resim kaynağı yenilenir
         public const int ThumbSourceMinDistanceMs = 500;   // ... ve önceki kaynaktan en az bu kadar uzaksa

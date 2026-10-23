@@ -100,8 +100,10 @@ namespace MyProject.UI.Controls
             PickColors(out fill, out text, out border);
             if (!Enabled)
             {
+                // Metin alfayla soldurulmaz: TextRenderer (GDI) alfayı yok sayar, yazı tam koyulukta kalırdı.
+                // Onun yerine zeminle karışmış OPAK bir renk hesaplanır.
+                text = DisabledTextColor(text, EffectiveBack(fill));
                 fill = UiTheme.WithOpacity(fill, UiTheme.DisabledOpacity);
-                text = UiTheme.WithOpacity(text, UiTheme.DisabledOpacity);
                 if (!border.IsEmpty) border = UiTheme.WithOpacity(border, UiTheme.DisabledOpacity);
             }
 
@@ -110,6 +112,37 @@ namespace MyProject.UI.Controls
             if (ring) RoundRect.FocusRing(g, body, UiTheme.Radius);
 
             DrawContent(g, Rectangle.Round(body), text);
+        }
+
+        /// <summary>Devre dışı düğmenin gerçekte görünen zemini: soluk dolgu ebeveyn zemininin üstünde (dolgu yoksa ebeveynin kendisi).</summary>
+        private Color EffectiveBack(Color enabledFill)
+        {
+            Color parent = RoundRect.ParentBack(this);
+            return enabledFill.A == 0 ? parent : UiTheme.Blend(parent, UiTheme.Opaque(enabledFill), UiTheme.DisabledOpacity);
+        }
+
+        /// <summary>
+        /// Devre dışı yazı rengi: metin ile zeminin opak karışımı. Metnin DisabledTextMix kadarı zemine karışır (soluk ama okunur);
+        /// kontrast DisabledTextMinContrast'ın altına düşecekse (ör. Primary: koyu yazı, orta mavi zemin) karışım azaltılır.
+        /// </summary>
+        internal static Color DisabledTextColor(Color text, Color back)
+        {
+            text = UiTheme.Opaque(text);
+            for (double mix = UiTheme.DisabledTextMix; mix > 0.0; mix -= 0.05)
+            {
+                Color c = UiTheme.Blend(text, back, mix);
+                if (UiTheme.Contrast(c, back) >= UiTheme.DisabledTextMinContrast) return c;
+            }
+            return text;
+        }
+
+        /// <summary>Şu anki tür ve temada, düğme devre dışı olsaydı yazı ve zemin renkleri (test için).</summary>
+        internal void DisabledColors(out Color text, out Color back)
+        {
+            Color fill, t, border;
+            PickColors(out fill, out t, out border);
+            back = EffectiveBack(fill);
+            text = DisabledTextColor(t, back);
         }
 
         private void PickColors(out Color fill, out Color text, out Color border)

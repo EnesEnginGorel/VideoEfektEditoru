@@ -45,8 +45,8 @@
 | 7 | G22 | Parametreler paneli (ItemInspector + ParamPanel: kart bölümleri, ModernSlider/NumberBox, birim tekrarı düzeltmesi, EnvelopeGraph = motorun zarf fonksiyonu) + Presets\ ve Packs\ ekranlarının tamamı kitle | G21 | ✅ |
 | 7 | G23 | Editör tasarımı: araç şeridi + tema düğmesi, sekmeler, TransportBar, TimelineView yuvarlak çubuklar; **kütüphane kartları küçük resimli, efekt açık videonun karesinde** (ThumbnailSource, cover kırpma, kafa 1 sn durunca yenile) | G20, G21 | ✅ |
 | 7 | G24 | Efektlerim (ayrıntı paneli + döngü önizleme + ağırlık), shader editörü (sözdizimi renklendirme, temalı hata listesi), dışa aktarma (RoundProgressBar, ToggleSwitch); kit düzeltmeleri (DangerText, açıkta kart kenarı) | G21 | ✅ |
-| 8 | G25 | **Tasarım cilası** (G22–G24 incelemesinden): koyu temada yerli kaydırma çubukları (zaman çizgisi, kod kutusu, durum kutusu), devre dışı Ghost düğme metni, RoundTextBox/RoundSelect ↔ RoundInputBox tek kit kontrolü, preset düzenlemede çift zarf grafiği, CardPanel başlık eylemi köşesi | G22–G24 | ⬜ |
-| 8 | G15 | Cilalama + sunum senaryosu + demo videosu + teslim README'si (+ kategori listesi tutarlılığı) | hepsi | ⬜ |
+| 8 | G25 | **Tasarım cilası** (G22–G24 incelemesinden): koyu temada yerli kaydırma çubukları (zaman çizgisi, kod kutusu, durum kutusu), devre dışı Ghost düğme metni, RoundTextBox/RoundSelect ↔ RoundInputBox tek kit kontrolü, preset düzenlemede çift zarf grafiği, CardPanel başlık eylemi köşesi; **kategori listesinin tek kaynağı** (Effects\EffectCategories: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel) | G22–G24 | ✅ |
+| 8 | G15 | Teslim README'si (kurulum, sorun giderme, ekran görüntüleri), docs\SUNUM.md (10 dk senaryo + hocanın soruları), tools\demo\ (vfxcli ile yedek demo çıktısı, ekran görüntüsü kopyalama), EFEKT_YAZMA kategori satırı. Kod yok; G25 ile paralel | G22–G24 | ✅ |
 
 **Paralel yürütme notu (Dalga 1):** G04 ve G05 ikisi de `MyProject.sln`'ye proje ekler, aynı anda verilmez. Önerilen eşleşme:
 **(G01 ‖ G04)** sonra **(G02 ‖ G05)**. Ya da dördü sırayla; her biri kısa. Dört prompt da K-018…K-022'ye göre günceldir (2026-10-22); G04 ayrıca RISKLER bulgularıyla v2.

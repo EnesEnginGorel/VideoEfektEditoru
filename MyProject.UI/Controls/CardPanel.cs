@@ -107,9 +107,13 @@ namespace MyProject.UI.Controls
 
         private void PositionActions()
         {
+            // Eylem, kartın yuvarlak üst köşesine binmesin: yukarıdan en az Radius/2 içeride durur (yükseklik ona göre kısılır).
+            // Sağ kenar boşluğu (Space3) zaten köşe yarıçapından büyük.
+            int maxHeight = Math.Max(1, HeaderHeight - UiTheme.Radius);
             int x = Width - UiTheme.Space3;
             foreach (Control a in _actions)
             {
+                if (a.Height > maxHeight) a.Height = maxHeight;
                 x -= a.Width;
                 a.Location = new Point(x, (HeaderHeight - a.Height) / 2);
                 x -= UiTheme.Space1;

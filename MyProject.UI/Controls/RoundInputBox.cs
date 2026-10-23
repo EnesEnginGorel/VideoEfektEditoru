@@ -1,23 +1,24 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using MyProject.UI.Theme;
 
 namespace MyProject.UI.Controls
 {
     /// <summary>
-    /// Yuvarlak çerçeveli tek satırlık metin kutusu (arama, dosya yolu): çerçeve bu kontrolün, içinde kenarlıksız TextBox durur.
-    /// Odakta çerçeve Accent olur. NumberBox ile aynı görünüm; boşken soluk "ipucu" yazısı (PlaceholderText) gösterilir.
+    /// Kitin TEK yuvarlak metin kutusu (arama, ad, açıklama, dosya yolu): çerçeve bu kontrolün, içinde kenarlıksız TextBox durur.
+    /// Odakta çerçeve Accent olur. Boşken soluk ipucu yazısı (PlaceholderText) gösterilir; Multiline ile çok satırlı, ReadOnly ile salt-okunur olur.
+    /// İpucu, TextBox'ın üstünde duran bir Label'dır (yazınca gizlenir, tıklanınca kutuya odaklanır): EM_SETCUEBANNER çok satırlı
+    /// kutuda çalışmaz ve DrawToBitmap'te görünmez, Label ikisinde de görünür.
+    /// Olaylar: TextChanged (yazarak ya da koddan), KeyDown (iç kutunun tuşları). Önceki üç ayrı kutunun (RoundTextBox,
+    /// LibrarySearchBox, bu) yerine geçer.
     /// </summary>
     [DefaultEvent("TextChanged")]
     public class RoundInputBox : UserControl, IThemeAware
     {
-        private const int EmSetCueBanner = 0x1501;   // EM_SETCUEBANNER: boş kutuda soluk ipucu yazısı
-
         private readonly TextBox _text = new TextBox();
-        private string _placeholder = string.Empty;
+        private readonly Label _placeholder = new Label { AutoSize = false, Cursor = Cursors.IBeam, TextAlign = ContentAlignment.MiddleLeft };
 
         public RoundInputBox()
         {
@@ -26,10 +27,14 @@ namespace MyProject.UI.Controls
             _text.BorderStyle = BorderStyle.None;
             _text.GotFocus += (s, e) => Invalidate();
             _text.LostFocus += (s, e) => Invalidate();
-            _text.TextChanged += (s, e) => OnTextChanged(EventArgs.Empty);
-            _text.HandleCreated += (s, e) => ApplyPlaceholder();
+            _text.TextChanged += (s, e) => { UpdatePlaceholder(); OnTextChanged(EventArgs.Empty); };
+            _text.KeyDown += (s, e) => OnKeyDown(e);
+            _placeholder.Click += (s, e) => _text.Focus();
             Controls.Add(_text);
+            Controls.Add(_placeholder);
+            _placeholder.BringToFront();   // WinForms'ta koleksiyonun BAŞINDAKİ kontrol en üsttedir: ipucu TextBox'ın üstüne çıksın
             AccessibleRole = AccessibleRole.Text;
+            UpdatePlaceholder();
             ApplyTheme();
             Height = UiTheme.ControlHeight;
             LayoutParts();
@@ -37,6 +42,7 @@ namespace MyProject.UI.Controls
 
         protected override Size DefaultSize { get { return new Size(UiTheme.SidePanelWidth, UiTheme.ControlHeight); } }
 
+        [Browsable(true), EditorBrowsable(EditorBrowsableState.Always), DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
         public override string Text
         {
             get { return _text.Text; }
@@ -47,37 +53,55 @@ namespace MyProject.UI.Controls
         [DefaultValue("")]
         public string PlaceholderText
         {
-            get { return _placeholder; }
-            set { _placeholder = value ?? string.Empty; ApplyPlaceholder(); }
+            get { return _placeholder.Text; }
+            set { _placeholder.Text = value ?? string.Empty; UpdatePlaceholder(); }
+        }
+
+        /// <summary>İpucu şu an görünüyor mu (test için).</summary>
+        internal bool PlaceholderVisible { get { return _placeholder.Visible; } }
+
+        [DefaultValue(32767)]
+        public int MaxLength { get { return _text.MaxLength; } set { _text.MaxLength = value; } }
+
+        /// <summary>Çok satırlı mı (yüksekliği ayarla; yazı satır sonunda kaydırılır).</summary>
+        [DefaultValue(false)]
+        public bool Multiline
+        {
+            get { return _text.Multiline; }
+            set
+            {
+                _text.Multiline = value;
+                _text.WordWrap = value;
+                _placeholder.TextAlign = value ? ContentAlignment.TopLeft : ContentAlignment.MiddleLeft;
+                LayoutParts();
+            }
         }
 
         [DefaultValue(false)]
-        public bool ReadOnly
-        {
-            get { return _text.ReadOnly; }
-            set { _text.ReadOnly = value; }
-        }
+        public bool ReadOnly { get { return _text.ReadOnly; } set { _text.ReadOnly = value; } }
 
-        /// <summary>İç metin kutusu (odak ve test için).</summary>
+        /// <summary>İç metin kutusu (olay bağlama, odak ve test için).</summary>
         [Browsable(false)]
         public TextBox InnerTextBox { get { return _text; } }
+
+        public void SelectAll() { _text.SelectAll(); }
 
         public void ApplyTheme()
         {
             _text.BackColor = UiTheme.InputBackground;
             _text.ForeColor = UiTheme.Text;
             _text.Font = UiTheme.BodyFont;
+            _placeholder.BackColor = UiTheme.InputBackground;
+            _placeholder.ForeColor = UiTheme.MutedText;
+            _placeholder.Font = UiTheme.BodyFont;
             Invalidate();
         }
 
         public new bool Focus() { return _text.Focus(); }
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
-
-        private void ApplyPlaceholder()
+        private void UpdatePlaceholder()
         {
-            if (_text.IsHandleCreated) SendMessage(_text.Handle, EmSetCueBanner, IntPtr.Zero, _placeholder);
+            _placeholder.Visible = _text.TextLength == 0 && _placeholder.Text.Length > 0;
         }
 
         // ---------------------------------------------------------------- Yerleşim ve çizim
@@ -90,9 +114,19 @@ namespace MyProject.UI.Controls
 
         private void LayoutParts()
         {
-            int pad = UiTheme.Space2;
-            _text.Width = Math.Max(10, Width - 2 * pad);
-            _text.Location = new Point(pad, (Height - _text.Height) / 2);
+            int side = UiTheme.Space2;
+            if (_text.Multiline)
+            {
+                int top = UiTheme.Space1 + 2;
+                _text.SetBounds(side, top, Math.Max(10, Width - 2 * side), Math.Max(10, Height - 2 * top));
+                _placeholder.SetBounds(side, top, _text.Width, _text.Font.Height);
+            }
+            else
+            {
+                _text.Width = Math.Max(10, Width - 2 * side);
+                _text.Location = new Point(side, (Height - _text.Height) / 2);
+                _placeholder.SetBounds(side, _text.Top, _text.Width, _text.Height);
+            }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -106,6 +140,28 @@ namespace MyProject.UI.Controls
             base.OnEnabledChanged(e);
             _text.Enabled = Enabled;
             Invalidate();
+        }
+
+        protected override void OnParentBackColorChanged(EventArgs e) { Invalidate(); base.OnParentBackColorChanged(e); }
+
+        private const int WM_PRINT = 0x0317;
+
+        /// <summary>
+        /// DrawToBitmap (WM_PRINT) çocuk pencereleri ters z-sırasıyla çizer: öndeki ipucu Label'ı TextBox'ın ALTINDA kalır ve PNG'de
+        /// görünmez (gerçek ekranda doğru). WM_PRINT'te ipucunu çocuklardan sonra kendimiz çizeriz; ekran çiziminde bu yola girilmez.
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == WM_PRINT && m.WParam != IntPtr.Zero && _placeholder.Visible)
+            {
+                using (Graphics g = Graphics.FromHdc(m.WParam))
+                {
+                    var flags = TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis
+                                | (_text.Multiline ? TextFormatFlags.Top : TextFormatFlags.VerticalCenter);
+                    TextRenderer.DrawText(g, _placeholder.Text, _placeholder.Font, _placeholder.Bounds, UiTheme.MutedText, UiTheme.InputBackground, flags);
+                }
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)

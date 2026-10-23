@@ -38,8 +38,8 @@ namespace MyProject.UI.Editor
 
         private enum DragMode { None, Seek, Move, Resize }
 
-        private readonly HScrollBar _hbar = new HScrollBar();
-        private readonly VScrollBar _vbar = new VScrollBar();
+        private readonly ThinScrollBar _hbar = new ThinScrollBar { Orientation = Orientation.Horizontal, AccessibleName = "Yatay kaydırma" };
+        private readonly ThinScrollBar _vbar = new ThinScrollBar { Orientation = Orientation.Vertical, AccessibleName = "Dikey kaydırma" };
         private readonly Timer _timer = new Timer();
         private readonly ToolTip _tip = new ToolTip();
 
@@ -811,19 +811,6 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- Çizim
 
-        private static Color CategoryColor(string category)
-        {
-            switch (category)
-            {
-                case "Darbe": return UiTheme.TimelineCategoryPulse;
-                case "Renk": return UiTheme.TimelineCategoryColor;
-                case "Bozulma": return UiTheme.TimelineCategoryDistortion;
-                case "Doku": return UiTheme.TimelineCategoryTexture;
-                case "Çerçeve": return UiTheme.TimelineCategoryFrame;
-                default: return UiTheme.TimelineCategoryOther;
-            }
-        }
-
         /// <summary>"0:03.0" biçimi (dakika:saniye.onda).</summary>
         public static string FormatTime(long ms)
         {
@@ -903,7 +890,7 @@ namespace MyProject.UI.Editor
             Rectangle r = BarRect(lane, item.StartMs, TotalOf(item));
             if (r.Right < 0 || r.Left > canvasWidth) return;
             EffectDescriptor d = _effects != null ? _effects.Resolve(item.Effect) : null;
-            Color fill = CategoryColor(d != null ? d.Meta.Category : null);
+            Color fill = UiTheme.CategoryColor(d != null ? d.Meta.Category : null);
             string name = d != null ? d.Meta.Name : item.Effect;
             if (!string.IsNullOrEmpty(item.Label)) name += " · " + item.Label;
 

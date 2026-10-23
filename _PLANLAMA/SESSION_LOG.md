@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-10-23 · BM · Oturum 9 sonu — Devir (yeni başmühendis)
+
+- Öğrenci yeni başmühendis oturumu açıyor. G15 + G25 commit'lendi; çalışan worker yok, ağaç temiz. YENI_OTURUM_PROMPTU.md güncellendi (durum, devir notları,
+  açık küçükler, İLK İŞ: sağlamlaştırma günü kontrol listesi → mimari/efekt özeti → M2 planı). BM ölçüm betikleri _PLANLAMA\deneme_kodu\'ya taşındı
+  (seek_measure.ps1, contrast.ps1). BASMUHENDIS §9'a yeni pratik dersler (DrawToBitmap yanıltıcı, paralel sahte KALDI, oturum sınırı).
+
 ## 2026-10-23 · BM · Oturum 9 — Dalga 7 (tasarım)
 
 - G22 ‖ G23 ‖ G24 başlatıldı (üçü Sonnet high, get_session ile doğrulandı; başlangıç `6cf164e`, ağaç temiz). → üçü **✅**:
@@ -12,7 +18,18 @@
   PNG'ler iki temada: kare/beyaz sistem parçası neredeyse yok; kütüphane küçük resimleri videonun karesinde; zarf grafiği motor fonksiyonuyla.
   Kalan küçükler → **G25 tasarım cilası** (yerli kaydırma çubukları koyuda açık, devre dışı Ghost metni, iki yuvarlak metin kutusu, çift zarf grafiği).
 
-**Devam:** commit (öğrenci onayı) → G25 (tasarım cilası) ‖ G15 (sunum senaryosu + README + kategori listesi) → sağlamlaştırma günü + mimari özeti → M2.
+- Commit `12a7f18` (G22–G24). **G25** (tasarım cilası + Effects\EffectCategories) ‖ **G15** (README, docs\SUNUM.md, tools\demo\; kod yok) yazıldı ve
+  başlatıldı (ikisi Sonnet high, doğrulandı). Kategori listesi iki promptta aynı: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel.
+
+- **G15 ✅** (README, SUNUM, demo betiği; BM küçük belge düzeltmeleri: SUNUM S2/S11, EFEKT_YAZMA §11). **G25** turu oturum sınırına takıldı
+  (yarım değişiklikler ağaçta) → aynı oturuma "kaldığın yerden devam" mesajı, yeniden 🔨.
+
+- **G25 ✅**: BM strict check.ps1 çıkış 0, 12 sandbox, 135 sn; gerçek pencere görüntüsünde (PrintWindow) koyu başlık + koyu ince kaydırma çubukları,
+  beyaz/kare parça yok. Ders: DrawToBitmap yanıltıcı (BASMUHENDIS §9). docs\img yenilendi. **M1'in planlanan tüm görevleri ✅.**
+
+**Devam:** commit (G15 + G25, öğrenci onayı) → **sağlamlaştırma günü (öğrenciyle)**: README'yi baştan uygula, gerçek telefon klipleri (`testdata\`),
+uygulamayı elle 2–3 tur baştan sona (sürükle-bırak, kafa sürükleme, tema, dışa aktarırken başka pencere), demo_hazirla.ps1 gerçek klipte;
++ öğrenciye mimari/efekt matematiği özeti → bulunan hatalar G26+ → M2 planı.
 
 ## 2026-10-22 · BM · Oturum 8 — G19, G12 ‖ G14
 

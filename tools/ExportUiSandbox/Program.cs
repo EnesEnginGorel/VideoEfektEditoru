@@ -311,6 +311,11 @@ namespace ExportUiSandbox
                 d.Show();
                 Application.DoEvents();
                 Snapshot(d, "export_dialog_dark.png");
+                // G25: GERÇEK ekran görüntüsü (bilgi amaçlı, KALDI sayılmaz)
+                string screenPng = System.IO.Path.Combine(_dir, "screen_export_dark.png");
+                string how = SandboxShared.ScreenCapture.Capture(d, screenPng, Application.DoEvents);
+                Console.WriteLine("   screen_export_dark.png (" + how + "): başlık çubuğu " + SandboxShared.ScreenCapture.Describe(screenPng, d, d, "title")
+                    + "; durum kutusu dikey çubuk " + SandboxShared.ScreenCapture.Describe(screenPng, d, d.StatusBox, "right") + " -> " + screenPng);
                 UiTheme.SetTheme(ThemeKind.Light);
                 Snapshot(d, "export_dialog_light.png");
                 UiTheme.SetTheme(ThemeKind.Dark);

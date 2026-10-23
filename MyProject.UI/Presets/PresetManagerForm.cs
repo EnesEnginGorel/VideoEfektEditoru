@@ -23,7 +23,7 @@ namespace MyProject.UI.Presets
         private const int MaxLoopsInCache = 8;
 
         private readonly EffectPresetService _service = new EffectPresetService();
-        private readonly RoundTextBox _searchBox = new RoundTextBox();
+        private readonly RoundInputBox _searchBox = new RoundInputBox();
         private readonly FlowLayoutPanel _flow = new FlowLayoutPanel();
         private readonly Label _emptyLabel = new Label();
         private readonly Label _statusLabel = new Label();

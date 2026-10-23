@@ -104,6 +104,9 @@ namespace MyProject.UI.Export
         /// <summary>Durum kutusundaki metin ("Bitti: …", hata listesi, "İptal edildi…").</summary>
         public string StatusText { get { return _statusBox.Text; } }
 
+        /// <summary>Durum metin kutusu (test/ekran ölçümü için).</summary>
+        internal TextBox StatusBox { get { return _statusBox; } }
+
         /// <summary>"%37 · 12,3 kare/sn · kalan 01:12" satırı.</summary>
         public string ProgressText { get { return _progressLabel.Text; } }
 

@@ -222,6 +222,18 @@ namespace EffectsSandbox
 
             var all = BuiltInEffects.LoadAll();
             Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count == 16, string.Join(", ", all.Select(e => e.Code)));
+
+            // G25: kategori listesi tek kaynak (EffectCategories)
+            Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel",
+                string.Join(",", EffectCategories.All) == "Darbe,Renk,Bozulma,Doku,Çerçeve,Işık,Genel", string.Join(",", EffectCategories.All));
+            Check("16 yerleşik efektin hepsinin kategorisi listede (IsKnown)", all.All(e => EffectCategories.IsKnown(e.Descriptor.Meta.Category)),
+                string.Join(", ", all.Where(e => !EffectCategories.IsKnown(e.Descriptor.Meta.Category)).Select(e => e.Code + "=" + e.Descriptor.Meta.Category)));
+            Check("Normalize(\"darbe\") = Darbe", EffectCategories.Normalize("darbe") == "Darbe");
+            Check("Normalize(\"IŞIK\") = Işık (büyük harf + Türkçe)", EffectCategories.Normalize("IŞIK") == "Işık", EffectCategories.Normalize("IŞIK"));
+            Check("Normalize(\"isik\") = Işık, Normalize(\"CERCEVE\") = Çerçeve (ASCII yazım)", EffectCategories.Normalize("isik") == "Işık" && EffectCategories.Normalize("CERCEVE") == "Çerçeve");
+            Check("Normalize(\"xyz\") = Genel; null / boş / boşluk da Genel", EffectCategories.Normalize("xyz") == "Genel" && EffectCategories.Normalize(null) == "Genel"
+                && EffectCategories.Normalize("") == "Genel" && EffectCategories.Normalize("  ") == "Genel");
+            Check("IsKnown: xyz değil, Genel evet, null değil", !EffectCategories.IsKnown("xyz") && EffectCategories.IsKnown("Genel") && !EffectCategories.IsKnown(null));
             foreach (var e in all)
             {
                 var r = EffectCompiler.Compile(e.Sksl);

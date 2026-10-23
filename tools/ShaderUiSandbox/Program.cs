@@ -414,6 +414,11 @@ namespace ShaderUiSandbox
             UiTheme.SetTheme(ThemeKind.Dark);
             string pngOk = Path.Combine(_dir, "shader_editor_dark.png");
             Check("9a. shader_editor_dark.png (geçerli efekt, önizleme dolu, ağırlık hapı): " + pngOk, Capture(form, pngOk) && form.PreviewHasImage, pngOk);
+            // G25: GERÇEK ekran görüntüsü (DrawToBitmap yerli kaydırma çubuğu/başlık çubuğunu yanlış çizebilir). Bilgi amaçlı, KALDI sayılmaz.
+            string screenPng = Path.Combine(_dir, "screen_shader_dark.png");
+            string how = SandboxShared.ScreenCapture.Capture(form, screenPng, Application.DoEvents);
+            Console.WriteLine("   screen_shader_dark.png (" + how + "): kod kutusu dikey çubuk " + SandboxShared.ScreenCapture.Describe(screenPng, form, form.CodeBox.InnerTextBox, "right")
+                + "; başlık çubuğu " + SandboxShared.ScreenCapture.Describe(screenPng, form, form, "title") + " -> " + screenPng);
             UiTheme.SetTheme(ThemeKind.Light);
             string pngLight = Path.Combine(_dir, "shader_editor_light.png");
             Check("9a2. shader_editor_light.png (aynı ekran açık temada): " + pngLight, Capture(form, pngLight) && form.PreviewHasImage, pngLight);

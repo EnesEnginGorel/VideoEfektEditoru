@@ -26,12 +26,11 @@ namespace MyProject.UI.Presets
 
         private readonly EffectPresetService _presets = new EffectPresetService();
         private readonly EffectLibraryService _library = new EffectLibraryService();
-        private readonly RoundTextBox _nameBox = new RoundTextBox();
-        private readonly RoundSelect _effectBox = new RoundSelect();
+        private readonly RoundInputBox _nameBox = new RoundInputBox();
+        private readonly RoundComboBox _effectBox = new RoundComboBox();
         private readonly ParamPanel _panel = new ParamPanel();
         private readonly Label _statusLabel = new Label();
         private readonly Label _descLabel = new Label();
-        private readonly EnvelopeGraph _sideGraph = new EnvelopeGraph();
         private readonly int _presetId;
         private readonly bool _isExisting;
         private bool _loading;
@@ -74,7 +73,7 @@ namespace MyProject.UI.Presets
             HandleCreated += (s, e) => DrainLatest();
             _debounceTimer.Tick += (s, e) => { _debounceTimer.Stop(); RequestPreview(); };
             _frameTimer.Tick += (s, e) => ShowNextFrame();
-            _panel.ValuesChanged += (s, e) => { UpdateSideGraph(); SchedulePreview(); };
+            _panel.ValuesChanged += (s, e) => SchedulePreview();
 
             _loading = true;
             foreach (var e in _library.GetEffects()) _effectBox.Items.Add(new EffectItem { Definition = e });
@@ -98,7 +97,7 @@ namespace MyProject.UI.Presets
         // ---------- test ve dış kullanım için ----------
 
         public string PresetName { get { return _nameBox.Text; } set { _nameBox.Text = value; } }
-        public RoundSelect EffectBox { get { return _effectBox; } }
+        public RoundComboBox EffectBox { get { return _effectBox; } }
         public ParamPanel Panel { get { return _panel; } }
 
         /// <summary>Önizlemede oynayan kare var mı.</summary>
@@ -151,7 +150,7 @@ namespace MyProject.UI.Presets
 
         private void BuildLayout()
         {
-            // Sol: ad, efekt seçimi, parametre paneli (kaydırılır). Sağ: canlı önizleme, efekt açıklaması, zarf grafiği.
+            // Sol: ad, efekt seçimi, parametre paneli (zarf grafiği dahil, kaydırılır). Sağ: canlı önizleme, efekt açıklaması.
             // Altta: durum satırı + Kaydet (birincil) · Vazgeç · Varsayılanlara dön.
             var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(UiTheme.Space3) };
             main.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -189,12 +188,11 @@ namespace MyProject.UI.Presets
             columns.Controls.Add(left, 0, 0);
 
             // ---- sağ sütun
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.PreviewThumbHeight + UiTheme.Space2));
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.EnvelopeGraphHeight + UiTheme.Space2 + UiTheme.ControlHeight + UiTheme.Space3 + UiTheme.Space1 + UiTheme.Space2));
 
             var caption = new Label { Text = "Önizleme", Font = UiTheme.BoldFont, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
             right.Controls.Add(caption, 0, 0);
@@ -209,17 +207,14 @@ namespace MyProject.UI.Presets
             _previewNote.AutoEllipsis = true;
             right.Controls.Add(_previewNote, 0, 2);
 
-            var descCard = new CardPanel { HeaderText = "Efekt hakkında", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            // Zarf grafiği yalnız soldaki parametre panelinde (tek yerde); "Efekt hakkında" kartı sağ sütunun kalanını doldurur
+            var descCard = new CardPanel { HeaderText = "Efekt hakkında", Dock = DockStyle.Fill };
             _descLabel.Dock = DockStyle.Fill;
             _descLabel.ForeColor = UiTheme.MutedText;
             _descLabel.AutoSize = false;
             descCard.Controls.Add(_descLabel);
             right.Controls.Add(descCard, 0, 3);
 
-            var graphCard = new CardPanel { HeaderText = "Zarf (zamana göre güç)", Dock = DockStyle.Fill };
-            _sideGraph.Dock = DockStyle.Top;
-            graphCard.Controls.Add(_sideGraph);
-            right.Controls.Add(graphCard, 0, 4);
             columns.Controls.Add(right, 1, 0);
 
             main.Controls.Add(columns, 0, 0);
@@ -261,14 +256,6 @@ namespace MyProject.UI.Presets
             return new RoundButton { Text = text, Kind = kind, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Margin = new Padding(UiTheme.Space2, 0, 0, 0) };
         }
 
-        /// <summary>Sağdaki zarf grafiği, soldaki paneldeki zarf değerlerini yansıtır.</summary>
-        private void UpdateSideGraph()
-        {
-            JObject env = _panel.GetValues()["envelope"] as JObject;
-            if (env == null || env["attackMs"] == null) return;
-            _sideGraph.SetEnvelope((int)env["attackMs"], (int)env["holdMs"], (int)env["decayMs"], (string)env["curve"]);
-        }
-
         private void SelectEffectById(int id)
         {
             _loading = true;
@@ -297,7 +284,6 @@ namespace MyProject.UI.Presets
             }
             _descLabel.Text = item.Definition.Description;
             _panel.Bind(parsed.Descriptor, values);
-            UpdateSideGraph();
             SchedulePreview();
         }
 

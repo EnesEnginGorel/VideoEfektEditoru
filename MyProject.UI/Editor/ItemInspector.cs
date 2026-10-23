@@ -45,7 +45,7 @@ namespace MyProject.UI.Editor
         private readonly Label _mixHint = new Label();
         private readonly NumberBox _seed = new NumberBox();
         private readonly RoundButton _newSeed = new RoundButton();
-        private readonly RoundTextBox _label = new RoundTextBox();
+        private readonly RoundInputBox _label = new RoundInputBox();
         private readonly RoundButton _savePreset = new RoundButton();
         private readonly RoundButton _defaults = new RoundButton();
         private readonly Label _noParams = new Label();
@@ -214,7 +214,7 @@ namespace MyProject.UI.Editor
         public NumberBox IntensityBox { get { return _intensity; } }
         public NumberBox MixBox { get { return _mix; } }
         public NumberBox SeedBox { get { return _seed; } }
-        public RoundTextBox LabelBox { get { return _label; } }
+        public RoundInputBox LabelBox { get { return _label; } }
         public RoundButton DefaultsButton { get { return _defaults; } }
         public RoundButton SavePresetButton { get { return _savePreset; } }
         public RoundButton NewSeedButton { get { return _newSeed; } }
@@ -552,7 +552,7 @@ namespace MyProject.UI.Editor
                 dlg.ClientSize = new Size(UiTheme.SidePanelWidth, UiTheme.ControlHeight * 3 + UiTheme.Space3 * 2 + UiTheme.Space2);
 
                 var prompt = new Label { Text = "Preset adı:", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var box = new RoundTextBox { Text = suggestion, Dock = DockStyle.Top, MaxLength = 100, AccessibleName = "Preset adı" };
+                var box = new RoundInputBox { Text = suggestion, Dock = DockStyle.Top, MaxLength = 100, AccessibleName = "Preset adı" };
                 var ok = new RoundButton { Text = "Kaydet", Kind = ButtonKind.Primary, DialogResult = DialogResult.OK, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth };
                 var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, DialogResult = DialogResult.Cancel, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth };
                 var gap = new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 };

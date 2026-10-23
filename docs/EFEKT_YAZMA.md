@@ -55,7 +55,7 @@ half4 main(float2 p) {
 | `schemaVersion` | evet | Şimdilik `1` |
 | `code` | evet | Kalıcı anahtar, `^[a-z][a-z0-9_]*$` (ör. `shake`, `film_grain`). Projeler efekte bununla başvurur; değiştirme. |
 | `name` | evet | Görünen ad (Türkçe olabilir) |
-| `category` | evet | `Darbe`, `Işık`, `Renk`, `Glitch`, `Bükme`, `Bulanıklık`, `Stilize`, `Genel` |
+| `category` | evet | Sırayla: `Darbe`, `Renk`, `Bozulma`, `Doku`, `Çerçeve`, `Işık`, `Genel` (bilinmeyen kategori "Genel" altında gösterilir) |
 | `description` | evet | Bir cümle: gözle ne olur, ne zaman kullanılır |
 | `blend` | evet | `normal` (efekt kareyi değiştirir). `add` / `screen` ileride (siyah zeminde ışık üreten efektler) |
 | `envelope` | evet | Varsayılan zarf: `attackMs`, `holdMs`, `decayMs` (tamsayı ms), `curve` |
@@ -175,7 +175,7 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 |---|---|---|
 | `shake` | Sarsıntı | Görüntüyü sönümlü bir titreşimle sarsar. |
 | `flash` | Flaş | Ekranı bir anlığına flaş rengine boyar, hızla söner. |
-| `rgbsplit` | RGB Ayrışması | Kırmızı/yeşil/mavi kanalları birbirinden ayırır (renkli kenar saçaklanması). |
+| `rgbsplit` | RGB Kayma | Kırmızı/yeşil/mavi kanalları birbirinden ayırır (renkli kenar saçaklanması). |
 | `zoompunch` | Zoom Vuruşu | Görüntü merkeze doğru bir anda yakınlaşıp geri çekilir. |
 | `exposure` | Pozlama Vuruşu | Renkleri çarparak bir an parlatır; açık yerler beyaza patlar. |
 | `colorgrade` | Parlaklık / Kontrast / Doygunluk | Üç klasik renk ayarını tek adımda uygular. |

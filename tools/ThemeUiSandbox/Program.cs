@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -86,6 +87,14 @@ namespace ThemeUiSandbox
             Console.WriteLine("== 6b) CardPanel kenarı / RoundProgressBar (G24) ==");
             TestCardBorder();
             TestProgressBar();
+            Console.WriteLine("== 6c) Yerli kaydırma çubuğu: gerçek ekran ölçümü (bilgi amaçlı) ==");
+            TestNativeScrollProbe();
+            Console.WriteLine("== 6d) ThinScrollBar / devre dışı düğme / kategori / metin kutusu / combo (G25) ==");
+            TestThinScrollBar();
+            TestDisabledButtonText();
+            TestCategoryColors();
+            TestRoundInputBox();
+            TestRoundComboBox();
             Console.WriteLine("== 7) Galeri PNG ==");
             TestGallery();
             UiTheme.SetTheme(ThemeKind.Dark);
@@ -506,11 +515,351 @@ namespace ThemeUiSandbox
             f.Dispose();
         }
 
+        // ================================================================ 6c) Yerli kaydırma çubuğu ölçümü
+
+        /// <summary>
+        /// Koyu temada Windows'un kendi çizdiği kaydırma çubuklarının GERÇEKTEN koyu olup olmadığını ekrandan ölçer.
+        /// DrawToBitmap yerli çubuğu temaya uygun çizmeyebilir; bu yüzden formu ekranda gösterip Graphics.CopyFromScreen ile piksel okuruz.
+        /// Sonuç bilgi amaçlıdır (pencere başka pencerenin altında kalırsa ölçüm yanıltır): KALDI sayılmaz, satırlar rapora yazılır.
+        /// </summary>
+        private static void TestNativeScrollProbe()
+        {
+            UiTheme.SetTheme(ThemeKind.Dark);
+            var f = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40), ClientSize = new Size(900, 480), ShowInTaskbar = false, TopMost = true };
+            var longText = string.Join("\r\n", Enumerable.Range(1, 80).Select(i => "satır " + i + " ........................................"));
+            var hbar = new HScrollBar { Left = 10, Top = 10, Width = 300, Height = 17, Maximum = 100 };
+            var vbar = new VScrollBar { Left = 330, Top = 10, Width = 17, Height = 200, Maximum = 100 };
+            var rtb = new RichTextBox { Left = 360, Top = 10, Width = 250, Height = 200, Text = longText, ScrollBars = RichTextBoxScrollBars.Both, WordWrap = false };
+            var tb = new TextBox { Left = 630, Top = 10, Width = 250, Height = 200, Multiline = true, Text = longText, ScrollBars = ScrollBars.Both, WordWrap = false };
+            var panel = new Panel { Left = 10, Top = 240, Width = 300, Height = 200, AutoScroll = true };
+            panel.Controls.Add(new Label { Left = 0, Top = 0, Width = 700, Height = 700, Text = "büyük içerik" });
+            var list = new ListBox { Left = 360, Top = 240, Width = 250, Height = 200 };
+            for (int i = 0; i < 60; i++) list.Items.Add("öğe " + i);
+            f.Controls.AddRange(new Control[] { hbar, vbar, rtb, tb, panel, list });
+            UiTheme.Apply(f);
+            f.Show();
+            string shotPath = Path.Combine(_dir, "screen_scroll_probe.png");
+            string how = SandboxShared.ScreenCapture.Capture(f, shotPath, Application.DoEvents);
+            Console.WriteLine("   ekran görüntüsü yöntemi: " + how);
+
+            using (var shot = new Bitmap(shotPath))
+            {
+                Point origin = f.PointToScreen(Point.Empty);
+                int ox = origin.X - f.Left, oy = origin.Y - f.Top;   // istemci alanının pencere içindeki kayması
+                Action<string, Control, bool, bool> probe = (name, c, vertical, horizontal) =>
+                {
+                    if (vertical) Console.WriteLine("   ölçüm: " + name + " dikey çubuk " + DescribeStrip(shot, ox + c.Right - 15, oy + c.Top + 22, 12, Math.Max(4, c.Height - 60)));
+                    if (horizontal) Console.WriteLine("   ölçüm: " + name + " yatay çubuk " + DescribeStrip(shot, ox + c.Left + 22, oy + c.Bottom - 15, Math.Max(4, c.Width - 60), 12));
+                };
+                // dikey çubuk için iz bölgesi: ok düğmeleri atlanır (üstten 22 px)
+                Console.WriteLine("   ölçüm: HScrollBar (yerli) " + DescribeStrip(shot, ox + hbar.Left + 22, oy + hbar.Top + 3, hbar.Width - 60, 11));
+                Console.WriteLine("   ölçüm: VScrollBar (yerli) " + DescribeStrip(shot, ox + vbar.Left + 3, oy + vbar.Top + 22, 11, vbar.Height - 60));
+                probe("RichTextBox", rtb, true, true);
+                probe("TextBox (çok satır)", tb, true, true);
+                probe("Panel AutoScroll", panel, true, true);
+                probe("ListBox", list, true, false);
+            }
+
+            // Tema değişince yerli çubuklar da yeni temaya dönmeli (SetWindowTheme tema değişiminde yeniden yapılır): açık → koyu gidiş-dönüş
+            UiTheme.SetTheme(ThemeKind.Light);
+            string lightPath = Path.Combine(_dir, "screen_scroll_probe_light.png");
+            string howLight = SandboxShared.ScreenCapture.Capture(f, lightPath, Application.DoEvents);
+            using (var lightShot = new Bitmap(lightPath))
+            {
+                Point o2 = f.PointToScreen(Point.Empty);
+                int lx = o2.X - f.Left, ly = o2.Y - f.Top;
+                Console.WriteLine("   açık temaya geçince (" + howLight + "): Panel AutoScroll dikey " + DescribeStrip(lightShot, lx + panel.Right - 15, ly + panel.Top + 22, 12, panel.Height - 60)
+                    + "; RichTextBox dikey " + DescribeStrip(lightShot, lx + rtb.Right - 15, ly + rtb.Top + 22, 12, rtb.Height - 60));
+            }
+            UiTheme.SetTheme(ThemeKind.Dark);
+            string backPath = Path.Combine(_dir, "screen_scroll_probe_back.png");
+            string howBack = SandboxShared.ScreenCapture.Capture(f, backPath, Application.DoEvents);
+            using (var backShot = new Bitmap(backPath))
+            {
+                Point o3 = f.PointToScreen(Point.Empty);
+                int bx = o3.X - f.Left, by = o3.Y - f.Top;
+                Console.WriteLine("   koyuya dönünce (" + howBack + "): Panel AutoScroll dikey " + DescribeStrip(backShot, bx + panel.Right - 15, by + panel.Top + 22, 12, panel.Height - 60)
+                    + "; RichTextBox dikey " + DescribeStrip(backShot, bx + rtb.Right - 15, by + rtb.Top + 22, 12, rtb.Height - 60));
+            }
+
+            // Aynı form DrawToBitmap ile: yerli çubuklar farklı çıkıyor mu? (DrawToBitmap'in neden gerçek görünümü vermediğinin kanıtı)
+            string dtbPath = Path.Combine(_dir, "scroll_probe_drawtobitmap.png");
+            using (var dtb = new Bitmap(f.Width, f.Height))
+            {
+                f.DrawToBitmap(dtb, new Rectangle(0, 0, f.Width, f.Height));
+                dtb.Save(dtbPath, ImageFormat.Png);
+                Point origin = f.PointToScreen(Point.Empty);
+                int ox = origin.X - f.Left, oy = origin.Y - f.Top;
+                Console.WriteLine("   DrawToBitmap ile: HScrollBar " + DescribeStrip(dtb, ox + hbar.Left + 22, oy + hbar.Top + 3, hbar.Width - 60, 11)
+                    + "; VScrollBar " + DescribeStrip(dtb, ox + vbar.Left + 3, oy + vbar.Top + 22, 11, vbar.Height - 60)
+                    + "; Panel AutoScroll dikey " + DescribeStrip(dtb, ox + panel.Right - 15, oy + panel.Top + 22, 12, panel.Height - 60));
+            }
+            f.Dispose();
+        }
+
+        /// <summary>Bölgenin ortalama parlaklığı (0–255) ve "koyu/açık" yargısı.</summary>
+        private static string DescribeStrip(Bitmap bmp, int x, int y, int w, int h)
+        {
+            double sum = 0; int n = 0;
+            for (int yy = Math.Max(0, y); yy < Math.Min(bmp.Height, y + h); yy++)
+                for (int xx = Math.Max(0, x); xx < Math.Min(bmp.Width, x + w); xx++)
+                {
+                    Color c = bmp.GetPixel(xx, yy);
+                    sum += 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B;
+                    n++;
+                }
+            double mean = n == 0 ? 255 : sum / n;
+            return "ortalama parlaklık " + mean.ToString("0", CultureInfo.InvariantCulture) + " → " + (mean < 110 ? "KOYU" : "AÇIK GRİ");
+        }
+
+        // ================================================================ 6d) G25 kit küçükleri
+
+        private const int WM_MOUSEWHEEL = 0x20A;
+
+        private static void Move(Control c, int x, int y, bool leftDown) { SendMessage(c.Handle, WM_MOUSEMOVE, leftDown ? (IntPtr)1 : IntPtr.Zero, Pt(x, y)); }
+
+        private static void Wheel(Control c, int delta, int x, int y)
+        {
+            // WM_MOUSEWHEEL: wParam üst kelime = delta; lParam = EKRAN koordinatı
+            Point screen = c.PointToScreen(new Point(x, y));
+            SendMessage(c.Handle, WM_MOUSEWHEEL, (IntPtr)(delta << 16), Pt(screen.X, screen.Y));
+        }
+
+        private static void TestThinScrollBar()
+        {
+            UiTheme.SetTheme(ThemeKind.Dark);
+            var f = NewShownForm(400, 120);
+            var h = new ThinScrollBar { Orientation = Orientation.Horizontal, Left = 20, Top = 20, Width = 300, Minimum = 0, Maximum = 999, LargeChange = 100, SmallChange = 10 };
+            var v = new ThinScrollBar { Orientation = Orientation.Vertical, Left = 340, Top = 10, Height = 100, Minimum = 0, Maximum = 199, LargeChange = 50, SmallChange = 5 };
+            f.Controls.AddRange(new Control[] { h, v });
+            Application.DoEvents();
+
+            Check("ThinScrollBar: kalınlık ekseni = ScrollBarSize (yatay " + h.Height + ", dikey " + v.Width + ")", h.Height == UiTheme.ScrollBarSize && v.Width == UiTheme.ScrollBarSize);
+            int scrolls = 0, changes = 0;
+            h.Scroll += (s, e) => scrolls++;
+            h.ValueChanged += (s, e) => changes++;
+
+            h.Value = 5000;
+            Check("Value üst sınır: 5000 → Maximum - LargeChange + 1 = " + h.Value, h.Value == 900 && h.MaxValue == 900);
+            h.Value = -30;
+            Check("Value alt sınır: -30 → Minimum = " + h.Value, h.Value == 0);
+            Check("kodla Value atama: ValueChanged var, Scroll (kullanıcı) yok", changes == 2 && scrolls == 0, changes + "/" + scrolls);
+            h.LargeChange = 1000;
+            Check("LargeChange pencereyi aşınca kaydırılacak yer kalmaz: Value = 0, CanScroll = false", h.Value == 0 && !h.CanScroll);
+            h.LargeChange = 100;
+            h.Value = 5000;
+            h.Maximum = 499;
+            Check("Maximum küçülünce Value yeniden kırpılır (" + h.Value + " ≤ " + h.MaxValue + ")", h.Value == h.MaxValue && h.MaxValue == 400);
+            h.Maximum = 999;
+
+            // tutamak boyu = görünür / toplam oranı (±1 px)
+            double expected = h.TrackLength * 100.0 / 1000.0;
+            Check("tutamak boyu = iz × LargeChange / toplam (" + h.ThumbLength + " ≈ " + expected.ToString("0.0", CultureInfo.InvariantCulture) + " ± 1)", Math.Abs(h.ThumbLength - expected) <= 1.0);
+            h.Value = 0;
+            Rectangle t0 = h.ThumbRectangle;
+            h.Value = h.MaxValue;
+            Rectangle t1 = h.ThumbRectangle;
+            Check("tutamak Value = 0'da iz başında, Value = Max'ta iz sonunda", t0.Left == UiTheme.ScrollBarEndPad && Math.Abs(t1.Right - (h.Width - UiTheme.ScrollBarEndPad)) <= 1, t0 + " / " + t1);
+            Check("tutamak kalınlığı = ScrollBarThickness (" + t0.Height + ") ve kontrolde ortalı", t0.Height == UiTheme.ScrollBarThickness && t0.Top == (h.Height - t0.Height) / 2);
+            h.Value = 0;
+            double expectedV = v.TrackLength * 50.0 / 200.0;
+            Check("dikey: tutamak boyu oranı (" + v.ThumbLength + " ≈ " + expectedV.ToString("0.0", CultureInfo.InvariantCulture) + " ± 1), genişlik = Thickness",
+                Math.Abs(v.ThumbLength - expectedV) <= 1.0 && v.ThumbRectangle.Width == UiTheme.ScrollBarThickness);
+
+            // tekerlek: bir adım = ScrollBarWheelLines × SmallChange; aşağı döndürmek değeri artırır
+            h.Value = 100;
+            scrolls = 0;
+            Wheel(h, -120, 100, 6);
+            Check("tekerlek aşağı: 100 → " + h.Value + " (+" + UiTheme.ScrollBarWheelLines + " × SmallChange)", h.Value == 100 + UiTheme.ScrollBarWheelLines * 10 && scrolls == 1);
+            Wheel(h, 120, 100, 6);
+            Check("tekerlek yukarı: geri 100", h.Value == 100);
+
+            // iz tıklaması: tutamağın sağına → bir sayfa (LargeChange) ileri; soluna → geri
+            h.Value = 0;
+            Click(h, h.Width - 10, 6);
+            Check("izde tutamağın sağına tıkla → Value += LargeChange (" + h.Value + ")", h.Value == 100);
+            Click(h, h.Width - 10, 6);
+            Click(h, 3, 6);
+            Check("izde tutamağın soluna tıkla → Value -= LargeChange (" + h.Value + ")", h.Value == 100);
+
+            // sürükleme: tutamağı tutup iz boyunca götür
+            h.Value = 0;
+            Rectangle th = h.ThumbRectangle;
+            int grabX = th.Left + th.Width / 2;
+            Down(h, grabX, 6);
+            Move(h, grabX + 100, 6, true);
+            int dragged = h.Value;
+            double want = 100.0 / (h.TrackLength - h.ThumbLength) * (h.MaxValue - h.Minimum);
+            Check("sürükleme: 100 px → Value ≈ " + want.ToString("0", CultureInfo.InvariantCulture) + " (" + dragged + ")", Math.Abs(dragged - want) <= 12 && dragged > 0);
+            Move(h, grabX + 5000, 6, true);
+            Check("sürükleme izin ötesine taşınca Value = Max", h.Value == h.MaxValue);
+            Up(h, grabX + 5000, 6);
+            int after = h.Value;
+            Move(h, grabX, 6, true);
+            Check("fare bırakılınca sürükleme biter", h.Value == after);
+
+            // çizim: tutamak ortası Border; ThemeUiSandbox'ta yüzey = formun Background'ı
+            h.Value = 0;
+            Application.DoEvents();
+            using (var bmp = new Bitmap(h.Width, h.Height))
+            {
+                h.DrawToBitmap(bmp, new Rectangle(0, 0, h.Width, h.Height));
+                Rectangle t = h.ThumbRectangle;
+                Color mid = bmp.GetPixel(t.Left + t.Width / 2, t.Top + t.Height / 2), outside = bmp.GetPixel(h.Width - 6, 1);
+                Check("çizim: tutamak ortası Border (" + Hex(mid) + "), dışı ebeveyn zemini (" + Hex(outside) + "), iz çizilmez",
+                    Same(mid, UiTheme.Border) && Same(outside, f.BackColor));
+            }
+            f.Dispose();
+        }
+
+        private static void TestDisabledButtonText()
+        {
+            foreach (ThemeKind theme in new[] { ThemeKind.Dark, ThemeKind.Light })
+            {
+                UiTheme.SetTheme(theme);
+                var f = NewShownForm(420, 200);
+                var ghost = new RoundButton { Text = "Geri Al", Kind = ButtonKind.Ghost, Left = 10, Top = 10, Enabled = false };
+                var secondary = new RoundButton { Text = "Pasif", Kind = ButtonKind.Secondary, Left = 130, Top = 10, Enabled = false };
+                var primary = new RoundButton { Text = "Pasif", Kind = ButtonKind.Primary, Left = 250, Top = 10, Enabled = false };
+                var danger = new RoundButton { Text = "Sil", Kind = ButtonKind.Danger, Left = 10, Top = 60, Enabled = false };
+                var enabledGhost = new RoundButton { Text = "Geri Al", Kind = ButtonKind.Ghost, Left = 130, Top = 60 };
+                f.Controls.AddRange(new Control[] { ghost, secondary, primary, danger, enabledGhost });
+                Application.DoEvents();
+                string n = theme.ToString();
+                foreach (var pair in new[] { Tuple.Create("Ghost", ghost), Tuple.Create("Secondary", secondary) })
+                {
+                    Color text, back;
+                    pair.Item2.DisabledColors(out text, out back);
+                    double c = UiTheme.Contrast(text, back);
+                    Check(n + " devre dışı " + pair.Item1 + ": metin/zemin kontrastı " + c.ToString("0.00", CultureInfo.InvariantCulture) + " (1.8–3.0 arası: soluk ama ayırt edilir)", c >= 1.8 && c <= 3.0, Hex(text) + " / " + Hex(back));
+                }
+                foreach (var pair in new[] { Tuple.Create("Primary", primary), Tuple.Create("Danger", danger) })
+                {
+                    Color text, back;
+                    pair.Item2.DisabledColors(out text, out back);
+                    double c = UiTheme.Contrast(text, back);
+                    Check(n + " devre dışı " + pair.Item1 + ": metin yine okunur (kontrast " + c.ToString("0.00", CultureInfo.InvariantCulture) + " ≥ 1.8)", c >= 1.8, Hex(text) + " / " + Hex(back));
+                }
+                // çizilen pikseller: devre dışı Ghost'un yazısı, etkin olanınkinden belirgin soluk (GDI alfayı yok sayar: opak renk gerekir)
+                double off = ExtremeLuma(ghost, theme == ThemeKind.Dark), on = ExtremeLuma(enabledGhost, theme == ThemeKind.Dark);
+                bool fainter = theme == ThemeKind.Dark ? off < on - 40 : off > on + 40;
+                Check(n + " devre dışı Ghost yazısı çizimde etkinden soluk (uç parlaklık " + off.ToString("0") + " / etkin " + on.ToString("0") + ")", fainter);
+                f.Dispose();
+            }
+            UiTheme.SetTheme(ThemeKind.Dark);
+        }
+
+        /// <summary>Düğme çiziminde yazının uç parlaklığı: koyu temada en parlak, açık temada en koyu piksel.</summary>
+        private static double ExtremeLuma(Control c, bool brightest)
+        {
+            using (var bmp = new Bitmap(c.Width, c.Height))
+            {
+                c.DrawToBitmap(bmp, new Rectangle(0, 0, c.Width, c.Height));
+                double best = brightest ? 0 : 255;
+                for (int y = 6; y < c.Height - 6; y++)
+                    for (int x = 8; x < c.Width - 8; x++)
+                    {
+                        Color p = bmp.GetPixel(x, y);
+                        double l = 0.2126 * p.R + 0.7152 * p.G + 0.0722 * p.B;
+                        best = brightest ? Math.Max(best, l) : Math.Min(best, l);
+                    }
+                return best;
+            }
+        }
+
+        private static void TestCategoryColors()
+        {
+            foreach (string name in MyProject.Effects.EffectCategories.All)
+            {
+                Color c = UiTheme.CategoryColor(name);
+                double ratio = UiTheme.Contrast(Color.White, c);
+                Check("kategori rengi " + name + " " + Hex(c) + ": beyaz çubuk metniyle kontrast " + ratio.ToString("0.00", CultureInfo.InvariantCulture) + " ≥ 3.0", ratio >= 3.0);
+            }
+            Check("mevcut 5 kategori rengi değişmedi (Darbe/Renk/Bozulma/Doku/Çerçeve)",
+                Same(UiTheme.CategoryColor("Darbe"), Color.FromArgb(190, 70, 60)) && Same(UiTheme.CategoryColor("Renk"), Color.FromArgb(40, 140, 90))
+                && Same(UiTheme.CategoryColor("Bozulma"), Color.FromArgb(130, 80, 180)) && Same(UiTheme.CategoryColor("Doku"), Color.FromArgb(160, 120, 40))
+                && Same(UiTheme.CategoryColor("Çerçeve"), Color.FromArgb(40, 120, 170)));
+            Check("Işık = #B9832A, Genel = gri", Hex(UiTheme.CategoryColor("Işık")) == "#B9832A" && Same(UiTheme.CategoryColor("Genel"), Color.FromArgb(110, 110, 120)));
+            Check("bilinmeyen / boş / null kategori → Genel rengi; büyük-küçük harf ve Türkçe karakter duyarsız",
+                Same(UiTheme.CategoryColor("xyz"), UiTheme.CategoryColor("Genel")) && Same(UiTheme.CategoryColor(null), UiTheme.CategoryColor("Genel"))
+                && Same(UiTheme.CategoryColor(""), UiTheme.CategoryColor("Genel")) && Same(UiTheme.CategoryColor("darbe"), UiTheme.CategoryColor("Darbe")) && Same(UiTheme.CategoryColor("isik"), UiTheme.CategoryColor("Işık")));
+            Check("iki temada kategori rengi aynı",
+                CategoryColorIn(ThemeKind.Light, "Darbe") == CategoryColorIn(ThemeKind.Dark, "Darbe"));
+        }
+
+        private static int CategoryColorIn(ThemeKind kind, string name)
+        {
+            UiTheme.SetTheme(kind);
+            int argb = UiTheme.CategoryColor(name).ToArgb();
+            UiTheme.SetTheme(ThemeKind.Dark);
+            return argb;
+        }
+
+        private static void TestRoundInputBox()
+        {
+            UiTheme.SetTheme(ThemeKind.Dark);
+            var f = NewShownForm(400, 220);
+            var box = new RoundInputBox { Left = 10, Top = 10, Width = 300, PlaceholderText = "Ara…" };
+            var multi = new RoundInputBox { Left = 10, Top = 60, Width = 300, Height = 90, Multiline = true, MaxLength = 20 };
+            var ro = new RoundInputBox { Left = 10, Top = 160, Width = 300, ReadOnly = true, Text = "salt okunur" };
+            f.Controls.AddRange(new Control[] { box, multi, ro });
+            Application.DoEvents();
+
+            int changed = 0, keys = 0;
+            box.TextChanged += (s, e) => changed++;
+            box.KeyDown += (s, e) => keys++;
+            Check("RoundInputBox: boşken ipucu görünür, yükseklik = ControlHeight", box.PlaceholderVisible && box.Height == UiTheme.ControlHeight);
+            box.Text = "abc";
+            Check("yazınca ipucu gizlenir, TextChanged bir kez, Text okunur", !box.PlaceholderVisible && changed == 1 && box.Text == "abc", changed.ToString());
+            box.Text = "";
+            Check("silince ipucu geri gelir", box.PlaceholderVisible);
+            SendMessage(box.InnerTextBox.Handle, WM_KEYDOWN, (IntPtr)(int)Keys.A, IntPtr.Zero);
+            Check("KeyDown olayı iç kutudan yukarı iletilir", keys >= 1, keys.ToString());
+            box.Focus();
+            Application.DoEvents();
+            Check("Focus() iç kutuya odaklar", box.InnerTextBox.Focused);
+            Check("ReadOnly: iç kutu salt okunur, zemin yine InputBackground", ro.ReadOnly && ro.InnerTextBox.ReadOnly && Same(ro.InnerTextBox.BackColor, UiTheme.InputBackground), Hex(ro.InnerTextBox.BackColor));
+            Check("Multiline: iç kutu çok satırlı ve kutuyu doldurur (" + multi.InnerTextBox.Height + " px)", multi.InnerTextBox.Multiline && multi.InnerTextBox.Height > 50 && multi.MaxLength == 20);
+            Check("Multiline: ipucu yok (PlaceholderText boş) → görünmez", !multi.PlaceholderVisible);
+            UiTheme.SetTheme(ThemeKind.Light);
+            Check("açık temaya geçince iç kutu yeni InputBackground'u alır", Same(box.InnerTextBox.BackColor, UiTheme.InputBackground));
+            UiTheme.SetTheme(ThemeKind.Dark);
+            f.Dispose();
+        }
+
+        private static void TestRoundComboBox()
+        {
+            UiTheme.SetTheme(ThemeKind.Dark);
+            var f = NewShownForm(400, 80);
+            var combo = new RoundComboBox { Left = 10, Top = 10, Width = 200 };
+            combo.Items.Add("Sarsıntı"); combo.Items.Add("Parıltı"); combo.Items.Add("Dalga");
+            f.Controls.Add(combo);
+            Application.DoEvents();
+
+            int changes = 0;
+            combo.SelectedIndexChanged += (s, e) => changes++;
+            Check("RoundComboBox: başta seçim yok (-1)", combo.SelectedIndex == -1 && combo.SelectedItem == null);
+            combo.SelectedIndex = 1;
+            Check("SelectedIndex = 1 → SelectedItem 'Parıltı', olay bir kez", (string)combo.SelectedItem == "Parıltı" && changes == 1);
+            Key(combo, Keys.Down);
+            Check("↓ → sonraki öğe (Dalga)", combo.SelectedIndex == 2 && changes == 2);
+            Key(combo, Keys.Down);
+            Check("↓ son öğede kırpılır, olay yok", combo.SelectedIndex == 2 && changes == 2);
+            Key(combo, Keys.Up);
+            Check("↑ → önceki öğe", combo.SelectedIndex == 1);
+            combo.Enabled = false;
+            Key(combo, Keys.Down);
+            Check("Enabled = false iken tuş seçimi değiştirmez", combo.SelectedIndex == 1);
+            combo.Enabled = true;
+            Check("yükseklik = ControlHeight, kit denetimi MyProject.UI.Controls'ta", combo.Height == UiTheme.ControlHeight && typeof(RoundComboBox).Namespace == "MyProject.UI.Controls");
+            f.Dispose();
+        }
+
         // ================================================================ 7) Galeri
 
         private static Form BuildGallery()
         {
-            var f = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40), ClientSize = new Size(820, 560), ShowInTaskbar = false, Text = "Tema galerisi" };
+            var f = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40), ClientSize = new Size(960, 640), ShowInTaskbar = false, Text = "Tema galerisi" };
             int m = UiTheme.Space4;
 
             var title = new Label { Text = "Tema galerisi", Font = UiTheme.TitleFont, AutoSize = true, Left = m, Top = m };
@@ -523,6 +872,7 @@ namespace ThemeUiSandbox
             var danger = new RoundButton { Text = "Sil", Kind = ButtonKind.Danger, Left = x + 360, Top = y };
             var disabled = new RoundButton { Text = "Devre dışı", Kind = ButtonKind.Primary, Left = x + 480, Top = y, Enabled = false };
             var focused = new RoundButton { Text = "Odaklı", Kind = ButtonKind.Secondary, Left = x + 600, Top = y, ForceFocusRing = true };
+            var disabledGhost = new RoundButton { Text = "Geri Al", Kind = ButtonKind.Ghost, Left = x + 720, Top = y, Enabled = false };   // G25: devre dışı metin de soluk
 
             var tabs = new SegmentedTabs { Left = x, Top = y + 48, Width = 340 };
             tabs.Items.Add("Genel"); tabs.Items.Add("Efekt"); tabs.Items.Add("Çıktı");
@@ -558,10 +908,17 @@ namespace ThemeUiSandbox
             // G24: ilerleme çubukları + Surface zeminli panelin üstünde kart (açık temada kart kenarı görünsün)
             var progress = new RoundProgressBar { Left = rx, Top = ry + 276, Width = 360, Value = 60 };
             var waiting = new RoundProgressBar { Left = rx, Top = ry + 296, Width = 360, Indeterminate = true };
+            // G25: tek yuvarlak metin kutusu (ipucu), kit açılır kutusu, ince kaydırma çubukları
+            var input = new RoundInputBox { Left = rx, Top = ry + 322, Width = 170, PlaceholderText = "Ara…" };
+            var roundCombo = new RoundComboBox { Left = rx + 190, Top = ry + 322, Width = 170 };
+            roundCombo.Items.Add("Sarsıntı"); roundCombo.Items.Add("Parıltı");
+            roundCombo.SelectedIndex = 0;
+            var thinH = new ThinScrollBar { Orientation = Orientation.Horizontal, Left = rx, Top = ry + 370, Width = 360, Minimum = 0, Maximum = 999, LargeChange = 300, Value = 250 };
+            var thinV = new ThinScrollBar { Orientation = Orientation.Vertical, Left = rx + 380, Top = ry + 322, Height = 90, Minimum = 0, Maximum = 199, LargeChange = 60, Value = 40 };
             var surface = new Panel { Left = x, Top = y + 360, Width = 380, Height = 92, BackColor = UiTheme.Surface };
             surface.Controls.Add(new CardPanel { Left = 10, Top = 10, Width = 360, Height = 72, HeaderText = "Yüzeyin üstünde kart" });
 
-            f.Controls.AddRange(new Control[] { title, caption, primary, secondary, ghost, danger, disabled, focused, tabs, card, box, combo, grid, note, offSlider, offToggle, progress, waiting, surface });
+            f.Controls.AddRange(new Control[] { title, caption, primary, secondary, ghost, danger, disabled, focused, disabledGhost, tabs, card, box, combo, grid, note, offSlider, offToggle, progress, waiting, input, roundCombo, thinH, thinV, surface });
             return f;
         }
 

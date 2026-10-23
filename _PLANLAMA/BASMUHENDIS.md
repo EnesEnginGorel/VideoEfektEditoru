@@ -279,3 +279,8 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
   - UI sandbox'ları gerçek `Application.Run` mesaj döngüsünde çalışmalı (konsolda await sonrası havuz iş parçacığı → STA hatası/kilitlenme).
   - UI işini PNG'ye (DrawToBitmap) kendin bakarak onayla; G07'de dar panelde kaydırıcı 20 px'e sıkışmıştı, testler geçiyordu.
   - Aynı UI dosyasına iki worker: ortak dosya içeriğini iki promptta birebir ver (UiTheme, MainMenuExtras kalıbı), "düzenlemeden hemen önce yeniden oku" kuralı.
+  - **DrawToBitmap PNG'si gerçek ekranı göstermeyebilir** (G25): yerli başlık/kaydırma çubuğunu ve çocukların z-sırasını yanlış çizer (ipucu metni PNG'de
+    görünüp gerçekte TextBox'ın altında kalıyordu). Görsel onay için `tools\Shared\ScreenCapture` (PrintWindow PW_RENDERFULLCONTENT) ile `screen_*.png`'ye bak;
+    CopyFromScreen bu oturumda pencereyi göremedi (masaüstünü yakaladı).
+  - Paralel 2–3 worker'ın check.ps1 KALDI'ları çoğunlukla ortak %TEMP%/ffmpeg çakışması: karar her zaman BM'nin tek başına strict koşusu.
+  - Worker oturum sınırına takılırsa yarım değişiklik ağaçta kalır: aynı oturuma "kaldığın yerden devam, önce git status" mesajı yeterli (G25).

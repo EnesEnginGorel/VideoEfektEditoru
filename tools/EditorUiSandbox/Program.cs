@@ -1014,6 +1014,12 @@ namespace EditorUiSandbox
             ShowFrameAndCapture(form, 31, layoutPng);
             Check("PNG yazıldı: " + layoutPng, File.Exists(layoutPng));
             Console.WriteLine("   PNG: " + layoutPng);
+            // G25: GERÇEK ekran görüntüsü, video açık (bilgi amaçlı, KALDI sayılmaz)
+            string screenPng = Path.Combine(_dir, "screen_editor_dark.png");
+            string how = SandboxShared.ScreenCapture.Capture(form, screenPng, Application.DoEvents);
+            Console.WriteLine("   screen_editor_dark.png (" + how + "): başlık çubuğu " + SandboxShared.ScreenCapture.Describe(screenPng, form, form, "title")
+                + "; kütüphane sağ kenar " + SandboxShared.ScreenCapture.Describe(screenPng, form, form.Library, "right")
+                + "; zaman çizgisi alt şerit " + SandboxShared.ScreenCapture.Describe(screenPng, form, form.Timeline, "bottom") + " -> " + screenPng);
             string cardsPng = Path.Combine(_dir, "library_cards_dark.png");
             SaveControlPng(form.Library, cardsPng);
             Check("PNG yazıldı: " + cardsPng, File.Exists(cardsPng));
@@ -1201,7 +1207,7 @@ namespace EditorUiSandbox
             Check("SegmentedTabs → TabControl eşlemesi (Parametreler)", form.Tabs.SelectedIndex == 0 && form.Tabs.TabPages.Count == 2);
             Check("tüm düğmeler RoundButton: Video Aç, Geri Al, Yinele, PNG, Dışa Aktar, tema",
                 new Control[] { form.OpenButton, form.UndoButton, form.RedoButton, form.ExportButton, form.ThemeButton }.All(c => c is MyProject.UI.Controls.RoundButton));
-            var search = new List<MyProject.UI.Editor.LibrarySearchBox>();
+            var search = new List<MyProject.UI.Controls.RoundInputBox>();
             CollectControls(form.Library, search);
             Check("her sekmede yuvarlak çerçeveli arama kutusu (" + search.Count + ")", search.Count == 3);
             Check("kütüphane sekmeleri SegmentedTabs (Efektler, Presetler, Paketler)",

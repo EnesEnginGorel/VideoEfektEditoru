@@ -33,9 +33,7 @@ namespace MyProject.UI.Editor
         public const string TabPacks = "paketler";
 
         private const string UserGroup = "Benim efektlerim";
-        private const string OtherGroup = "Diğer";
         private const int ResizeDebounceMs = 120;
-        private static readonly string[] GroupOrder = { "Darbe", "Renk", "Bozulma", "Doku", "Çerçeve" };
         private static readonly string[] TabKeys = { TabEffects, TabPresets, TabPacks };
         private static readonly CultureInfo Turkish = new CultureInfo("tr-TR");
 
@@ -63,7 +61,7 @@ namespace MyProject.UI.Editor
         {
             public string Key;
             public Panel Page;
-            public LibrarySearchBox Search;
+            public RoundInputBox Search;
             public Panel Host;
             public Label Message;
             public List<Entry> All = new List<Entry>();
@@ -235,7 +233,7 @@ namespace MyProject.UI.Editor
                 string name = d != null ? d.Meta.Name : code;
                 string category = d != null ? d.Meta.Category : null;
                 bool isUser = code.StartsWith("user/", StringComparison.Ordinal);
-                string group = isUser ? UserGroup : (GroupOrder.Contains(category) ? category : OtherGroup);
+                string group = isUser ? UserGroup : EffectCategories.Normalize(category);
                 List<Entry> list;
                 if (!groups.TryGetValue(group, out list)) groups[group] = list = new List<Entry>();
                 list.Add(new Entry
@@ -251,7 +249,8 @@ namespace MyProject.UI.Editor
                     EffectRef = code
                 });
             }
-            foreach (string group in GroupOrder.Concat(new[] { OtherGroup, UserGroup }))
+            // Grup sırası tek kaynaktan (EffectCategories, "Genel" sonda); "Benim efektlerim" en sonda
+            foreach (string group in EffectCategories.All.Concat(new[] { UserGroup }))
             {
                 List<Entry> list;
                 if (!groups.TryGetValue(group, out list)) continue;
@@ -738,7 +737,7 @@ namespace MyProject.UI.Editor
         {
             var s = new Section { Key = key };
             s.Page = new Panel { Dock = DockStyle.Fill, Visible = false };
-            s.Search = new LibrarySearchBox();
+            s.Search = new RoundInputBox { PlaceholderText = "Ara…", AccessibleName = "Ara" };
             s.Host = new ScrollHost { Dock = DockStyle.Fill, AutoScroll = true };
             s.Message = new Label
             {
@@ -749,7 +748,7 @@ namespace MyProject.UI.Editor
                 Visible = false
             };
 
-            s.Search.TextChangedByUser += (sender, e) => ApplyFilter(s);
+            s.Search.TextChanged += (sender, e) => ApplyFilter(s);
             s.Host.Resize += (sender, e) => { if (s == CurrentSection()) { LayoutSection(s); _resizeTimer.Stop(); _resizeTimer.Start(); } };
 
             // Dock sırası: Fill önce, Top'lar sonra (son eklenen en üstte)

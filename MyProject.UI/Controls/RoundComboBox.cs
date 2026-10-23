@@ -3,17 +3,16 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
-using MyProject.UI.Controls;
 using MyProject.UI.Theme;
 
-namespace MyProject.UI.Presets
+namespace MyProject.UI.Controls
 {
     /// <summary>
     /// Yuvarlak çerçeveli seçim kutusu (ComboBox'ın yerine): kapalıyken seçili öğenin metni + ▾; tıklayınca (ya da Boşluk/Enter/Alt+↓)
     /// listeyi temalı bir açılır menü olarak gösterir. ↑ ↓ seçimi doğrudan değiştirir. Öğeler ToString() ile görünür.
     /// </summary>
     [DefaultEvent("SelectedIndexChanged")]
-    public class RoundSelect : Control, IThemeAware
+    public class RoundComboBox : Control, IThemeAware
     {
         private readonly List<object> _items = new List<object>();
         private int _selected = -1;
@@ -21,7 +20,7 @@ namespace MyProject.UI.Presets
 
         public event EventHandler SelectedIndexChanged;
 
-        public RoundSelect()
+        public RoundComboBox()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                      | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);

@@ -19,7 +19,7 @@ namespace MyProject.UI.Packs
         private const int DescriptionPreviewChars = 60;
 
         private readonly PackService _service = new PackService();
-        private readonly RoundTextBox _searchBox = new RoundTextBox();
+        private readonly RoundInputBox _searchBox = new RoundInputBox();
         private readonly DataGridView _grid = new DataGridView();
         private readonly DataGridView _detailGrid = new DataGridView();
         private readonly Label _emptyLabel = new Label();

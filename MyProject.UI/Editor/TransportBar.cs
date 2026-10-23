@@ -155,7 +155,9 @@ namespace MyProject.UI.Editor
         {
             Form form = FindForm();
             Control active = form == null ? null : form.ActiveControl;
-            return active is TextBoxBase || active is ComboBox || active is NumericUpDown || active is NumberBox || active is LibrarySearchBox;
+            // İç içe kapsayıcılarda (RoundInputBox, NumberBox gibi UserControl'ler) en içteki odaklı kontrole in
+            while (active is ContainerControl && ((ContainerControl)active).ActiveControl != null) active = ((ContainerControl)active).ActiveControl;
+            return active is TextBoxBase || active is ComboBox || active is NumericUpDown || active is NumberBox || active is RoundInputBox;
         }
 
         public void UpdateFromPlayer()
