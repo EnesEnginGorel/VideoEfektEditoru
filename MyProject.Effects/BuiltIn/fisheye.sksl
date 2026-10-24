@@ -1,0 +1,26 @@
+/*{
+  "schemaVersion": 1,
+  "code": "fisheye",
+  "name": "Balık Gözü",
+  "category": "Bozulma",
+  "description": "Görüntü geniş açılı bir mercekten bakılmış gibi kenarlara doğru bükülür; kaykay videosu ve komik yakın çekimler için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 100, "holdMs": 800, "decayMs": 300, "curve": "smooth" }
+}*/
+// Balık gözü (mercek bozulması): r = merkeze uzaklık / kısa kenar. Her piksel rengini r · (1 + k·r²) uzaklıktan alır.
+// r² terimi merkezde ~0, kenarda büyük: orta neredeyse hiç değişmez, kenarlar giderek daha uzaktan örneklenir.
+// k > 0 → kenarlar içe sıkışır, orta öne fırlamış görünür (fıçı/balık gözü); k < 0 → kenarlar gerilir (yastık bozulması).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float k;   // @label "Bükülme" @min -0.8 @max 0.8 @default 0.35 @desc "Artı = balık gözü (fıçı), eksi = yastık; 0 = düz."
+
+half4 main(float2 p) {
+    float2 c = uResolution * 0.5;
+    float2 d = (p - c) / min(uResolution.x, uResolution.y);   // kısa kenara göre normalize: köşede r ≈ 1
+    float r2 = dot(d, d);
+    float f = 1.0 + k * uEnv * uIntensity * r2;
+    float2 q = clamp(c + (p - c) * f, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

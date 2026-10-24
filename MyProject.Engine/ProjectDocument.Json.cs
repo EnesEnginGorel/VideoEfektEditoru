@@ -26,6 +26,7 @@ namespace MyProject.Engine
                 root["media"] = new JObject
                 {
                     ["path"] = Media.Path,
+                    ["sourcePath"] = Media.SourcePath == null ? JValue.CreateNull() : new JValue(Media.SourcePath),
                     ["durationMs"] = Media.DurationMs,
                     ["width"] = Media.Width,
                     ["height"] = Media.Height
@@ -134,9 +135,11 @@ namespace MyProject.Engine
                 else
                 {
                     var m = new MediaRef();
-                    string path;
+                    string path, sourcePath;
                     long dur, w, h;
                     if (ReadString(mo, "path", "media.path", errs, true, out path)) m.Path = path;
+                    // İsteğe bağlı: eski dosyalarda yok → null (şema sürümü değişmez)
+                    if (ReadString(mo, "sourcePath", "media.sourcePath", errs, false, out sourcePath)) m.SourcePath = string.IsNullOrEmpty(sourcePath) ? null : sourcePath;
                     if (ReadLong(mo, "durationMs", "media.durationMs", errs, true, 1, out dur)) m.DurationMs = dur;
                     if (ReadLong(mo, "width", "media.width", errs, true, 2, out w)) m.Width = (int)w;
                     if (ReadLong(mo, "height", "media.height", errs, true, 2, out h)) m.Height = (int)h;

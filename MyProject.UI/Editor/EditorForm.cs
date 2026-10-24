@@ -9,6 +9,7 @@ using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.Entities;
 using MyProject.UI.Controls;
+using MyProject.UI.Editor.Project;
 using MyProject.UI.Effects;
 using MyProject.UI.Theme;
 using MyProject.Engine.Render;
@@ -30,6 +31,8 @@ namespace MyProject.UI.Editor
 
         private readonly IEffectSource _effects;
         private readonly Panel _toolbar = new Panel();
+        private readonly RoundButton _projectButton = new RoundButton { Text = "Proje ▾", Kind = ButtonKind.Secondary };
+        private readonly ContextMenuStrip _projectMenu = new ContextMenuStrip();
         private readonly RoundButton _openButton = new RoundButton { Text = "Video Aç…", Kind = ButtonKind.Secondary };
         private readonly RoundButton _undoButton = new RoundButton { Text = "Geri Al", Kind = ButtonKind.Ghost };
         private readonly RoundButton _redoButton = new RoundButton { Text = "Yinele", Kind = ButtonKind.Ghost };
@@ -43,6 +46,11 @@ namespace MyProject.UI.Editor
         private readonly ToolStripProgressBar _progress = new ToolStripProgressBar { Visible = false, Minimum = 0, Maximum = 100 };
         private readonly ToolStripStatusLabel _cancelLabel = new ToolStripStatusLabel("İptal") { IsLink = true, Visible = false };
         private readonly ToolStripStatusLabel _renderLabel = new ToolStripStatusLabel();
+        // Kurtarma önerisi (otomatik kayıt kalmışsa): durum çubuğunda, pencere açmadan — kullanıcı sormadan açılmaz
+        private readonly ToolStripStatusLabel _recoveryLabel = new ToolStripStatusLabel { Visible = false };
+        private readonly ToolStripStatusLabel _recoveryOpen = new ToolStripStatusLabel("Aç") { IsLink = true, Visible = false };
+        private readonly ToolStripStatusLabel _recoveryDelete = new ToolStripStatusLabel("Sil") { IsLink = true, Visible = false };
+        private readonly ToolStripStatusLabel _recoveryLater = new ToolStripStatusLabel("Sonra") { IsLink = true, Visible = false };
         private readonly System.Windows.Forms.Timer _statsTimer = new System.Windows.Forms.Timer();
 
         private readonly PreviewView _preview = new PreviewView();
@@ -62,6 +70,9 @@ namespace MyProject.UI.Editor
         private string _videoName;
         private bool _statusIsError;
         private string _userEffectsSignature;   // son hazırlanan kullanıcı efektleri (OnActivated değişiklik denetimi)
+        private string _openedMediaPath;        // oynatıcıda açık çalışma kopyası (belgedeki media.path değişince yeniden açılır)
+        private bool _userCloseRequested;       // pencere kullanıcı tarafından kapatılıyor (X / Alt+F4): kaydedilmemiş değişiklik sorulur
+        private RecoveryCandidate _recoveryOffer;
 
         // Küçük resimler: tek ThumbnailRenderer'ın sahibi form; kaynak = açık videonun bir karesi (LibraryPanel'e verilir)
         private readonly ThumbnailRenderer _thumbs;
@@ -82,6 +93,8 @@ namespace MyProject.UI.Editor
             _effects = effects;
             _library = library;
             Session = new EditorSession(ProjectDocument.CreateEmpty(new FrameRate(30, 1)), effects);
+            Project = new ProjectController(Session, this, ImportWithProgressAsync, ShowStatus, null);
+            Project.StateChanged += (s, e) => UpdateTitle();
             Player = new PreviewPlayer(effects);
             _thumbs = new ThumbnailRenderer(effects);   // kütüphane kartlarının küçük resimleri; form kapanınca bırakılır
 
@@ -114,6 +127,11 @@ namespace MyProject.UI.Editor
             _userEffectsSignature = UserEffectsSignature();
             Player.SetDocument(Session.Snapshot());
 
+            _projectMenu.Opening += (s, e) => RebuildProjectMenu();
+            _projectButton.Click += (s, e) => _projectMenu.Show(_projectButton, new System.Drawing.Point(0, _projectButton.Height));
+            _recoveryOpen.Click += async (s, e) => await AnswerRecoveryAsync(RecoveryAnswer.Open);
+            _recoveryDelete.Click += async (s, e) => await AnswerRecoveryAsync(RecoveryAnswer.Delete);
+            _recoveryLater.Click += async (s, e) => await AnswerRecoveryAsync(RecoveryAnswer.Later);
             _openButton.Click += async (s, e) => await PickAndOpenAsync();
             _emptyView.OpenRequested += async (s, e) => await PickAndOpenAsync();
             _undoButton.Click += (s, e) => { if (!Session.Undo()) ShowStatus("Geri alınacak bir şey yok.", false); };
@@ -136,6 +154,13 @@ namespace MyProject.UI.Editor
         }
 
         public EditorSession Session { get; private set; }
+        /// <summary>Proje dosyası iş akışı (kaydet/aç, kirli durum, otomatik kayıt, dış değişiklik).</summary>
+        public ProjectController Project { get; private set; }
+        /// <summary>Araç şeridindeki "Proje" düğmesi ve açılır menüsü (test/tanı için).</summary>
+        public Button ProjectButton { get { return _projectButton; } }
+        public ContextMenuStrip ProjectMenu { get { return _projectMenu; } }
+        /// <summary>Durum çubuğunda gösterilen kurtarma önerisi (yoksa null).</summary>
+        public RecoveryCandidate RecoveryOffer { get { return _recoveryOffer; } }
         public PreviewPlayer Player { get; private set; }
 
         public EffectListView EffectList { get { return _effectList; } }
@@ -176,8 +201,10 @@ namespace MyProject.UI.Editor
 
             BuildToolbar();
 
-            _statusStrip.Items.AddRange(new ToolStripItem[] { _statusLabel, _progress, _cancelLabel, _renderLabel });
+            _statusStrip.Items.AddRange(new ToolStripItem[] { _statusLabel, _recoveryLabel, _recoveryOpen, _recoveryDelete, _recoveryLater, _progress, _cancelLabel, _renderLabel });
             ThemeToolStripRenderer.Style(_statusStrip);
+            ThemeToolStripRenderer.Style(_projectMenu);
+            RebuildProjectMenu();
 
             // Sağ panel: parametreler (varsayılan) + belgedeki efektlerin sıralı listesi. Sekme başlıkları Windows'un değil
             // SegmentedTabs'ın; asıl TabControl (testler TabPages kullanıyor) başlıksızdır ve SelectedIndex iki yönlü eşlenir.
@@ -260,12 +287,14 @@ namespace MyProject.UI.Editor
             _toolbar.BackColor = UiTheme.Surface;
             _toolbar.Padding = new Padding(UiTheme.Space3, UiTheme.Space2, UiTheme.Space3, UiTheme.Space2);
 
+            _projectButton.AccessibleName = "Proje menüsü";
             _openButton.AccessibleName = "Video aç";
             _undoButton.AccessibleName = "Geri al";
             _redoButton.AccessibleName = "Yinele";
             _pngButton.AccessibleName = "Kareyi PNG kaydet";
             _themeButton.AccessibleName = "Temayı değiştir";
             _exportButton.AccessibleName = "Dışa aktar";
+            _toolTip.SetToolTip(_projectButton, "Yeni, Aç (Ctrl+O), Kaydet (Ctrl+S), Farklı Kaydet (Ctrl+Shift+S), Son projeler");
             _toolTip.SetToolTip(_undoButton, "Ctrl+Z");
             _toolTip.SetToolTip(_redoButton, "Ctrl+Y");
             _toolTip.SetToolTip(_exportButton, "Ctrl+E");
@@ -273,7 +302,7 @@ namespace MyProject.UI.Editor
             int themeW = ButtonWidthFor(ThemeButtonText(ThemeKind.Dark));
             themeW = Math.Max(themeW, ButtonWidthFor(ThemeButtonText(ThemeKind.Light)));
 
-            foreach (RoundButton b in new[] { _openButton, _undoButton, _redoButton, _pngButton, _exportButton })
+            foreach (RoundButton b in new[] { _projectButton, _openButton, _undoButton, _redoButton, _pngButton, _exportButton })
                 b.Size = new System.Drawing.Size(ButtonWidthFor(b.Text), UiTheme.ControlHeight);
             _themeButton.Size = new System.Drawing.Size(themeW, UiTheme.ControlHeight);
 
@@ -283,11 +312,12 @@ namespace MyProject.UI.Editor
                 Dock = DockStyle.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
-            foreach (RoundButton b in new[] { _openButton, _undoButton, _redoButton, _pngButton })
+            foreach (RoundButton b in new[] { _projectButton, _openButton, _undoButton, _redoButton, _pngButton })
             {
                 b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
                 left.Controls.Add(b);
             }
+            _projectButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
             _openButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);   // "Video Aç…" ile düzenleme düğmeleri arasında ayrım
             _undoButton.Margin = new Padding(0, 0, 0, 0);
             _redoButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);
@@ -326,6 +356,12 @@ namespace MyProject.UI.Editor
             _toolbar.BackColor = UiTheme.Surface;
             _cancelLabel.LinkColor = UiTheme.Accent;
             _cancelLabel.ActiveLinkColor = UiTheme.AccentHover;
+            foreach (ToolStripStatusLabel link in new[] { _recoveryOpen, _recoveryDelete, _recoveryLater })
+            {
+                link.LinkColor = UiTheme.Accent;
+                link.ActiveLinkColor = UiTheme.AccentHover;
+            }
+            _recoveryLabel.ForeColor = UiTheme.Warning;
             _statusLabel.ForeColor = _statusIsError ? UiTheme.Danger : UiTheme.Text;
             _themeButton.Text = ThemeButtonText(UiTheme.Current);
             _toolTip.SetToolTip(_themeButton, UiTheme.Current == ThemeKind.Dark ? "Açık temaya geç" : "Koyu temaya geç");
@@ -390,6 +426,7 @@ namespace MyProject.UI.Editor
 
         private void OnSessionChanged(object sender, DocumentChangedEventArgs e)
         {
+            SyncPlayerMedia();
             Player.SetDocument(Session.Snapshot());
             _effectList.RefreshList();
             _timeline.RefreshFromDocument();
@@ -409,6 +446,7 @@ namespace MyProject.UI.Editor
         private void UpdateButtons()
         {
             bool idle = !_importing;
+            _projectButton.Enabled = idle;
             _openButton.Enabled = idle;
             _undoButton.Enabled = idle && Session.CanUndo;
             _redoButton.Enabled = idle && Session.CanRedo;
@@ -521,9 +559,14 @@ namespace MyProject.UI.Editor
             if (files == null || files.Length == 0) return;
             string path = files[0];
             string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+            if (ext == ProjectController.Extension)
+            {
+                await RunProjectActionAsync(() => Project.OpenPathAsync(path));   // .vfxproj bırakmak = Aç
+                return;
+            }
             if (Array.IndexOf(VideoExtensions, ext) < 0)
             {
-                ShowStatus("'" + Path.GetFileName(path) + "' açılamadı: desteklenen video türleri " + string.Join(", ", VideoExtensions) + ".", true);
+                ShowStatus("'" + Path.GetFileName(path) + "' açılamadı: desteklenen video türleri " + string.Join(", ", VideoExtensions) + ", proje dosyası " + ProjectController.Extension + ".", true);
                 return;
             }
             await OpenVideoAsync(path);   // hata fırlatmaz: durum çubuğuna yazar
@@ -624,7 +667,7 @@ namespace MyProject.UI.Editor
 
         private void UpdateTitle()
         {
-            Text = _videoName == null ? TitleBase : TitleBase + " — " + _videoName;
+            Text = Project.Title;   // "<proje adı>* — Video Efekt Editörü"
         }
 
         private void ShowStatus(string text, bool isError)
@@ -656,7 +699,28 @@ namespace MyProject.UI.Editor
         /// <summary>Videoyu çalışma kopyasına çevirir (arka planda, iptal edilebilir) ve editöre yükler. Hata fırlatmaz: durum çubuğuna yazar.</summary>
         public async Task OpenVideoAsync(string path)
         {
-            if (_importing) return;
+            ImportResult imported = await ImportWithProgressAsync(path);
+            if (imported == null || IsDisposed) return;
+
+            // setMedia: çalışma kopyası + orijinal video (proje dosyası ikisini de hatırlar). Oynatıcıyı OnSessionChanged açar.
+            CommandResult result = Session.Execute("setMedia", ProjectController.MediaArgs(imported, path));
+            if (!result.Ok)
+            {
+                ShowStatus(EffectListView.ErrorText(result), true);
+                return;
+            }
+            VideoInfo info = imported.WorkingInfo;
+            string warn = result.Warnings.Count > 0 ? " Uyarı: " + result.Warnings[0] : "";
+            ShowStatus("Video açıldı: " + Path.GetFileName(path) + " (" + info.DisplayWidth + "x" + info.DisplayHeight + ", " + info.Fps + " fps)." + warn, result.Warnings.Count > 0);
+        }
+
+        /// <summary>
+        /// Videoyu çalışma kopyasına çevirir: arka planda, ilerleme çubuğu + İptal ile. Belgeye dokunmaz. Hata fırlatmaz:
+        /// iptal/hatada durum çubuğuna yazar ve null döner. (Proje açılırken kayıp video da bu yoldan yeniden hazırlanır.)
+        /// </summary>
+        private async Task<ImportResult> ImportWithProgressAsync(string path)
+        {
+            if (_importing) return null;
             _importing = true;
             _importCts = new CancellationTokenSource();
             CancellationToken ct = _importCts.Token;
@@ -670,38 +734,12 @@ namespace MyProject.UI.Editor
             try
             {
                 ImportResult imported = await Task.Run(() => MediaImporter.Import(path, progress, ct), ct);
-                if (IsDisposed) return;
-
-                VideoInfo info = imported.WorkingInfo;
-                long durationMs = (long)Math.Round(info.Duration.TotalMilliseconds);
-                _transport.Fps = info.Fps;
-                Player.Open(imported.WorkingCopyPath, info.Fps, info.DisplayWidth, info.DisplayHeight, durationMs);
-
-                CommandResult result = Session.Execute("setMedia", new JObject
-                {
-                    ["path"] = imported.WorkingCopyPath,
-                    ["fps"] = info.Fps.ToString(),
-                    ["durationMs"] = durationMs,
-                    ["width"] = info.DisplayWidth,
-                    ["height"] = info.DisplayHeight
-                });
-                if (!result.Ok)
-                {
-                    ShowStatus(EffectListView.ErrorText(result), true);
-                    return;
-                }
-
-                _videoName = Path.GetFileName(path);
-                _timeline.MediaDisplayName = _videoName;
-                _timeline.FitToMedia();
-                SetThumbnailSourceAt(Math.Min(UiTheme.ThumbSourceFirstMs, durationMs / 3));
-                UpdateTitle();
-                string warn = result.Warnings.Count > 0 ? " Uyarı: " + result.Warnings[0] : "";
-                ShowStatus("Video açıldı: " + _videoName + " (" + info.DisplayWidth + "x" + info.DisplayHeight + ", " + info.Fps + " fps)." + warn, result.Warnings.Count > 0);
+                return IsDisposed ? null : imported;
             }
             catch (OperationCanceledException)
             {
                 if (!IsDisposed) ShowStatus("Video açma iptal edildi.", false);
+                return null;
             }
             catch (Exception ex)
             {
@@ -710,6 +748,7 @@ namespace MyProject.UI.Editor
                     ShowStatus("Video açılamadı: " + ex.Message, true);
                     ShowBlockingError("Video açılamadı:\n" + ex.Message);
                 }
+                return null;
             }
             finally
             {
@@ -724,10 +763,134 @@ namespace MyProject.UI.Editor
             }
         }
 
+        /// <summary>
+        /// Belgedeki video (media.path) oynatıcıda açık olandan farklıysa oynatıcıyı yeniden açar: video açma, proje açma,
+        /// kayıp videonun yeniden bağlanması, dış değişiklik ve Geri Al hepsi aynı yoldan geçer. Dosya diskte yoksa açmaz
+        /// (ProjectController bağlamayı dener; olmayan dosyayla oynatıcı hata vermesin).
+        /// </summary>
+        private void SyncPlayerMedia()
+        {
+            MediaRef m = Session.Document.Media;
+            string path = m == null ? null : m.Path;
+            if (string.Equals(path, _openedMediaPath, StringComparison.OrdinalIgnoreCase)) return;
+            if (m == null)
+            {
+                _openedMediaPath = null;
+                _videoName = null;
+                _timeline.MediaDisplayName = null;
+                return;
+            }
+            if (!File.Exists(m.Path)) return;
+            FrameRate fps;
+            if (!FrameRate.TryParse(Session.Document.Fps, out fps) || !fps.IsValid) fps = new FrameRate(30, 1);
+            _openedMediaPath = m.Path;
+            _transport.Fps = fps;
+            Player.Open(m.Path, fps, m.Width, m.Height, m.DurationMs);
+            _videoName = Path.GetFileName(m.SourcePath ?? m.Path);
+            _timeline.MediaDisplayName = _videoName;
+            _timeline.FitToMedia();
+            SetThumbnailSourceAt(Math.Min(UiTheme.ThumbSourceFirstMs, m.DurationMs / 3));
+        }
+
         /// <summary>Gerçekten engelleyici hata (video hiç açılamadı). Test alt sınıfları susturabilir.</summary>
         protected virtual void ShowBlockingError(string message)
         {
             MessageBox.Show(this, message, TitleBase, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        // ---------------------------------------------------------------- Proje menüsü ve kurtarma önerisi
+
+        /// <summary>Proje menüsü her açılışta yeniden kurulur (son projeler listesi ve dosyaların varlığı güncel olsun).</summary>
+        private void RebuildProjectMenu()
+        {
+            _projectMenu.Items.Clear();
+            _projectMenu.Items.Add(MenuItem("Yeni", null, () => Project.New()));
+            _projectMenu.Items.Add(MenuItem("Aç…", "Ctrl+O", OpenProjectFromUi));
+            _projectMenu.Items.Add(MenuItem("Kaydet", "Ctrl+S", () => Project.Save()));
+            _projectMenu.Items.Add(MenuItem("Farklı Kaydet…", "Ctrl+Shift+S", () => Project.SaveAs()));
+            _projectMenu.Items.Add(new ToolStripSeparator());
+
+            var recent = new ToolStripMenuItem("Son projeler");
+            ThemeToolStripRenderer.Style(recent.DropDown);
+            foreach (string path in Project.RecentProjects)
+            {
+                string p = path;
+                bool exists = File.Exists(p);
+                var item = new ToolStripMenuItem(Path.GetFileNameWithoutExtension(p))
+                {
+                    ToolTipText = exists ? p : "Bulunamadı: " + p + " — tıklayınca listeden çıkarılır"
+                };
+                if (!exists) item.ForeColor = UiTheme.MutedText;   // gri ama tıklanabilir (devre dışı öğe tıklanamaz)
+                item.Click += async (s, e) => await RunProjectActionAsync(() => Project.OpenRecentAsync(p));
+                recent.DropDownItems.Add(item);
+            }
+            if (recent.DropDownItems.Count == 0) recent.DropDownItems.Add(new ToolStripMenuItem("(henüz yok)") { Enabled = false });
+            _projectMenu.Items.Add(recent);
+        }
+
+        private static ToolStripMenuItem MenuItem(string text, string shortcut, Action action)
+        {
+            var item = new ToolStripMenuItem(text);
+            if (shortcut != null) item.ShortcutKeyDisplayString = shortcut;   // kısayolu ProcessCmdKey yakalar; burada yalnız gösterilir
+            item.Click += (s, e) => action();
+            return item;
+        }
+
+        private async void OpenProjectFromUi()
+        {
+            await RunProjectActionAsync(() => Project.OpenAsync());
+        }
+
+        /// <summary>Proje eylemini çalıştırır; beklenmeyen hata durum çubuğuna yazılır (async void zincirinde kaybolmasın).</summary>
+        private async Task RunProjectActionAsync(Func<Task<bool>> action)
+        {
+            if (_importing) return;
+            try { await action(); }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) ShowStatus("Proje işlemi başarısız: " + ex.Message, true);
+            }
+        }
+
+        /// <summary>Kurtarma önerisine verilen yanıt.</summary>
+        public enum RecoveryAnswer
+        {
+            Open,
+            Delete,
+            Later
+        }
+
+        /// <summary>Kalmış otomatik kayıt varsa durum çubuğunda "Kurtarılmış proje bulundu: ad, tarih. Aç / Sil / Sonra" (pencere açmaz).</summary>
+        public void ShowRecoveryOffer()
+        {
+            if (IsDisposed) return;
+            _recoveryOffer = Project.FindRecovery();
+            bool show = _recoveryOffer != null;
+            if (show)
+                _recoveryLabel.Text = "Kurtarılmış proje bulundu: " + _recoveryOffer.Name + ", "
+                    + _recoveryOffer.SavedAt.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture) + ".";
+            SetRecoveryVisible(show);
+        }
+
+        private void SetRecoveryVisible(bool visible)
+        {
+            foreach (ToolStripItem item in new ToolStripItem[] { _recoveryLabel, _recoveryOpen, _recoveryDelete, _recoveryLater }) item.Visible = visible;
+        }
+
+        /// <summary>Kurtarma önerisinin yanıtı (durum çubuğu bağlantıları bunu çağırır; testler de doğrudan).</summary>
+        public async Task AnswerRecoveryAsync(RecoveryAnswer answer)
+        {
+            RecoveryCandidate offer = _recoveryOffer;
+            if (offer == null) return;
+            SetRecoveryVisible(false);
+            _recoveryOffer = null;
+            if (answer == RecoveryAnswer.Open) await RunProjectActionAsync(() => Project.RecoverAsync(offer));
+            else if (answer == RecoveryAnswer.Delete)
+            {
+                Project.DiscardRecovery(offer);
+                ShowStatus("Kurtarılmış proje silindi: " + offer.Name + ".", false);
+                ShowRecoveryOffer();   // daha eski bir kayıt varsa onu öner
+            }
         }
 
         // ---------------------------------------------------------------- Kareyi PNG kaydet
@@ -780,6 +943,9 @@ namespace MyProject.UI.Editor
         {
             if (!_importing)
             {
+                if (keyData == (Keys.Control | Keys.O)) { OpenProjectFromUi(); return true; }
+                if (keyData == (Keys.Control | Keys.S)) { Project.Save(); return true; }
+                if (keyData == (Keys.Control | Keys.Shift | Keys.S)) { Project.SaveAs(); return true; }
                 if (keyData == (Keys.Control | Keys.Z)) { _undoButton.PerformClick(); return true; }
                 if (keyData == (Keys.Control | Keys.Y)) { _redoButton.PerformClick(); return true; }
                 if (keyData == (Keys.Control | Keys.E)) { _exportButton.PerformClick(); return true; }
@@ -788,10 +954,31 @@ namespace MyProject.UI.Editor
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        private const int WM_SYSCOMMAND = 0x0112;
+        private const int SC_CLOSE = 0xF060;
+
+        /// <summary>X düğmesi, Alt+F4, görev çubuğundan kapat: hepsi SC_CLOSE. Kodla Close() (testler) soru sormaz.</summary>
+        protected override void WndProc(ref Message m)
+        {
+            bool userClose = m.Msg == WM_SYSCOMMAND && ((int)m.WParam & 0xFFF0) == SC_CLOSE;
+            if (userClose) _userCloseRequested = true;
+            try { base.WndProc(ref m); }
+            finally { if (userClose) _userCloseRequested = false; }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            // Kalmış otomatik kayıt varsa öner (sormadan açma): pencere çizildikten sonra
+            BeginInvoke(new Action(ShowRecoveryOffer));
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                Project.Dispose();
+                _projectMenu.Dispose();
                 UiTheme.ThemeChanged -= OnThemeChanged;
                 _thumbTimer.Dispose();
                 _toolTip.Dispose();
@@ -804,7 +991,17 @@ namespace MyProject.UI.Editor
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            // Kullanıcı kapatıyorsa (ya da uygulama/sahip pencere kapanıyorsa) kaydedilmemiş değişikliği sor; İptal → açık kalır
+            bool ask = _userCloseRequested || e.CloseReason == CloseReason.ApplicationExitCall || e.CloseReason == CloseReason.FormOwnerClosing;
+            bool clean = true;
+            if (ask && !e.Cancel && Project.IsDirty)
+            {
+                if (_importing || !Project.ConfirmDiscard()) { e.Cancel = true; return; }
+            }
+            else if (Project.IsDirty) clean = false;   // sormadan kapandı: otomatik kayıt kurtarma için kalır
             base.OnFormClosing(e);
+            if (e.Cancel) return;
+            Project.OnClosing(clean);
             if (_importCts != null) _importCts.Cancel();
             _statsTimer.Stop();
             _thumbTimer.Stop();

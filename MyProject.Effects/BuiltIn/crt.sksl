@@ -1,0 +1,52 @@
+/*{
+  "schemaVersion": 1,
+  "code": "crt",
+  "name": "CRT Ekran",
+  "category": "Doku",
+  "description": "Görüntüyü eski tüplü televizyonda gösterir: kenarlar bombeli bükülür, yatay tarama çizgileri ve RGB nokta maskesi belirir, köşeler kararır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" }
+}*/
+// CRT: 1) Bükme: merkezden uzaklığın karesiyle (r²) büyüyen bir çarpanla okunacak nokta dışarı itilir;
+//      kenarlar içe çekilmiş, cam tüp gibi bombeli görünür. Okunan nokta karenin dışına taşarsa siyah (tüpün çerçevesi).
+//   2) Tarama çizgileri: satıra göre sin dalgası → 3 px'de bir koyu çizgi. 3) Alt-piksel maskesi: sütun mod 3 → her sütun R, G ya da B'yi öne çıkarır.
+//   4) Vinyet: r² büyüdükçe kararır. Hepsi uEnv·uIntensity ile ölçeklenir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float curvature;   // @label "Bükme" @min 0 @max 0.3 @default 0.08 @desc "Ekranın bombe miktarı; 0 = düz ekran."
+uniform float scanlines;   // @label "Tarama Çizgisi" @min 0 @max 1 @default 0.35 @desc "Yatay koyu çizgilerin koyuluğu."
+uniform float mask;        // @label "RGB Maskesi" @min 0 @max 1 @default 0.25 @desc "Kırmızı-yeşil-mavi nokta deseninin belirginliği."
+
+half4 main(float2 p) {
+    float pw = clamp(uEnv * uIntensity, 0.0, 1.0);
+    float2 uv = p / uResolution;
+    float2 cc = uv * 2.0 - 1.0;                   // merkez 0, kenarlar ±1
+    float r2 = dot(cc, cc);
+    float2 bent = cc * (1.0 + curvature * pw * r2);   // r² ile dışa itme → bombeli tüp
+    float2 suv = bent * 0.5 + 0.5;
+
+    // tüp dışı: kenara uzaklık (px); iç piksel merkezleri ≥ 0.5 px uzakta olduğundan bükme yokken 1 kalır, kenarı 1 px'te yumuşatır
+    float2 inside = (0.5 - abs(suv - 0.5)) * uResolution;
+    float edge = clamp(min(inside.x, inside.y) * 2.0, 0.0, 1.0);
+
+    half4 c = image.eval(suv * uResolution);
+    float3 col = float3(c.rgb);
+
+    // tarama çizgisi: 0..1 dalga, 3 px periyot; tepede satır koyulaşır
+    float s = 0.5 + 0.5 * sin(p.y * 6.2831853 / (3.0 * uScale));
+    col *= 1.0 - scanlines * pw * s;
+
+    // alt-piksel maskesi: sütun 0 → R, 1 → G, 2 → B tam; diğer iki kanal 'mask' kadar kısılır
+    float k = mod(floor(p.x / max(uScale, 1.0)), 3.0);
+    float3 sel = float3(step(k, 0.5), step(0.5, k) * step(k, 1.5), step(1.5, k));
+    col *= 1.0 - mask * pw * (1.0 - sel);
+
+    // vinyet: köşelere doğru kararma
+    col *= 1.0 - 0.25 * pw * r2;
+
+    c.rgb = half3(clamp(col * edge, 0.0, 1.0));
+    return c;
+}

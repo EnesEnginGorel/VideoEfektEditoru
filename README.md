@@ -17,8 +17,14 @@ Bir efekt, her piksel için çalışan küçük bir formüldür (`renk = f(konum
 
 ## Özellikler
 
-- **16 yerleşik efekt, 5 kategoride:** Darbe (Sarsıntı, Flaş, Zoom Vuruşu, Pozlama Vuruşu) · Renk (Parlaklık/Kontrast/Doygunluk, Ton Kaydırma, Negatif, Siyah-Beyaz/Sepya, RGB Kayma) ·
-  Bozulma (Blok Glitch, Pikselleştir, Dalga) · Doku (Film Greni, Tarama Çizgileri) · Çerçeve (Vinyet, Sinema Bandı).
+- **44 yerleşik efekt, 6 kategoride:** Darbe (Sarsıntı, Flaş, Zoom Vuruşu, Dönme Sarsıntısı, Kamera Sekmesi, Stroboskop…) · Renk (Parlaklık/Kontrast/Doygunluk, Ton Kaydırma,
+  İki Ton, Posterleştir…) · Bozulma (Blok Glitch, Girdap, Balık Gözü, Su Halkası, Yön Bulanıklığı…) · Doku (Film Greni, VHS, CRT, Kara Kalem, Yarım Ton…) ·
+  Çerçeve (Vinyet, Sinema Bandı) · **Işık** (Işık Sızıntısı, Şok Halkası, Hız Çizgileri, Kıvılcımlar — siyah zeminde ışık, `add`/`screen` karışımıyla bindirilir).
+  Tam liste: [docs/EFEKT_YAZMA.md §11](docs/EFEKT_YAZMA.md).
+- **Proje kaydet/aç (`.vfxproj`):** son projeler, 60 sn'de bir otomatik kayıt ve kurtarma; proje dosyası dışarıda (vfxcli, yapay zekâ) değişince editör canlı yükler, Ctrl+Z geri alır.
+- **Paket dışa/içe aktarma (`.pkt.json`):** paket, presetleri ve kendi efektlerinin kodu tek dosyada; başka hesap/bilgisayar içe aktarır. Biçim: [docs/PAKET_BICIMI.md](docs/PAKET_BICIMI.md).
+- **Zaman çizgisinde küçük resim şeridi ve ses dalga formu;** `vfxcli scenes` ile sahne kesmelerini bulup işaret/efekt koyma, GIF dışa aktarma.
+- **MCP sunucusu (`tools\vfxmcp`):** Claude Code gibi yapay zekâ asistanları editörü araçlarla kullanır (proje aç, komut uygula, kareyi görüntü olarak gör, dışa aktar). Bkz. [docs/MCP.md](docs/MCP.md).
 - **Canlı önizleme** (en çok 480p, efektler anında görünür) ve CapCut benzeri düzen: solda kütüphane, ortada önizleme, sağda parametreler, altta zaman çizgisi.
 - **Katmanlı, sürükle-bırak zaman çizgisi:** efekti kütüphaneden zaman çizgisine sürükle, sağ kenarından uzat, yakalama çizgileri, işaretler, **Geri Al / Yinele** (her işlem tek bir komut).
 - **Zarf:** her efektin "ne zaman, ne kadar güçlü" olduğunu gösteren grafik (yükseliş · tutma · sönüm · eğri) ve ortak ayarlar (başlangıç, şiddet, karışım, tohum).
@@ -66,7 +72,7 @@ Bir efekt, her piksel için çalışan küçük bir formüldür (`renk = f(konum
    ```powershell
    .\MyProject.UI\bin\Debug\net48\MyProject.UI.exe
    ```
-   İlk açılışta 16 yerleşik efekt otomatik olarak veritabanına eşitlenir (birkaç saniye sürebilir; sonraki açılışlarda yalnız değişen efektler güncellenir).
+   İlk açılışta 44 yerleşik efekt otomatik olarak veritabanına eşitlenir (birkaç saniye sürebilir; sonraki açılışlarda yalnız değişen efektler güncellenir).
 7. **İlk hesap:** giriş ekranındaki **Hesap oluştur** bağlantısıyla hesap aç; kayıtla açılan hesap `User` rolündedir ve editörün tamamını kullanır.
    Kullanıcı yönetimi ve denetim kaydı ekranları `Admin` rolüne aittir. Betikler hazır bir yönetici hesabı eklemez; ilk yöneticiyi bir kayıtlı hesabı yükselterek yap:
    ```powershell
@@ -119,7 +125,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 | Sandbox | Neyi sınar |
 |---|---|
-| `EffectsSandbox` | Efekt ayrıştırma/derleme, zarf eğrileri, 16 efektin görüntü doğruluğu (altın kareler) |
+| `EffectsSandbox` | Efekt ayrıştırma/derleme, zarf eğrileri, 44 efektin görüntü doğruluğu (altın kareler), add/screen/multiply karışımı |
 | `VideoSandbox` | ffmpeg/ffprobe, kare okuma/yazma, içe aktarma (rotasyon, değişken fps, HDR) |
 | `EngineSandbox` | Proje belgesi, komutlar, geri al/yinele, doğrulama hata mesajları |
 | `RenderSandbox` | Render, belirlenimlilik, dışa aktarma, `vfxcli` komutları |
@@ -130,6 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 | `EditorUiSandbox` | Editör düzeni, önizleme oynatıcısı, kütüphane kartları |
 | `TimelineSandbox` | Zaman çizgisi: sürükleme, yakalama, kenardan uzatma, işaretler |
 | `ShaderUiSandbox` | Shader editörü, hata/ağırlık denemesi, Efektlerim ekranı, `vfxcli check-effect` |
+| `McpSandbox` | MCP sunucusu: araç listesi, proje aç, komut uygula, kare görüntüsü, hata ipuçları, dışa aktarma ve iptal |
 | `ExportUiSandbox` | Dışa aktarma diyaloğu, kalan süre tahmini, iptal |
 
 Hız denetimleri yalnız `VFX_PERF_STRICT=1` iken kapıdır (boş bir makinede): `$env:VFX_PERF_STRICT = "1"; powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1`

@@ -1,0 +1,57 @@
+/*{
+  "schemaVersion": 1,
+  "code": "lightleak",
+  "name": "Işık Sızıntısı",
+  "category": "Işık",
+  "description": "Kenarlardan içeri sızan, yavaşça kayan sıcak turuncu-sarı ışık lekeleri ekler; nostaljik film ve geçiş anları için.",
+  "blend": "screen",
+  "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" }
+}*/
+// Işık sızıntısı (overlay, blend screen): SİYAH zeminde ışık üretir, motor kareye "screen" ile bindirir:
+//   sonuç = 1 − (1−kare)(1−ışık) → asla beyazı aşmaz, kareyi yumuşakça aydınlatır. Siyah (ışık 0) = kare değişmez.
+// Görsel: iki büyük, bulanık renk lekesi kadrajın kenarları boyunca yavaşça gidip gelir; lekelerin kenarı iki yavaş
+// sinüsle dalgalandırılır (yuvarlak değil, sıvı gibi). Kenarlarda güçlü, merkezde zayıftır (eski film kamerasında gövde
+// aralığından sızan ışık gibi). Kareyi (image) hiç okumaz.
+// Hız notu: ilk sürüm 3 noise2 lekesiydi; noise2 bir pikselde 4 hash demek ve 1080p'de 3'ü ~260 ms/kare sürdü.
+// Şimdi leke = ucuz gauss tepesi exp(−d²/R²), kenar kıvrımı = 2 sinüs çarpımı (aynı yumuşak görünüm, ~5 kat hızlı).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float speed;      // @label "Hız (ekran/sn)" @min 0 @max 1 @default 0.15 @desc "Lekelerin kenar boyunca saniyede kaç ekran kaydığı; küçük değer ağır, rüya gibi akış verir."
+uniform float strength;   // @label "Güç" @min 0 @max 1.5 @default 0.9 @desc "Işığın tepe parlaklığı; 1'in üstü lekelerin içini daha çok doyurur."
+uniform half3 color;      // @color @label "Renk 1" @default #FF8A3D @desc "Ana lekenin rengi; sıcak turuncu klasik film sızıntısıdır."
+uniform half3 color2;     // @color @label "Renk 2" @default #FFD36B @desc "İkinci lekenin rengi; sarı tonlar ışığı daha parlak gösterir."
+
+half4 main(float2 p) {
+    float2 uv = p / uResolution;                               // 0..1
+    float aspect = uResolution.x / uResolution.y;
+    float sd = fract(uSeed * 0.1031);                          // tohum: lekelerin başlangıç yeri her örnekte farklı
+    float s = uTime * speed;                                   // şimdiye kadar kayılan yol (ekran)
+
+    // Düşük frekanslı kıvrım (ekranda ~1 dalga): iki sinüsün çarpımı −1..1 arası yumuşak tepeler/çukurlar verir,
+    // zamanla kayar → lekelerin kenarı yavaşça kıvrılır, organik, sıvı gibi şekil
+    float n = 0.5 * sin(uv.x * aspect * 4.0 + s * 6.0 + sd * 6.2831853) * sin(uv.y * 3.5 - s * 4.0);
+    float2 w = uv + n * 0.18;                                  // bükülmüş konum
+
+    // Leke merkezleri: 1. leke üst kenarda soldan sağa, 2. leke sol-alt kenarda yukarı aşağı gidip gelir.
+    // abs(fract(x)·2 − 1) "üçgen dalga": 0→1→0 düz hızla gider gelir (sin'den ucuz); hız = speed ekran/sn
+    float2 c1 = float2(abs(fract(s * 0.5 + sd) * 2.0 - 1.0), -0.05);
+    float2 c2 = float2(-0.05, abs(fract(s * 0.5 + sd + 0.5) * 2.0 - 1.0));
+    // Lekeler kenar boyunca uzun (elips): kenara dik yönde dar, kenar boyunca geniş
+    float2 d1 = (w - c1) * float2(aspect * 0.8, 1.6);
+    float2 d2 = (w - c2) * float2(aspect * 1.6, 0.8);
+    float b1 = exp(-dot(d1, d1) * 4.0);                        // gauss tepesi: merkezde 1, dışa doğru yumuşakça 0
+    float b2 = exp(-dot(d2, d2) * 4.0);
+
+    // Kenar maskesi: kenar uzaklığı e (kenarda 0, tam merkezde 1); 1 − smoothstep(0.2, 0.9, e) → kenarda 1, merkezde ~0.
+    // Işık kadrajın dışından sızıyormuş gibi kenarlardan girer, yüzleri (genelde merkez) yıkamaz.
+    float e = 2.0 * min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    float edge = 1.0 - smoothstep(0.2, 0.9, e);
+
+    float k = edge * strength * uEnv * uIntensity;             // uEnv = 0 → ışık 0 (siyah) → kare aynen kalır
+    half3 light = color * half(b1 * k) + color2 * half(b2 * k);
+    return half4(clamp(light, half3(0.0), half3(1.0)), 1.0);
+}

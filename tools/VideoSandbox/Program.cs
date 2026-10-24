@@ -64,6 +64,8 @@ namespace VideoSandbox
             Step("25. FrameReader yeni ctor (ffprobe'suz)", Step25ReaderCtor);
             Step("26. Gerçek klipler (testdata)", Step26Real);
             Step("27. Güç kısmasından çıkma (EcoQoS)", Step27PowerThrottling);
+            Step("G34. Zaman çizgisi şeritleri (küçük resim + dalga formu)", Step28MediaStrips);
+            Step("G32. Sahne kesmesi + GIF", StepG32ScenesGif);
             total.Stop();
 
             Console.WriteLine();
@@ -433,6 +435,144 @@ namespace VideoSandbox
             Check("Beyaz kare bulundu", videoTime >= 0);
             Check("Ses başlangıcı bulundu", audioTime >= 0);
             Check("|ses - görüntü| <= 0.034 sn", videoTime >= 0 && audioTime >= 0 && diff <= 0.034, diff.ToString("F4", CultureInfo.InvariantCulture));
+        }
+
+        // ---------- G32: sahne kesmesi + GIF ----------
+
+        private static void StepG32ScenesGif()
+        {
+            // 3 parça × 1 sn, farklı içerik: hareketli desen / renk çubukları / düz kırmızı → kesmeler 1000 ve 2000 ms'de
+            string three = Path.Combine(_work, "g32_uc_sahne.mp4");
+            Ffmpeg("-y -f lavfi -i testsrc2=size=640x360:rate=30:duration=1 -f lavfi -i smptebars=size=640x360:rate=30:duration=1"
+                + " -f lavfi -i color=c=red:size=640x360:rate=30:duration=1 -filter_complex \"[0:v][1:v][2:v]concat=n=3:v=1[v]\" -map \"[v]\""
+                + " -c:v libx264 -pix_fmt yuv420p " + Q(three));
+            SceneDetectResult r = SceneDetector.Detect(three);
+            string list = string.Join(", ", r.Cuts.ConvertAll(c => c.AtMs + " ms (puan " + c.Score.ToString("0.000", CultureInfo.InvariantCulture) + ")"));
+            Console.WriteLine("    Kesmeler: " + list + "; süre " + (long)r.Elapsed.TotalMilliseconds + " ms");
+            Check("3 parçalı videoda 2 kesme", r.Cuts.Count == 2, list);
+            if (r.Cuts.Count == 2)
+            {
+                Check("1. kesme 1000 ± 40 ms", Math.Abs(r.Cuts[0].AtMs - 1000) <= 40, r.Cuts[0].AtMs.ToString(CultureInfo.InvariantCulture));
+                Check("2. kesme 2000 ± 40 ms", Math.Abs(r.Cuts[1].AtMs - 2000) <= 40, r.Cuts[1].AtMs.ToString(CultureInfo.InvariantCulture));
+                Check("puanlar okundu (eşik 0.4 üstü)", r.Cuts.TrueForAll(c => c.Score > 0.4 && c.Score <= 1.0));
+            }
+
+            string flat = Path.Combine(_work, "g32_tek_sahne.mp4");
+            Ffmpeg("-y -f lavfi -i color=c=blue:size=640x360:rate=30:duration=3 -c:v libx264 -pix_fmt yuv420p " + Q(flat));
+            Check("düz tek sahne videoda 0 kesme", SceneDetector.Detect(flat).Cuts.Count == 0);
+
+            string message = null;
+            try { SceneDetector.Detect(three, 1.2); }
+            catch (ArgumentException ex) { message = ex.Message; }
+            Check("eşik 1.2 → ArgumentException, mesajda geçerli aralık", message != null && message.Contains("0.05") && message.Contains("0.95"), message);
+
+            var merged = SceneDetector.Merge(new[]
+            {
+                new SceneCut { AtMs = 1200 }, new SceneCut { AtMs = 0 }, new SceneCut { AtMs = 1000 }, new SceneCut { AtMs = 1600 }
+            });
+            Check("birleştirme: 0, 1000, 1200, 1600 → 0, 1000, 1600 (< 300 ms ise ilki kalır)",
+                string.Join(",", merged.ConvertAll(c => c.AtMs.ToString(CultureInfo.InvariantCulture))) == "0,1000,1600");
+
+            // 60 sn 1080p: hız ölçümü + iptal testi aynı videoda
+            string hd = Path.Combine(_work, "g32_60s_1080p.mp4");
+            Ffmpeg("-y -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 60 -c:v libx264 -g 15 -pix_fmt yuv420p " + Q(hd));
+            SceneDetectResult hr = SceneDetector.Detect(hd);
+            double sec = hr.Elapsed.TotalSeconds;
+            Console.WriteLine("    60 sn 1080p Detect: " + sec.ToString("F2", CultureInfo.InvariantCulture) + " sn (hedef ≤ 6), " + hr.Cuts.Count + " kesme");
+            bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+            if (sec > 6 && !strict) Console.WriteLine("    UYARI (yavaş, makine yüklü olabilir): " + sec.ToString("F2", CultureInfo.InvariantCulture) + " sn > 6");
+            Check("60 sn 1080p Detect süresi (sınır 6 sn; yalnız VFX_PERF_STRICT=1 iken kapı)", !strict || sec <= 6);
+
+            StepG32Cancel(hd);
+            StepG32Gif(three);
+        }
+
+        private static void StepG32Cancel(string video)
+        {
+            int before = SceneDetector.LastProcessId;
+            bool cancelled = false;
+            long killMs = -1;
+            using (var cts = new System.Threading.CancellationTokenSource())
+            {
+                var started = new System.Threading.ManualResetEventSlim(false);
+                var progress = new G32Progress(v => { if (v > 0) started.Set(); });
+                var worker = new System.Threading.Thread(() =>
+                {
+                    try { SceneDetector.Detect(video, 0.4, progress, cts.Token); }
+                    catch (OperationCanceledException) { cancelled = true; }
+                    finally { started.Set(); }
+                });
+                worker.Start();
+                started.Wait(15000);
+                int pid = SceneDetector.LastProcessId;
+                Process ff = null;
+                try { ff = Process.GetProcessById(pid); } catch (ArgumentException) { }
+                bool running = pid != before && ff != null && !ff.HasExited;
+                Check("iptal öncesi ffmpeg çalışıyor (pid " + pid + ")", running);
+
+                var sw = Stopwatch.StartNew();
+                cts.Cancel();
+                while (ff != null && !ff.HasExited && sw.ElapsedMilliseconds < 2000) System.Threading.Thread.Sleep(1);
+                killMs = sw.ElapsedMilliseconds;
+                worker.Join(5000);
+                Console.WriteLine("    İptal → ffmpeg'in ölmesi: " + killMs + " ms");
+                Check("iptal 100 ms içinde ffmpeg'i öldürdü (" + killMs + " ms)", running && ff.HasExited && killMs <= 100);
+                Check("Detect OperationCanceledException fırlattı", cancelled);
+                if (ff != null) ff.Dispose();
+            }
+        }
+
+        private static void StepG32Gif(string threeSec)
+        {
+            // 2 sn'lik kaynak → 15 fps GIF ≈ 30 kare
+            string two = Path.Combine(_work, "g32_iki_sn.mp4");
+            Ffmpeg("-y -f lavfi -i testsrc2=size=1280x720:rate=30:duration=2 -c:v libx264 -pix_fmt yuv420p " + Q(two));
+            string gif = Path.Combine(_work, "g32.gif");
+            TimeSpan t = GifEncoder.Encode(two, gif);
+            Check("GIF oluştu (" + (long)t.TotalMilliseconds + " ms)", File.Exists(gif) && !File.Exists(gif + ".part"));
+            string probe = G32Ffprobe("-v error -count_frames -select_streams v:0 -show_entries stream=width,nb_read_frames -of csv=p=0 " + Q(gif));
+            string[] parts = probe.Trim().Split(',');
+            int w = 0, frames = 0;
+            bool parsed = parts.Length >= 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out w)
+                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out frames);
+            Check("GIF genişliği 480", parsed && w == 480, probe);
+            Check("GIF kare sayısı 30 ± 2 (" + frames + ")", parsed && Math.Abs(frames - 30) <= 2, probe);
+
+            Check("GIF fps 40 → ArgumentOutOfRangeException", Throws<ArgumentOutOfRangeException>(() => GifEncoder.Encode(two, gif, 40)));
+            Check("GIF genişlik 2000 → ArgumentOutOfRangeException", Throws<ArgumentOutOfRangeException>(() => GifEncoder.Encode(two, gif, 15, 2000)));
+
+            // İptal edilmiş belirteç: yarım dosya kalmaz
+            string cancelled = Path.Combine(_work, "g32_iptal.gif");
+            using (var cts = new System.Threading.CancellationTokenSource())
+            {
+                cts.Cancel();
+                Check("iptal edilmiş GIF → OperationCanceledException", Throws<OperationCanceledException>(() => GifEncoder.Encode(threeSec, cancelled, 15, 480, null, cts.Token)));
+            }
+            Check("iptalde GIF ve .part yok", !File.Exists(cancelled) && !File.Exists(cancelled + ".part"));
+        }
+
+        private static string G32Ffprobe(string args)
+        {
+            var psi = new ProcessStartInfo(FfmpegLocator.FfprobePath, args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = new UTF8Encoding(false)
+            };
+            using (var p = Process.Start(psi))
+            {
+                string text = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                return text;
+            }
+        }
+
+        private sealed class G32Progress : IProgress<double>
+        {
+            private readonly Action<double> _on;
+            public G32Progress(Action<double> on) { _on = on; }
+            public void Report(double value) { _on(value); }
         }
 
         // ---------- Yardımcılar ----------

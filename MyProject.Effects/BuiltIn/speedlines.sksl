@@ -1,0 +1,50 @@
+/*{
+  "schemaVersion": 1,
+  "code": "speedlines",
+  "name": "Hız Çizgileri",
+  "category": "Işık",
+  "description": "Merkezden kenarlara doğru titreşen ince beyaz radyal çizgiler ekler (anime/manga hız efekti); hamle ve odak anları için.",
+  "blend": "add",
+  "envelope": { "attackMs": 40, "holdMs": 300, "decayMs": 300, "curve": "linear" }
+}*/
+// Hız çizgileri (overlay, blend add): SİYAH zeminde beyaz çizgiler üretir, motor kareye "add" ile ekler (sonuç = kare + ışık).
+// Görsel: ekran, merkezden çıkan 'count' adet pasta dilimine (açı dilimi) bölünür. Her dilim için hash ile bir zar atılır;
+// zar 'threshold'u geçerse o dilimin ortasında ince bir çizgi yanar. Zar her 2 karede yeniden atılır (floor(uFrame/2))
+// → çizgiler titreşir, hareket hissi verir. Merkezdeki 'inner' yarıçaplı bölge boş kalır (bakış oraya toplanır).
+// Kalınlık açısaldır: dilim genişliğinin oranı → çizgi dışa doğru kalınlaşır (gerçek hız çizgisi gibi kama şeklinde).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uFrame;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float count;       // @label "Çizgi dilimi sayısı" @min 12 @max 240 @default 90 @desc "Çember kaç açı dilimine bölünür; çok = sık ve ince çizgiler."
+uniform float threshold;   // @label "Eşik" @min 0 @max 0.98 @default 0.6 @desc "Bir dilimde çizgi çıkma zorluğu; yüksek = daha az çizgi."
+uniform float inner;       // @label "İç yarıçap" @min 0 @max 0.9 @default 0.35 @desc "Merkezde boş kalan dairenin yarıçapı (0 merkez, 1 köşe)."
+uniform float thickness;   // @label "Kalınlık" @min 0.05 @max 0.9 @default 0.3 @desc "Çizginin dilim genişliğine oranı; büyük = kalın kamalar."
+
+half4 main(float2 p) {
+    float2 v = p - uResolution * 0.5;                          // merkezden piksele vektör
+    float len = length(v);
+    float rn = len / (0.5 * length(uResolution));              // normalize uzaklık: merkez 0, köşe 1
+
+    float f = (atan(v.y, v.x + 1e-6) / 6.2831853 + 0.5) * count;   // açı → 0..count (hangi dilimdeyiz, ondalıklı)
+    float slice = floor(f);                                    // dilim numarası
+    float x = fract(f) - 0.5;                                  // dilim içindeki konum: −0.5 kenar, 0 orta, +0.5 kenar
+    float tick = floor(uFrame * 0.5);                          // her 2 karede bir yeni zar
+    float sd = fract(uSeed * 0.0618) * 97.0;                   // tohum: her örnekte başka çizgi deseni
+    float h = hash12(float2(slice + sd, tick + sd * 1.7));     // bu dilimin bu anki zarı
+    float on = step(threshold, h);                             // zar eşiği geçtiyse 1 (çizgi var), yoksa 0
+    float h2 = fract(h * 37.719);                              // aynı zardan türetilen ikinci sayı (kalınlık, başlangıç, parlaklık)
+
+    float hw = 0.5 * thickness * (0.5 + 0.5 * h2);             // yarı genişlik (dilim oranı), çizgiden çizgiye değişir
+    float aa = count / (6.2831853 * max(len, 1.0));            // 1 pikselin dilim birimi karşılığı: kenar yumuşatma
+    float line = clamp((hw - abs(x)) / (2.0 * aa) + 0.5, 0.0, 1.0);   // dilimin ortasında 1, kenarda ~1 piksellik geçişle 0
+
+    // Çizgi iç yarıçaptan biraz sonra (h2'ye göre değişen yerde) başlar ve 0.2 boyunca tam parlaklığa çıkar → merkez boş kalır
+    float start = inner + 0.15 * h2;
+    float radial = clamp((rn - start) * 5.0, 0.0, 1.0);
+    float bright = 0.55 + 0.4 * h2;                            // her çizgi biraz farklı parlak; hepsi beyaza doymasın
+    half k = half(clamp(on * line * radial * bright * uEnv * uIntensity, 0.0, 1.0));   // uEnv = 0 → siyah → kare değişmez
+    return half4(k, k, k, 1.0);                                // beyaz ışık
+}

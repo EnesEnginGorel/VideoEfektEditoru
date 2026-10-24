@@ -1,0 +1,33 @@
+/*{
+  "schemaVersion": 1,
+  "code": "halftone",
+  "name": "Yarım Ton",
+  "category": "Doku",
+  "description": "Görüntüyü gazete baskısı gibi beyaz kâğıt üzerinde siyah noktalarla çizer; koyu yerlerde noktalar büyür, açık yerlerde küçülür.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
+}*/
+// Yarım ton: ekran 'angle' kadar döndürülmüş kare hücrelere bölünür (baskıdaki gibi 45° ızgara).
+// Her hücrenin ortasındaki rengin parlaklığı okunur; nokta yarıçapı = (1 − luma) × hücre/2 → koyu yer = iri nokta, açık yer = minik nokta.
+// Pikselin hücre merkezine uzaklığı yarıçaptan küçükse mürekkep (siyah), değilse kâğıt (beyaz); kenar 1 px yumuşatılır.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float cellSize;   // @label "Hücre (px)" @unit px @min 3 @max 60 @default 10 @desc "Bir nokta hücresinin kenar uzunluğu."
+uniform float angle;      // @label "Açı (°)" @min 0 @max 90 @default 45 @desc "Nokta ızgarasının dönüş açısı."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float cs = max(cellSize, 1.0);
+    float a = angle * 0.017453293;                 // derece → radyan
+    float2 ctr = uResolution * 0.5;
+    float2 q = rotate2(p - ctr, -a);               // döndürülmüş ızgara uzayı
+    float2 cq = (floor(q / cs) + 0.5) * cs;        // hücre merkezi (ızgara uzayında)
+    half l = luma(image.eval(rotate2(cq, a) + ctr).rgb);   // hücre merkezinin gerçek görüntüdeki parlaklığı
+    float r = (1.0 - float(l)) * cs * 0.5;         // nokta yarıçapı
+    float d = length(q - cq);
+    float ink = (1.0 - smoothstep(r - 0.75, r + 0.75, d)) * clamp(r / 0.75, 0.0, 1.0);   // 1 = mürekkep; beyazda (r=0) nokta yok
+    c.rgb = mix(c.rgb, half3(1.0 - ink), half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}

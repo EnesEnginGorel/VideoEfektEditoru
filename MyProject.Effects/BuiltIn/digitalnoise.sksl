@@ -1,0 +1,27 @@
+/*{
+  "schemaVersion": 1,
+  "code": "digitalnoise",
+  "name": "Dijital Parazit",
+  "category": "Doku",
+  "description": "Görüntüde rastgele kare bloklar her karede rengârenk parazitle dolar; bozuk dijital yayın ve veri hatası görünümü.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 200, "decayMs": 300, "curve": "exp" }
+}*/
+// Dijital parazit: görüntü 'blockSize' boyunda karelere bölünür, her kare her karede bir zar atar (hash: blok + kare no + tohum).
+// Zar, 'amount' × zarftan küçükse o blok rastgele düz bir renkle boyanır; değilse görüntü yerinde kalır.
+// Zarf büyüdükçe bozulan blok sayısı artar; uEnv = 0'da hiçbir blok tutmaz.
+uniform shader image;
+uniform float uFrame;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float blockSize;   // @label "Blok Boyutu (px)" @unit px @min 2 @max 64 @default 8 @desc "Parazit bloklarının kenar uzunluğu."
+uniform float amount;      // @label "Miktar" @min 0 @max 1 @default 0.15 @desc "Tepe anında bozulan blokların oranı."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float2 cell = floor(p / max(blockSize, 1.0));             // bu piksel hangi blokta
+    float2 k = cell + float2(uFrame * 13.1, uSeed * 7.3);    // her karede yeni zar
+    if (hash12(k) >= amount * clamp(uEnv * uIntensity, 0.0, 1.0)) return c;   // zar tutmadı: blok sağlam (ucuz yol)
+    return half4(hash12(k + 1.7), hash12(k + 5.3), hash12(k + 9.1), c.a);     // bozuk blok: rastgele düz renk
+}

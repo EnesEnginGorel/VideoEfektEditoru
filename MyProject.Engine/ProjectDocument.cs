@@ -8,7 +8,10 @@ namespace MyProject.Engine
 {
     public sealed class MediaRef
     {
+        /// <summary>Çalışma kopyası (önizleme/render bunu okur).</summary>
         public string Path { get; set; }
+        /// <summary>Kullanıcının açtığı ORİJİNAL video (isteğe bağlı; yoksa null). Çalışma kopyası silinirse buradan yeniden üretilir.</summary>
+        public string SourcePath { get; set; }
         public long DurationMs { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }

@@ -1,0 +1,24 @@
+/*{
+  "schemaVersion": 1,
+  "code": "posterize",
+  "name": "Posterleştir",
+  "category": "Renk",
+  "description": "Her renk kanalını birkaç sabit basamağa indirir; yumuşak geçişler düz renk bantlarına döner, afiş baskısı gibi görünür.",
+  "blend": "normal",
+  "envelope": { "attackMs": 100, "holdMs": 1000, "decayMs": 300, "curve": "smooth" }
+}*/
+// Posterleştirme: 0..1 kanal değeri n eşit dilime bölünür, floor() ile dilimin numarası (0..n−1) alınır,
+// sonra (n−1)'e bölünerek yeniden 0..1'e yayılır. Böylece her kanal yalnız n değer alabilir: n = 2'de 0 ya da 1.
+// Gradyanlar merdiven basamağına döner; n küçüldükçe basamaklar kabalaşır.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float levels;   // @label "Seviye" @min 2 @max 16 @default 5 @desc "Kanal başına renk basamağı sayısı; küçük değer daha kaba bantlar verir."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float n = max(floor(levels + 0.5), 2.0);                        // tamsayı basamak sayısı (≥ 2)
+    float3 q = min(floor(float3(c.rgb) * n), n - 1.0) / (n - 1.0);  // basamak numarası → 0..1 (c = 1 son basamakta kalır)
+    c.rgb = mix(c.rgb, half3(q), half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}

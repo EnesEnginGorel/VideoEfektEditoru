@@ -5,6 +5,29 @@
 
 ---
 
+## 2026-10-23 · BM · Oturum 10 — M2 Dalga 1 (9 worker)
+
+- Yeni BM. Başlangıç strict check.ps1: çıkış 0, 12 sandbox, ~157 sn. Sağlamlaştırma listesi yazıldı (SAGLAMLASTIRMA.md) ama öğrenci "şimdi kalsın" dedi → ERTELENDİ.
+- Öğrenci: "Opus 5.5 medium worker'larla M2'den ne kadar çok o kadar iyi". BM hazırlığı (commit'lenmedi, izin verilmedi): sandbox'larda sabit "16 efekt" sayıları
+  hesaplanan sayıya çevrildi (EditorUi/Engine/Effects), `--update-golden kod1,kod2` filtresi; üç sandbox GEÇTİ.
+- G26…G34 promptları + ortak kural/sahiplik dosyası GOREVLER\_M2_ORTAK.txt; dokuzu başlatıldı (Opus 5.5, medium — get_session ile doğrulandı).
+
+- Öğrenci: "limite çarpacağız, gereksizleri durdur, 2 saat sonra devam". DURDURULDU (yarım değişiklik ağaçta): G28, G29, G30, G31, G33, G34.
+  Çalışmaya devam: G26 (çalışıyor), G27 ve G32 (son test koşusu arka planda). Hiçbir şey commit'lenmedi.
+
+- 2026-10-24: öğrenci "sırayla, yalnız önemli kısımlar, sonra sağlamlaştırma". G26, G27, G32 ✅ (G32-b: vfxcli new sourcePath). G28 tek başına bitti ✅
+  (hız hedefi 25 ms BM hatası; 37–89 ms kabul). G29 ‖ G30 kapanış ✅ (G29-b: zoomblur/motionblur strict 250 ms). BM strict check.ps1 tek başına: çıkış 0,
+  13 sandbox, ~5,5 dk; all_effects.png 44 efekt bakıldı. Öğrenci: G31 + G34 bitsin (devam ettirildi), **G33 rafa** (Glsl\ yarım, ağaçta, testsiz);
+  commit "hepsi bitince tek commit".
+
+**Devam (eski, 2 saat sonra):**
+1. Durdurulan 6 oturuma (G28 local_17c6c0ad…, G29 local_8183e46f…, G30 local_124a12d0…, G31 local_842c149e…, G33 local_7e05d6b8…, G34 local_225c39b6…)
+   "kaldığın yerden devam et, önce git status ve kendi görev dosyanı oku" mesajı; get_session ile Opus 5.5 / medium doğrula.
+2. G26/G27/G32 raporlarını incele.
+
+**Devam (eski):** worker raporları geldikçe incele (git diff, tek başına strict check.ps1, screen_*.png); README/EFEKT_YAZMA §11 efekt sayıları (16 → ~44) BM'de;
+sonra commit (öğrenci onayı) → M2 Dalga 2 planı; sağlamlaştırma günü hâlâ bekliyor.
+
 ## 2026-10-23 · BM · Oturum 9 sonu — Devir (yeni başmühendis)
 
 - Öğrenci yeni başmühendis oturumu açıyor. G15 + G25 commit'lendi; çalışan worker yok, ağaç temiz. YENI_OTURUM_PROMPTU.md güncellendi (durum, devir notları,

@@ -101,6 +101,23 @@ namespace TimelineSandbox
                 Application.DoEvents();
             }
 
+            /// <summary>Gerçek bir video dosyasını medya yapar ve küçük resim şeridi + dalga formu yüklenene kadar (en çok 30 sn) bekler.</summary>
+            public bool SetRealMedia(string path, int durationMs = StripVideoMs)
+            {
+                bool loaded = false;
+                EventHandler h = (s, e) => loaded = true;
+                Timeline.StripsLoaded += h;
+                Must(Session.Execute("setMedia", new JObject
+                {
+                    ["path"] = path, ["fps"] = "30/1", ["durationMs"] = durationMs, ["width"] = 640, ["height"] = 360
+                }));
+                var sw = Stopwatch.StartNew();
+                while (!loaded && sw.ElapsedMilliseconds < 30000) { Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                Timeline.StripsLoaded -= h;
+                Application.DoEvents();
+                return loaded;
+            }
+
             public List<string> Order() { return Session.Document.EffectsTrack.Items.Select(i => i.Id).ToList(); }
             public EffectItem Item(string id) { return Session.Document.FindItem(id); }
         }
@@ -143,6 +160,8 @@ namespace TimelineSandbox
             MyProject.UI.Settings.UserSettings.PathOverride = Path.Combine(_dir, "settings.json");
             MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
             Console.WriteLine("Çalışma klasörü: " + _dir);
+            // Şerit önbelleği kullanıcının media klasörüne değil test klasörüne yazılsın
+            MediaStrips.CacheDirectory = Path.Combine(_dir, "strips_cache");
 
             try
             {
@@ -161,6 +180,7 @@ namespace TimelineSandbox
                 Test13Perf();
                 Test14FitAndName();
                 Test15Playhead();
+                Test16Strips();
             }
             catch (Exception ex)
             {
@@ -529,6 +549,7 @@ namespace TimelineSandbox
                 Must(w.Session.Execute("addEffect", Fx("vignette", 5000, 200, 1200, 800, "linear")));
                 Must(w.Session.Execute("addEffect", Fx("rgbsplit", 6500, 50, 100, 1500, "bounce")));
                 w.Session.Execute("addMarker", new JObject { ["atMs"] = 2000, ["label"] = "vuruş" });
+                w.SetRealMedia(StripVideo()); // G34: PNG'lerde küçük resim şeridi ve dalga formu da görünsün
                 w.Timeline.PixelsPerSecond = 100;
                 w.Playhead = 4200;
                 w.Timeline.SelectById("fx_2");
@@ -647,6 +668,243 @@ namespace TimelineSandbox
                 double d2 = PlayheadPixelX(w.Timeline, y);
                 int want = w.Timeline.XAtMs(6000);
                 Check("dışarıdan (oynatma) hareket eden kafa doğru x'te çiziliyor (" + d2.ToString("0.0", CultureInfo.InvariantCulture) + " ≈ " + want + ")", Math.Abs(d2 - want) <= 1.5);
+            }
+        }
+
+        // ---------------------------------------------------------------- 16) küçük resim şeridi + dalga formu (G34)
+
+        private const int StripVideoMs = 10000;
+        private static string _stripVideo;
+
+        /// <summary>
+        /// 10 sn test videosu (bir kez üretilir): rengi zamanla dönen testsrc2 (her döşeme farklı renk) +
+        /// yarım saniyede bir vuran, sönümlenen 220 Hz ses (dalga formunda tepe/vadi görünsün).
+        /// </summary>
+        private static string StripVideo()
+        {
+            if (_stripVideo != null) return _stripVideo;
+            string path = Path.Combine(_dir, "strips.mp4");
+            RunFfmpeg("-nostdin -v error -y -f lavfi -i \"testsrc2=size=640x360:rate=30,hue=h=t*72\" "
+                + "-f lavfi -i \"aevalsrc=0.7*sin(2*PI*220*t)*exp(-6*mod(t\\,0.5)):s=48000\" -t " + (StripVideoMs / 1000)
+                + " -c:v libx264 -g 15 -pix_fmt yuv420p -c:a aac \"" + path + "\"");
+            _stripVideo = path;
+            return path;
+        }
+
+        private static void RunFfmpeg(string args)
+        {
+            var psi = new ProcessStartInfo(FfmpegLocator.FfmpegPath, args)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, StandardErrorEncoding = new UTF8Encoding(false)
+            };
+            using (var p = Process.Start(psi))
+            {
+                string err = p.StandardError.ReadToEnd(); // tek boru: senkron okumak kilitlenmez
+                p.WaitForExit();
+                if (p.ExitCode != 0) throw new InvalidOperationException("ffmpeg başarısız (" + p.ExitCode + "): " + err.Trim());
+            }
+        }
+
+        /// <summary>Video izinin orta satırını 24 px'lik parçalara böler; birbirinden belirgin farklı (ΣΔRGB &gt; 40) ortalama renk sayısı.</summary>
+        private static int DistinctTileColors(Bitmap bmp, Rectangle track, int x0, int x1)
+        {
+            var colors = new List<int[]>();
+            int y = track.Top + track.Height / 2;
+            for (int x = Math.Max(0, x0) + 4; x + 24 < Math.Min(x1, bmp.Width); x += 24)
+            {
+                int r = 0, g = 0, b = 0;
+                for (int i = 0; i < 24; i++) { Color c = bmp.GetPixel(x + i, y); r += c.R; g += c.G; b += c.B; }
+                var avg = new[] { r / 24, g / 24, b / 24 };
+                if (!colors.Any(c => Math.Abs(c[0] - avg[0]) + Math.Abs(c[1] - avg[1]) + Math.Abs(c[2] - avg[2]) <= 40)) colors.Add(avg);
+            }
+            return colors.Count;
+        }
+
+        /// <summary>Ses izinde dalga rengine yakın piksel içeren sütun sayısı (orta çizginin 2 px üstü).</summary>
+        private static int WaveColumns(Bitmap bmp, Rectangle track, int x0, int x1, Color wave)
+        {
+            int y = track.Top + track.Height / 2 - 2, n = 0;
+            for (int x = Math.Max(0, x0); x < Math.Min(x1, bmp.Width); x++)
+            {
+                Color c = bmp.GetPixel(x, y);
+                if (Math.Abs(c.R - wave.R) + Math.Abs(c.G - wave.G) + Math.Abs(c.B - wave.B) < 30) n++;
+            }
+            return n;
+        }
+
+        private static Color ThemeColor(string name)
+        {
+            Type t = typeof(TimelineView).Assembly.GetType("MyProject.UI.UiTheme", true);
+            const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            return (Color)t.GetProperty(name, f).GetValue(null, null);
+        }
+
+        private static Color WaveColor()
+        {
+            Type t = typeof(TimelineView).Assembly.GetType("MyProject.UI.UiTheme", true);
+            MethodInfo blend = t.GetMethod("Blend", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            return (Color)blend.Invoke(null, new object[] { ThemeColor("Accent"), ThemeColor("TimelineRuler"), 0.2 });
+        }
+
+        private static Bitmap Snapshot(Control c)
+        {
+            var bmp = new Bitmap(c.Width, c.Height);
+            c.DrawToBitmap(bmp, new Rectangle(0, 0, c.Width, c.Height));
+            return bmp;
+        }
+
+        private static void Test16Strips()
+        {
+            Section("16) Küçük resim şeridi + ses dalga formu (G34)");
+            string video = StripVideo();
+            using (var w = new World(1000, 320))
+            {
+                w.AddThree();
+                w.Timeline.PixelsPerSecond = 100;
+                w.Timeline.ScrollMs = 0;
+
+                // Yükleme arka planda: setMedia hemen döner, iz "hazırlanıyor" durumunda
+                var sw = Stopwatch.StartNew();
+                Must(w.Session.Execute("setMedia", new JObject
+                {
+                    ["path"] = video, ["fps"] = "30/1", ["durationMs"] = StripVideoMs, ["width"] = 640, ["height"] = 360
+                }));
+                long callMs = sw.ElapsedMilliseconds;
+                bool loadingNow = w.Timeline.StripsLoading;
+                Check("medya değişince UI donmaz: setMedia " + callMs + " ms'de döndü (≤ 200), yükleme arka planda (StripsLoading)", callMs <= 200 && loadingNow);
+                w.Timeline.Refresh(); // yüklenirken çizim hatasız
+                bool loaded = false;
+                w.Timeline.StripsLoaded += (s, e) => loaded = true;
+                while (!loaded && sw.ElapsedMilliseconds < 30000) { Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                Console.WriteLine("    yükleme " + sw.ElapsedMilliseconds + " ms, küçük resim " + w.Timeline.ThumbnailCount + ", kova " + w.Timeline.WaveformBucketCount
+                    + (w.Timeline.StripsError != null ? ", hata: " + w.Timeline.StripsError : ""));
+                Check("şerit yüklendi: 20 ±1 küçük resim (10 sn / 500 ms)", loaded && Math.Abs(w.Timeline.ThumbnailCount - 20) <= 1);
+                Check("dalga formu yüklendi: 1000 ±2 kova", Math.Abs(w.Timeline.WaveformBucketCount - 1000) <= 2);
+
+                int x0 = w.Timeline.XAtMs(0), x1 = w.Timeline.XAtMs(StripVideoMs);
+                Rectangle vt = w.Timeline.VideoTrackBounds, at = w.Timeline.AudioTrackBounds;
+                Check("izler efekt satırlarının altında, üst üste binmiyor (video " + vt + ", ses " + at + ")",
+                    vt.Top >= w.Timeline.GetItemBounds("fx_3").Bottom && at.Top == vt.Bottom && at.Bottom <= w.Timeline.ClientSize.Height);
+                int distinct, waveCols;
+                using (Bitmap bmp = Snapshot(w.Timeline))
+                {
+                    distinct = DistinctTileColors(bmp, vt, x0, x1);
+                    waveCols = WaveColumns(bmp, at, x0, x1, WaveColor());
+                }
+                Check("video izinde ≥ 5 farklı renkli döşeme (bulunan " + distinct + ")", distinct >= 5);
+                Check("ses izinde dalga çizgileri: sütunların ≥ %30'u (bulunan " + waveCols + " / " + (x1 - x0) + ")", waveCols >= (x1 - x0) * 0.3);
+
+                // Yakınlaştırma: kontrol yeniden çizer, izler yeni ölçekte yine dolu
+                byte[] before = PixelsOf(w.Timeline, vt);
+                w.Timeline.Mods = Keys.Control;
+                w.Timeline.Wheel(200, 50, 120);
+                w.Timeline.Wheel(200, 50, 120);
+                w.Timeline.Wheel(200, 50, 120);
+                w.Timeline.Mods = Keys.None;
+                Application.DoEvents();
+                byte[] after = PixelsOf(w.Timeline, vt);
+                int zx0 = w.Timeline.XAtMs(0), zx1 = w.Timeline.XAtMs(StripVideoMs);
+                int zDistinct, zWave;
+                using (Bitmap bmp = Snapshot(w.Timeline))
+                {
+                    zDistinct = DistinctTileColors(bmp, vt, zx0, zx1);
+                    zWave = WaveColumns(bmp, at, zx0, zx1, WaveColor());
+                }
+                int visible = Math.Min(zx1, w.Timeline.ClientSize.Width) - Math.Max(zx0, 0);
+                Check("yakınlaştırma (" + w.Timeline.PixelsPerSecond.ToString("0.#", CultureInfo.InvariantCulture) + " px/sn) sonrası video izi yeniden çizildi (pikseller değişti)",
+                    !before.SequenceEqual(after));
+                Check("yakınlaşınca da ≥ 3 farklı döşeme rengi (" + zDistinct + ") ve dalga çizgileri (" + zWave + " / " + visible + ")", zDistinct >= 3 && zWave >= visible * 0.3);
+
+                // Uzaklaştırma: 10 px/sn'de 10 sn = 100 px, kareler atlanır ama iz dolu
+                w.Timeline.PixelsPerSecond = 10;
+                w.Timeline.ScrollMs = 0;
+                Application.DoEvents();
+                using (Bitmap bmp = Snapshot(w.Timeline))
+                    Check("uzaklaşınca (10 px/sn) video izi dolu: ≥ 2 farklı renk", DistinctTileColors(bmp, vt, w.Timeline.XAtMs(0), w.Timeline.XAtMs(StripVideoMs)) >= 2);
+
+                // Eski davranış aynı: sürükleme, isabet testi (izler efekt satırı sayılmaz)
+                w.Timeline.PixelsPerSecond = 100;
+                w.Timeline.ScrollMs = 0;
+                w.Timeline.Mods = Keys.Alt;
+                long start = w.Item("fx_1").StartMs;
+                w.Timeline.DragBar("fx_1", 50, 0);
+                Check("şerit yüklüyken sürükleme aynı: +500 ±10 ms", Math.Abs(w.Item("fx_1").StartMs - start - 500) <= 10);
+                w.Timeline.SelectById(null);
+                w.Timeline.Down(w.Timeline.XAtMs(1500), vt.Top + vt.Height / 2);
+                w.Timeline.Up(w.Timeline.XAtMs(1500), vt.Top + vt.Height / 2);
+                Check("video izine tıklama: seçim yok, kafa oraya (" + w.LastSeek + " ≈ 1500)", w.Timeline.SelectedItemId == null && Math.Abs(w.LastSeek - 1500) <= 10);
+                w.Timeline.Down(w.Timeline.XAtMs(4000), at.Top + at.Height / 2);
+                w.Timeline.Up(w.Timeline.XAtMs(4000), at.Top + at.Height / 2);
+                Check("ses izine tıklama: seçim yok, kafa oraya (" + w.LastSeek + " ≈ 4000)", w.Timeline.SelectedItemId == null && Math.Abs(w.LastSeek - 4000) <= 10);
+
+                // Çizim hızı (bilgi): Bitmap'ler önbellekte, OnPaint byte[] → Bitmap çevirmez
+                w.Timeline.Refresh();
+                var pw = Stopwatch.StartNew();
+                for (int i = 0; i < 20; i++) w.Timeline.Refresh();
+                Console.WriteLine("  BİLGİ  şerit + dalga ile ortalama tam çizim " + (pw.Elapsed.TotalMilliseconds / 20).ToString("0.0", CultureInfo.InvariantCulture) + " ms");
+
+                // Medya değişince eski şerit atılır; ses olmayan video → "ses yok"
+                string silent = Path.Combine(_dir, "strips_silent.mp4");
+                RunFfmpeg("-nostdin -v error -y -f lavfi -i testsrc2=size=320x180:rate=30 -t 2 -c:v libx264 -pix_fmt yuv420p \"" + silent + "\"");
+                bool ok = w.SetRealMedia(silent, 2000);
+                Check("sessiz videoya geçiş: yeni şerit (4 ±1 kare), dalga formu boş (ses yok), hata yok",
+                    ok && Math.Abs(w.Timeline.ThumbnailCount - 4) <= 1 && w.Timeline.WaveformBucketCount == 0 && w.Timeline.StripsError == null);
+                Must(w.Session.Execute("setMedia", new JObject
+                {
+                    ["path"] = @"C:\sahte\yok.mp4", ["fps"] = "30/1", ["durationMs"] = 3000, ["width"] = 640, ["height"] = 360
+                }));
+                Application.DoEvents();
+                Check("var olmayan dosya: şerit temizlendi, yükleme yok", w.Timeline.ThumbnailCount == 0 && !w.Timeline.StripsLoading && w.Timeline.WaveformBucketCount == -1);
+            }
+
+            // Görüntüler: iki temada PNG + gerçek ekran görüntüsü
+            using (var w = new World(1100, 320))
+            {
+                w.AddThree();
+                w.Session.Execute("addMarker", new JObject { ["atMs"] = 2000, ["label"] = "vuruş" });
+                w.SetRealMedia(video);
+                w.Timeline.MediaDisplayName = "tatil.mp4";
+                w.Timeline.PixelsPerSecond = 100;
+                w.Playhead = 4200;
+                Application.DoEvents();
+                foreach (bool light in new[] { false, true })
+                {
+                    MyProject.UI.UiTheme.SetTheme(light ? MyProject.UI.ThemeKind.Light : MyProject.UI.ThemeKind.Dark);
+                    Application.DoEvents();
+                    string suffix = light ? "light" : "dark";
+                    string png = Path.Combine(_dir, "timeline_strips_" + suffix + ".png");
+                    double sigma = Capture(w.Timeline, png);
+                    int waveCols;
+                    using (var bmp = new Bitmap(png)) waveCols = WaveColumns(bmp, w.Timeline.AudioTrackBounds, w.Timeline.XAtMs(0), w.Timeline.XAtMs(StripVideoMs), WaveColor());
+                    Check("timeline_strips_" + suffix + ".png (σ = " + sigma.ToString("0.0", CultureInfo.InvariantCulture) + ", dalga sütunu " + waveCols + ") → " + png,
+                        sigma > 5 && waveCols > 100);
+                    string screen = Path.Combine(_dir, "screen_timeline_" + suffix + ".png");
+                    double opacity = w.Form.Opacity;
+                    w.Form.Opacity = 1;
+                    string how;
+                    // Gerçek ekran görüntüsü bilgi amaçlıdır: masaüstü kilitliyse CopyFromScreen hata verir, KALDI sayılmaz
+                    try { how = SandboxShared.ScreenCapture.Capture(w.Form, screen, Application.DoEvents); }
+                    catch (System.ComponentModel.Win32Exception ex) { how = "alınamadı: " + ex.Message + " (masaüstü kilitli ya da görüntü yok)"; }
+                    w.Form.Opacity = opacity;
+                    Console.WriteLine("    screen_timeline_" + suffix + ".png (" + how + ") → " + screen);
+                }
+                MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
+                Application.DoEvents();
+            }
+        }
+
+        private static byte[] PixelsOf(Control c, Rectangle r)
+        {
+            using (Bitmap bmp = Snapshot(c))
+            {
+                var bytes = new List<byte>();
+                for (int y = r.Top + 2; y < r.Bottom - 2; y += 3)
+                    for (int x = 0; x < r.Width; x += 3)
+                    {
+                        Color p = bmp.GetPixel(x, y);
+                        bytes.Add(p.R); bytes.Add(p.G); bytes.Add(p.B);
+                    }
+                return bytes.ToArray();
             }
         }
 

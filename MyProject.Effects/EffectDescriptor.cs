@@ -36,7 +36,8 @@ namespace MyProject.Effects
         private static readonly Regex TagRegex = new Regex("@(\\w+)(?:\\s+(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s@\"]+))?", RegexOptions.Compiled);
 
         private static readonly string[] KnownTags = { "label", "min", "max", "default", "desc", "unit", "color" };
-        private static readonly string[] KnownBlends = { "normal" };
+        // normal: efekt kareyi değiştirir; add/screen/multiply: efektin çıktısı (siyah zeminde ışık/renk) kareye bindirilir (EffectChain.ApplyOne)
+        private static readonly string[] KnownBlends = { "normal", "add", "screen", "multiply" };
 
         /// <summary>
         /// Efekt dosyasını ayrıştırır. İstisna fırlatmaz; bulunan TÜM hataları satır numarasıyla toplar.
@@ -117,7 +118,8 @@ namespace MyProject.Effects
 
             meta.Blend = RequiredString(o, "blend", errors);
             if (meta.Blend != null && !KnownBlends.Contains(meta.Blend))
-                errors.Add("Üst bilgi: 'blend' değeri \"" + meta.Blend + "\" desteklenmiyor. Geçerli değer: " + string.Join(", ", KnownBlends) + " (add/screen ileride gelecek).");
+                errors.Add("Üst bilgi: 'blend' değeri \"" + meta.Blend + "\" desteklenmiyor. Geçerli değerler: " + string.Join(", ", KnownBlends) +
+                           " (normal = efekt kareyi değiştirir; add/screen = siyah zeminde ışık ekler; multiply = karartır/renk filtresi).");
 
             meta.Source = OptionalString(o, "source", errors);
             meta.License = OptionalString(o, "license", errors);

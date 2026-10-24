@@ -1,0 +1,44 @@
+/*{
+  "schemaVersion": 1,
+  "code": "wiggle",
+  "name": "El Kamerası",
+  "category": "Bozulma",
+  "description": "Görüntü elde tutulan bir kamera gibi yavaşça ve düzensizce kayıp hafifçe yatar; belgesel ve gerilim sahneleri için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" }
+}*/
+// El kamerası: x kayması, y kayması ve küçük dönme açısı üç ayrı düşük frekanslı gürültüden gelir.
+// gürültü(zaman · hız) pürüzsüz ama tekrarsız dalgalanır: sin gibi düzenli değil, insan eli gibi gelişigüzel süzülür.
+// (gürültü − 0.5) · 2 değeri −1..+1 aralığına taşır; tohum (uSeed) her efekt örneğine farklı ama tekrarlanabilir bir yol verir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uSeed;
+uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 60 @default 10 @desc "En büyük yatay/dikey kayma (1080p pikseli)."
+uniform float speed;       // @label "Hız" @min 0.1 @max 5 @default 1.2 @desc "Saniyedeki yön değiştirme sayısı; düşük = sakin, yüksek = gergin el."
+uniform float rotation;    // @label "Dönme (°)" @min 0 @max 5 @default 0.6 @desc "En büyük yatma açısı (derece)."
+
+half4 main(float2 p) {
+    float e = uEnv * uIntensity;
+    float t = uTime * speed;
+    // Zaman ekseninde 1B değer gürültüsü (noise2'nin tek boyutlu hali): her tam sayı anına (i0, i0+1) bir rastgele değer,
+    // aradaki anlarda bu iki değer smoothstep ile yumuşakça karıştırılır. Değer kare içinde her pikselde aynı olduğu için
+    // noise2 yerine 2 hash12 yeter (1080p'de ~3 kat hızlı). Bir hash'ten 3 eksen: fract(h · 37.17) gibi çarpımlar bağımsız görünür.
+    float i0 = floor(t);
+    float f = fract(t);
+    f = f * f * (3.0 - 2.0 * f);
+    float s = fract(uSeed * 0.1031) * 100.0;               // tohum: her efekt örneğine farklı ama tekrarlanabilir yol
+    float3 a = fract(hash12(float2(i0, s)) * float3(1.0, 37.17, 91.31));
+    float3 b = fract(hash12(float2(i0 + 1.0, s)) * float3(1.0, 37.17, 91.31));
+    float3 n = mix(a, b, f) - 0.5;                         // x kayma, y kayma, dönme: −0.5..+0.5
+    float2 off = n.xy * 2.0 * amplitude * e;
+    float ang = n.z * 2.0 * rotation * 0.01745329 * e;
+    float2 c = uResolution * 0.5;
+    // Kenarda boşluk görünmesin diye kayma kadar hafifçe büyüt (shake'teki gibi)
+    float z = 1.0 + 2.0 * amplitude * e / min(uResolution.x, uResolution.y);
+    float2 q = c + rotate2(p - c, ang) / z + off;
+    q = clamp(q, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

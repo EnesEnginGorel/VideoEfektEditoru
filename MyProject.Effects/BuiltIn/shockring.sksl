@@ -1,0 +1,36 @@
+/*{
+  "schemaVersion": 1,
+  "code": "shockring",
+  "name": "Şok Halkası",
+  "category": "Işık",
+  "description": "Bir noktadan dışa doğru hızla büyüyen parlak bir ışık halkası çizer; patlama, vuruş ve ses dalgası anları için.",
+  "blend": "add",
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 500, "curve": "exp" }
+}*/
+// Şok halkası (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye "add" ile ekler: sonuç = kare + ışık
+// (parlaklık toplanır, halkanın geçtiği yer beyaza doyar → "patlama" hissi). Kareyi (image) hiç okumaz.
+// Görsel: halka yarıçapı r(t) = rMax · uProgress^0.6 → başta çok hızlı açılır, sonra yavaşlar (gerçek şok dalgası gibi).
+// Parlaklık = exp(−((d − r) / w)²): piksel halkanın tam üstündeyse 1, w kadar uzaktaysa ~0.37, 2w'de ~0.02 → yumuşak kenarlı ince halka.
+// Halka büyüdükçe (1 − uProgress) ile söner: dışa giden dalga enerjisini yitirir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float cx;      // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Halkanın çıktığı noktanın yatay konumu (0 sol, 1 sağ)."
+uniform float cy;      // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Halkanın çıktığı noktanın dikey konumu (0 üst, 1 alt)."
+uniform float rMax;    // @label "En büyük yarıçap" @min 0.1 @max 1.5 @default 0.6 @desc "Halkanın sonunda ulaştığı yarıçap, kısa kenarın oranı olarak."
+uniform float width;   // @label "Kalınlık (px)" @unit px @min 2 @max 120 @default 18 @desc "Halkanın yumuşak kalınlığı; büyük değer sis gibi geniş bir dalga verir."
+uniform half3 color;   // @color @label "Renk" @default #BFE6FF @desc "Halkanın ışık rengi; buz mavisi enerji dalgası gibi görünür."
+
+half4 main(float2 p) {
+    float shortSide = min(uResolution.x, uResolution.y);
+    float2 c = float2(cx, cy) * uResolution;                   // merkez piksel olarak
+    float d = length(p - c);                                   // pikselin merkeze uzaklığı
+    float r = rMax * shortSide * pow(max(uProgress, 0.0), 0.6);   // o anki halka yarıçapı
+    float k = (d - r) / max(width, 0.5);                       // halkadan kaç "kalınlık" uzaktayız
+    float glow = exp(-k * k);                                  // halkanın üstünde 1, uzaklaştıkça hızla 0
+    float fade = 1.0 - clamp(uProgress, 0.0, 1.0);             // dışa gittikçe söner
+    float3 light = float3(color) * glow * fade * uEnv * uIntensity;   // uEnv = 0 → siyah → kare değişmez
+    return half4(half3(clamp(light, 0.0, 1.0)), 1.0);
+}

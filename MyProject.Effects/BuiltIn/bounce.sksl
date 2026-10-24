@@ -1,0 +1,28 @@
+/*{
+  "schemaVersion": 1,
+  "code": "bounce",
+  "name": "Kamera Sekmesi",
+  "category": "Darbe",
+  "description": "Görüntü yaya bağlıymış gibi yukarı aşağı sekip durulur; iniş ve düşme anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 20, "holdMs": 0, "decayMs": 600, "curve": "exp" }
+}*/
+// Kamera sekmesi (sönümlü yay): yalnız dikey kayma, ofset = A · sin(2π·f·t) · e^(−k·t).
+// sin yukarı-aşağı gidip gelmeyi, e^(−k·t) her sekişin bir öncekinden küçük olmasını (yayın enerji kaybı) verir.
+// Gözle: görüntü aşağı çöker, geri fırlar, giderek küçülen sekişlerle yerine oturur. uEnv de çarpıldığı için zarf bitince tam durur.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 200 @default 40 @desc "İlk sekişin en büyük dikey kayması (1080p pikseli)."
+uniform float frequency;   // @label "Frekans (Hz)" @min 0.5 @max 20 @default 6 @desc "Saniyedeki sekiş sayısı."
+uniform float damping;     // @label "Sönüm" @min 0 @max 20 @default 6 @desc "Sekişlerin ne hızlı küçüleceği; büyük = çabuk durulur."
+
+half4 main(float2 p) {
+    float t = max(uTime, 0.0);
+    float off = amplitude * sin(6.2831853 * frequency * t) * exp(-damping * t) * uEnv * uIntensity;
+    // Örneği yukarıdan almak görüntüyü aşağı itmektir; taşan satırlar kenar satırıyla dolar
+    float2 q = clamp(float2(p.x, p.y - off), float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

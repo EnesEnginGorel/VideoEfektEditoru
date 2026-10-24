@@ -1,0 +1,36 @@
+/*{
+  "schemaVersion": 1,
+  "code": "bulge",
+  "name": "Şişirme / Sıkıştırma",
+  "category": "Bozulma",
+  "description": "Görüntünün ortası büyüteç altındaymış gibi şişer ya da içe doğru büzülür; komik vurgu ve şaşkınlık anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 60, "holdMs": 200, "decayMs": 300, "curve": "smooth" }
+}*/
+// Şişirme: R yarıçaplı daire içinde merkezden uzaklık r, r' = R · (r/R)^k ile yer değiştirir; k = 1 − amount · uEnv.
+// (r/R) 0..1 arasında: üs k < 1 iken değer büyür → içteki noktalar dışa itilir, orta büyüteçteki gibi şişer.
+// amount < 0 → k > 1 → noktalar merkeze çekilir, orta büzülür. Daire kenarında (r = R) r' = R: dışarısı hiç değişmez.
+// Shader ters yönde çalışır (her piksel rengini nereden alacağını sorar): kaynak uzaklığı r_k = R · (r/R)^(1/k).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;   // @label "Miktar" @min -0.9 @max 0.9 @default 0.5 @desc "Artı = şişir (büyüteç), eksi = içe sıkıştır."
+uniform float radius;   // @label "Yarıçap" @min 0.05 @max 1 @default 0.4 @desc "Etkilenen dairenin yarıçapı, kısa kenarın oranı olarak."
+uniform float cx;       // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Şişmenin yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;       // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Şişmenin dikey merkezi; 0 üst kenar, 1 alt kenar."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float R = radius * min(uResolution.x, uResolution.y);
+    float2 d = p - c;
+    float r = length(d);
+    float k = clamp(1.0 - amount * uEnv * uIntensity, 0.1, 1.9);   // k ≤ 0 tanımsız: sınırla
+    float2 q = p;
+    if (r < R && r > 0.001) {
+        float rs = R * pow(r / R, 1.0 / k);                // kaynak uzaklığı (ters eşleme)
+        q = c + d * (rs / r);
+    }
+    q = clamp(q, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

@@ -67,6 +67,11 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 - **SkiaSharp 3.116.1:** `SKRuntimeShaderBuilder`'ı dispose etmek bağlı `SKRuntimeEffect`'i de yok eder → sonraki kullanımda
   `AccessViolationException` (yakalanamaz). Efekt başına tek builder, ömür boyu; yalnız `Build()` çıktısını dispose et.
 - **Skia uniform'ları:** yalnız `SKRuntimeEffect.Uniforms` listesindeki isimleri ata; bildirilmemiş uniform hata verir.
+  SkSL yerleşik adları (`degrees`, `length`, `step`…) uniform adı olamaz (`angleDeg`, `blurLength` kullan).
+- **CPU Skia hızı (1080p):** her `image.eval` ≈ 15 ms, `noise2` ≈ 60 ms, `hash12` ≈ 15 ms. Kapı 100 ms/kare; çok örnekli bulanıklıklar yalnız
+  EffectsSandbox `HeavyByDesign` listesinde (250 ms). Yeni efektte örnek/gürültü sayısını buna göre seç.
+- **MCP SDK + SkiaSharp (net48):** `System.Runtime.CompilerServices.Unsafe` sürüm çakışması otomatik çözülmez → `tools\vfxmcp\App.config`'deki
+  binding redirect gerekir. MCP sunucusunda stdout yalnız protokoldür; günlük stderr'e.
 - **Türkçe Windows:** sayıları `CultureInfo.InvariantCulture` ile ayrıştır/yaz (ondalık virgül); küçük harfe çevirirken
   `ToLowerInvariant()` (tr-TR'de `"I".ToLower()` = `"ı"`).
 - **SQL harmanlaması `Turkish_CI_AS`:** büyük/küçük harf duyarsız; `LIKE '[a-z]%'` desenleri `COLLATE Latin1_General_BIN` ister.

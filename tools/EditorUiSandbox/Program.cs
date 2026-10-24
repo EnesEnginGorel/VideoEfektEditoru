@@ -20,6 +20,7 @@ using MyProject.Engine;
 using MyProject.Engine.Render;
 using MyProject.UI;
 using MyProject.UI.Editor;
+using MyProject.UI.Editor.Project;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
 
@@ -32,6 +33,8 @@ namespace EditorUiSandbox
     internal static class Program
     {
         private static int _failed;
+        // Yerleşik efekt sayısı sabit değil (M2'de efekt eklendikçe artar): testler bunu kütüphaneden okur
+        private static readonly int BuiltInCount = MyProject.Effects.BuiltInEffects.LoadAll().Count;
         private static int _passed;
         private static string _dir;
         private static readonly IEffectSource Effects = new BuiltInEffectSource();
@@ -47,7 +50,10 @@ namespace EditorUiSandbox
         /// <summary>Test formu: engelleyici hata penceresi (MessageBox) açmaz, KALDI yazar. Sessiz asılmayı önler.</summary>
         private sealed class TestEditorForm : EditorForm
         {
-            public TestEditorForm(IEffectSource effects, IEditorLibrary library = null) : base(effects, library) { }
+            public TestEditorForm(IEffectSource effects, IEditorLibrary library = null) : base(effects, library)
+            {
+                Project.Dialogs = new FakeProjectDialogs();   // gerçek "Kaydet?" / dosya seçici testte açılmasın
+            }
 
             /// <summary>Pencere etkinleşmesini taklit eder (gerçek odak olmadan OnActivated yolunu çalıştırır).</summary>
             public void RaiseActivated() { OnActivated(EventArgs.Empty); }
@@ -94,6 +100,8 @@ namespace EditorUiSandbox
             MediaImporter.CacheDirectory = Path.Combine(_dir, "cache");
             // Tema düğmesi/SetTheme ayarı KAYDEDER: kullanıcının gerçek ayar dosyasına dokunulmasın (ThemeUiSandbox ile aynı yöntem)
             MyProject.UI.Settings.UserSettings.PathOverride = Path.Combine(_dir, "settings.json");
+            // Otomatik kayıtlar da test klasörüne (kullanıcının gerçek kurtarma dosyalarına dokunulmasın)
+            ProjectController.AutosaveDirectoryOverride = Path.Combine(_dir, "autosave");
             MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
             Console.WriteLine("Çalışma klasörü: " + _dir);
 
@@ -106,6 +114,7 @@ namespace EditorUiSandbox
                 RunInspectorTests(landscape);
                 RunLayoutTests();
                 RunShellTests(landscape);
+                RunProjectTests();
                 RunLibraryTests();
             }
             catch (Exception ex)
@@ -247,6 +256,9 @@ namespace EditorUiSandbox
             }
             return cond();
         }
+
+        /// <summary>Küçük resim bekleme süresi: kart sayısıyla orantılı (M2'de yerleşik efekt 16'dan ~44'e çıkıyor; sabit süre sahte KALDI verir).</summary>
+        private static int ThumbWaitMs(int baseMs) { return baseMs + 250 * BuiltInCount; }
 
         /// <summary>Form testlerinde: mesaj döngüsünü işleterek koşul sağlanana kadar bekler.</summary>
         private static bool Pump(Func<bool> cond, int timeoutMs)
@@ -436,7 +448,7 @@ namespace EditorUiSandbox
             Task open = form.OpenVideoAsync(video);
             Check("OpenVideoAsync ≤ 30 sn", Pump(() => open.IsCompleted, 30000));
             Check("belgede medya var ve durum çubuğu hata değil: " + form.StatusText, form.Session.Document.Media != null);
-            Check("pencere başlığı dosya adını içeriyor: " + form.Text, form.Text.Contains("yatay_src.mp4"));
+            Check("pencere başlığı proje adını (videonun adı) ve '*' içeriyor: " + form.Text, form.Text.StartsWith("yatay_src* — "));
 
             Section("10) Shake + flash → liste 2 satır, önizleme PNG");
             Execute(form, "addEffect", new JObject { ["effect"] = "shake", ["startMs"] = 1000, ["seed"] = 4242, ["params"] = new JObject { ["amplitude"] = 30 } });
@@ -949,18 +961,20 @@ namespace EditorUiSandbox
             IList<string> titles = form.Library.VisibleTitles("efektler");
             IList<string> groups = form.Library.VisibleGroups("efektler");
             Console.WriteLine("   gruplar: " + string.Join(", ", groups));
-            Check("16 efekt kartı (" + titles.Count + ")", titles.Count == 16);
-            Check("gruplar sırayla Darbe, Renk, Bozulma, Doku, Çerçeve", string.Join(",", groups) == "Darbe,Renk,Bozulma,Doku,Çerçeve");
+            Check("16 efekt kartı (" + titles.Count + ")", titles.Count == BuiltInCount);
+            // M2'de yeni kategoriler (ör. Işık) eklenebilir: temel beşi bu sırayla gelmeli
+            string[] baseGroups = { "Darbe", "Renk", "Bozulma", "Doku", "Çerçeve" };
+            Check("gruplar sırayla Darbe, Renk, Bozulma, Doku, Çerçeve (+ yeniler)", groups.Where(g => baseGroups.Contains(g)).SequenceEqual(baseGroups));
             form.Library.SetSearch("efektler", "SARS");
             IList<string> sars = form.Library.VisibleTitles("efektler");
-            Check("\"SARS\" → Sarsıntı (" + string.Join("|", sars) + ")", sars.Count == 1 && sars[0] == "Sarsıntı");
+            Check("\"SARS\" → Sarsıntı (" + string.Join("|", sars) + ")", sars.Contains("Sarsıntı") && sars.All(t => t.Contains("Sarsıntı")));
             form.Library.SetSearch("efektler", "dalg");
             IList<string> dalg = form.Library.VisibleTitles("efektler");
             Check("\"dalg\" → Dalga (" + string.Join("|", dalg) + ")", dalg.Count == 1 && dalg[0] == "Dalga");
             form.Library.SetSearch("efektler", "FLAS");
             Check("\"FLAS\" → Flaş (ş/s farkı da önemsiz)", form.Library.VisibleTitles("efektler").Contains("Flaş"));
             form.Library.SetSearch("efektler", "");
-            Check("arama silinince 16 kart geri geldi", form.Library.VisibleTitles("efektler").Count == 16);
+            Check("arama silinince 16 kart geri geldi", form.Library.VisibleTitles("efektler").Count == BuiltInCount);
             Check("Presetler: sahte kütüphanedeki 'Sahte Dalga'; Paketler: 'Sahte Darbe'",
                 form.Library.VisibleTitles("presetler").Contains("Sahte Dalga") && form.Library.VisibleTitles("paketler").Contains("Sahte Darbe"));
 
@@ -1008,7 +1022,7 @@ namespace EditorUiSandbox
             form.Tabs.SelectedIndex = 0;
             form.Library.SelectTab("efektler");
             form.EffectList.SelectById("fx_2");
-            Pump(() => form.Library.ThumbnailCount("efektler") == 16, 5000);
+            Pump(() => form.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(5000));
             Pump(() => false, 400);   // son kare güncellemeleri otursun
             string layoutPng = Path.Combine(_dir, "editor_layout_dark.png");
             ShowFrameAndCapture(form, 31, layoutPng);
@@ -1066,7 +1080,7 @@ namespace EditorUiSandbox
             Check("paket bırakma: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
 
             Section("33b) editor_empty_dark.png / editor_empty_light.png");
-            Pump(() => empty.Library.ThumbnailCount("efektler") == 16, 5000);
+            Pump(() => empty.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(5000));
             string emptyPng = Path.Combine(_dir, "editor_empty_dark.png");
             SavePng(empty, emptyPng);
             Check("PNG yazıldı: " + emptyPng, File.Exists(emptyPng));
@@ -1114,7 +1128,7 @@ namespace EditorUiSandbox
             form.Thumbnails.Ready += (s, r) => { if (r.Error != null) lock (readyErrors) readyErrors.Add(r.Key + ": " + r.Error); };
 
             Section("35e) Video yokken efekt kartlarında küçük resim (örnek kare, ≤ 5 sn)");
-            bool got = Pump(() => form.Library.ThumbnailCount("efektler") == 16, 5000);
+            bool got = Pump(() => form.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(5000));
             Check("16 efekt kartının hepsinde küçük resim (" + form.Library.ThumbnailCount("efektler") + ")", got);
             Check("kaynak yok → örnek kare (ThumbnailSourceAtMs = " + form.ThumbnailSourceAtMs + ")", form.ThumbnailSourceAtMs == -1);
             LibraryCard flash = form.Library.CardFor("efektler", "Flaş");
@@ -1131,10 +1145,10 @@ namespace EditorUiSandbox
             Check("OpenVideoAsync ≤ 30 sn", Pump(() => open.IsCompleted, 30000));
             Check("kaynak an = min(1000, süre/3) = 1000 ms (bulunan " + form.ThumbnailSourceAtMs + ")", form.ThumbnailSourceAtMs == 1000);
             Check("kaynak sürümü arttı (" + v0 + " → " + form.Library.ThumbSourceVersion + ")", form.Library.ThumbSourceVersion == v0 + 1);
-            Check("durağan küçük resimler yeniden istendi (+" + (form.Library.StillRequestCount - req0) + " istek, ≥ 16)", form.Library.StillRequestCount - req0 >= 16);
-            Check("kaynak kare okundu ve istekler bitti", Pump(() => form.Thumbnails.SourceReadCount > reads0 && form.Thumbnails.RenderedCount >= rendered0 + 16, 8000));
+            Check("durağan küçük resimler yeniden istendi (+" + (form.Library.StillRequestCount - req0) + " istek, ≥ 16)", form.Library.StillRequestCount - req0 >= BuiltInCount);
+            Check("kaynak kare okundu ve istekler bitti", Pump(() => form.Thumbnails.SourceReadCount > reads0 && form.Thumbnails.RenderedCount >= rendered0 + BuiltInCount, ThumbWaitMs(8000)));
             lock (readyErrors) Check("küçük resim hatası yok" + (readyErrors.Count > 0 ? ": " + readyErrors[0] : ""), readyErrors.Count == 0);
-            Check("kartlar küçük resimli kaldı (16)", form.Library.ThumbnailCount("efektler") == 16);
+            Check("kartlar küçük resimli kaldı (16)", form.Library.ThumbnailCount("efektler") == BuiltInCount);
             Check("durumda hata yok: " + form.StatusText, !form.StatusText.Contains("açılamadı"));
 
             Section("35g) Kafa 1 sn durunca bir kez yenilendi; oynarken yenilenmedi");
@@ -1156,7 +1170,7 @@ namespace EditorUiSandbox
 
             Section("35h) Karta fare gelince küçük resim döngüde oynar; çıkınca durur");
             LibraryCard hoverCard = form.Library.CardFor("efektler", "Flaş");
-            Pump(() => form.Library.ThumbnailCount("efektler") == 16, 4000);
+            Pump(() => form.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(4000));
             hoverCard.SimulateHover(true);
             bool animating = Pump(() => hoverCard.IsAnimating && hoverCard.HasLoop, 5000);
             Check("döngü oynuyor (IsAnimating, HasLoop)", animating);
@@ -1220,12 +1234,394 @@ namespace EditorUiSandbox
                 VideoPath = Path.Combine(_dir, "silinmis_video.mp4"), Fps = m.Fps, AtMs = 500, MediaWidth = m.Width, MediaHeight = m.Height
             });
             Check("kaynak hatası bir kez sayıldı", Pump(() => form.Library.SourceFailureCount == failures0 + 1, 8000));
-            Pump(() => form.Library.ThumbnailCount("efektler") == 16, 5000);
+            Pump(() => form.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(5000));
             Check("16 kartın hepsi yine küçük resimli, hata kartı yok",
-                form.Library.ThumbnailCount("efektler") == 16 && form.Library.VisibleTitles("efektler").All(t => !form.Library.CardFor("efektler", t).HasError));
+                form.Library.ThumbnailCount("efektler") == BuiltInCount && form.Library.VisibleTitles("efektler").All(t => !form.Library.CardFor("efektler", t).HasError));
 
             form.Close();
             Application.DoEvents();
+        }
+
+        // ---------------------------------------------------------------- G) Proje dosyası: kaydet/aç, kirli, dış değişiklik, otomatik kayıt (G26)
+
+        /// <summary>Testte gerçek pencere açmayan diyaloglar: yanıtlar önceden verilir, her soru sayılır.</summary>
+        private sealed class FakeProjectDialogs : IProjectDialogs
+        {
+            public SaveChangesAnswer SaveAnswer = SaveChangesAnswer.Discard;
+            public bool LoadExternalAnswer;
+            public string OpenPath, SavePath, VideoPath;
+            public int AskSaveCount, AskLoadCount, PickVideoCount, ErrorCount;
+            public string LastDefaultName, LastSaveDir, LastError;
+
+            public SaveChangesAnswer AskSaveChanges(string projectName) { AskSaveCount++; return SaveAnswer; }
+            public bool AskLoadExternal(string projectName) { AskLoadCount++; return LoadExternalAnswer; }
+            public string PickOpenPath(string initialDirectory) { return OpenPath; }
+            public string PickSavePath(string defaultName, string initialDirectory) { LastDefaultName = defaultName; LastSaveDir = initialDirectory; return SavePath; }
+            public string PickVideo(string missingName, string initialDirectory) { PickVideoCount++; return VideoPath; }
+            public void ShowError(string title, string message) { ErrorCount++; LastError = title + ": " + message; }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        /// <summary>Kullanıcının X'e basması (WM_SYSCOMMAND/SC_CLOSE): kodla Close()'dan farklı olarak kaydedilmemiş değişiklik sorulur.</summary>
+        private static void UserClose(Form form)
+        {
+            SendMessage(form.Handle, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
+            Application.DoEvents();
+        }
+
+        private static FakeProjectDialogs DialogsOf(EditorForm form)
+        {
+            var d = new FakeProjectDialogs();
+            form.Project.Dialogs = d;
+            return d;
+        }
+
+        private static bool Done(Task t, int timeoutMs = 30000)
+        {
+            return Pump(() => t.IsCompleted, timeoutMs);
+        }
+
+        private static string Sha(string path)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path)));
+        }
+
+        private static void RunProjectTests()
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== G) Proje dosyası (.vfxproj) ===");
+            string projDir = Path.Combine(_dir, "projeler");
+            // Önceki testlerin (kodla kapatılan kirli formlar) otomatik kayıtları kurtarma testini karıştırmasın
+            if (Directory.Exists(ProjectController.AutosaveDirectory)) Directory.Delete(ProjectController.AutosaveDirectory, true);
+            Directory.CreateDirectory(projDir);
+            string clipSrc = Path.Combine(_dir, "klip.mp4");
+            Ffmpeg("-f lavfi -i \"testsrc2=size=320x180:rate=30:duration=2\" -c:v libx264 -pix_fmt yuv420p \"" + clipSrc + "\"");
+            string projPath = Path.Combine(projDir, "demo.vfxproj");
+
+            Section("30) Kaydet → yeni form → Aç: aynı proje");
+            var f1 = NewOffscreenForm(null);
+            FakeProjectDialogs d1 = DialogsOf(f1);
+            Check("boş editör kirli değil, başlık 'Adsız proje — …': " + f1.Text, !f1.Project.IsDirty && f1.Text == "Adsız proje — Video Efekt Editörü");
+            Done(f1.OpenVideoAsync(clipSrc));
+            Execute(f1, "addEffect", new JObject { ["effect"] = "shake", ["startMs"] = 300, ["seed"] = 11 });
+            Execute(f1, "addMarker", new JObject { ["atMs"] = 900, ["label"] = "vuruş" });
+            Check("video + komutlardan sonra kirli, başlık '*' içeriyor: " + f1.Text, f1.Project.IsDirty && f1.Text == "klip* — Video Efekt Editörü");
+            Check("media.sourcePath = açılan video", f1.Session.Document.Media.SourcePath == Path.GetFullPath(clipSrc));
+            d1.SavePath = projPath;
+            bool saved = f1.Project.Save();
+            Check("ilk Kaydet = Farklı Kaydet: varsayılan ad videonun adı ('" + d1.LastDefaultName + "'), klasör Belgeler\\Video Efekt Projeleri",
+                saved && d1.LastDefaultName == "klip" && d1.LastSaveDir == ProjectController.DefaultProjectDirectory);
+            Check("kayıt sonrası kirli değil, başlık yıldızsız: " + f1.Text, File.Exists(projPath) && !f1.Project.IsDirty && f1.Text == "demo — Video Efekt Editörü");
+            Check("yan dosya kalmadı (.tmp/.bak)", !File.Exists(projPath + ".tmp") && !File.Exists(projPath + ".bak"));
+            Check("Kaydet ≤ 100 ms (" + f1.Project.LastSaveMs + " ms)", f1.Project.LastSaveMs <= 100);
+            Check("son projelerde başta", f1.Project.RecentProjects.Count > 0 && string.Equals(f1.Project.RecentProjects[0], projPath, StringComparison.OrdinalIgnoreCase));
+            string describe1 = f1.Session.DescribeProject();
+            f1.Close();
+
+            var f2 = NewOffscreenForm(null);
+            FakeProjectDialogs d2 = DialogsOf(f2);
+            Task<bool> open2 = f2.Project.OpenPathAsync(projPath);
+            Check("Aç ≤ 30 sn ve başarılı", Done(open2) && open2.Result);
+            Check("DescribeProject aynı", f2.Session.DescribeProject() == describe1);
+            Check("açılan proje kirli değil, başlık 'demo — …', geri alma geçmişi boş: " + f2.Text, !f2.Project.IsDirty && f2.Text == "demo — Video Efekt Editörü" && !f2.Session.CanUndo);
+            Check("önizleme açık (boş durum gizli)", f2.EmptyPreviewText == null && Pump(() => f2.Player.FramesRendered > 0, 5000));
+
+            Section("31) Kirli bayrağı");
+            Execute(f2, "addMarker", new JObject { ["atMs"] = 1500 });
+            Check("komut sonrası '*': " + f2.Text, f2.Project.IsDirty && f2.Text.StartsWith("demo*"));
+            f2.Session.Undo();
+            Check("Geri Al kayıtlı hâle döndü → yıldız kalktı", !f2.Project.IsDirty && !f2.Text.Contains("*"));
+            f2.Session.Redo();
+            Check("Yinele → yeniden '*'", f2.Project.IsDirty);
+            Check("Kaydet → yıldız yok", f2.Project.Save() && !f2.Project.IsDirty && !f2.Text.Contains("*"));
+
+            Section("32) Kendi kaydımız yeniden yükleme tetiklemiyor");
+            int checks0 = f2.Project.ExternalCheckCount, loads0 = f2.Project.ExternalLoadCount;
+            Execute(f2, "addMarker", new JObject { ["atMs"] = 1700 });
+            f2.Project.Save();
+            bool sawEvent = Pump(() => f2.Project.ExternalCheckCount > checks0, 2000);
+            Pump(() => false, 500);
+            Check("izleyici kendi yazımımızı gördü (inceleme +" + (f2.Project.ExternalCheckCount - checks0) + ")", sawEvent);
+            Check("yükleme sayacı değişmedi, belge kirli değil, geri alma geçmişi korundu", f2.Project.ExternalLoadCount == loads0 && !f2.Project.IsDirty && f2.Session.CanUndo);
+
+            Section("33) Dış değişiklik: dosya başka programdan değişti");
+            f2.EffectList.SelectById("fx_1");
+            f2.Player.Seek(20);
+            Pump(() => f2.Player.TargetFrame == 20, 2000);
+            string beforeExternal = f2.Session.Document.ToJson();
+            var other = new EditorSession(f2.Session.Snapshot(), Effects, null, 3);
+            Must(other.Execute("addEffect", new JObject { ["effect"] = "flash", ["startMs"] = 500, ["seed"] = 2 }));
+            Must(other.Execute("addMarker", new JObject { ["atMs"] = 100, ["label"] = "llm" }));
+            string otherJson = other.Document.ToJson();
+            var sw = Stopwatch.StartNew();
+            ProjectFile.Save(projPath, other.Document);   // vfxcli / MCP / LLM gibi: atomik yazım
+            bool loaded = Pump(() => f2.Session.Document.ToJson() == otherJson, 2000);
+            long loadMs = sw.ElapsedMilliseconds;
+            Check("≤ 2 sn içinde editör dosyadaki belgeyi gösteriyor (" + loadMs + " ms)", loaded);
+            Check("tek yükleme, soru sorulmadı (belge kirli değildi), kirli değil", f2.Project.ExternalLoadCount == loads0 + 1 && d2.AskLoadCount == 0 && !f2.Project.IsDirty);
+            Check("durum çubuğu: " + f2.StatusText, f2.StatusText.Contains("dışarıda değişti") && f2.StatusText.Contains("Ctrl+Z"));
+            Check("kafa konumu korundu (kare " + f2.Player.TargetFrame + ")", f2.Player.TargetFrame == 20);
+            Check("seçili öğe korundu (" + f2.EffectList.SelectedItemId + ")", f2.EffectList.SelectedItemId == "fx_1");
+            Check("liste yeni öğeyi gösteriyor (" + f2.EffectList.RowCount + " satır)", f2.EffectList.RowCount == 2);
+            f2.UndoButton.PerformClick();
+            Check("Ctrl+Z (Geri Al) eskiye döndü ve belge artık kirli", f2.Session.Document.ToJson() == beforeExternal && f2.Project.IsDirty);
+
+            // Kirliyken dış değişiklik: sorulur; "Benimkini koru" → belge değişmez
+            other.Execute("addMarker", new JObject { ["atMs"] = 1800 });
+            d2.LoadExternalAnswer = false;
+            ProjectFile.Save(projPath, other.Document);
+            Check("kirliyken soruldu", Pump(() => d2.AskLoadCount == 1, 2000));
+            Pump(() => false, 300);
+            Check("'Benimkini koru' → belge değişmedi", f2.Session.Document.ToJson() == beforeExternal && f2.Project.IsDirty);
+            d2.LoadExternalAnswer = true;
+            other.Execute("addMarker", new JObject { ["atMs"] = 1900 });
+            string other2 = other.Document.ToJson();
+            ProjectFile.Save(projPath, other.Document);
+            Check("'Dosyadaki sürümü yükle' → yüklendi, kirli değil", Pump(() => f2.Session.Document.ToJson() == other2, 2000) && d2.AskLoadCount == 2 && !f2.Project.IsDirty);
+
+            Section("34) Bozuk dosya yazılırsa belge değişmez; sonraki geçerli yazımda yüklenir");
+            string good = f2.Session.Document.ToJson();
+            int loadsBad = f2.Project.ExternalLoadCount;
+            File.WriteAllText(projPath, "{ \"schemaVersion\": 1, \"tracks\": [ bozuk", new UTF8Encoding(false));
+            bool reported = Pump(() => f2.StatusText.Contains("geçersiz"), 2000);
+            Check("hata durum çubuğunda: " + f2.StatusText, reported);
+            Check("belge değişmedi", f2.Session.Document.ToJson() == good && f2.Project.ExternalLoadCount == loadsBad);
+            other.Execute("addMarker", new JObject { ["atMs"] = 1950 });
+            string fixedJson = other.Document.ToJson();
+            ProjectFile.Save(projPath, other.Document);
+            Check("düzeltilmiş dosya yüklendi", Pump(() => f2.Session.Document.ToJson() == fixedJson, 2000) && f2.Project.ExternalLoadCount == loadsBad + 1);
+
+            Section("35) Otomatik kayıt asıl dosyaya yazmaz; kurtarma önerisi");
+            string projHash = Sha(projPath);
+            f2.Project.AutosaveIntervalMs = 200;
+            Execute(f2, "addMarker", new JObject { ["atMs"] = 1990, ["label"] = "kurtar" });
+            string autosave = f2.Project.AutosavePath;
+            Check("otomatik kayıt dosyası oluştu: " + Path.GetFileName(autosave), Pump(() => File.Exists(autosave), 3000)
+                && autosave.StartsWith(ProjectController.AutosaveDirectory, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(autosave).StartsWith("demo_"));
+            Pump(() => false, 300);
+            ProjectLoadResult auto = ProjectFile.Load(autosave);
+            Check("otomatik kayıt geçerli proje ve kirli belgeyle aynı", auto.Success && auto.Document.ToJson() == f2.Session.Document.ToJson());
+            Check("asıl proje dosyası DEĞİŞMEDİ", Sha(projPath) == projHash);
+            string unsavedDescribe = f2.Session.DescribeProject();
+            f2.Close();   // kodla kapatma: soru yok; belge kirli → otomatik kayıt kurtarma için kalır
+            Check("kirli kapanış sonrası otomatik kayıt duruyor", File.Exists(autosave));
+
+            var f3 = NewOffscreenForm(null);
+            DialogsOf(f3);
+            Check("açılışta kurtarma önerisi (sormadan açmadan)", Pump(() => f3.RecoveryOffer != null, 3000) && f3.Session.Document.Media == null);
+            Check("öneri adı 'demo'", f3.RecoveryOffer != null && f3.RecoveryOffer.Name == "demo");
+            Task rec = f3.AnswerRecoveryAsync(EditorForm.RecoveryAnswer.Open);
+            Done(rec);
+            Check("'Aç' → kurtarılan belge aynı, kirli, dosyasız: " + f3.Text,
+                f3.Session.DescribeProject() == unsavedDescribe && f3.Project.IsDirty && f3.Project.FilePath == null && f3.Text.StartsWith("demo*"));
+            Check("kurtarılan otomatik kayıt dosyası silindi", !File.Exists(autosave));
+            f3.Project.New();   // Discard yanıtı: temiz yeni proje
+            Check("Yeni: boş belge, kirli değil", f3.Session.Document.Media == null && !f3.Project.IsDirty && f3.Text == "Adsız proje — Video Efekt Editörü");
+            f3.Close();
+
+            // Sil ve 7 gün sınırı
+            string stale = Path.Combine(ProjectController.AutosaveDirectory, "eski_0badc0de.vfxproj");
+            string fresh = Path.Combine(ProjectController.AutosaveDirectory, "taze_00c0ffee.vfxproj");
+            File.Copy(projPath, stale, true);
+            File.Copy(projPath, fresh, true);
+            File.SetLastWriteTime(stale, DateTime.Now.AddDays(-8));
+            var f4 = NewOffscreenForm(null);
+            DialogsOf(f4);
+            Check("7 günden eski önerilmedi, taze önerildi", Pump(() => f4.RecoveryOffer != null, 3000) && f4.RecoveryOffer.Name == "taze");
+            Done(f4.AnswerRecoveryAsync(EditorForm.RecoveryAnswer.Delete));
+            Check("'Sil' → dosya silindi, başka öneri yok", !File.Exists(fresh) && f4.RecoveryOffer == null && f4.Session.Document.Media == null);
+            f4.Close();
+            Check("temiz kapanışta otomatik kayıt kalmadı", Directory.GetFiles(ProjectController.AutosaveDirectory, "*.vfxproj").All(p => p == stale));
+
+            Section("36) Çalışma kopyası silinmiş projede videoyu yeniden bağlama");
+            // a) sourcePath'ten yeniden içe aktarma
+            string reDir = Path.Combine(_dir, "yeniden");
+            Directory.CreateDirectory(reDir);
+            string reSrc = Path.Combine(reDir, "kaynak.mp4");
+            File.Copy(clipSrc, reSrc, true);
+            ImportResult work = MediaImporter.Import(reSrc);
+            var rs = new EditorSession(ProjectDocument.CreateEmpty(work.WorkingInfo.Fps), Effects, null, 1);
+            Must(rs.Execute("setMedia", ProjectController.MediaArgs(work, reSrc)));
+            Must(rs.Execute("addEffect", new JObject { ["effect"] = "shake", ["startMs"] = 100, ["seed"] = 1 }));
+            string reProj = Path.Combine(reDir, "yeniden.vfxproj");
+            ProjectFile.Save(reProj, rs.Document);
+            File.Delete(work.WorkingCopyPath);
+            var f5 = NewOffscreenForm(null);
+            FakeProjectDialogs d5 = DialogsOf(f5);
+            Task<bool> open5 = f5.Project.OpenPathAsync(reProj);
+            Check("açıldı (≤ 30 sn)", Done(open5) && open5.Result && Pump(() => !f5.IsImporting, 30000));
+            Check("çalışma kopyası yeniden üretildi: " + f5.StatusText, File.Exists(f5.Session.Document.Media.Path) && f5.StatusText.Contains("yeniden hazırlandı"));
+            // Not: önbellek anahtarı kaynaktan türediği için yeniden üretilen kopya çoğu zaman AYNI yolda → belge dosyayla aynı kalabilir (kirli olmayabilir)
+            Check("setMedia tek geri alma adımı; efektler duruyor; seçici açılmadı",
+                f5.Session.CanUndo && d5.PickVideoCount == 0 && f5.Session.Document.EffectsTrack.Items.Count == 1);
+            Check("önizleme yeni kopyayı oynatıyor", Pump(() => f5.Player.FramesRendered > 0, 5000) && f5.EmptyPreviewText == null);
+            // b) kaynak da yok, proje klasöründe de yok → "videoyu bul…" seçicisi
+            Must(rs.Execute("setMedia", new JObject
+            {
+                ["path"] = Path.Combine(reDir, "yok_kopya.mp4"), ["sourcePath"] = Path.Combine(_dir, "yok", "kayip.mp4"),
+                ["fps"] = "30/1", ["durationMs"] = 2000, ["width"] = 320, ["height"] = 180
+            }));
+            ProjectFile.Save(reProj, rs.Document);
+            d5.SaveAnswer = SaveChangesAnswer.Discard;
+            d5.VideoPath = reSrc;
+            Task<bool> open6 = f5.Project.OpenPathAsync(reProj);
+            Check("'videoyu bul…' seçicisi soruldu ve video bağlandı",
+                Done(open6) && Pump(() => !f5.IsImporting, 30000) && d5.PickVideoCount == 1 && File.Exists(f5.Session.Document.Media.Path)
+                && f5.Session.Document.Media.SourcePath == Path.GetFullPath(reSrc) && f5.StatusText.Contains("seçtiğiniz"));
+            // c) bozuk proje → anlaşılır hata, belge değişmez
+            string broken = Path.Combine(reDir, "bozuk.vfxproj");
+            File.WriteAllText(broken, "{\"schemaVersion\":1,\"fps\":\"30/1\",\"tracks\":[{\"id\":\"trk_1\",\"kind\":\"ses\",\"items\":[]}]}", new UTF8Encoding(false));
+            string keep = f5.Session.Document.ToJson();
+            Task<bool> open7 = f5.Project.OpenPathAsync(broken, true);
+            Check("bozuk proje: hata kutusu (ne yanlış + ipucu), belge değişmedi",
+                Done(open7) && !open7.Result && d5.ErrorCount == 1 && d5.LastError.Contains("Bilinmeyen iz türü") && d5.LastError.Contains("İpucu") && f5.Session.Document.ToJson() == keep);
+
+            Section("37) Kapatma / Yeni sorusu, sürükle-bırak, son projeler");
+            Execute(f5, "addMarker", new JObject { ["atMs"] = 10 });
+            d5.SaveAnswer = SaveChangesAnswer.Cancel;
+            int asked = d5.AskSaveCount;
+            string keep2 = f5.Session.Document.ToJson();
+            Check("kirliyken Yeni → soruldu, İptal → belge aynı", !f5.Project.New() && d5.AskSaveCount == asked + 1 && f5.Session.Document.ToJson() == keep2);
+            UserClose(f5);
+            Check("kirliyken X → soruldu, İptal → pencere açık", d5.AskSaveCount == asked + 2 && !f5.IsDisposed && f5.Visible);
+            d5.SaveAnswer = SaveChangesAnswer.Discard;
+            UserClose(f5);
+            Check("'Kaydetme' → pencere kapandı", Pump(() => f5.IsDisposed, 2000) && d5.AskSaveCount == asked + 3);
+
+            var f6 = NewOffscreenForm(null);
+            DialogsOf(f6);
+            DropFileOnForm(f6, projPath);
+            Check(".vfxproj bırakıldı → açıldı", Pump(() => f6.Project.FilePath != null && string.Equals(f6.Project.FilePath, projPath, StringComparison.OrdinalIgnoreCase), 5000)
+                && f6.Session.Document.ToJson() == ProjectFile.Load(projPath).Document.ToJson());
+
+            string missing = Path.Combine(projDir, "silinmis.vfxproj");
+            MyProject.UI.Settings.UserSettings.AddRecentProject(missing);
+            f6.ProjectMenu.Show(f6.ProjectButton, new Point(0, f6.ProjectButton.Height));
+            Application.DoEvents();
+            var recentMenu = f6.ProjectMenu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "Son projeler");
+            ToolStripMenuItem missingItem = recentMenu == null ? null : recentMenu.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "silinmis");
+            string[] top = f6.ProjectMenu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text + (string.IsNullOrEmpty(i.ShortcutKeyDisplayString) ? "" : " " + i.ShortcutKeyDisplayString)).ToArray();
+            Check("menü: " + string.Join(" | ", top), top.SequenceEqual(new[] { "Yeni", "Aç… Ctrl+O", "Kaydet Ctrl+S", "Farklı Kaydet… Ctrl+Shift+S", "Son projeler" }));
+            Check("son projeler: dosyası olmayan gri ama tıklanabilir", missingItem != null && missingItem.Enabled && missingItem.ForeColor == UiTheme.MutedText
+                && recentMenu.DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "demo" && i.ForeColor != UiTheme.MutedText));
+            Check("son projeler en çok 8", recentMenu != null && recentMenu.DropDownItems.Count <= 8);
+            List<string> primaries = PrimaryButtons(f6.Toolbar);   // araç şeridinde: Proje menüsü eklenince de birincil yalnız Dışa Aktar (Oynat oynatma çubuğunun kendi birincili)
+            Check("araç şeridinde tek birincil düğme (" + string.Join(", ", primaries) + ")", primaries.Count == 1 && primaries[0] == "Dışa Aktar…");
+
+            // Menü ekran görüntüleri: koyu ve açık tema
+            foreach (ThemeKind kind in new[] { ThemeKind.Dark, ThemeKind.Light })
+            {
+                UiTheme.SetTheme(kind);
+                f6.ProjectMenu.Close();
+                string name = kind == ThemeKind.Dark ? "koyu" : "acik";
+                string png = Path.Combine(_dir, "screen_project_menu_" + name + ".png");
+                string how = CaptureWithMenu(f6, png);
+                Check("screen_project_menu_" + name + ".png yazıldı (" + how + ") → " + png, File.Exists(png) && new FileInfo(png).Length > 0);
+            }
+            UiTheme.SetTheme(ThemeKind.Dark);
+            f6.ProjectMenu.Close();
+
+            if (missingItem != null) missingItem.PerformClick();
+            Check("dosyası olmayana tıklayınca listeden çıktı", Pump(() => !f6.Project.RecentProjects.Any(p => p.EndsWith("silinmis.vfxproj")), 2000));
+            f6.Close();
+
+            Section("38) Ayar dosyası: eski biçim okunur, tema ve son projeler birbirini silmez");
+            string settings = MyProject.UI.Settings.UserSettings.FilePath;
+            File.WriteAllText(settings, "{\"schemaVersion\":1,\"theme\":\"light\"}", new UTF8Encoding(false));
+            Check("eski settings.json: tema açık, son projeler boş", MyProject.UI.Settings.UserSettings.LoadTheme() == ThemeKind.Light
+                && MyProject.UI.Settings.UserSettings.LoadRecentProjects().Count == 0);
+            for (int i = 0; i < 10; i++) MyProject.UI.Settings.UserSettings.AddRecentProject(Path.Combine(projDir, "p" + i + ".vfxproj"));
+            List<string> recent = MyProject.UI.Settings.UserSettings.LoadRecentProjects();
+            Check("10 eklendi → 8 kaldı, en yenisi başta; tema hâlâ açık", recent.Count == 8 && recent[0].EndsWith("p9.vfxproj")
+                && MyProject.UI.Settings.UserSettings.LoadTheme() == ThemeKind.Light);
+            MyProject.UI.Settings.UserSettings.SaveTheme(ThemeKind.Dark);
+            Check("tema kaydı son projeleri silmedi", MyProject.UI.Settings.UserSettings.LoadRecentProjects().Count == 8);
+            UiTheme.SetTheme(ThemeKind.Dark);
+        }
+
+        private static void Must(CommandResult r)
+        {
+            if (!r.Ok) throw new InvalidOperationException("komut başarısız: " + string.Join("; ", r.Errors));
+        }
+
+        private static List<string> PrimaryButtons(Control root)
+        {
+            var buttons = new List<MyProject.UI.Controls.RoundButton>();
+            CollectControls(root, buttons);
+            return buttons.Where(b => b.Visible && b.Kind == MyProject.UI.Controls.ButtonKind.Primary).Select(b => b.Text).ToList();
+        }
+
+        /// <summary>Formu ekrana alır, Proje menüsünü açar ve ekranı (menü dahil) PNG'ye yazar; ekran yakalanamazsa DrawToBitmap birleşimi.</summary>
+        private static string CaptureWithMenu(EditorForm form, string pngPath)
+        {
+            Rectangle oldBounds = form.Bounds;
+            try
+            {
+                Rectangle area = Screen.PrimaryScreen.WorkingArea;
+                form.Location = new Point(area.Left + 10, area.Top + 10);
+                form.TopMost = true;
+                form.Activate();
+                for (int i = 0; i < 5; i++) { Application.DoEvents(); Thread.Sleep(40); }
+                form.ProjectMenu.Show(form.ProjectButton, new Point(0, form.ProjectButton.Height));
+                ToolStripMenuItem recent = form.ProjectMenu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "Son projeler");
+                if (recent != null) recent.ShowDropDown();
+                for (int i = 0; i < 8; i++) { Application.DoEvents(); Thread.Sleep(40); }
+
+                Rectangle menuRect = form.ProjectMenu.Bounds;
+                if (recent != null && recent.DropDown.Visible) menuRect = Rectangle.Union(menuRect, recent.DropDown.Bounds);
+                Rectangle shot = new Rectangle(form.Left, form.Top, Math.Max(form.Width / 2, menuRect.Right - form.Left + UiTheme.Space4), Math.Max(form.Height / 2, menuRect.Bottom - form.Top + UiTheme.Space4));
+                using (var screen = new Bitmap(shot.Width, shot.Height))
+                using (var composed = new Bitmap(shot.Width, shot.Height))
+                {
+                    using (var g = Graphics.FromImage(screen)) g.CopyFromScreen(shot.Location, Point.Empty, shot.Size);
+                    // Yedek: formu ve menüyü kendileri çizer (ekran görüntüsü alınamayan oturum için)
+                    using (var full = new Bitmap(form.Width, form.Height))
+                    {
+                        form.DrawToBitmap(full, new Rectangle(0, 0, form.Width, form.Height));
+                        using (var g = Graphics.FromImage(composed))
+                        {
+                            g.DrawImage(full, 0, 0);
+                            foreach (ToolStrip strip in new ToolStrip[] { form.ProjectMenu, recent != null && recent.DropDown.Visible ? recent.DropDown : null })
+                            {
+                                if (strip == null) continue;
+                                using (var mb = new Bitmap(strip.Width, strip.Height))
+                                {
+                                    strip.DrawToBitmap(mb, new Rectangle(0, 0, strip.Width, strip.Height));
+                                    g.DrawImage(mb, strip.Left - shot.Left, strip.Top - shot.Top);
+                                }
+                            }
+                        }
+                    }
+                    double diff = MeanAbsDiffBitmaps(screen, composed);
+                    bool screenOk = diff < 20;
+                    (screenOk ? screen : composed).Save(pngPath, ImageFormat.Png);
+                    return (screenOk ? "CopyFromScreen" : "DrawToBitmap birleşimi") + ", fark " + diff.ToString("0.0", CultureInfo.InvariantCulture);
+                }
+            }
+            finally
+            {
+                form.ProjectMenu.Close();
+                form.TopMost = false;
+                form.Bounds = oldBounds;
+                Application.DoEvents();
+            }
+        }
+
+        private static double MeanAbsDiffBitmaps(Bitmap a, Bitmap b)
+        {
+            double sum = 0;
+            long n = 0;
+            for (int y = 0; y < a.Height; y += 7)
+                for (int x = 0; x < a.Width; x += 7)
+                {
+                    Color p = a.GetPixel(x, y), q = b.GetPixel(x, y);
+                    sum += (Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B)) / 3.0;
+                    n++;
+                }
+            return n == 0 ? 0 : sum / n;
         }
 
         private static MyProject.UI.Controls.SegmentedTabs FindSegmented(Control root, string firstItem)

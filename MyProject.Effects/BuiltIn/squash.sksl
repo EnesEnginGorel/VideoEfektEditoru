@@ -1,0 +1,28 @@
+/*{
+  "schemaVersion": 1,
+  "code": "squash",
+  "name": "Ezilme-Uzama",
+  "category": "Darbe",
+  "description": "Görüntü yana genişlerken boyu kısalır (ya da tersi), sonra lastik gibi sekerek düzelir; çizgi film vuruşları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 300, "curve": "bounce" }
+}*/
+// Ezilme-uzama (animasyonun "squash & stretch" ilkesi): x yönünde s kat büyüt, y yönünde 1/s kat küçült.
+// s · (1/s) = 1 olduğu için alan (hacim) korunur: görüntü şişmez, yalnız biçimi değişir.
+// s = 1 + amount · uEnv: amount > 0 iken yassılaşır (yana yayılır), < 0 iken incelip uzar. 'bounce' zarfı lastik gibi sektirir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;   // @label "Miktar" @min -0.4 @max 0.4 @default 0.15 @desc "Ezilme oranı; 0.15 = %15 genişler ve %13 kısalır, eksi değer uzatır."
+uniform float cx;       // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Ezilmenin yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;       // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Ezilmenin dikey merkezi; 0 üst kenar, 1 alt kenar (1 = yere basıyor)."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float s = max(1.0 + amount * uEnv * uIntensity, 0.1);   // s ≤ 0 olursa görüntü ters döner: alt sınır
+    // Görüntüyü x'te s kat büyütmek = x uzaklığını s'ye bölüp örneklemek; y'de 1/s kat = s ile çarpmak
+    float2 q = c + (p - c) * float2(1.0 / s, s);
+    q = clamp(q, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

@@ -19,7 +19,10 @@ namespace MyProject.UI.Packs
         private const int DescriptionPreviewChars = 60;
 
         private readonly PackService _service = new PackService();
+        private readonly PackExchangeService _exchange = new PackExchangeService();
         private readonly RoundInputBox _searchBox = new RoundInputBox();
+        private RoundButton _exportButton;
+        private RoundButton _importButton;
         private readonly DataGridView _grid = new DataGridView();
         private readonly DataGridView _detailGrid = new DataGridView();
         private readonly Label _emptyLabel = new Label();
@@ -32,6 +35,15 @@ namespace MyProject.UI.Packs
         /// <summary>Silme onayı sorusu. Varsayılan MessageBox; testte değiştirilebilir.</summary>
         public Func<string, bool> Confirm { get; set; }
 
+        /// <summary>Dışa aktarma dosya yolu (önerilen ad verilir; iptal = null). Varsayılan SaveFileDialog; testte değiştirilebilir.</summary>
+        public Func<string, string> ChooseExportPath { get; set; }
+
+        /// <summary>İçe aktarılacak dosya (iptal = null). Varsayılan OpenFileDialog; testte değiştirilebilir.</summary>
+        public Func<string> ChooseImportPath { get; set; }
+
+        /// <summary>Başarılı içe aktarma raporunu gösterir. Varsayılan PackImportReportForm; testte değiştirilebilir.</summary>
+        public Action<PackImportReport> ShowImportReport { get; set; }
+
         public PackManagerForm()
         {
             Text = "Paketlerim";
@@ -39,8 +51,20 @@ namespace MyProject.UI.Packs
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2);
             Confirm = text => MessageBox.Show(this, text, "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            ChooseExportPath = AskExportPath;
+            ChooseImportPath = AskImportPath;
+            ShowImportReport = report => { using (var dlg = new PackImportReportForm(report)) dlg.ShowDialog(this); };
+            ShowImportError = text => MessageBox.Show(this, text, "İçe aktarılamadı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             BuildLayout();
+            // .pkt.json dosyasını forma sürükleyip bırakmak = içe aktar
+            AllowDrop = true;
+            DragEnter += (s, e) => e.Effect = DroppedPackFile(e.Data) != null ? DragDropEffects.Copy : DragDropEffects.None;
+            DragDrop += (s, e) =>
+            {
+                string path = DroppedPackFile(e.Data);
+                if (path != null) BeginInvoke(new Action(() => ImportFile(path)));   // bırakma olayı bitsin, sonra rapor penceresi
+            };
             _searchTimer.Tick += (s, e) => { _searchTimer.Stop(); ReloadList(); };
             _searchBox.TextChanged += (s, e) =>
             {
@@ -57,6 +81,58 @@ namespace MyProject.UI.Packs
 
         /// <summary>Seçili paketin öğe tablosundaki satır sayısı.</summary>
         public int DetailRowCount { get { return _detailGrid.Rows.Count; } }
+
+        public RoundButton ExportButton { get { return _exportButton; } }
+        public RoundButton ImportButton { get { return _importButton; } }
+
+        /// <summary>Durum satırındaki son mesaj.</summary>
+        public string StatusText { get { return _statusLabel.Text; } }
+
+        /// <summary>Seçili paket (yoksa 0).</summary>
+        public int SelectedPackId { get { return SelectedId(); } }
+
+        /// <summary>Seçili paketi dosyaya dışa aktarır (yol ChooseExportPath'ten). Sonuç durum satırına yazılır.</summary>
+        public Result ExportSelected()
+        {
+            var p = SelectedPack();
+            if (p == null) return Done(Result.Fail("Önce listeden dışa aktarılacak paketi seçin."));
+            string path = ChooseExportPath(PackExchangeService.SuggestedFileName(p.Name));
+            if (string.IsNullOrEmpty(path)) return Result.Fail("Dışa aktarma iptal edildi.");
+            return Done(_exchange.ExportPackToFile(p.PackId, path));
+        }
+
+        /// <summary>ChooseImportPath ile dosya seçtirip içe aktarır (iptalde null).</summary>
+        public DataResult<PackImportReport> ImportWithDialog()
+        {
+            string path = ChooseImportPath();
+            return string.IsNullOrEmpty(path) ? null : ImportFile(path);
+        }
+
+        /// <summary>
+        /// Dosyayı içe aktarır. Başarılıysa liste yenilenir, yeni paket seçilir ve rapor gösterilir;
+        /// başarısızsa hata durum satırına yazılır (ilk satır) ve tamamı bir kutuda gösterilir.
+        /// </summary>
+        public DataResult<PackImportReport> ImportFile(string path)
+        {
+            var r = _exchange.ImportPackFromFile(path);
+            if (r.Success)
+            {
+                ReloadList("");
+                SelectById(r.Data.PackId);   // seçim değişince ayrıntı tablosu ve Dışa aktar düğmesi güncellenir
+                SetStatus("'" + r.Data.PackName + "' içe aktarıldı (" + r.Data.ItemCount + " öğe" +
+                          (r.Data.Renames.Count > 0 ? ", " + r.Data.Renames.Count + " yeniden adlandırma" : "") + ").");
+                ShowImportReport(r.Data);
+            }
+            else
+            {
+                SetStatus(r.Message);
+                ShowImportError(r.Message);
+            }
+            return r;
+        }
+
+        /// <summary>İçe aktarma hatasının tam metnini gösterir. Varsayılan MessageBox; testte değiştirilebilir.</summary>
+        public Action<string> ShowImportError { get; set; }
 
         /// <summary>Listeyi yeniden okur. search verilirse arama kutusu da o metne ayarlanır.</summary>
         public void ReloadList(string search = null)
@@ -174,6 +250,13 @@ namespace MyProject.UI.Packs
             _grid.Controls.Add(_emptyLabel);
             var listCard = new CardPanel { HeaderText = "Paketlerim", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
             listCard.Controls.Add(_grid);
+            // Kart başlığının sağında (sağdan sola): İçe aktar… · Dışa aktar… (üst şeritte yer yok; tek birincil kuralı)
+            _importButton = MakeButton("İçe aktar…", ButtonKind.Ghost, (s, e) => ImportWithDialog());
+            _exportButton = MakeButton("Dışa aktar…", ButtonKind.Secondary, (s, e) => ExportSelected());
+            _importButton.Margin = _exportButton.Margin = Padding.Empty;
+            _exportButton.Enabled = false;
+            listCard.AddHeaderAction(_importButton);
+            listCard.AddHeaderAction(_exportButton);
             root.Controls.Add(listCard, 0, 1);
 
             ConfigureReadOnlyGrid(_detailGrid);
@@ -241,6 +324,7 @@ namespace MyProject.UI.Packs
         {
             _detailGrid.Rows.Clear();
             int id = SelectedId();
+            _exportButton.Enabled = id != 0;
             if (id == 0) return;
             var r = _service.GetPack(id);
             if (!r.Success) { SetStatus(r.Message); return; }
@@ -254,6 +338,42 @@ namespace MyProject.UI.Packs
         private void SetStatus(string text)
         {
             _statusLabel.Text = (text ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+        }
+
+        private Result Done(Result r)
+        {
+            SetStatus(r.Message);
+            return r;
+        }
+
+        private string AskExportPath(string suggestedName)
+        {
+            using (var dlg = new SaveFileDialog())
+            {
+                dlg.Title = "Paketi dışa aktar";
+                dlg.Filter = "Paket dosyası (*" + PackExchangeService.FileExtension + ")|*" + PackExchangeService.FileExtension + "|Tüm dosyalar (*.*)|*.*";
+                dlg.FileName = suggestedName;
+                dlg.OverwritePrompt = true;
+                return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
+            }
+        }
+
+        private string AskImportPath()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Paket içe aktar";
+                dlg.Filter = "Paket dosyası (*" + PackExchangeService.FileExtension + ")|*" + PackExchangeService.FileExtension + "|JSON (*.json)|*.json|Tüm dosyalar (*.*)|*.*";
+                return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
+            }
+        }
+
+        /// <summary>Sürüklenen veride tek bir .json dosyası varsa yolu; yoksa null.</summary>
+        private static string DroppedPackFile(IDataObject data)
+        {
+            var files = data == null ? null : data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null || files.Length != 1) return null;
+            return files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? files[0] : null;
         }
 
         private void AddNew()

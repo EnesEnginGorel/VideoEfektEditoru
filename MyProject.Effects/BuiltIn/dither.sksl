@@ -1,0 +1,36 @@
+/*{
+  "schemaVersion": 1,
+  "code": "dither",
+  "name": "Titreşimli Renk (Bayer)",
+  "category": "Doku",
+  "description": "Renkleri birkaç basamağa indirir ama geçişleri düzenli bir nokta deseniyle taklit eder; eski oyun konsolu ve GIF görünümü.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
+}*/
+// Bayer dither: her (büyük) piksele 4x4'lük bir desenden 0..15 arası bir eşik sırası düşer; komşu eşikler birbirinden olabildiğince uzaktır.
+// Renk n basamağa yuvarlanmadan önce bu eşik (0..1) eklenir: ara bir ton, hücrelerin bir kısmında üst basamağa, kalanında alt basamağa düşer.
+// Uzaktan bakınca göz noktaları karıştırır ve ara tonu görür → düz yuvarlamadaki geniş bantlar yerine ince, düzenli bir doku oluşur.
+// (SkSL'de sabit dizi kurulamadığı için 4x4 matris 2x2 Bayer'in iki kez iç içe konmasıyla aritmetikle hesaplanır.)
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float levels;      // @label "Seviye" @min 2 @max 8 @default 4 @desc "Kanal başına renk basamağı sayısı."
+uniform float pixelSize;   // @label "Piksel (px)" @unit px @min 1 @max 16 @default 2 @desc "Bir dither noktasının kenar uzunluğu."
+
+// 2x2 Bayer [[0,2],[3,1]]: x, y ∈ {0,1}; (x xor y)·2 + y
+float bayer2(float x, float y) { return abs(x - y) * 2.0 + y; }
+
+half4 main(float2 p) {
+    float ps = max(pixelSize, 1.0);
+    float2 cell = floor(p / ps);                         // büyük piksel numarası
+    half4 c = image.eval((cell + 0.5) * ps);             // büyük pikselin ortasındaki renk
+    float2 m = mod(cell, 4.0);                           // 4x4 desende konum
+    float2 lo = mod(m, 2.0), hi = floor(m / 2.0);
+    float b = 4.0 * bayer2(lo.x, lo.y) + bayer2(hi.x, hi.y);   // 0..15 eşik sırası
+    float t = (b + 0.5) / 16.0;                          // 0..1 eşik
+    float n = max(floor(levels + 0.5), 2.0) - 1.0;       // basamak aralığı sayısı
+    float3 q = clamp(floor(float3(c.rgb) * n + t) / n, 0.0, 1.0);   // eşik eklenip aşağı yuvarlanır
+    half4 src = image.eval(p);
+    src.rgb = mix(src.rgb, half3(q), half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return src;
+}

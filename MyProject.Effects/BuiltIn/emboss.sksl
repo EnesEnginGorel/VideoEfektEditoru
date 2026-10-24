@@ -1,0 +1,34 @@
+/*{
+  "schemaVersion": 1,
+  "code": "emboss",
+  "name": "Kabartma",
+  "category": "Doku",
+  "description": "Görüntüyü gri bir yüzeye kabartılmış gibi gösterir: kenarların bir yanı aydınlanır, öbür yanı gölgede kalır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
+}*/
+// Kabartma: ışık yönündeki komşunun parlaklığından karşı yöndeki komşununki çıkarılır (yönlü fark).
+// Düz bölgelerde fark 0 → orta gri (0.5); ışığa bakan kenar açık, arka kenar koyu çıkar; bu, ışık vuran bir kabartma yanılsaması verir.
+// 'angle' ışığın geldiği yön (0° sağ, 90° yukarı, 135° sol üst), 'strength' farkın kaç kat büyütüleceği.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;   // @label "Güç" @min 0 @max 6 @default 2 @desc "Kabartmanın derinliği; büyük değer kenarları daha sert gösterir."
+uniform float angle;      // @label "Işık Açısı (°)" @min 0 @max 360 @default 135 @desc "Işığın geldiği yön; 0 sağ, 90 yukarı, 180 sol."
+
+// komşu pikselin parlaklığı; koordinat kare içine kıstırılır
+float lumAt(float2 p) {
+    float2 q = clamp(p, float2(0.5), uResolution - 0.5);
+    return dot(float3(image.eval(q).rgb), float3(0.2126, 0.7152, 0.0722));
+}
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float a = angle * 0.017453293;                            // derece → radyan
+    float2 d = float2(cos(a), -sin(a)) * max(uScale, 1.0);    // ışık yönüne 1 px (y aşağı olduğu için sin eksi)
+    float g = clamp(0.5 + (lumAt(p + d) - lumAt(p - d)) * strength, 0.0, 1.0);
+    c.rgb = mix(c.rgb, half3(g), half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -7,12 +9,16 @@ using Newtonsoft.Json.Linq;
 namespace MyProject.UI.Settings
 {
     /// <summary>
-    /// Makineye özgü görünüm tercihleri: %LOCALAPPDATA%\VideoEfektEditoru\settings.json → {"schemaVersion":1,"theme":"dark"}.
-    /// DB'ye gitmez (bu bilgisayarın tercihidir, kullanıcının verisi değil). Dosya yoksa/bozuksa varsayılan Dark; asla istisna fırlatmaz.
+    /// Makineye özgü tercihler: %LOCALAPPDATA%\VideoEfektEditoru\settings.json →
+    /// {"schemaVersion":1,"theme":"dark","recentProjects":["C:\\...\\a.vfxproj", ...]}.
+    /// DB'ye gitmez (bu bilgisayarın tercihidir, kullanıcının verisi değil). Dosya yoksa/bozuksa varsayılanlar; asla istisna fırlatmaz.
+    /// Her yazım dosyadaki DİĞER alanları korur (tema kaydı son projeleri, son projeler kaydı temayı silmez; eski dosya okunur).
     /// </summary>
     internal static class UserSettings
     {
         private const int SchemaVersion = 1;
+        /// <summary>Son projeler listesinin en fazla uzunluğu.</summary>
+        public const int MaxRecentProjects = 8;
 
         /// <summary>Test için: null değilse ayar dosyasının yolu budur (gerçek kullanıcı ayarına dokunulmasın).</summary>
         public static string PathOverride { get; set; }
@@ -30,23 +36,85 @@ namespace MyProject.UI.Settings
         /// <summary>Kayıtlı temayı okur; okunamazsa Dark.</summary>
         public static ThemeKind LoadTheme()
         {
+            JObject obj = ReadObject();
+            string name = obj["theme"] != null && obj["theme"].Type == JTokenType.String ? (string)obj["theme"] : null;
+            return string.Equals(name, "light", StringComparison.OrdinalIgnoreCase) ? ThemeKind.Light : ThemeKind.Dark;
+        }
+
+        /// <summary>Temayı kaydeder. Başarılıysa true; diske yazılamazsa false (uygulama çalışmaya devam eder).</summary>
+        public static bool SaveTheme(ThemeKind kind)
+        {
+            JObject obj = ReadObject();
+            obj["theme"] = kind == ThemeKind.Light ? "light" : "dark";
+            return WriteObject(obj);
+        }
+
+        /// <summary>Son açılan/kaydedilen projeler, en yenisi başta (en çok 8). Dosyanın hâlâ var olup olmadığına bakılmaz.</summary>
+        public static List<string> LoadRecentProjects()
+        {
+            var list = new List<string>();
+            var arr = ReadObject()["recentProjects"] as JArray;
+            if (arr == null) return list;
+            foreach (JToken t in arr)
+            {
+                if (t.Type != JTokenType.String) continue;
+                string p = (string)t;
+                if (string.IsNullOrWhiteSpace(p) || list.Any(x => SamePath(x, p))) continue;
+                list.Add(p);
+                if (list.Count == MaxRecentProjects) break;
+            }
+            return list;
+        }
+
+        /// <summary>Projeyi listenin başına koyar (varsa yerinden alınır); 8'i aşan en eski düşer.</summary>
+        public static bool AddRecentProject(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            List<string> list = LoadRecentProjects();
+            list.RemoveAll(x => SamePath(x, path));
+            list.Insert(0, path);
+            if (list.Count > MaxRecentProjects) list.RemoveRange(MaxRecentProjects, list.Count - MaxRecentProjects);
+            return SaveRecentProjects(list);
+        }
+
+        /// <summary>Projeyi listeden çıkarır (ör. dosyası artık yok).</summary>
+        public static bool RemoveRecentProject(string path)
+        {
+            List<string> list = LoadRecentProjects();
+            if (list.RemoveAll(x => SamePath(x, path)) == 0) return true;
+            return SaveRecentProjects(list);
+        }
+
+        private static bool SaveRecentProjects(List<string> list)
+        {
+            JObject obj = ReadObject();
+            obj["recentProjects"] = new JArray(list.Take(MaxRecentProjects).Select(p => (object)p).ToArray());
+            return WriteObject(obj);
+        }
+
+        /// <summary>Windows yolları büyük/küçük harf duyarsız (Türkçe "I" tuzağına düşmeden: OrdinalIgnoreCase).</summary>
+        private static bool SamePath(string a, string b)
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Dosyanın tamamı; yoksa/bozuksa boş nesne (bozuk dosya çökertmez).</summary>
+        private static JObject ReadObject()
+        {
             try
             {
                 string path = FilePath;
-                if (!File.Exists(path)) return ThemeKind.Dark;
-                var obj = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
-                string name = (string)obj["theme"];
-                if (string.Equals(name, "light", StringComparison.OrdinalIgnoreCase)) return ThemeKind.Light;
-                return ThemeKind.Dark;
+                if (!File.Exists(path)) return new JObject();
+                return JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
             }
             catch (Exception)
             {
-                return ThemeKind.Dark;   // bozuk dosya çökertmez
+                return new JObject();
             }
         }
 
-        /// <summary>Temayı kaydeder (atomik: .tmp → Replace/Move). Başarılıysa true; diske yazılamazsa false (uygulama çalışmaya devam eder).</summary>
-        public static bool SaveTheme(ThemeKind kind)
+        /// <summary>Atomik yazım: .tmp → Replace/Move.</summary>
+        private static bool WriteObject(JObject obj)
         {
             try
             {
@@ -54,13 +122,13 @@ namespace MyProject.UI.Settings
                 string dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-                var obj = new JObject
-                {
-                    ["schemaVersion"] = SchemaVersion,
-                    ["theme"] = kind == ThemeKind.Light ? "light" : "dark"
-                };
+                obj["schemaVersion"] = SchemaVersion;
+                // schemaVersion başta dursun (okunurluk)
+                var ordered = new JObject { ["schemaVersion"] = SchemaVersion };
+                foreach (JProperty p in obj.Properties().Where(p => p.Name != "schemaVersion")) ordered[p.Name] = p.Value.DeepClone();
+
                 string tmp = path + ".tmp";
-                File.WriteAllText(tmp, obj.ToString(Formatting.Indented), new UTF8Encoding(false));
+                File.WriteAllText(tmp, ordered.ToString(Formatting.Indented), new UTF8Encoding(false));
                 if (File.Exists(path)) File.Replace(tmp, path, null);
                 else File.Move(tmp, path);
                 return true;

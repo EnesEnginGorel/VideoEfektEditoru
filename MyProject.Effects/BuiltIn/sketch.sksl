@@ -1,0 +1,39 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sketch",
+  "name": "Kara Kalem",
+  "category": "Doku",
+  "description": "Görüntüyü kâğıt üzerine kara kalemle çizilmiş gibi gösterir: yalnız nesnelerin kenarları koyu çizgi olarak kalır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
+}*/
+// Kara kalem (Sobel): pikselin 3x3 komşularının parlaklığından yatay (gx) ve dikey (gy) değişim hesaplanır.
+// Sobel çekirdeği sağ sütundan sol sütunu (gx), alt satırdan üst satırı (gy) çıkarır; düz bölgede fark 0, kenarda büyük.
+// Kenar şiddeti = √(gx² + gy²) × 'edge'; çıktı = kâğıt rengi × (1 − kenar) → kenarlar koyu çizgi, düz yerler boş kâğıt.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float edge;    // @label "Çizgi Gücü" @min 0 @max 4 @default 1.5 @desc "Kenarların ne kadar koyu çizileceği; büyük değer ince ayrıntıları da çizer."
+uniform half3 paper;   // @color @label "Kâğıt" @default #F2EEE3 @desc "Çizimin yapıldığı kâğıdın rengi."
+
+// komşu pikselin parlaklığı; koordinat kare içine kıstırılır (kenarda dışarı taşmaz)
+float lumAt(float2 p) {
+    float2 q = clamp(p, float2(0.5), uResolution - 0.5);
+    return dot(float3(image.eval(q).rgb), float3(0.2126, 0.7152, 0.0722));
+}
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float o = max(uScale, 1.0);   // komşu uzaklığı: 1080p'de 1 px, küçük karede de en az 1 px
+    float tl = lumAt(p + float2(-o, -o)), tc = lumAt(p + float2(0.0, -o)), tr = lumAt(p + float2(o, -o));
+    float ml = lumAt(p + float2(-o, 0.0)),                                  mr = lumAt(p + float2(o, 0.0));
+    float bl = lumAt(p + float2(-o, o)),  bc = lumAt(p + float2(0.0, o)),  br = lumAt(p + float2(o, o));
+    float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);   // sağ − sol
+    float gy = (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr);   // alt − üst
+    float e = clamp(sqrt(gx * gx + gy * gy) * edge, 0.0, 1.0);
+    half3 s = paper * half(1.0 - e);
+    c.rgb = mix(c.rgb, s, half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}

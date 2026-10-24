@@ -25,6 +25,8 @@ namespace EffectsSandbox
         private static readonly List<string> Failed = new List<string>();
         private static string _customImage;
         private static bool _updateGolden;
+        // --update-golden shake,flash → yalnız bu kodların PNG'si yazılır (paralel çalışan worker'lar birbirinin altın karesini ezmesin)
+        private static HashSet<string> _goldenOnly;
 
         private const int W = 854, H = 480;
 
@@ -36,6 +38,7 @@ namespace EffectsSandbox
 
             _updateGolden = args.Length > 0 && args[0] == "--update-golden";
             _customImage = args.Length > 0 && !_updateGolden ? args[0] : null;
+            if (_updateGolden && args.Length > 1) _goldenOnly = new HashSet<string>(args[1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
             _work = Path.Combine(Path.GetTempPath(), "EffectsSandbox");
             if (Directory.Exists(_work)) Directory.Delete(_work, true);
             Directory.CreateDirectory(_work);
@@ -56,6 +59,9 @@ namespace EffectsSandbox
             Step("12. Ek kontroller: uIntensity=0, görünürlük, belirlenimlilik, parametre listesi", Step12Extras);
             Step("13. Kontak sayfası (16 efektin tepe karesi)", Step13Sheet);
             Step("14. 1080p hız (efekt başına ms/kare)", Step14Speed1080);
+            Step("15. G28 ışık overlay'leri: blend add/screen/multiply, uEnv=0 kimliği, görünürlük", Step15LightOverlays);
+            Step("G29. Hareket/bozulma/bulanıklık: uEnv=0 → girdi, tepe ≠ girdi, kontak sayfası", StepG29Motion);
+            Step("G30. Renk/doku/retro: uEnv=0 → girdi, tepe ≠ girdi, posterize/threshold/strobe, kontak sayfası", StepG30ColorTexture);
             total.Stop();
 
             Console.WriteLine();
@@ -221,7 +227,7 @@ namespace EffectsSandbox
             Check("Prelude satır sayısı dosyadan hesaplandı (31)", EffectCompiler.PreludeLineCount == 31, "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count == 16, string.Join(", ", all.Select(e => e.Code)));
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel",
@@ -336,8 +342,15 @@ namespace EffectsSandbox
             // Dosya başlık sürümü
             var s2 = EffectDescriptor.Parse(HeaderOk.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2") + "uniform float k;\n");
             Check("Efekt: schemaVersion 2 → desteklenmeyen sürüm", !s2.Success && s2.Errors.Any(x => x.Contains("desteklenmeyen sürüm")));
-            var bl = EffectDescriptor.Parse(HeaderOk.Replace("\"normal\"", "\"add\"") + "uniform float k;\n");
-            Check("Efekt: blend \"add\" (henüz yok) → hata", !bl.Success && bl.Errors.Any(x => x.Contains("blend")));
+            // G28: add/screen/multiply artık geçerli; bilinmeyen blend hata verir ve geçerli değerleri listeler
+            var bl = EffectDescriptor.Parse(HeaderOk.Replace("\"normal\"", "\"overlay\"") + "uniform float k;\n");
+            Check("Efekt: blend \"overlay\" (bilinmiyor) → hata, geçerli değerler listeleniyor", !bl.Success && bl.Errors.Any(x => x.Contains("blend") && x.Contains("normal, add, screen, multiply")),
+                  string.Join(" | ", bl.Errors));
+            foreach (string okBlend in new[] { "add", "screen", "multiply" })
+            {
+                var okb = EffectDescriptor.Parse(HeaderOk.Replace("\"normal\"", "\"" + okBlend + "\"") + "uniform float k;\n");
+                Check("Efekt: blend \"" + okBlend + "\" kabul ediliyor (G28)", okb.Success && okb.Descriptor.Meta.Blend == okBlend, string.Join(" | ", okb.Errors));
+            }
             var typo = EffectDescriptor.Parse(HeaderOk + "uniform float k; // @mn 0 @max 5\n");
             Check("Efekt: @mn yazım hatası → '@min' önerisi", !typo.Success && typo.Errors.Any(x => x.Contains("@mn") && x.Contains("@min")), string.Join(" | ", typo.Errors));
             var bom = EffectDescriptor.Parse("﻿" + HeaderOk + "uniform float k;\n");
@@ -679,7 +692,13 @@ namespace EffectsSandbox
         private static readonly string[] AllCodes =
         {
             "shake", "flash", "rgbsplit", "zoompunch", "exposure", "colorgrade", "hueshift", "mono",
-            "invert", "blockglitch", "scanline", "wave", "vignette", "pixelate", "filmgrain", "letterbox"
+            "invert", "blockglitch", "scanline", "wave", "vignette", "pixelate", "filmgrain", "letterbox",
+            // G29: hareket / bozulma / bulanıklık
+            "rotshake", "bounce", "squash", "zoomblur", "wiggle", "ripple", "swirl", "bulge", "fisheye", "heathaze", "mirror", "motionblur",
+            // G30: renk / doku / retro
+            "strobe", "tint", "duotone", "posterize", "threshold", "vhs", "crt", "digitalnoise", "halftone", "sketch", "emboss", "dither",
+            // G28: ışık overlay'leri (blend add/screen)
+            "lightleak", "shockring", "speedlines", "sparks",
         };
 
         // Beklenen parametre adları (sırayla) — görev listesiyle birebir
@@ -691,7 +710,20 @@ namespace EffectsSandbox
             { "blockglitch", "stripHeight,maxShift,speed,probability,channelSplit" },
             { "scanline", "spacing,darkness,scroll" }, { "wave", "amplitude,wavelength,speed" },
             { "vignette", "strength,radius,softness" }, { "pixelate", "blockSize" }, { "filmgrain", "amount,size" },
-            { "letterbox", "aspect,color" }
+            { "letterbox", "aspect,color" },
+            // G29
+            { "rotshake", "angleDeg,frequency" }, { "bounce", "amplitude,frequency,damping" }, { "squash", "amount,cx,cy" },
+            { "zoomblur", "strength,cx,cy" }, { "wiggle", "amplitude,speed,rotation" }, { "ripple", "amplitude,wavelength,speed,cx,cy" },
+            { "swirl", "strength,radius,cx,cy" }, { "bulge", "amount,radius,cx,cy" }, { "fisheye", "k" },
+            { "heathaze", "amplitude,scale,speed" }, { "mirror", "axis,position" }, { "motionblur", "blurLength,angle" },
+            // G30
+            { "strobe", "rate,strength" }, { "tint", "temperature,tintAmount" }, { "duotone", "colorA,colorB" },
+            { "posterize", "levels" }, { "threshold", "level,softness" }, { "vhs", "jitter,bleed,noise" },
+            { "crt", "curvature,scanlines,mask" }, { "digitalnoise", "blockSize,amount" }, { "halftone", "cellSize,angle" },
+            { "sketch", "edge,paper" }, { "emboss", "strength,angle" }, { "dither", "levels,pixelSize" },
+            // G28
+            { "lightleak", "speed,strength,color,color2" }, { "shockring", "cx,cy,rMax,width,color" },
+            { "speedlines", "count,threshold,inner,thickness" }, { "sparks", "cx,cy,speed,gravity,size,color" },
         };
 
         /// <summary>
@@ -818,6 +850,7 @@ namespace EffectsSandbox
                     Directory.CreateDirectory(runDir);
                     foreach (string code in AllCodes)
                     {
+                        if (_goldenOnly != null && !_goldenOnly.Contains(code)) continue;
                         byte[] bytes = RenderGolden(code, src, GoldenFrame);
                         using (var bmp = NewBitmap(GW, GH))
                         {
@@ -826,7 +859,7 @@ namespace EffectsSandbox
                             SavePng(bmp, Path.Combine(runDir, code + ".png"));   // yeniden derlemeden hemen karşılaştırılabilsin
                         }
                     }
-                    Console.WriteLine("    --update-golden: 16 PNG yazıldı → " + srcDir);
+                    Console.WriteLine("    --update-golden: " + (_goldenOnly == null ? AllCodes.Length : _goldenOnly.Count) + " PNG yazıldı → " + srcDir);
                 }
 
                 foreach (string code in AllCodes)
@@ -863,8 +896,13 @@ namespace EffectsSandbox
                     Check(code + ": uIntensity=0 → çıktı = girdi (en büyük fark " + maxDiff + " ≤ 1)", maxDiff <= 1);
 
                     // (b) tepe anında efekt gerçekten görünüyor
-                    double mad = MeanAbsDiffRgb(input, RenderGolden(code, src, GoldenFrame));
-                    Check(code + ": tepe anında ort. mutlak fark " + F(mad, "0.00") + " > 2.0", mad > 2.0);
+                    // G28: ışık overlay'leri (blend ≠ normal) küçük bir bölgeye ışık ekler; altın görüntünün ortasındaki beyaz dairede
+                    // add görünmez (beyaz + ışık = beyaz). Onların görünürlüğü 15. adımda koyu karede ölçülür.
+                    if (Descriptor(code).Meta.Blend == "normal")
+                    {
+                        double mad = MeanAbsDiffRgb(input, RenderGolden(code, src, GoldenFrame));
+                        Check(code + ": tepe anında ort. mutlak fark " + F(mad, "0.00") + " > 2.0", mad > 2.0);
+                    }
 
                     // (d) parametre adları listeyle aynı (sırayla)
                     string names = string.Join(",", Descriptor(code).Params.Select(p => p.Name));
@@ -916,7 +954,7 @@ namespace EffectsSandbox
             const int cols = 4;
             const int labelH = 18;
             using (var src = GoldenImage(GW, GH))
-            using (var sheet = NewBitmap(cols * GW, 4 * (GH + labelH)))
+            using (var sheet = NewBitmap(cols * GW, ((AllCodes.Length + cols - 1) / cols) * (GH + labelH)))   // satır sayısı efekt sayısından (G28)
             using (var sc = new SKCanvas(sheet))
             using (var font = new SKFont(SKTypeface.Default, 13))
             using (var white = new SKPaint { Color = SKColors.White, IsAntialias = true })
@@ -939,6 +977,10 @@ namespace EffectsSandbox
                 Console.WriteLine("    all_effects.png: " + path);
             }
         }
+
+        // Bilerek ağır efektler: pikselde 12 örnek ortalar; CPU Skia'da 1080p'de bir image.eval ≈ 15 ms → 12 × 15 ≈ 180 ms/kare.
+        // Kabul (BM kararı, G29-b): kısa darbe efektleri, 480p önizlemede ~40 ms; örnek azaltmak izde "hayalet" kopyalar bırakır. Sınır 250 ms.
+        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur" };
 
         private static void Step14Speed1080()
         {
@@ -963,14 +1005,366 @@ namespace EffectsSandbox
                             for (int i = 0; i < 15; i++) chain.Render(input, output, 1920, 1080, t);
                             ms = Math.Min(ms, sw.Elapsed.TotalMilliseconds / 15);
                         }
-                        if (ms > 50 && ms <= 100)
-                            Console.WriteLine("    UYARI (yavaş): " + code + " 1080p " + F(ms, "0.00") + " ms/kare (50–100 ms arası; KALDI sayılmaz)");
+                        double limit = HeavyByDesign.Contains(code) ? 250 : 100;
+                        if (ms > 50 && ms <= limit)
+                            Console.WriteLine("    UYARI (yavaş): " + code + " 1080p " + F(ms, "0.00") + " ms/kare (50–" + F(limit) + " ms arası; KALDI sayılmaz)");
                         // Hız yalnız VFX_PERF_STRICT=1 iken kapı; yoksa aşım uyarı olarak yazılır (makine yüklü olabilir)
                         bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
-                        if (ms > 100 && !strict)
-                            Console.WriteLine("    UYARI (yavaş, makine yüklü olabilir): " + code + " 1080p " + F(ms, "0.00") + " ms/kare (> 100)");
-                        Check(code + ": 1080p " + F(ms, "0.00") + " ms/kare (≤ 100)", !strict || ms <= 100);
+                        if (ms > limit && !strict)
+                            Console.WriteLine("    UYARI (yavaş, makine yüklü olabilir): " + code + " 1080p " + F(ms, "0.00") + " ms/kare (> " + F(limit) + ")");
+                        Check(code + ": 1080p " + F(ms, "0.00") + " ms/kare (≤ " + F(limit) + ")", !strict || ms <= limit);
                     }
+                }
+            }
+        }
+
+        // ---------- G29: hareket / bozulma / bulanıklık ----------
+
+        private static readonly string[] G29Codes =
+        {
+            "rotshake", "bounce", "squash", "zoomblur", "wiggle", "ripple", "swirl", "bulge", "fisheye", "heathaze", "mirror", "motionblur"
+        };
+
+        private static void StepG29Motion()
+        {
+            using (var src = GoldenImage(GW, GH))
+            {
+                byte[] input = ToBytes(src);
+                foreach (string code in G29Codes)
+                {
+                    // (a) uEnv = 0 ama shader gerçekten çalışıyor: zarf 100/0/100 ms, yerel zaman 0 → Evaluate(0) = 0.
+                    //     (uIntensity=0 testi Step12'de; burada zarfın kendisi sıfır.) mirror'ın varsayılan zarfı 0 ms yükselişli, o yüzden zarf değiştirilir.
+                    double t = GoldenFrame / 30.0;
+                    using (var fx = CompileOrThrow(code))
+                    using (var chain = new EffectChain { Fps = 30 })
+                    using (var dst = NewBitmap(GW, GH))
+                    {
+                        var inst = Instance(fx, code, t, GoldenSeed);
+                        inst.Values.Envelope = new EnvelopeSpec { AttackMs = 100, HoldMs = 0, DecayMs = 100, Curve = "linear" };
+                        chain.Items.Add(inst);
+                        chain.Render(src, dst, t);
+                        byte[] got = ToBytes(dst);
+                        int maxDiff = 0;
+                        for (int i = 0; i < got.Length; i++) maxDiff = Math.Max(maxDiff, Math.Abs(got[i] - input[i]));
+                        Check(code + ": uEnv=0 → çıktı = girdi (en büyük fark " + maxDiff + " ≤ 1)", maxDiff <= 1);
+                    }
+
+                    // (b) tepe anında görüntü gerçekten değişiyor (ortalama fark ≥ 2/255)
+                    double mad = MeanAbsDiffRgb(input, RenderGolden(code, src, GoldenFrame));
+                    Check(code + ": tepe anında ort. mutlak fark " + F(mad, "0.00") + " ≥ 2.0", mad >= 2.0);
+                }
+
+                // (c) yalnız G29 efektlerinin kontak sayfası (4 sütun x 3 satır): g29_sheet.png
+                const int cols = 4, labelH = 18;
+                int rows = (G29Codes.Length + cols - 1) / cols;
+                using (var sheet = NewBitmap(cols * GW, rows * (GH + labelH)))
+                using (var sc = new SKCanvas(sheet))
+                using (var font = new SKFont(SKTypeface.Default, 13))
+                using (var white = new SKPaint { Color = SKColors.White, IsAntialias = true })
+                {
+                    sc.Clear(new SKColor(20, 20, 20));
+                    for (int i = 0; i < G29Codes.Length; i++)
+                    {
+                        byte[] bytes = RenderGolden(G29Codes[i], src, GoldenFrame);
+                        using (var tile = NewBitmap(GW, GH))
+                        {
+                            Marshal.Copy(bytes, 0, tile.GetPixels(), bytes.Length);
+                            float x = (i % cols) * GW, y = (i / cols) * (GH + labelH);
+                            using (var img = SKImage.FromBitmap(tile)) sc.DrawImage(img, x, y);
+                            sc.DrawText(G29Codes[i], x + 6, y + GH + 13, font, white);
+                        }
+                    }
+                    string path = Path.Combine(_work, "g29_sheet.png");
+                    SavePng(sheet, path);
+                    Check("g29_sheet.png yazıldı", File.Exists(path));
+                    Console.WriteLine("    g29_sheet.png: " + path);
+                }
+            }
+        }
+
+        // ---------- G30: renk / doku / retro ----------
+
+        private static readonly string[] G30Codes =
+        {
+            "strobe", "tint", "duotone", "posterize", "threshold", "vhs", "crt", "digitalnoise", "halftone", "sketch", "emboss", "dither"
+        };
+
+        /// <summary>Tek efekti seed 1234 ile verilen zamanda çizer. envZero: zarfın yükseliş başına (uEnv = 0) denk gelecek şekilde başlatır.</summary>
+        private static byte[] RenderG30(string code, SKBitmap src, double timeSec, double startSec, string presetJson = null, bool envZero = false)
+        {
+            using (var fx = CompileOrThrow(code))
+            using (var chain = new EffectChain { Fps = 30 })
+            using (var dst = NewBitmap(src.Width, src.Height))
+            {
+                var inst = Instance(fx, code, startSec, GoldenSeed, presetJson);
+                if (envZero)
+                {
+                    // yerel zaman 0'da yükseliş 1-(1-0)² = 0 verir; strobe'un attack'ı 0 olduğu için en az 100 ms'ye çekilir
+                    var env = inst.Values.Envelope.Clone();
+                    env.AttackMs = Math.Max(env.AttackMs, 100);
+                    inst.Values.Envelope = env;
+                    inst.StartSeconds = timeSec;
+                }
+                chain.Items.Add(inst);
+                chain.Render(src, dst, timeSec);
+                return ToBytes(dst);
+            }
+        }
+
+        private static void StepG30ColorTexture()
+        {
+            using (var src = GoldenImage(GW, GH))
+            {
+                byte[] input = ToBytes(src);
+                double t = GoldenFrame / 30.0;
+                foreach (string code in G30Codes)
+                {
+                    // uEnv = 0 → çıktı = girdi (kanal başına ≤ 1)
+                    byte[] zero = RenderG30(code, src, t, t, null, true);
+                    int maxDiff = 0;
+                    for (int i = 0; i < zero.Length; i++) maxDiff = Math.Max(maxDiff, Math.Abs(zero[i] - input[i]));
+                    Check(code + ": uEnv=0 → çıktı = girdi (en büyük fark " + maxDiff + " ≤ 1)", maxDiff <= 1);
+
+                    // tepe anında görünür fark (ort. ≥ 2/255)
+                    double mad = MeanAbsDiffRgb(input, RenderGolden(code, src, GoldenFrame));
+                    Check(code + ": tepe anında ort. mutlak fark " + F(mad, "0.00") + " ≥ 2.0", mad >= 2.0);
+                }
+
+                // posterize levels=2 → her kanal yalnız 0 ya da 255
+                {
+                    double start = t - Descriptor("posterize").Meta.Envelope.AttackMs / 1000.0;
+                    byte[] o = RenderG30("posterize", src, t, start, "{\"params\":{\"levels\":2}}");
+                    int bad = 0;
+                    for (int i = 0; i < o.Length; i++) if ((i & 3) != 3 && o[i] != 0 && o[i] != 255) bad++;
+                    Check("posterize: levels=2 tepe anında her kanal {0, 255} (aykırı " + bad + ")", bad == 0);
+                }
+
+                // threshold softness=0 → yalnız siyah ya da beyaz piksel
+                {
+                    double start = t - Descriptor("threshold").Meta.Envelope.AttackMs / 1000.0;
+                    byte[] o = RenderG30("threshold", src, t, start, "{\"params\":{\"softness\":0}}");
+                    int bad = 0, black = 0, white = 0;
+                    for (int i = 0; i < o.Length; i += 4)
+                    {
+                        bool isBlack = o[i] == 0 && o[i + 1] == 0 && o[i + 2] == 0;
+                        bool isWhite = o[i] == 255 && o[i + 1] == 255 && o[i + 2] == 255;
+                        if (isBlack) black++; else if (isWhite) white++; else bad++;
+                    }
+                    Check("threshold: softness=0 → yalnız siyah/beyaz (siyah " + black + ", beyaz " + white + ", aykırı " + bad + ")", bad == 0 && black > 0 && white > 0);
+                }
+
+                // strobe 8 Hz, 30 fps, 1 sn: açık kare 15 ± 1, kapalı kare 15 ± 1 (açık = girdiden belirgin parlak)
+                {
+                    int on = 0, off = 0;
+                    for (int k = 0; k < 30; k++)
+                    {
+                        byte[] o = RenderG30("strobe", src, k / 30.0, 0.0);
+                        if (MeanAbsDiffRgb(input, o) > 2.0) on++; else off++;
+                    }
+                    Check("strobe: 8 Hz / 30 fps / 1 sn → açık " + on + ", kapalı " + off + " (her biri 15 ± 1)", Math.Abs(on - 15) <= 1 && Math.Abs(off - 15) <= 1);
+                }
+
+                // G30 kontak sayfası (ortak Step13 yalnız ilk 16 efekti sığdırıyor)
+                const int cols = 4, labelH = 18;
+                int rows = (G30Codes.Length + cols - 1) / cols;
+                using (var sheet = NewBitmap(cols * GW, rows * (GH + labelH)))
+                using (var sc = new SKCanvas(sheet))
+                using (var font = new SKFont(SKTypeface.Default, 13))
+                using (var white = new SKPaint { Color = SKColors.White, IsAntialias = true })
+                {
+                    sc.Clear(new SKColor(20, 20, 20));
+                    for (int i = 0; i < G30Codes.Length; i++)
+                    {
+                        byte[] bytes = RenderGolden(G30Codes[i], src, GoldenFrame);
+                        using (var tile = NewBitmap(GW, GH))
+                        {
+                            Marshal.Copy(bytes, 0, tile.GetPixels(), bytes.Length);
+                            float x = (i % cols) * GW, y = (i / cols) * (GH + labelH);
+                            using (var img = SKImage.FromBitmap(tile)) sc.DrawImage(img, x, y);
+                            sc.DrawText(G30Codes[i], x + 6, y + GH + 13, font, white);
+                        }
+                    }
+                    string path = Path.Combine(_work, "g30_sheet.png");
+                    SavePng(sheet, path);
+                    Check("g30_sheet.png yazıldı", File.Exists(path));
+                    Console.WriteLine("    g30_sheet.png: " + path);
+                }
+            }
+        }
+
+        // ---------- 15: G28 ışık overlay'leri (blend add/screen/multiply) ----------
+
+        private static readonly string[] LightCodes = { "lightleak", "shockring", "speedlines", "sparks" };
+
+        private static SKBitmap FlatImage(int w, int h, byte v)
+        {
+            var bmp = NewBitmap(w, h);
+            using (var c = new SKCanvas(bmp)) c.Clear(new SKColor(v, v, v));
+            return bmp;
+        }
+
+        /// <summary>Tek efekti varsayılanlarla, verilen başlangıç ve zamanda çizer (seed 1234).</summary>
+        private static byte[] RenderAt(string code, SKBitmap src, double start, double t)
+        {
+            using (var fx = CompileOrThrow(code))
+            using (var chain = new EffectChain { Fps = 30 })
+            using (var dst = NewBitmap(src.Width, src.Height))
+            {
+                chain.Items.Add(Instance(fx, code, start, GoldenSeed));
+                chain.Render(src, dst, t);
+                return ToBytes(dst);
+            }
+        }
+
+        private static void Step15LightOverlays()
+        {
+            // (a) Blend matematiği: düz 0.25 gri kare (64/255) + düz 0.5 gri "ışık" (sabit shader).
+            //     add 0.25+0.5 = 0.75, screen 1−0.75·0.5 = 0.625, multiply 0.25·0.5 = 0.125 (±1/255, girdi 64/255 yuvarlaması için +0.5)
+            var expected = new[] { new { Blend = "add", Want = 0.75 }, new { Blend = "screen", Want = 0.625 }, new { Blend = "multiply", Want = 0.125 } };
+            using (var flat = FlatImage(64, 36, 64))
+            {
+                foreach (var e in expected)
+                {
+                    string sksl = HeaderOk.Replace("\"normal\"", "\"" + e.Blend + "\"") +
+                                  "uniform shader image;\nhalf4 main(float2 p) { return half4(0.5, 0.5, 0.5, 1.0); }\n";
+                    var parsed = EffectDescriptor.Parse(sksl);
+                    var comp = EffectCompiler.Compile(sksl);
+                    if (!parsed.Success || !comp.Success) { Check("blend " + e.Blend + ": sabit ışık efekti derlendi", false, comp.RawError); continue; }
+                    foreach (float mix in new[] { 1f, 0.5f })
+                    {
+                        using (var chain = new EffectChain { Fps = 30 })
+                        using (var dst = NewBitmap(flat.Width, flat.Height))
+                        {
+                            chain.Items.Add(new EffectInstance { Effect = comp.Effect, Descriptor = parsed.Descriptor, Values = PresetValues.FromDefaults(parsed.Descriptor), StartSeconds = 0, Seed = 1, Mix = mix });
+                            chain.Render(flat, dst, 0.04);
+                            byte[] o = ToBytes(dst);
+                            // Mix = m → kare ile tam sonucun m karışımı (add için de aynı: k + m·ı)
+                            double want = 0.25 + (e.Want - 0.25) * mix;
+                            bool allSame = true;
+                            for (int i = 0; i < o.Length; i += 4)
+                                if (o[i] != o[0] || o[i + 1] != o[0] || o[i + 2] != o[0] || o[i + 3] != 255) { allSame = false; break; }
+                            double got = o[0] / 255.0;
+                            Check("blend " + e.Blend + " (Mix " + F(mix) + "): 0.25 kare + 0.5 ışık → " + F(got, "0.0000") + " ≈ " + F(want, "0.000") + " (±1.5/255), düz ve opak",
+                                  allSame && Math.Abs(got - want) <= 1.5 / 255.0, "piksel=" + o[0] + "," + o[1] + "," + o[2] + "," + o[3]);
+                        }
+                    }
+                    comp.Effect.Dispose();
+                }
+            }
+
+            using (var golden = GoldenImage(GW, GH))
+            using (var dark = FlatImage(GW, GH, 24))
+            using (var gray = FlatImage(GW, GH, 128))
+            {
+                byte[] goldenIn = ToBytes(golden), darkIn = ToBytes(dark), grayIn = ToBytes(gray);
+                foreach (string code in LightCodes)
+                {
+                    var d = Descriptor(code);
+                    Check(code + ": kategori Işık, blend " + d.Meta.Blend + " (add/screen)", d.Meta.Category == "Işık" && (d.Meta.Blend == "add" || d.Meta.Blend == "screen"));
+
+                    // (b) uEnv = 0 (efektin yerel 0. anı: zarf 0'dan başlar) → çıktı girdiyle BAYT BAYT aynı
+                    double env0 = PresetValues.FromDefaults(d).Envelope.Evaluate(0);
+                    double t = GoldenFrame / 30.0;
+                    bool same = Sha(RenderAt(code, golden, t, t)) == Sha(goldenIn) && Sha(RenderAt(code, gray, t, t)) == Sha(grayIn);
+                    Check(code + ": uEnv=0 (zarf(0) = " + F(env0) + ") → çıktı = girdi, bayt bayt (altın + gri kare)", env0 == 0 && same);
+
+                    // (d) görünürlük: koyu karede tepe anında ışık gerçekten var (en az 20 piksel ≥ 40 parlar; kıvılcımlar tepe anında
+                    //     henüz merkezde küçük bir küme olduğu için oran değil sayı)
+                    double peakStart = t - d.Meta.Envelope.AttackMs / 1000.0;
+                    byte[] dk = RenderAt(code, dark, peakStart, t);
+                    int lit = 0, maxDiff = 0;
+                    for (int i = 0; i < dk.Length; i += 4)
+                    {
+                        int diff = Math.Max(dk[i] - darkIn[i], Math.Max(dk[i + 1] - darkIn[i + 1], dk[i + 2] - darkIn[i + 2]));
+                        maxDiff = Math.Max(maxDiff, diff);
+                        if (diff >= 40) lit++;
+                    }
+                    double litPct = 100.0 * lit / (GW * GH);
+                    Check(code + ": koyu karede tepe anında ışık görünüyor (" + lit + " piksel = %" + F(litPct, "0.00") + " ≥ 40 parladı, en büyük artış " + maxDiff + ")", lit >= 20 && maxDiff >= 40);
+                    // Işık yalnız EKLER: add/screen hiçbir pikseli karartmaz
+                    bool noDarken = true;
+                    for (int i = 0; i < dk.Length; i++) if ((i & 3) != 3 && dk[i] < darkIn[i]) { noDarken = false; break; }
+                    Check(code + ": hiçbir piksel kararmıyor (ışık yalnız ekler)", noDarken);
+
+                    // Beyaza tümden doymuyor: gri (128) karede tepe anında medyan parlaklık < 250; orta piksel bilgi olarak yazılır
+                    byte[] gp = RenderAt(code, gray, peakStart, t);
+                    var lum = new List<int>(GW * GH);
+                    for (int i = 0; i < gp.Length; i += 4) lum.Add(Math.Max(gp[i], Math.Max(gp[i + 1], gp[i + 2])));
+                    lum.Sort();
+                    int median = lum[lum.Count / 2];
+                    int saturated = lum.Count(v => v >= 250);
+                    int mid = ((GH / 2) * GW + GW / 2) * 4;
+                    Check(code + ": gri karede tepe anında medyan " + median + " < 250 (orta piksel " + Math.Max(gp[mid], Math.Max(gp[mid + 1], gp[mid + 2])) +
+                          ", ≥250 olan piksel %" + F(100.0 * saturated / lum.Count, "0.00") + ")", median < 250 && saturated < lum.Count / 5);
+                }
+
+                // Belirlenimlilik: aynı kare + tohum → aynı; speedlines her 2 karede yeni desen
+                {
+                    double t = GoldenFrame / 30.0, start = t - 0.04;
+                    Check("sparks: aynı an + tohum → bayt bayt aynı", Sha(RenderAt("sparks", dark, t - 0.02, t + 0.1)) == Sha(RenderAt("sparks", dark, t - 0.02, t + 0.1)));
+                    string s10 = Sha(RenderAt("speedlines", dark, start, 10 / 30.0)), s11 = Sha(RenderAt("speedlines", dark, start, 11 / 30.0)), s12 = Sha(RenderAt("speedlines", dark, start, 12 / 30.0));
+                    Check("speedlines: kare 10 = kare 11 (floor(uFrame/2) aynı), kare 10 ≠ kare 12", s10 == s11 && s10 != s12);
+                }
+
+                // (c) normal blend'li eski 16 efektin altın kareleri aynen geçiyor (normal yolu değişmedi)
+                {
+                    int okCount = 0, normalCount = 0;
+                    string runDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "golden");
+                    foreach (string code in AllCodes)
+                    {
+                        if (Descriptor(code).Meta.Blend != "normal" || LightCodes.Contains(code)) continue;
+                        string gpath = Path.Combine(runDir, code + ".png");
+                        if (!File.Exists(gpath)) continue;
+                        normalCount++;
+                        byte[] want = LoadPngBytes(gpath), got = RenderGolden(code, golden, GoldenFrame);
+                        long ok = 0;
+                        for (int i = 0; i < got.Length; i += 4)
+                        {
+                            bool eq = true;
+                            for (int c = 0; c < 4; c++) if (Math.Abs(got[i + c] - want[i + c]) > 2) { eq = false; break; }
+                            if (eq) ok++;
+                        }
+                        if ((double)ok / (GW * GH) >= 0.999) okCount++;
+                    }
+                    Check("normal blend'li altın karelerin hepsi geçiyor (" + okCount + "/" + normalCount + ", en az 16)", normalCount >= 16 && okCount == normalCount);
+                }
+
+                // Işık kontak sayfası: satır 1 altın görüntüde tepe anı, satır 2 koyu karede tepe anı, satır 3 koyu karede ömrün %35'i
+                const int labelH = 18;
+                using (var sheet = NewBitmap(LightCodes.Length * GW, 3 * (GH + labelH)))
+                using (var sc = new SKCanvas(sheet))
+                using (var font = new SKFont(SKTypeface.Default, 13))
+                using (var white = new SKPaint { Color = SKColors.White, IsAntialias = true })
+                {
+                    sc.Clear(new SKColor(20, 20, 20));
+                    for (int i = 0; i < LightCodes.Length; i++)
+                    {
+                        string code = LightCodes[i];
+                        var d = Descriptor(code);
+                        double t = GoldenFrame / 30.0, peakStart = t - d.Meta.Envelope.AttackMs / 1000.0;
+                        double total = PresetValues.FromDefaults(d).Envelope.TotalMs / 1000.0;
+                        var rows = new[]
+                        {
+                            new { Src = golden, Start = peakStart, Label = code + " (tepe)" },
+                            new { Src = dark, Start = peakStart, Label = code + " (tepe, koyu)" },
+                            new { Src = dark, Start = t - 0.35 * total, Label = code + " (%35, koyu)" }
+                        };
+                        for (int r = 0; r < rows.Length; r++)
+                        {
+                            byte[] bytes = RenderAt(code, rows[r].Src, rows[r].Start, t);
+                            using (var tile = NewBitmap(GW, GH))
+                            {
+                                Marshal.Copy(bytes, 0, tile.GetPixels(), bytes.Length);
+                                float x = i * GW, y = r * (GH + labelH);
+                                using (var img = SKImage.FromBitmap(tile)) sc.DrawImage(img, x, y);
+                                sc.DrawText(rows[r].Label, x + 6, y + GH + 13, font, white);
+                            }
+                        }
+                    }
+                    string path = Path.Combine(_work, "light_effects.png");
+                    SavePng(sheet, path);
+                    Check("light_effects.png yazıldı", File.Exists(path));
+                    Console.WriteLine("    light_effects.png: " + path);
                 }
             }
         }

@@ -53,6 +53,7 @@ namespace LibrarySandbox
                 int a = EnsureUser(EmailA);
                 int b = EnsureUser(EmailB);
                 Run(a, b);
+                RunExchange(a, b);
             }
             catch (Exception ex)
             {
@@ -357,6 +358,234 @@ namespace LibrarySandbox
             bool threw = false;
             try { effectSvc.GetEffects(); } catch (UnauthorizedAccessException) { threw = true; }
             Check("12 oturumsuz GetEffects → UnauthorizedAccessException", threw);
+        }
+
+        // ---------- 13. Paket dışa/içe aktarma (.pkt.json) ----------
+
+        /// <summary>İki test kullanıcısının efekt/preset/paket/öğe satır sayıları: "yazım YOK" kontrolü için.</summary>
+        private static string TableCounts()
+        {
+            string users = "(SELECT UserId FROM Users WHERE Email IN (@A, @B))";
+            var parts = new List<string>();
+            foreach (string q in new[]
+            {
+                "SELECT COUNT(*) FROM EffectDefinitions WHERE UserId IN " + users + ";",
+                "SELECT COUNT(*) FROM EffectPresets WHERE UserId IN " + users + ";",
+                "SELECT COUNT(*) FROM Packs WHERE UserId IN " + users + ";",
+                "SELECT COUNT(*) FROM PackItems WHERE PackId IN (SELECT PackId FROM Packs WHERE UserId IN " + users + ");"
+            })
+                parts.Add(Convert.ToString(DbConnectionFactory.ExecuteScalar(q, new[] { new SqlParameter("@A", EmailA), new SqlParameter("@B", EmailB) })));
+            return string.Join("/", parts);
+        }
+
+        /// <summary>Yerleştirme JSON'u, kimlik (sourcePackId) çıkarılmış hâliyle.</summary>
+        private static JObject PlacementWithoutIds(PackService svc, int packId)
+        {
+            var r = svc.GetPackPlacementJson(packId);
+            if (!r.Success) return new JObject { ["hata"] = r.Message };
+            var o = JObject.Parse(r.Data);
+            o.Remove("sourcePackId");
+            return o;
+        }
+
+        private static List<string> IdLikeNames(JToken t)
+        {
+            var found = new List<string>();
+            foreach (var p in t.SelectTokens("$..*").OfType<JToken>().Select(x => x.Parent).OfType<JProperty>())
+                if (p.Name.EndsWith("Id", StringComparison.Ordinal) || p.Name.EndsWith("ID", StringComparison.Ordinal)) found.Add(p.Name);
+            return found.Distinct().ToList();
+        }
+
+        private static string DocExample()
+        {
+            using (var s = typeof(Program).Assembly.GetManifestResourceStream("PAKET_BICIMI.md"))
+            using (var r = new System.IO.StreamReader(s, Encoding.UTF8))
+            {
+                string md = r.ReadToEnd();
+                int start = md.IndexOf("```json", StringComparison.Ordinal);
+                int bodyStart = md.IndexOf('\n', start) + 1;
+                int end = md.IndexOf("```", bodyStart, StringComparison.Ordinal);
+                return md.Substring(bodyStart, end - bodyStart);
+            }
+        }
+
+        private static void RunExchange(int a, int b)
+        {
+            Console.WriteLine("-- 13. Paket dışa/içe aktarma");
+            var effectSvc = new EffectLibraryService();
+            var presetSvc = new EffectPresetService();
+            var packSvc = new PackService();
+            var ex = new PackExchangeService();
+            DateTime start = Convert.ToDateTime(DbConnectionFactory.ExecuteScalar("SELECT SYSDATETIME();"));
+            var effects = new EffectDefinitionRepository();
+            int shakeId = effects.GetByCode(null, "shake").EffectDefinitionId;
+            int flashId = effects.GetByCode(null, "flash").EffectDefinitionId;
+
+            // Hazırlık (A): yerleşik + 1 kullanıcı efektli preset içeren paket
+            LoginAs(a, EmailA);
+            var dalga = effectSvc.SaveUserEffect(null, DalgaSksl());
+            var exShake = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = shakeId, Name = "Ex Shake", ParamValuesJson = "{\"params\":{\"amplitude\":30}}" });
+            var exFlash = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = flashId, Name = "Ex Flaş", ParamValuesJson = "{\"params\":{\"color\":\"#ffe0a0\"}}" });
+            var exDalga = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = dalga.Success ? dalga.Data.EffectDefinitionId : 0, Name = "Ex Dalga", ParamValuesJson = "{\"params\":{\"genlik\":0.3}}" });
+            var exPack = packSvc.SavePack(new Pack { Name = "Ex Darbe", Description = "Dışa aktarma testi" }, new List<PackItem>
+            {
+                new PackItem { EffectPresetId = exShake.Data.EffectPresetId, OffsetMs = 0, Seed = 4242 },
+                new PackItem { EffectPresetId = exFlash.Data.EffectPresetId, OffsetMs = 0, Intensity = 0.7 },
+                new PackItem { EffectPresetId = exDalga.Data.EffectPresetId, OffsetMs = 100, Seed = 999 },
+                new PackItem { EffectPresetId = exShake.Data.EffectPresetId, OffsetMs = 250, Intensity = 0.5, Mix = 0.8 }
+            });
+            Check("13a hazırlık: dalga efekti, 3 preset, 'Ex Darbe' (4 öğe)",
+                dalga.Success && exShake.Success && exFlash.Success && exDalga.Success && exPack.Success,
+                Msg(dalga) + " | " + Msg(exPack));
+            int packA = exPack.Data.PackId;
+            JObject placementA = PlacementWithoutIds(packSvc, packA);
+
+            // Dışa aktarma
+            var exported = ex.ExportPack(packA);
+            Check("13b dışa aktarma başarılı", exported.Success, Msg(exported));
+            JObject file = exported.Success ? JObject.Parse(exported.Data) : new JObject();
+            var embedded = file["effects"] as JArray ?? new JArray();
+            Check("13c kind vfxpack, schemaVersion 1, 4 öğe, yalnız user/dalga gömülü (yerleşikler gömülmez)",
+                (string)file["kind"] == "vfxpack" && (int?)file["schemaVersion"] == 1 && (file["items"] as JArray)?.Count == 4
+                && embedded.Count == 1 && (string)embedded[0]["code"] == "user/dalga" && ((string)embedded[0]["sksl"]).Contains("\"code\": \"dalga\""),
+                exported.Success ? exported.Data.Substring(0, Math.Min(400, exported.Data.Length)) : "");
+            var idNames = IdLikeNames(file);
+            Check("13d dosyada kimlik (…Id) alanı yok", idNames.Count == 0, string.Join(",", idNames));
+            Check("13e preset.durationMs = zarf toplamı (shake 40+0+300 = 340), seed korunmuş",
+                (int?)file["items"]?[0]?["preset"]?["durationMs"] == 340 && (int?)file["items"]?[0]?["seed"] == 4242 && (int?)file["items"]?[2]?["seed"] == 999);
+
+            LoginAs(b, EmailB);
+            var steal = ex.ExportPack(packA);
+            Check("13f B: A'nın paketini dışa aktaramaz", !steal.Success && steal.Message.Contains("bulunamadı ya da erişim"), steal.Message);
+
+            // Aynı kullanıcıya geri içe aktarma: efekt ve presetler yeniden kullanılır, paket adı "(içe aktarıldı)"
+            LoginAs(a, EmailA);
+            string countsBefore = TableCounts();
+            var back = ex.ImportPack(exported.Data);
+            Check("13g A: geri içe aktarma başarılı, ad 'Ex Darbe (içe aktarıldı)'",
+                back.Success && back.Data.PackName == "Ex Darbe (içe aktarıldı)", back.Message);
+            Check("13h A: dalga yeniden kullanıldı, yeni efekt/preset yok",
+                back.Success && back.Data.ReusedEffects.SequenceEqual(new[] { "user/dalga" }) && back.Data.AddedEffects.Count == 0
+                && back.Data.AddedPresets.Count == 0 && back.Data.ReusedPresets.Count == 3, back.Message);
+            JObject placementBack = back.Success ? PlacementWithoutIds(packSvc, back.Data.PackId) : new JObject();
+            Check("13i A: iki paketin yerleştirme JSON'u Id'ler hariç aynı", JToken.DeepEquals(placementA, placementBack),
+                placementA.ToString(Newtonsoft.Json.Formatting.None) + "\n         vs " + placementBack.ToString(Newtonsoft.Json.Formatting.None));
+            var again = ex.ImportPack(exported.Data);
+            Check("13j A: üçüncü kez → 'Ex Darbe (içe aktarıldı) (2)'", again.Success && again.Data.PackName == "Ex Darbe (içe aktarıldı) (2)", again.Message);
+            Check("13k A: paket yeniden adlandırması raporda", again.Success && again.Data.Renames.Any(r => r.Kind == "paket" && r.From == "Ex Darbe" && r.To == "Ex Darbe (içe aktarıldı) (2)"));
+
+            // Yazım sırasında istisna: transaction geri alınır (B'de efekt + preset + paket + öğe yazılırken 2. öğede hata)
+            LoginAs(b, EmailB);
+            countsBefore = TableCounts();
+            int itemSteps = 0;
+            var faulty = new PackExchangeService { BeforeWrite = step => { if (step == "item" && ++itemSteps == 2) throw new InvalidOperationException("enjekte edilmiş hata"); } };
+            var injected = faulty.ImportPack(exported.Data);
+            Check("13l yazımda istisna → başarısız, mesajda 'geri alındı'", !injected.Success && injected.Message.Contains("geri alındı"), injected.Message);
+            Check("13m istisnadan sonra tablo sayıları değişmedi (" + countsBefore + ")", TableCounts() == countsBefore, TableCounts());
+            Check("13n B'de yarım kalan dalga efekti yok", effects.GetByCode(b, "dalga") == null);
+
+            // Başka kullanıcıya içe aktarma
+            var toB = ex.ImportPack(exported.Data);
+            Check("13o B: içe aktarma başarılı, ad 'Ex Darbe'", toB.Success && toB.Data.PackName == "Ex Darbe", toB.Message);
+            var bDalga = effects.GetByCode(b, "dalga");
+            Check("13p B: kullanıcı efekti 'dalga' B'de oluştu", bDalga != null && bDalga.UserId == b && toB.Success && toB.Data.AddedEffects.SequenceEqual(new[] { "user/dalga" }));
+            JObject placementB = toB.Success ? PlacementWithoutIds(packSvc, toB.Data.PackId) : new JObject();
+            Check("13q B: yerleştirme JSON'u A'nınkiyle Id'ler hariç aynı", JToken.DeepEquals(placementA, placementB),
+                placementB.ToString(Newtonsoft.Json.Formatting.None));
+
+            // Aynı code, farklı sksl → dalga_2 ve başvuru yeniden yazıldı
+            var variant = JObject.Parse(exported.Data);
+            variant["effects"][0]["sksl"] = ((string)variant["effects"][0]["sksl"]).Replace("* 20.0 *", "* 35.0 *");
+            variant["pack"]["name"] = "Ex Darbe Güçlü";
+            var v2 = ex.ImportPack(variant.ToString());
+            var bDalga2 = effects.GetByCode(b, "dalga_2");
+            Check("13r B: farklı sksl → 'user/dalga_2' eklendi, üst bilgideki code da dalga_2",
+                v2.Success && v2.Data.AddedEffects.SequenceEqual(new[] { "user/dalga_2" }) && bDalga2 != null && bDalga2.SkslCode.Contains("\"code\": \"dalga_2\"")
+                && v2.Data.Renames.Any(r => r.Kind == "efekt" && r.From == "user/dalga" && r.To == "user/dalga_2"), v2.Message);
+            JObject placementV2 = v2.Success ? PlacementWithoutIds(packSvc, v2.Data.PackId) : new JObject();
+            var v2Effects = (placementV2["items"] as JArray ?? new JArray()).Select(x => (string)x["effect"]).ToList();
+            Check("13s B: yeni paketin dalga öğesi 'user/dalga_2'ye başvuruyor; preset 'Ex Dalga (2)'",
+                v2Effects.SequenceEqual(new[] { "shake", "flash", "user/dalga_2", "shake" })
+                && (string)placementV2["items"][2]["label"] == "Ex Dalga (2)"
+                && v2.Data.Renames.Any(r => r.Kind == "preset" && r.From == "Ex Dalga" && r.To == "Ex Dalga (2)"),
+                string.Join(",", v2Effects) + " | " + v2.Message);
+            var v3 = ex.ImportPack(variant.ToString());
+            Check("13t B: aynı varyant tekrar → dalga_2 yeniden kullanıldı (dalga_3 yok)",
+                v3.Success && v3.Data.ReusedEffects.Contains("user/dalga_2") && effects.GetByCode(b, "dalga_3") == null, v3.Message);
+
+            // Bozuk dosyalar: yazım YOK ve hata yolu doğru
+            LoginAs(a, EmailA);
+            var cases = new[]
+            {
+                new { Name = "yanlış kind", Path = "kind", Text = "'vfxpack'", Change = (Action<JObject>)(o => o["kind"] = "vfxpak") },
+                new { Name = "schemaVersion 2", Path = "schemaVersion", Text = "desteklenmeyen", Change = (Action<JObject>)(o => o["schemaVersion"] = 2) },
+                new { Name = "eksik pack.name", Path = "pack.name", Text = "eksik", Change = (Action<JObject>)(o => ((JObject)o["pack"]).Remove("name")) },
+                new { Name = "eksik items[1].offsetMs", Path = "items[1].offsetMs", Text = "0..600000", Change = (Action<JObject>)(o => ((JObject)o["items"][1]).Remove("offsetMs")) },
+                new { Name = "derlenmeyen sksl", Path = "effects[0].sksl", Text = "Satır", Change = (Action<JObject>)(o => o["effects"][0]["sksl"] = DalgaSksl("dalga", "    return image.eval(p + yokBoyleBirSey);\n")) },
+                new { Name = "aralık dışı amplitude", Path = "items[0].preset.values.params.amplitude", Text = "0..80", Change = (Action<JObject>)(o => o["items"][0]["preset"]["values"]["params"]["amplitude"] = 500) },
+                new { Name = "yazım hatalı parametre", Path = "items[0].preset.values.params.amplitud", Text = "'amplitude'", Change = (Action<JObject>)(o => ((JObject)o["items"][0]["preset"]["values"]["params"]).Add("amplitud", 10)) },
+                new { Name = "aralık dışı intensity", Path = "items[3].intensity", Text = "0..4", Change = (Action<JObject>)(o => o["items"][3]["intensity"] = 9) },
+                new { Name = "bilinmeyen efekt 'shak'", Path = "items[0].preset.effect", Text = "'shake'", Change = (Action<JObject>)(o => o["items"][0]["preset"]["effect"] = "shak") },
+                new { Name = "gömülü olmayan user/yok_efekt", Path = "items[2].preset.effect", Text = "bulunamadı", Change = (Action<JObject>)(o => o["items"][2]["preset"]["effect"] = "user/yok_efekt") },
+                new { Name = "2 MB'den büyük", Path = "", Text = "2 MB", Change = (Action<JObject>)(o => o["app"] = new string('x', PackExchangeService.MaxFileBytes)) }
+            };
+            countsBefore = TableCounts();
+            foreach (var c in cases)
+            {
+                var o = JObject.Parse(exported.Data);
+                c.Change(o);
+                var r = ex.ImportPack(o.ToString());
+                bool pathOk = r.Data != null && r.Data.Errors.Any(e => e.Path == c.Path && e.Message.Contains(c.Text));
+                Check("13u bozuk dosya (" + c.Name + ") → reddedildi, hata yolu '" + c.Path + "', yazım yok",
+                    !r.Success && pathOk && TableCounts() == countsBefore,
+                    r.Message.Replace("\n", " ") + " | sayılar " + TableCounts() + " (önce " + countsBefore + ")");
+            }
+            var notJson = ex.ImportPack("{ \"schemaVersion\": 1, ");
+            Check("13v bozuk JSON → satır bilgili hata", !notJson.Success && notJson.Message.Contains("satır"), notJson.Message);
+
+            // Belgedeki örnek (docs\PAKET_BICIMI.md) gerçekten içe aktarılır
+            var doc = ex.ImportPack(DocExample());
+            Check("13w belgedeki örnek içe aktarıldı: 'Örnek Darbe', user/karartma eklendi, 3 preset (biri iki öğede)",
+                doc.Success && doc.Data.PackName == "Örnek Darbe" && doc.Data.ItemCount == 4 && doc.Data.AddedEffects.SequenceEqual(new[] { "user/karartma" })
+                && doc.Data.AddedPresets.Count == 3, doc.Message);
+            if (doc.Success)
+            {
+                var docPlacement = PlacementWithoutIds(packSvc, doc.Data.PackId);
+                Check("13x örnek paket: efektler shake, flash, user/karartma, shake; tohumlar dosyadaki gibi",
+                    ((JArray)docPlacement["items"]).Select(x => (string)x["effect"]).SequenceEqual(new[] { "shake", "flash", "user/karartma", "shake" })
+                    && ((JArray)docPlacement["items"]).Select(x => (int)x["seed"]).SequenceEqual(new[] { 48211, 1207, 9001, 77 }),
+                    docPlacement.ToString(Newtonsoft.Json.Formatting.None));
+            }
+
+            // Hedef değerler: 10 öğeli paket dışa aktarma ≤ 200 ms, içe aktarma ≤ 1 sn (yalnız VFX_PERF_STRICT=1 iken kapı)
+            var tenItems = new List<PackItem>();
+            int[] presetIds = { exShake.Data.EffectPresetId, exFlash.Data.EffectPresetId, exDalga.Data.EffectPresetId };
+            for (int i = 0; i < 10; i++) tenItems.Add(new PackItem { EffectPresetId = presetIds[i % 3], OffsetMs = i * 50, Seed = 100 + i });
+            var ten = packSvc.SavePack(new Pack { Name = "Ex On Öğe" }, tenItems);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var tenJson = ex.ExportPack(ten.Data.PackId);
+            long exportMs = sw.ElapsedMilliseconds;
+            LoginAs(b, EmailB);
+            var tenObj = JObject.Parse(tenJson.Data);
+            tenObj["effects"][0]["sksl"] = ((string)tenObj["effects"][0]["sksl"]).Replace("* 20.0 *", "* 21.0 *");   // B'de derleme + yeni efekt yolu
+            sw.Restart();
+            var tenImport = ex.ImportPack(tenObj.ToString());
+            long importMs = sw.ElapsedMilliseconds;
+            bool strict = Environment.GetEnvironmentVariable("VFX_PERF_STRICT") == "1";
+            Console.WriteLine("         10 öğe: dışa aktarma " + exportMs + " ms (hedef ≤ 200), içe aktarma " + importMs + " ms (hedef ≤ 1000)");
+            Check("13y 10 öğeli paket dışa/içe aktarıldı" + (strict ? " ve hedef sürelerde" : " (süre kapısı yalnız VFX_PERF_STRICT=1)"),
+                tenJson.Success && tenImport.Success && tenImport.Data.ItemCount == 10 && (!strict || (exportMs <= 200 && importMs <= 1000)),
+                exportMs + " / " + importMs + " ms | " + tenImport.Message);
+
+            // Audit
+            foreach (var ev in new[] { new { U = a, E = "PACK_EXPORTED" }, new { U = a, E = "PACK_IMPORTED" }, new { U = b, E = "PACK_IMPORTED" } })
+            {
+                object n = DbConnectionFactory.ExecuteScalar(
+                    "SELECT COUNT(*) FROM AuditLogs WHERE UserId = @U AND EventType = @E AND CreatedAt >= @S;",
+                    new[] { new SqlParameter("@U", ev.U), new SqlParameter("@E", ev.E), new SqlParameter("@S", start) });
+                Check("13z audit " + ev.E + (ev.U == a ? " (A)" : " (B)"), Convert.ToInt32(n) >= 1);
+            }
+            CurrentSession.Clear();
         }
     }
 }

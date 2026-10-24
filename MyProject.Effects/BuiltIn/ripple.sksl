@@ -1,0 +1,33 @@
+/*{
+  "schemaVersion": 1,
+  "code": "ripple",
+  "name": "Su Halkası",
+  "category": "Bozulma",
+  "description": "Suya taş atılmış gibi merkezden dışa yayılan halkalar görüntüyü dalgalandırır; düşüş, büyü ve geçiş anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 100, "holdMs": 600, "decayMs": 600, "curve": "smooth" }
+}*/
+// Su halkası: r = merkeze uzaklık. Her piksel merkezden dışa doğru (yön = (p−c)/r) A · sin(r/λ − ω·t) kadar itilir.
+// sin(r/λ) uzaklığa göre tepe-çukur dizer (halkalar, aralığı 2π·λ ≈ 6.3·λ piksel); −ω·t zamanla bu halkaları dışa yürütür.
+// e^(−r/R) uzakta etkiyi söndürür (R = kısa kenar): halkalar merkezde güçlü, kenara doğru düzleşir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amplitude;    // @label "Genlik (px)" @unit px @min 0 @max 40 @default 16 @desc "Halkaların pikselleri en çok ne kadar ittiği (1080p pikseli)."
+uniform float wavelength;   // @label "Dalga Ölçeği (px)" @unit px @min 5 @max 200 @default 28 @desc "Halka sıklığı; iki halka arası ≈ 6.3 × bu değer."
+uniform float speed;        // @label "Hız (rad/sn)" @min 0 @max 20 @default 6 @desc "Halkaların dışa yayılma hızı."
+uniform float cx;           // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Halkaların yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;           // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Halkaların dikey merkezi; 0 üst kenar, 1 alt kenar."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float2 d = p - c;
+    float r = length(d);
+    float2 dir = d / max(r, 0.001);                        // merkezde sıfıra bölme olmasın
+    float decayR = min(uResolution.x, uResolution.y);
+    float push = amplitude * sin(r / wavelength - speed * uTime) * exp(-r / decayR) * uEnv * uIntensity;
+    float2 q = clamp(p + dir * push, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

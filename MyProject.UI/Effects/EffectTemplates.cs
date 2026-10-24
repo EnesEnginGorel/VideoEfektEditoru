@@ -36,6 +36,45 @@ half4 main(float2 p) {
 }
 ";
 
+        public const string DefaultLightCode = "benim_isigim";
+
+        // "Işık (add)" şablonu: overlay efekti. Kareyi okumaz; SİYAH zeminde ışık üretir, motor onu kareye "add" ile ekler.
+        private const string LightTemplate = @"/*{
+  ""schemaVersion"": 1,
+  ""code"": ""benim_isigim"",
+  ""name"": ""Benim ışığım"",
+  ""category"": ""Işık"",
+  ""description"": ""Kareye yumuşak kenarlı parlak bir ışık dairesi ekler; kendi ışık efektini yazmaya başlangıç şablonu."",
+  ""blend"": ""add"",
+  ""envelope"": { ""attackMs"": 40, ""holdMs"": 0, ""decayMs"": 400, ""curve"": ""exp"" }
+}*/
+// Işık efekti (blend add): shader SİYAH zeminde ışık döndürür; motor sonucu kareye EKLER (sonuç = kare + ışık).
+// Siyah = etkisiz: ışığın 0 olduğu yerde kare değişmez. Bu yüzden image'ı okumak gerekmez (yine de bildirilmeli).
+// Görsel: (cx, cy) merkezli yumuşak bir ışık dairesi parlar, uEnv düştükçe söner.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float cx;       // @label ""Merkez X"" @min 0 @max 1 @default 0.5 @desc ""Işığın yatay konumu (0 sol, 1 sağ).""
+uniform float cy;       // @label ""Merkez Y"" @min 0 @max 1 @default 0.5 @desc ""Işığın dikey konumu (0 üst, 1 alt).""
+uniform float radius;   // @label ""Yarıçap (px)"" @unit px @min 10 @max 800 @default 220 @desc ""Işık dairesinin yumuşak yarıçapı.""
+uniform half3 color;    // @color @label ""Renk"" @default #FFD9A0 @desc ""Işığın rengi.""
+
+half4 main(float2 p) {
+    float d = length(p - float2(cx, cy) * uResolution);              // pikselin ışık merkezine uzaklığı
+    float glow = exp(-(d * d) / (radius * radius));                  // merkezde 1, radius uzakta ~0.37, dışarıda 0'a iner
+    float3 light = float3(color) * glow * uEnv * uIntensity;         // uEnv = 0 → siyah → kare değişmez
+    return half4(half3(clamp(light, 0.0, 1.0)), 1.0);                // alfa hep 1; karışımı motor yapar
+}
+";
+
+        /// <summary>"Işık (add)" şablonu; kod "benim_isigim", varsa "benim_isigim_2"… (existingCodes: kullanıcının kodları, "user/" öneksiz).</summary>
+        public static string NewLightEffectText(IEnumerable<string> existingCodes)
+        {
+            string code = UniqueCode(DefaultLightCode, "_", existingCodes);
+            return LightTemplate.Replace("\r\n", "\n").Replace("\"code\": \"" + DefaultLightCode + "\"", "\"code\": \"" + code + "\"");
+        }
+
         // Üst bilgi bloğu: dosyanın başındaki /*{ ... }*/ (EffectDescriptor ile aynı kural)
         private static readonly Regex Header = new Regex(@"\A(\s*/\*\s*\{)(.*?)(\}\s*\*/)", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex CodeField = new Regex(@"(""code""\s*:\s*"")[^""]*("")", RegexOptions.Compiled);

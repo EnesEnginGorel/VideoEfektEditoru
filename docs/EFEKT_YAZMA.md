@@ -57,12 +57,46 @@ half4 main(float2 p) {
 | `name` | evet | Görünen ad (Türkçe olabilir) |
 | `category` | evet | Sırayla: `Darbe`, `Renk`, `Bozulma`, `Doku`, `Çerçeve`, `Işık`, `Genel` (bilinmeyen kategori "Genel" altında gösterilir) |
 | `description` | evet | Bir cümle: gözle ne olur, ne zaman kullanılır |
-| `blend` | evet | `normal` (efekt kareyi değiştirir). `add` / `screen` ileride (siyah zeminde ışık üreten efektler) |
+| `blend` | evet | `normal`, `add`, `screen`, `multiply` — efektin çıktısı kareye nasıl konur (aşağıda "Karışım modu") |
 | `envelope` | evet | Varsayılan zarf: `attackMs`, `holdMs`, `decayMs` (tamsayı ms), `curve` |
 | `source`, `license` | dış kaynaktan alındıysa | Ör. `"https://..."`, `"MIT"` |
 
 - JSON içinde `*/` geçemez (yorumu kapatır).
 - Zamanlar hep **tamsayı milisaniye**, alan adı birimiyle biter (`...Ms`).
+
+### Karışım modu (`blend`)
+
+`normal` efektte shader'ın döndürdüğü renk **karenin yerine geçer** (efekt kareyi değiştirir). Diğer üçü **overlay**'dir:
+shader **siyah zeminde** ışık (ya da renk) üretir, motor onu girdinin **üstüne** bu formülle bindirir (`k` = kare, `ı` = shader çıktısı, 0–1):
+
+| `blend` | Formül | Gözle | Ne zaman |
+|---|---|---|---|
+| `normal` | `ı` | Kare değişir (bükme, renk ayarı…) | Çoğu efekt |
+| `add` | `k + ı` | Parlaklık toplanır, beyaza doyar: "patlama" | Flaş halkası, kıvılcım, hız çizgisi |
+| `screen` | `1 − (1−k)(1−ı)` | Hiç 1'i aşmaz, yumuşak aydınlatır | Işık sızıntısı, sis, parıltı |
+| `multiply` | `k · ı` | Yalnız karartır; beyaz = etkisiz | Gölge, renk filtresi |
+
+- Overlay efekti `image`'ı **kullanmak zorunda değil** (yine de `uniform shader image;` satırı kalsın); siyah = etkisiz (`add`/`screen`),
+  beyaz = etkisiz (`multiply`). Alfa yok: `half4(ışık, 1.0)` döndür.
+- `uEnv = 0` iken çıktı **siyah** olmalı (multiply'da beyaz) → kare bayt bayt aynı kalır.
+- Karıştırma (Mix) opaklığı overlay'de ışığın gücünü ölçekler: `add` → `k + Mix·ı`.
+
+```glsl
+/*{ ..., "category": "Işık", "blend": "add", ... }*/
+uniform shader image;            // bildirilir ama okunmaz
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform half3 color;   // @color @label "Renk" @default #FFD9A0 @desc "Işığın rengi."
+
+half4 main(float2 p) {
+    float d = length(p - uResolution * 0.5);                      // merkeze uzaklık
+    float R = 200.0 * uScale;                                     // 1080p'de 200 px
+    float glow = exp(-d * d / (R * R));                           // merkezde 1, dışa doğru yumuşakça 0
+    return half4(color * half(glow * uEnv * uIntensity), 1.0);   // uEnv = 0 → siyah → kare değişmez
+}
+```
 
 ### Zarf eğrileri (`curve`)
 
@@ -131,6 +165,8 @@ Desteklenen tipler: `float` (kaydırıcı), `@color` ile `half3`/`float3`. Diğe
 
 1. **Güç `uEnv * uIntensity` ile ölçeklenir.** `uEnv = 0` iken efekt görüntüyü değiştirmemeli.
 2. **Belirlenimlilik:** rastgelelik yalnızca `hash12(... + uSeed)` ve her karede değişecekse `uFrame` ile. Aynı girdi + ayar + zaman = aynı çıktı.
+   Döngü sayacı gibi bir tamsayıdan (parçacık `i`) ucuz sayı gerekiyorsa altın oran dizisi de olur: `fract(i * 0.618034 + tohum)`
+   (`hash12`'den ~3 kat hızlı, 0–1'e eşit dağılır; bkz. `sparks`).
 3. **Çözünürlükten bağımsızlık:** piksel cinsinden parametreye `@unit px` koy; kodun içine gömülü piksel sabitlerini `uScale` ile çarp
    (`float block = 16.0 * uScale;`). Oransal konum için `float2 uv = p / uResolution;` (0–1, sol üst 0,0, **y aşağı**).
 4. **Döngüler sabit sınırlı:** `for (int i = 0; i < 8; i++)`. Sınırı uniform olamaz.
@@ -163,8 +199,9 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 - [ ] Dosya `/*{` ile başlıyor, JSON geçerli, `code` küçük harf ve eşsiz
 - [ ] Her kullanıcı parametresinde `@label`, `@min`, `@max`, `@default`, `@desc`; pikseller `@unit px`
 - [ ] Güç `uEnv * uIntensity` ile çarpılıyor; `uEnv = 0` → görüntü değişmiyor
-- [ ] Rastgelelik yalnız `hash12`/`noise2` + `uSeed`/`uFrame`
+- [ ] Rastgelelik yalnız `hash12`/`noise2` (ya da sayaç için `fract(i * 0.618034 + tohum)`) + `uSeed`/`uFrame`
 - [ ] Döngüler sabit sınırlı, yardımcı adları yeniden tanımlanmamış
+- [ ] Işık efekti (parlama, halka, kıvılcım, sızıntı) → `blend` `add` ya da `screen`; shader siyah zeminde ışık döndürüyor, `uEnv = 0` → siyah
 - [ ] Parametre adı SkSL yerleşik fonksiyonuyla çakışmıyor (ör. `degrees`, `radians`, `sin`, `step`, `mix` yasak: "symbol already defined" hatası verir)
 
 ## 11. Yerleşik efektler
@@ -189,3 +226,31 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `pixelate` | Pikselleştir | Görüntüyü büyük kare bloklara indirger. |
 | `filmgrain` | Film Greni | Her karede değişen ince film tanesi gürültüsü ekler. |
 | `letterbox` | Sinema Bandı | Üst ve alta bant çekerek geniş perde sinema oranı verir. |
+| `lightleak` | Işık Sızıntısı | (screen) Kenarlardan sızan, yavaşça kayan sıcak turuncu-sarı ışık lekeleri ekler. |
+| `shockring` | Şok Halkası | (add) Bir noktadan dışa doğru büyüyüp sönen parlak ışık halkası çizer. |
+| `speedlines` | Hız Çizgileri | (add) Merkezden kenarlara titreşen ince beyaz radyal çizgiler ekler. |
+| `sparks` | Kıvılcımlar | (add) Bir noktadan saçılıp yerçekimiyle düşen, sönen 48 kıvılcım ekler. |
+| `rotshake` | Dönme Sarsıntısı | Görüntü merkezinin etrafında hızla sağa sola döner gibi sallanır; yumruk ve çarpma anları için. |
+| `bounce` | Kamera Sekmesi | Görüntü yaya bağlıymış gibi yukarı aşağı sekip durulur; iniş ve düşme anları için. |
+| `squash` | Ezilme-Uzama | Görüntü yana genişlerken boyu kısalır (ya da tersi), sonra lastik gibi sekerek düzelir; çizgi film vuruşları için. |
+| `zoomblur` | Zoom Bulanıklığı | Görüntü merkezden dışa doğru çizgiler halinde bulanıklaşır, hızla ileri atılmış hissi verir; hız ve vuruş anları için. |
+| `wiggle` | El Kamerası | Görüntü elde tutulan bir kamera gibi yavaşça ve düzensizce kayıp hafifçe yatar; belgesel ve gerilim sahneleri için. |
+| `ripple` | Su Halkası | Suya taş atılmış gibi merkezden dışa yayılan halkalar görüntüyü dalgalandırır; düşüş, büyü ve geçiş anları için. |
+| `swirl` | Girdap | Görüntünün ortası lavabo suyu gibi kendi etrafında burkulur; hipnoz, baş dönmesi ve geçişler için. |
+| `bulge` | Şişirme / Sıkıştırma | Görüntünün ortası büyüteç altındaymış gibi şişer ya da içe doğru büzülür; komik vurgu ve şaşkınlık anları için. |
+| `fisheye` | Balık Gözü | Görüntü geniş açılı bir mercekten bakılmış gibi kenarlara doğru bükülür; kaykay videosu ve komik yakın çekimler için. |
+| `heathaze` | Sıcak Hava | Görüntü asfalt üstündeki sıcak hava gibi ince ince titreşip yukarı doğru akar; çöl, ateş ve serap sahneleri için. |
+| `mirror` | Ayna | Görüntünün bir yarısı aynadaymış gibi öbür yarıya yansır; simetrik, kaleydoskop benzeri kareler için. |
+| `motionblur` | Yön Bulanıklığı | Görüntü seçilen yönde hızla kaymış gibi çizgisel olarak bulanıklaşır; savrulma, hızlı kaydırma ve geçişler için. |
+| `strobe` | Stroboskop | Görüntü saniyede belirli sayıda yanıp söner; parti ışığı ve ritmik vuruş anları için. |
+| `tint` | Sıcaklık / Renk Tonu | Görüntüyü sıcak (turuncu) ya da soğuk (mavi) yapar, isteğe bağlı yeşil/mor ton ekler; beyaz dengesi ayarı gibi. |
+| `duotone` | İki Ton | Görüntüyü yalnız iki renkle boyar: koyular birinci renge, açıklar ikinci renge döner; afiş ve klip havası verir. |
+| `posterize` | Posterleştir | Her renk kanalını birkaç sabit basamağa indirir; yumuşak geçişler düz renk bantlarına döner, afiş baskısı gibi görünür. |
+| `threshold` | Eşik | Görüntüyü yalnız siyah ve beyaza ayırır: eşikten açık yerler beyaz, koyu yerler siyah olur; fotokopi ve gölge oyunu görünümü. |
+| `vhs` | VHS | Eski video kaset görüntüsü: satırlar hafifçe yana titrer, renkler kenarlara taşar, gren ve alt kenarda bozuk bir bant belirir. |
+| `crt` | CRT Ekran | Görüntüyü eski tüplü televizyonda gösterir: kenarlar bombeli bükülür, yatay tarama çizgileri ve RGB nokta maskesi belirir, köşeler kararır. |
+| `digitalnoise` | Dijital Parazit | Görüntüde rastgele kare bloklar her karede rengârenk parazitle dolar; bozuk dijital yayın ve veri hatası görünümü. |
+| `halftone` | Yarım Ton | Görüntüyü gazete baskısı gibi beyaz kâğıt üzerinde siyah noktalarla çizer; koyu yerlerde noktalar büyür, açık yerlerde küçülür. |
+| `sketch` | Kara Kalem | Görüntüyü kâğıt üzerine kara kalemle çizilmiş gibi gösterir: yalnız nesnelerin kenarları koyu çizgi olarak kalır. |
+| `emboss` | Kabartma | Görüntüyü gri bir yüzeye kabartılmış gibi gösterir: kenarların bir yanı aydınlanır, öbür yanı gölgede kalır. |
+| `dither` | Titreşimli Renk (Bayer) | Renkleri birkaç basamağa indirir ama geçişleri düzenli bir nokta deseniyle taklit eder; eski oyun konsolu ve GIF görünümü. |

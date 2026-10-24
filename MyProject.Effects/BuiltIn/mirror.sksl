@@ -1,0 +1,29 @@
+/*{
+  "schemaVersion": 1,
+  "code": "mirror",
+  "name": "Ayna",
+  "category": "Bozulma",
+  "description": "Görüntünün bir yarısı aynadaymış gibi öbür yarıya yansır; simetrik, kaleydoskop benzeri kareler için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 1000, "decayMs": 0, "curve": "linear" }
+}*/
+// Ayna: dikey eksende p.x = |p.x − c| + c. Eksenin solundaki piksel, eksenden aynı uzaklıktaki sağdaki pikselin rengini alır;
+// sağ yarı olduğu gibi kalır, sol yarı onun ters çevrilmiş kopyası olur (yatay eksende aynısı y için: alt yarı yukarı yansır).
+// Ayna yumuşak geçmez: yarım yansıma anlamsız olduğundan uEnv · şiddet < 0.5 iken etki yok, ≥ 0.5 iken tam (aç/kapa).
+// Bu yüzden varsayılan zarf 0 ms yükseliş/sönüş ile 1 sn tutma: efekt süresince açık, sonra kapalı.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float axis;       // @label "Eksen" @min 0 @max 1 @default 0 @desc "0 = dikey eksen (sol↔sağ), 1 = yatay eksen (üst↔alt); 0.5 altı dikey, üstü yatay sayılır."
+uniform float position;   // @label "Konum" @min 0 @max 1 @default 0.5 @desc "Aynanın yeri, kenar oranı olarak; 0.5 = tam orta."
+
+half4 main(float2 p) {
+    float on = step(0.5, uEnv * uIntensity);              // 0 = kapalı, 1 = açık
+    float horiz = step(0.5, axis);                         // 0 = dikey eksen, 1 = yatay eksen
+    float2 c = position * uResolution;
+    float2 m = abs(p - c) + c;                             // her iki koordinatın aynalanmış hali
+    float2 mirrored = float2(mix(m.x, p.x, horiz), mix(p.y, m.y, horiz));
+    float2 q = clamp(mix(p, mirrored, on), float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

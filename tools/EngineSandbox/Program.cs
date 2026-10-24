@@ -49,6 +49,7 @@ namespace EngineSandbox
                 T17_Catalog();
                 T18_ResultJson();
                 T19_Performance();
+                T20_SourcePathAndReplace();
             }
             catch (Exception ex)
             {
@@ -220,7 +221,8 @@ namespace EngineSandbox
             Run(s, "addEffect", "{\"effect\":\"shake\",\"startMs\":100}");
 
             ExpectError(s, "UNKNOWN_EFFECT 'shak' → öneri 'shake'", "addEffect", "{\"effect\":\"shak\",\"startMs\":0}", "UNKNOWN_EFFECT", "shake");
-            ExpectError(s, "UNKNOWN_EFFECT öneri yoksa tüm kodlar listelenir", "addEffect", "{\"effect\":\"zzzzzzzz\",\"startMs\":0}", "UNKNOWN_EFFECT", "rgbsplit");
+            // Liste ilk 15 kodu verir (alfabetik); M2'de efekt sayısı arttıkça belli bir kod listede olmayabilir: etikete bak
+            ExpectError(s, "UNKNOWN_EFFECT öneri yoksa geçerli kodlar listelenir", "addEffect", "{\"effect\":\"zzzzzzzz\",\"startMs\":0}", "UNKNOWN_EFFECT", "geçerli efektler: ");
             ExpectError(s, "UNKNOWN_PARAM 'amplitud' → 'amplitude'", "addEffect", "{\"effect\":\"shake\",\"startMs\":0,\"params\":{\"amplitud\":20}}", "UNKNOWN_PARAM", "amplitude", "args.params.amplitud");
             ExpectError(s, "OUT_OF_RANGE amplitude 120 (ipucu 0..80)", "addEffect", "{\"effect\":\"shake\",\"startMs\":0,\"params\":{\"amplitude\":120}}", "OUT_OF_RANGE", "0..80", "args.params.amplitude");
             ExpectError(s, "UNKNOWN_ARG 'strtMs' → 'startMs'", "addEffect", "{\"effect\":\"shake\",\"strtMs\":0,\"startMs\":0}", "UNKNOWN_ARG", "startMs", "args.strtMs");
@@ -508,12 +510,12 @@ namespace EngineSandbox
             Section("17) Efekt kataloğu");
             string json = EffectCatalog.ToJson(new BuiltInEffectSource());
             JArray arr = JArray.Parse(json);
-            Check("16 efekt", arr.Count == 16, "sayı " + arr.Count);
+            Check("en az 16 efekt", arr.Count >= 16, "sayı " + arr.Count);
             Check("her birinde params ve description", arr.All(e => e["params"] is JArray && ((JArray)e["params"]).Count > 0 && !string.IsNullOrWhiteSpace((string)e["description"])));
             Check("16 yerleşik kod listede", new[] { "shake", "flash", "rgbsplit", "zoompunch", "exposure", "colorgrade", "hueshift", "mono", "invert", "blockglitch", "scanline", "wave", "vignette", "pixelate", "filmgrain", "letterbox" }.All(c => arr.Any(e => (string)e["code"] == c)));
 
             var composite = new CompositeEffectSource(new BuiltInEffectSource(), new UserEffectSource(new MyProject.Effects.EffectDescriptor[0]));
-            Check("Composite: Resolve ve Codes", composite.Resolve("shake") != null && composite.Resolve("user/x") == null && composite.Codes.Count == 16);
+            Check("Composite: Resolve ve Codes", composite.Resolve("shake") != null && composite.Resolve("user/x") == null && composite.Codes.Count == arr.Count);
         }
 
         private static void T18_ResultJson()
@@ -526,6 +528,74 @@ namespace EngineSandbox
             Check("başarılı sonuç serileşti", (bool)o1["ok"] && (string)o1["createdIds"][0] == "mk_1" && (long)o1["revision"] == 1);
             Check("hatalı sonuç serileşti (code/message/hint/path)", !(bool)o2["ok"] && ((JArray)o2["errors"]).Count >= 1 && o2["errors"][0]["code"] != null && o2["errors"][0]["message"] != null);
             Console.WriteLine(bad.ToJson());
+        }
+
+        private static void T20_SourcePathAndReplace()
+        {
+            Section("20) media.sourcePath + ReplaceDocument (G26)");
+
+            // sourcePath gidiş-dönüş (JSON ve dosya)
+            EditorSession s = NewSession();
+            CommandResult sm = Run(s, "setMedia", "{\"path\":\"C:\\\\cache\\\\w.mp4\",\"sourcePath\":\"C:\\\\videolar\\\\klip.mp4\",\"fps\":\"30/1\",\"durationMs\":5000,\"width\":1280,\"height\":720}");
+            Check("setMedia sourcePath kabul edildi", sm.Ok, string.Join("; ", sm.Errors));
+            Check("belgede Media.SourcePath = orijinal", s.Document.Media != null && s.Document.Media.SourcePath == @"C:\videolar\klip.mp4");
+            string json = s.Document.ToJson();
+            Check("JSON'da media.sourcePath yazılı", JObject.Parse(json)["media"]["sourcePath"].ToString() == @"C:\videolar\klip.mp4");
+            ProjectLoadResult back = ProjectDocument.Parse(json);
+            Check("sourcePath gidiş-dönüş: Parse → ToJson bayt bayt aynı", back.Success && back.Document.ToJson() == json && back.Document.Media.SourcePath == @"C:\videolar\klip.mp4");
+            string file = Path.Combine(_outDir, "kaynakli.vfxproj");
+            ProjectFile.Save(file, s.Document);
+            ProjectLoadResult fromFile = ProjectFile.Load(file);
+            Check("dosya gidiş-dönüş: sourcePath korunur", fromFile.Success && fromFile.Document.Media.SourcePath == @"C:\videolar\klip.mp4");
+
+            // sourcePath'siz ESKİ JSON aynen açılır (şema sürümü 1 kalır)
+            string old = "{\"schemaVersion\":1,\"fps\":\"30/1\",\"media\":{\"path\":\"C:\\\\v\\\\a.mp4\",\"durationMs\":4000,\"width\":640,\"height\":360},"
+                       + "\"tracks\":[{\"id\":\"trk_1\",\"kind\":\"effects\",\"items\":[" + Item("fx_1", 100) + "]}],\"markers\":[],\"idCounters\":{\"fx\":1,\"mk\":0}}";
+            ProjectLoadResult o = ProjectDocument.Parse(old);
+            Check("sourcePath'siz eski JSON açılıyor, SourcePath = null, uyarı yok", o.Success && o.Document.Media.SourcePath == null && o.Warnings.Count == 0,
+                string.Join("; ", o.Errors) + " | " + string.Join("; ", o.Warnings));
+            Check("eski JSON yeniden yazılınca \"sourcePath\": null, schemaVersion 1", o.Success && o.Document.ToJson().Contains("\"sourcePath\": null") && o.Document.SchemaVersion == 1);
+            CommandResult noSrc = Run(NewSession(), "setMedia", "{\"path\":\"a.mp4\",\"fps\":\"30/1\",\"durationMs\":1000,\"width\":2,\"height\":2}");
+            Check("setMedia sourcePath'siz de geçerli (isteğe bağlı)", noSrc.Ok);
+            ExpectError(NewSession(), "setMedia sourcePath sayı → BAD_TYPE", "setMedia",
+                "{\"path\":\"a.mp4\",\"sourcePath\":5,\"fps\":\"30/1\",\"durationMs\":1000,\"width\":2,\"height\":2}", "BAD_TYPE", null, "sourcePath");
+            JToken schema = JArray.Parse(CommandRegistry.ToJson()).First(c => (string)c["name"] == "setMedia")["argsSchema"];
+            Check("setMedia şemasında sourcePath açıklamalı ve zorunlu değil",
+                schema["properties"]["sourcePath"] != null && !string.IsNullOrWhiteSpace((string)schema["properties"]["sourcePath"]["description"])
+                && !((JArray)schema["required"]).Any(t => (string)t == "sourcePath"));
+
+            // ReplaceDocument: tek geri alma adımı, Redo, Changed olayı
+            EditorSession r = NewSession();
+            Run(r, "setMedia", "{\"path\":\"a.mp4\",\"fps\":\"30/1\",\"durationMs\":10000,\"width\":1280,\"height\":720}"); Tick(2000);
+            Run(r, "addEffect", "{\"effect\":\"shake\",\"startMs\":100,\"seed\":3}"); Tick(2000);
+            string before = r.Document.ToJson();
+            int undoDepth = 0;
+            EditorSession probe = NewSession(ProjectDocument.Parse(before).Document);
+            ProjectDocument external = ProjectDocument.Parse(before).Document;
+            external.EffectsTrack.Items.Clear();
+            external.Markers.Add(new Marker { Id = "mk_1", AtMs = 1234, Label = "dış" });
+            external.IdCounters["mk"] = 1;
+            string externalJson = external.ToJson();
+            var events = new List<string>();
+            r.Changed += (x, e) => events.Add(e.Reason);
+            long rev = r.Revision;
+            r.ReplaceDocument(external, "dış değişiklik");
+            external.Markers.Clear();   // çağıranın nesnesi sonradan değişse de belge etkilenmez (derin kopya)
+            Check("ReplaceDocument: belge = verilen belge", r.Document.ToJson() == externalJson);
+            Check("ReplaceDocument: Changed('dış değişiklik') + revision +1", events.Count == 1 && events[0] == "dış değişiklik" && r.Revision == rev + 1);
+            Check("ReplaceDocument: verilen nesne kopyalandı", r.Document.Markers.Count == 1);
+            Check("tek Undo → önceki belge", r.Undo() && r.Document.ToJson() == before);
+            Check("Redo → dış belge yeniden", r.Redo() && r.Document.ToJson() == externalJson && !r.CanRedo);
+            while (r.CanUndo) { r.Undo(); undoDepth++; }
+            Check("geçmiş: setMedia + addEffect + replace = 3 adım", undoDepth == 3, "adım " + undoDepth);
+            r.Redo(); r.Redo(); r.Redo();
+            Run(r, "addMarker", "{\"atMs\":5}");
+            Check("ReplaceDocument sonrası komutlar çalışır (kimlik sayacı belgeden: mk_2)", r.Document.FindMarker("mk_2") != null);
+
+            // ResetDocument: geçmiş silinir (Aç / Yeni)
+            r.ResetDocument(ProjectDocument.Parse(before).Document, "open");
+            Check("ResetDocument: belge değişti, geri alma/yineleme geçmişi boş", r.Document.ToJson() == before && !r.CanUndo && !r.CanRedo);
+            Check("probe oturumu etkilenmedi", probe.Document.ToJson() == before);
         }
 
         private static void T19_Performance()

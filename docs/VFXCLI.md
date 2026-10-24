@@ -15,6 +15,10 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 | `vfxcli describe <proje>` | Projenin metin özeti (JSON değil) |
 | `vfxcli frame <proje> --at <ms> --out <png> [--height N]` | Tek kareyi efektlerle PNG yazar |
 | `vfxcli render <proje> --out <mp4> [--height N] [--no-audio]` | Tüm videoyu efektlerle mp4 yazar; ilerleme stderr'e `%37` |
+| `vfxcli render <proje> --out <x.gif> [--fps 15] [--width 480] [--height N]` | Uzantı `.gif` ise: önce %TEMP%'e sessiz mp4, sonra iki geçişli paletle GIF (geçici mp4 silinir). `--fps` 5–30, `--width` 120–1080 |
+| `vfxcli scenes <video\|proje.vfxproj> [--threshold 0.4] [--json]` | Sahne kesmelerini bulur. `--json`: `[{"atMs":1000,"score":0.724}]` (`score` yoksa `null`); yoksa metin liste |
+| `vfxcli scenes <proje> --add-markers [--label kesme]` | Her kesmeye `addMarker`; hepsi TEK Batch (atomik, tek geri alma adımı), proje atomik kaydedilir |
+| `vfxcli scenes <proje> --place <efekt> [--offset-ms -40]` | Her kesmeye `addEffect` (tek Batch); başlangıç = kesme + offset (0'ın altı 0'a kıstırılır). `--add-markers` ile birlikte verilebilir |
 
 Ortak seçenekler: `--effects-dir <klasör>` (klasördeki `*.sksl` dosyaları `user/<kod>` olur), `--cache-dir <klasör>` (çalışma kopyaları; import/new).
 
@@ -34,6 +38,31 @@ vfxcli frame proje.vfxproj --at 1033 --out kare.png
 vfxcli render proje.vfxproj --out cikti.mp4 --height 360
 ```
 Saat 1033 ms 30 fps'te 31. karedir (zaman kare numarasından hesaplanır). Komut ve efekt listesi için `vfxcli commands` / `vfxcli catalog`.
+
+## Proje dosyası = API
+`.vfxproj` düz JSON'dur (biçim: `schemaVersion`, `media`, `tracks`, `markers`); vfxcli, LLM ve editör aynı dosyayı aynı `EditorSession` komutlarıyla değiştirir.
+- `media.path`: çalışma kopyası (önbellekteki temiz mp4; render ve önizleme bunu okur).
+- `media.sourcePath`: kullanıcının açtığı ORİJİNAL video (`vfxcli new` tam yolunu yazar). Çalışma kopyası silinirse (önbellek temizlendi, başka makine)
+  editör videoyu buradan yeniden içe aktarır.
+- Editör açıkken `.vfxproj` dışarıdan değişirse (`vfxcli apply`, `vfxcli scenes --place`, bir LLM) editör dosyayı canlı yükler; bu değişiklik editörde
+  tek bir adımdır, Ctrl+Z ile geri alınır.
+
+## Sahne kesmeleri: "klipteki her kesmeye flash koy"
+```
+vfxcli new proje.vfxproj klip.mp4
+vfxcli scenes proje.vfxproj --json                      # önce bak: [{"atMs":1000,"score":0.724},{"atMs":2000,"score":0.527}]
+vfxcli scenes proje.vfxproj --add-markers --place flash # 2 işaret + 2 flash (960 ve 1960 ms), tek adım, kaydedildi
+vfxcli describe proje.vfxproj
+vfxcli render proje.vfxproj --out paylas.gif --fps 15 --width 480
+```
+- **`score` nedir:** ffmpeg'in `scene` ölçüsü: bir kare ile öncekinin piksel farkı (0 = aynı, 1 = bambaşka). Eşiği aşan kare kesme sayılır.
+  Varsayılan 0.4 sert kurgu kesmelerini yakalar, kamera hareketini saymaz; yumuşak geçişler (fade) için 0.2–0.3 dene. Eşik 0.05–0.95 dışıysa çıkış 2.
+- 300 ms'den yakın iki kesme birleştirilir (ilki kalır): flaş patlaması ya da hızlı geçiş iki darbe olmasın.
+- `--offset-ms -40`: darbe efektinin tepesi (atak) kesme karesine denk gelsin diye efekt 40 ms önce başlar.
+- Çıktı (`--add-markers`/`--place`): `apply` ile aynı `{"ok","revision","createdIds","warnings","errors"}` + `cuts` (bulunan kesmeler) + `commands`
+  (uygulanan Batch; aynısı `apply` ile tekrar verilebilir). Biri hatalıysa (ör. `--place flsh` → `UNKNOWN_EFFECT`, hint `'flash'`) hiçbiri eklenmez, proje değişmez, çıkış 1.
+  Kesme yoksa proje değişmez, çıkış 0, `warnings`'te öneri.
+- Hız: 60 sn 1080p video ~1 sn (kareler taramadan önce 320 piksel genişliğe küçültülür). Ctrl+C iptal eder (`CANCELLED`).
 
 ## Kendi efektini denemek
 Efekt biçimi: [EFEKT_YAZMA.md](EFEKT_YAZMA.md). Dosyayı bir klasöre koy ve `--effects-dir` ile ver:

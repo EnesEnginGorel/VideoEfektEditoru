@@ -118,7 +118,22 @@ namespace MyProject.Effects
                 {
                     paint.Shader = shader;
                     var rect = new SKRect(0, 0, w, h);
-                    if (inst.Mix >= 1f)
+                    string blend = inst.Descriptor != null ? inst.Descriptor.Meta.Blend : "normal";
+                    if (blend != null && blend != "normal")
+                    {
+                        // Overlay efekti: shader SİYAH zeminde ışık (ya da renk) üretir; motor onu girdinin ÜSTÜNE karışım moduyla bindirir.
+                        // Kareler opak → Premul = düz renk, aşağıdaki formüller doğrudan 0–1 renk değerleri üzerinde geçerli (k = kare, ı = ışık):
+                        //   add      (Plus)    : k + ı             → parlaklık toplanır, beyaza doyar: "patlama" hissi (flaş halkası, kıvılcım)
+                        //   screen   (Screen)  : 1 − (1−k)(1−ı)    → asla 1'i aşmaz, yumuşak aydınlatır (ışık sızıntısı)
+                        //   multiply (Multiply): k · ı             → yalnız karartır (gölge, renk filtresi); beyaz = etkisiz
+                        // Siyah ışık (ı = 0) add/screen'de kareyi değiştirmez: uEnv = 0 → kare aynen kalır.
+                        // Mix, boyanın alfası olur: ı yerine Mix·ı bindirilir (add: k + Mix·ı; screen/multiply: kare ile sonucun Mix karışımı).
+                        canvas.DrawImage(image, 0, 0);
+                        paint.BlendMode = blend == "add" ? SKBlendMode.Plus : blend == "screen" ? SKBlendMode.Screen : SKBlendMode.Multiply;
+                        paint.Color = new SKColor(255, 255, 255, (byte)Math.Round(Math.Min(1f, Math.Max(0f, inst.Mix)) * 255f));
+                        canvas.DrawRect(rect, paint);
+                    }
+                    else if (inst.Mix >= 1f)
                     {
                         paint.BlendMode = SKBlendMode.Src;
                         canvas.DrawRect(rect, paint);

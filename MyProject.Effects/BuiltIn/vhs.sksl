@@ -1,0 +1,53 @@
+/*{
+  "schemaVersion": 1,
+  "code": "vhs",
+  "name": "VHS",
+  "category": "Doku",
+  "description": "Eski video kaset görüntüsü: satırlar hafifçe yana titrer, renkler kenarlara taşar, gren ve alt kenarda bozuk bir bant belirir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" }
+}*/
+// VHS: dört kusur üst üste konur, hepsi uEnv·uIntensity ile büyür (0'da görüntü değişmez).
+//  1) Satır titremesi: farklı hızlarda kayan iki sin dalgasının çarpımı her satıra düzensiz ama pürüzsüz bir yatay kayma verir → kenarlar dalgalı titrer.
+//     (noise2 aynı görüntüyü verir ama 1080p'de piksel başına 4 hash pahalı; sin çarpımı birkaç kat ucuz.)
+//  2) Kanal kanaması: kırmızı sağdan, mavi soldan okunur → renkler nesnelerin yanına taşar (kaset renk sinyali gibi).
+//  3) Gren: her karede değişen hash gürültüsü. 4) Alt %6'lık bant: satırlar sert kayar, karlı gürültüyle kaplanır (kafa izi bozulması).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uFrame;
+uniform float uSeed;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float jitter;   // @label "Titreme (px)" @unit px @min 0 @max 20 @default 3 @desc "Satırların yana titreme genliği."
+uniform float bleed;    // @label "Renk Kanaması (px)" @unit px @min 0 @max 20 @default 4 @desc "Kırmızı ve mavi kanalın yana taşma uzaklığı."
+uniform float noise;    // @label "Gren" @min 0 @max 0.5 @default 0.08 @desc "Görüntü üzerindeki karlı gürültünün şiddeti."
+
+half4 main(float2 p) {
+    float pw = clamp(uEnv * uIntensity, 0.0, 1.0);
+    // 1) satır titremesi: 2 px'lik satır grupları; iki dalganın çarpımı -1..1 arasında düzensiz gidip gelir × genlik
+    float row = floor(p.y / (2.0 * uScale)) + uSeed * 0.731;
+    float w = sin(row * 0.37 + uTime * 13.0) * sin(row * 0.113 - uTime * 7.3 + 1.9);
+    float dx = w * jitter * pw;
+
+    // 4) alt bant: görüntünün en alt %6'sı; satırlar her karede rastgele ve çok daha sert kayar (hash yalnız bantta hesaplanır)
+    float band = step(uResolution.y * 0.94, p.y);
+    if (band > 0.5) {
+        float bandRow = floor(p.y / (3.0 * uScale));
+        dx += (hash12(float2(bandRow, uFrame + uSeed * 3.1)) - 0.5) * 60.0 * uScale * pw;
+    }
+
+    // 2) kanal kanaması: yeşil yerinde, kırmızı sağdan, mavi soldan okunur
+    float2 q = p + float2(dx, 0.0);
+    float b = bleed * pw;
+    half4 c = image.eval(q);
+    c.r = image.eval(q + float2(b, 0.0)).r;
+    c.b = image.eval(q - float2(b, 0.0)).b;
+
+    // 3) gren: 1 px'lik hücre başına -0.5..0.5; bantta gürültü dört kat ve üstüne karlı beyazlık
+    float n = hash12(floor(p / max(uScale, 1.0)) + float2(uFrame * 17.0, uSeed)) - 0.5;
+    float g = n * 2.0 * noise * (1.0 + 3.0 * band) * pw;
+    c.rgb = clamp(c.rgb + half(g + band * 0.12 * pw), half(0.0), half(1.0));
+    return c;
+}

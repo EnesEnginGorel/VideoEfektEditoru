@@ -15,4 +15,9 @@
     <ProjectReference Include="..\..\MyProject.Helpers\MyProject.Helpers.csproj" />
     <ProjectReference Include="..\..\MyProject.Video\MyProject.Video.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Paket biçimi belgesindeki örnek dosya testte gerçekten içe aktarılır (belge ile kod ayrışmasın) -->
+    <EmbeddedResource Include="..\..\docs\PAKET_BICIMI.md" LogicalName="PAKET_BICIMI.md" />
+  </ItemGroup>
 </Project>

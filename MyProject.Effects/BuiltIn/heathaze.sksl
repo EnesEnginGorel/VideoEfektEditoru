@@ -1,0 +1,30 @@
+/*{
+  "schemaVersion": 1,
+  "code": "heathaze",
+  "name": "Sıcak Hava",
+  "category": "Bozulma",
+  "description": "Görüntü asfalt üstündeki sıcak hava gibi ince ince titreşip yukarı doğru akar; çöl, ateş ve serap sahneleri için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 1500, "decayMs": 500, "curve": "smooth" }
+}*/
+// Sıcak hava: her pikselin kayması, ekrana serilmiş pürüzsüz bir gürültü haritasından (noise2) okunur.
+// p/ölçek haritayı büyütür (ölçek = kabarcık boyu); haritaya eklenen (0, t·hız) onu yukarı kaydırır: titreşim yükselir.
+// (gürültü − 0.5) · 2 → −1..+1; aynı değer x'te tam genlikle, y'de yarısıyla uygulanır: daha çok yana dalgalanma.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uSeed;
+uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 30 @default 14 @desc "En büyük yatay kayma; dikeyde bunun yarısı (1080p pikseli)."
+uniform float scale;       // @label "Ölçek (px)" @unit px @min 5 @max 300 @default 60 @desc "Titreşim kabarcıklarının boyu (1080p pikseli)."
+uniform float speed;       // @label "Hız" @min 0 @max 10 @default 2 @desc "Titreşimin saniyede kaç kabarcık boyu yukarı aktığı."
+
+half4 main(float2 p) {
+    float s = fract(uSeed * 0.1031) * 100.0;               // tohum haritayı kaydırır: her örnek farklı desen
+    float2 g = p / max(scale, 0.001) + float2(s, uTime * speed);
+    float n = noise2(g) - 0.5;                             // tek gürültü: noise2 pahalı (1080p'de ~60 ms), ikincisi hızı ikiye katlar
+    float2 off = float2(n, 0.5 * n) * 2.0 * amplitude * uEnv * uIntensity;
+    float2 q = clamp(p + off, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

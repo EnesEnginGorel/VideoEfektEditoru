@@ -40,6 +40,16 @@ namespace MyProject.DAL
             return dt.Rows.Count == 0 ? null : Map(dt.Rows[0]);
         }
 
+        /// <summary>Kullanıcının bu adlı preseti (yoksa null). Ad karşılaştırması veritabanı harmanlamasıyla (büyük/küçük harf duyarsız).</summary>
+        public EffectPreset GetByName(int userId, string name)
+        {
+            var dt = DbConnectionFactory.ExecuteQuery(SelectColumns + "WHERE p.UserId = @UserId AND p.Name = @Name;", new[] {
+                new SqlParameter("@UserId", SqlDbType.Int) { Value = userId },
+                new SqlParameter("@Name", SqlDbType.NVarChar, 100) { Value = name }
+            });
+            return dt.Rows.Count == 0 ? null : Map(dt.Rows[0]);
+        }
+
         public bool NameExists(int userId, string name, int? excludeId)
         {
             object r = DbConnectionFactory.ExecuteScalar(

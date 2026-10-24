@@ -1,0 +1,29 @@
+/*{
+  "schemaVersion": 1,
+  "code": "rotshake",
+  "name": "Dönme Sarsıntısı",
+  "category": "Darbe",
+  "description": "Görüntü merkezinin etrafında hızla sağa sola döner gibi sallanır; yumruk ve çarpma anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 350, "curve": "exp" }
+}*/
+// Dönme sarsıntısı: her piksel, merkez etrafında θ açısı kadar döndürülmüş noktanın rengini alır.
+// θ = açı · sin(2π·f·t) · uEnv: açı saniyede f kez artıya-eksiye gidip gelir, zarf söndükçe salınım küçülür.
+// Sonuç: görüntü bir saat sarkacı gibi sağa sola yatar ve durulur. Dönünce köşeden taşan yerler kenar pikseliyle dolar.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float angleDeg;    // @label "Açı (°)" @min 0 @max 20 @default 4 @desc "Tepe anında görüntünün en çok kaç derece yatacağı."
+uniform float frequency;   // @label "Frekans (Hz)" @min 1 @max 40 @default 14 @desc "Saniyedeki sallanma sayısı; yüksek = sert titreme."
+
+half4 main(float2 p) {
+    float2 c = uResolution * 0.5;
+    // Derece → radyan (π/180), sonra sin ile salınım ve zarfla ölçekleme
+    float theta = angleDeg * 0.01745329 * sin(6.2831853 * frequency * uTime) * uEnv * uIntensity;
+    float2 q = c + rotate2(p - c, theta);
+    // Kenar dışına çıkan örnek en yakın kenar pikselinden alınır (siyah köşe olmasın)
+    q = clamp(q, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

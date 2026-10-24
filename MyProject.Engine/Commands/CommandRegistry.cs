@@ -41,7 +41,8 @@ namespace MyProject.Engine
                 "Üzerinde çalışılan videoyu ve proje kare hızını ayarlar. Kare hızı kesir olarak verilir (\"30/1\", \"30000/1001\").",
                 S.Obj(new JObject
                 {
-                    ["path"] = S.Str("Video dosyasının yolu."),
+                    ["path"] = S.Str("Video dosyasının yolu (editörde çalışma kopyası)."),
+                    ["sourcePath"] = S.Str("İsteğe bağlı: kullanıcının açtığı orijinal video. Çalışma kopyası silinirse editör videoyu buradan yeniden hazırlar."),
                     ["fps"] = S.Str("Kare hızı, kesir olarak: \"30/1\", \"30000/1001\" (29.97)."),
                     ["durationMs"] = S.Int("Video süresi, milisaniye.", 1),
                     ["width"] = S.Int("Görüntü genişliği, piksel (döndürme uygulanmış).", 2),

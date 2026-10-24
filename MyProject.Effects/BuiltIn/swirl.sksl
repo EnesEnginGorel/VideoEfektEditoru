@@ -1,0 +1,30 @@
+/*{
+  "schemaVersion": 1,
+  "code": "swirl",
+  "name": "Girdap",
+  "category": "Bozulma",
+  "description": "Görüntünün ortası lavabo suyu gibi kendi etrafında burkulur; hipnoz, baş dönmesi ve geçişler için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 400, "decayMs": 400, "curve": "smooth" }
+}*/
+// Girdap: R yarıçaplı daire içindeki her piksel, merkez etrafında güç · (1 − r/R)² radyan döndürülür.
+// Merkezde (r = 0) dönme en büyük, dairenin kenarında (r = R) sıfır: içi çok, dışı az döner, düz çizgiler spirale kıvrılır.
+// Karesi alındığı için geçiş yumuşak; daire dışı hiç değişmez, dikiş görünmez.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;   // @label "Güç (radyan)" @min -10 @max 10 @default 2.5 @desc "Merkezdeki dönme açısı; 6.28 = tam tur, eksi = ters yön."
+uniform float radius;     // @label "Yarıçap" @min 0.05 @max 1 @default 0.45 @desc "Girdap dairesinin yarıçapı, kısa kenarın oranı olarak."
+uniform float cx;         // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Girdabın yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;         // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Girdabın dikey merkezi; 0 üst kenar, 1 alt kenar."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float R = radius * min(uResolution.x, uResolution.y);
+    float2 d = p - c;
+    float f = max(1.0 - length(d) / R, 0.0);               // 1 merkezde, 0 daire kenarında ve dışında
+    float a = strength * f * f * uEnv * uIntensity;
+    float2 q = clamp(c + rotate2(d, a), float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

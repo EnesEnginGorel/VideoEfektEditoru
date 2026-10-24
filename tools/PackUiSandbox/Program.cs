@@ -13,6 +13,7 @@ using MyProject.DAL;
 using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.UI;
+using MyProject.UI.Controls;
 using MyProject.UI.Packs;
 using MyProject.UI.Settings;
 
@@ -358,6 +359,9 @@ namespace PackUiSandbox
             CurrentSession.Clear();
             CurrentSession.Start(userA, EmailA, "PackUi", "Sandbox", "User");
 
+            // 14. Dışa/içe aktarma düğmeleri (G27)
+            RunExchangeUi(dir);
+
             // 13. Ana ekran düğmeleri
             using (var main = new UserMainForm())
             {
@@ -369,6 +373,81 @@ namespace PackUiSandbox
                     png && texts.Contains("Presetlerim") && texts.Contains("Video Editörü") && texts.Contains("Paketlerim"),
                     string.Join(" | ", texts));
             }
+        }
+
+        private static void RunExchangeUi(string dir)
+        {
+            string file = Path.Combine(dir, "ui_darbe.pkt.json");
+            if (File.Exists(file)) File.Delete(file);
+
+            using (var mgr = new PackManagerForm())
+            {
+                PackImportReport shown = null;
+                string error = null;
+                string suggested = null;
+                mgr.ChooseExportPath = name => { suggested = name; return file; };
+                mgr.ShowImportReport = r => shown = r;
+                mgr.ShowImportError = t => error = t;
+
+                // Düğmeler: Dışa aktar Secondary, İçe aktar Ghost (ekranda tek Primary: "Yeni")
+                mgr.ReloadList("bu-adda-paket-yok");
+                bool noSelection = mgr.RowCount == 0 && !mgr.ExportButton.Enabled && mgr.ImportButton.Enabled;
+                Check("14a. Düğmeler var: \"" + mgr.ExportButton.Text + "\" (Secondary), \"" + mgr.ImportButton.Text + "\" (Ghost); seçim yokken Dışa aktar devre dışı",
+                    mgr.ExportButton.Text == "Dışa aktar…" && mgr.ExportButton.Kind == ButtonKind.Secondary
+                    && mgr.ImportButton.Text == "İçe aktar…" && mgr.ImportButton.Kind == ButtonKind.Ghost && noSelection && mgr.AllowDrop,
+                    "seçimsiz durum=" + noSelection);
+
+                // Dışa aktar
+                var source = FindPack("UI Darbe");
+                mgr.ReloadList("");
+                mgr.SelectById(source.PackId);
+                bool enabled = mgr.ExportButton.Enabled;
+                var exp = mgr.ExportSelected();
+                string text = File.Exists(file) ? File.ReadAllText(file, Encoding.UTF8) : "";
+                Check("14b. Seçimle Dışa aktar etkin; önerilen ad \"UI Darbe.pkt.json\"; dosya yazıldı (kind vfxpack, 3 öğe)",
+                    enabled && exp.Success && suggested == "UI Darbe.pkt.json" && text.Contains("\"kind\": \"vfxpack\"")
+                    && Newtonsoft.Json.Linq.JObject.Parse(text)["items"].Count() == 3, exp.Message + " | " + suggested);
+
+                // İçe aktar: liste yenilenir, yeni paket seçilir, rapor gösterilir
+                int before = mgr.RowCount;
+                var imp = mgr.ImportFile(file);
+                Check("14c. İçe aktar: \"UI Darbe (içe aktarıldı)\" eklendi ve seçildi, rapor gösterildi, durum satırı (" + mgr.StatusText + ")",
+                    imp.Success && shown != null && shown.PackName == "UI Darbe (içe aktarıldı)" && mgr.RowCount == before + 1
+                    && mgr.SelectedPackId == imp.Data.PackId && mgr.DetailRowCount == 3 && mgr.StatusText.Contains("içe aktarıldı")
+                    && shown.Renames.Any(r => r.Kind == "paket"), imp.Message);
+
+                // Bozuk dosya: hata gösterilir, liste değişmez
+                string badFile = Path.Combine(dir, "bozuk.pkt.json");
+                File.WriteAllText(badFile, "{ \"schemaVersion\": 1, \"kind\": \"vfxpak\" }", new UTF8Encoding(false));
+                int rows = mgr.RowCount;
+                var bad = mgr.ImportFile(badFile);
+                Check("14d. Bozuk dosya: hata kutusu \"kind\" yolunu söylüyor, liste değişmedi",
+                    !bad.Success && error != null && error.Contains("kind") && error.Contains("vfxpack") && mgr.RowCount == rows, error);
+
+                // Rapor penceresi
+                using (var rep = new PackImportReportForm(shown))
+                {
+                    string path = Path.Combine(dir, "screen_import_report.png");
+                    Check("14e. Rapor penceresi metni paket adını ve yeniden adlandırmayı içerir; " + path,
+                        RenderToPng(rep, path, null) && rep.ReportText.Contains("UI Darbe (içe aktarıldı)") && rep.ReportText.Contains("→"), rep.ReportText);
+                }
+            }
+
+            // İki temada ekran görüntüsü (seçili paketle)
+            foreach (ThemeKind theme in new[] { ThemeKind.Dark, ThemeKind.Light })
+            {
+                UiTheme.SetTheme(theme);
+                string suffix = theme == ThemeKind.Dark ? "dark" : "light";
+                using (var mgr = new PackManagerForm())
+                {
+                    string path = Path.Combine(dir, "screen_pack_manager_" + suffix + ".png");
+                    int id = FindPack("UI Darbe").PackId;
+                    bool png = RenderToPng(mgr, path, () => { mgr.ReloadList(); mgr.SelectById(id); });
+                    Check("14f. screen_pack_manager_" + suffix + ".png (Dışa/İçe aktar kart başlığında): " + path,
+                        png && mgr.ExportButton.Visible && mgr.ExportButton.Enabled && mgr.ImportButton.Visible, path);
+                }
+            }
+            UiTheme.SetTheme(ThemeKind.Dark);
         }
 
         private static void CollectButtons(Control parent, List<string> texts)

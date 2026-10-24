@@ -40,10 +40,14 @@ namespace VfxCli
             new[] { "describe <proje>", "                           Projenin kısa metin özeti" },
             new[] { "frame <proje> --at <ms> --out <png> [--height N]", " Tek kareyi efektlerle PNG yazar" },
             new[] { "render <proje> --out <mp4> [--height N] [--no-audio]", " Tüm videoyu efektlerle mp4 yazar" },
+            new[] { "render <proje> --out <x.gif> [--fps 15] [--width 480]", " Tüm videoyu efektlerle GIF yazar (sessiz)" },
+            new[] { "scenes <video|proje> [--threshold 0.4] [--json]", "  Sahne kesmelerini bulur" },
+            new[] { "scenes <proje> --add-markers [--label kesme]", "      Her kesmeye işaret koyar (tek adım, kaydeder)" },
+            new[] { "scenes <proje> --place <efekt> [--offset-ms -40]", "   Her kesmeye efekt koyar (tek adım, kaydeder)" },
             new[] { "help", "                                       Bu liste" }
         };
 
-        private static readonly string[] Commands = { "commands", "catalog", "check-effect", "import", "new", "apply", "describe", "frame", "render", "help" };
+        private static readonly string[] Commands = { "commands", "catalog", "check-effect", "import", "new", "apply", "describe", "frame", "render", "scenes", "help" };
 
         private static int Main(string[] argv)
         {
@@ -75,6 +79,7 @@ namespace VfxCli
                     case "describe": return CmdDescribe(Parse(rest, 1, 1));
                     case "frame": return CmdFrame(Parse(rest, 1, 1));
                     case "render": return CmdRender(Parse(rest, 1, 1, "no-audio"));
+                    case "scenes": return CmdScenes(Parse(rest, 1, 1, "json", "add-markers"));
                     default: return 2;
                 }
             }
@@ -192,6 +197,7 @@ namespace VfxCli
             var args = new JObject
             {
                 ["path"] = media["workingCopyPath"],
+                ["sourcePath"] = Path.GetFullPath(video),   // orijinal video: çalışma kopyası silinirse editör buradan yeniden içe aktarır
                 ["fps"] = media["fps"],
                 ["durationMs"] = media["durationMs"],
                 ["width"] = media["width"],
@@ -263,6 +269,9 @@ namespace VfxCli
         {
             string outPath = a.Require("out", "--out <dosya.mp4>");
             int? height = a.Has("height") ? (int?)ParseInt(a.Options["height"], "--height", "360") : null;
+            if (outPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) return CmdRenderGif(a, outPath, height);
+            if (a.Has("fps") || a.Has("width"))
+                throw new UsageException("--fps ve --width yalnız GIF çıktısında kullanılır.", "örnek: vfxcli render proje.vfxproj --out cikti.gif --fps 15 --width 480");
 
             ProjectDocument doc;
             if (!LoadProject(a.Positional[0], out doc)) return 1;
@@ -297,6 +306,151 @@ namespace VfxCli
                     Console.CancelKeyPress -= onCancel;
                 }
             }
+        }
+
+        /// <summary>render --out x.gif: önce %TEMP%'e sessiz mp4 (aynı Renderer), sonra GifEncoder; geçici mp4 her durumda silinir.</summary>
+        private static int CmdRenderGif(Args a, string outPath, int? height)
+        {
+            int fps = a.Has("fps") ? ParseRange(a.Options["fps"], "--fps", GifEncoder.MinFps, GifEncoder.MaxFps, "15") : 15;
+            int width = a.Has("width") ? ParseRange(a.Options["width"], "--width", GifEncoder.MinWidth, GifEncoder.MaxWidth, "480") : 480;
+
+            ProjectDocument doc;
+            if (!LoadProject(a.Positional[0], out doc)) return 1;
+
+            string tempMp4 = Path.Combine(Path.GetTempPath(), "vfxcli_gif_" + Guid.NewGuid().ToString("N") + ".mp4");
+            var progress = new StderrProgress("render");
+            using (var cts = new CancellationTokenSource())
+            {
+                ConsoleCancelEventHandler onCancel = (s, e) => { e.Cancel = true; cts.Cancel(); };
+                Console.CancelKeyPress += onCancel;
+                try
+                {
+                    // İlerleme: mp4 %0–80, GIF %80–100
+                    var options = new ExportOptions { OutputPath = tempMp4, MaxHeight = height, IncludeAudio = false };
+                    ExportResult r = RenderService.Export(doc, OpenEffects(a), options, new ScaledProgress(progress, 0.0, 0.8), cts.Token);
+                    var o = new JObject { ["ok"] = r.Ok, ["out"] = Path.GetFullPath(outPath), ["format"] = "gif", ["fps"] = fps, ["width"] = width };
+                    if (r.Ok)
+                    {
+                        TimeSpan gifTime = GifEncoder.Encode(tempMp4, outPath, fps, width, new ScaledProgress(progress, 0.8, 1.0), cts.Token);
+                        o["elapsedMs"] = (long)(r.Elapsed + gifTime).TotalMilliseconds;
+                    }
+                    o["framesWritten"] = r.FramesWritten;
+                    o["errors"] = ErrorsJson(r.Errors.Concat(r.PrepareErrors));
+                    Console.Out.WriteLine(o.ToString(Formatting.Indented));
+                    return r.Ok ? 0 : 1;
+                }
+                catch (OperationCanceledException)
+                {
+                    return Fail(ErrorCodes.Cancelled, "GIF dışa aktarma iptal edildi; yarım çıktı dosyası silindi.", "yeniden başlatmak için komutu tekrar çalıştırın", null);
+                }
+                finally
+                {
+                    Console.CancelKeyPress -= onCancel;
+                    try { if (File.Exists(tempMp4)) File.Delete(tempMp4); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
+        /// <summary>
+        /// scenes: sahne kesmelerini bulur. Proje verilirse projenin videosu taranır; --add-markers / --place ile her kesmeye
+        /// işaret / efekt TEK Batch'te eklenir (atomik: biri hatalıysa hiçbiri eklenmez, tek geri alma adımı) ve proje kaydedilir.
+        /// </summary>
+        private static int CmdScenes(Args a)
+        {
+            string input = a.Positional[0];
+            bool isProject = input.EndsWith(".vfxproj", StringComparison.OrdinalIgnoreCase);
+            bool addMarkers = a.Flags.Contains("add-markers");
+            string place = a.Has("place") ? a.Options["place"] : null;
+            if ((addMarkers || place != null) && !isProject)
+                throw new UsageException("--add-markers ve --place bir proje dosyası (.vfxproj) ister, verilen: " + input + ".",
+                    "örnek: vfxcli scenes proje.vfxproj --place flash");
+            if (a.Has("label") && !addMarkers) throw new UsageException("--label yalnız --add-markers ile kullanılır.", "örnek: vfxcli scenes proje.vfxproj --add-markers --label kesme");
+            if (a.Has("offset-ms") && place == null) throw new UsageException("--offset-ms yalnız --place ile kullanılır.", "örnek: vfxcli scenes proje.vfxproj --place flash --offset-ms -40");
+
+            double threshold = 0.4;
+            if (a.Has("threshold"))
+            {
+                string t = a.Options["threshold"];
+                if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out threshold)
+                    || threshold < SceneDetector.MinThreshold || threshold > SceneDetector.MaxThreshold)
+                    throw new UsageException("--threshold " + SceneDetector.MinThreshold.ToString("0.00", CultureInfo.InvariantCulture) + "–"
+                        + SceneDetector.MaxThreshold.ToString("0.00", CultureInfo.InvariantCulture) + " arasında bir sayı olmalı (ondalık ayırıcı nokta), verilen: '" + t + "'.",
+                        "örnek: --threshold 0.4 (yumuşak geçişler için 0.25)");
+            }
+            long offsetMs = a.Has("offset-ms") ? ParseLong(a.Options["offset-ms"], "--offset-ms", "-40") : -40;
+            string label = a.Has("label") ? a.Options["label"] : "kesme";
+
+            ProjectDocument doc = null;
+            string video = input;
+            if (isProject)
+            {
+                if (!LoadProject(input, out doc)) return 1;
+                if (doc.Media == null || string.IsNullOrEmpty(doc.Media.Path))
+                    return Fail(ErrorCodes.NoMedia, "Projede video yok.", "önce vfxcli new proje.vfxproj klip.mp4", "media");
+                video = doc.Media.Path;
+            }
+            if (!File.Exists(video)) return Fail(ErrorCodes.NotFound, "Video dosyası bulunamadı: " + video, "yolu kontrol edin", isProject ? "media.path" : "video");
+
+            SceneDetectResult found;
+            using (var cts = new CancellationTokenSource())
+            {
+                ConsoleCancelEventHandler onCancel = (s, e) => { e.Cancel = true; cts.Cancel(); };
+                Console.CancelKeyPress += onCancel;
+                try { found = SceneDetector.Detect(video, threshold, new StderrProgress("scenes"), cts.Token); }
+                catch (OperationCanceledException)
+                {
+                    return Fail(ErrorCodes.Cancelled, "Sahne taraması iptal edildi; proje değişmedi.", "yeniden başlatmak için komutu tekrar çalıştırın", null);
+                }
+                finally { Console.CancelKeyPress -= onCancel; }
+            }
+            Console.Error.WriteLine(found.Cuts.Count + " kesme bulundu (" + (long)found.Elapsed.TotalMilliseconds + " ms)");
+
+            var cuts = new JArray();
+            foreach (SceneCut c in found.Cuts)
+                cuts.Add(new JObject { ["atMs"] = c.AtMs, ["score"] = double.IsNaN(c.Score) ? null : (JToken)Math.Round(c.Score, 3) });
+
+            // Yalnız listeleme
+            if (!addMarkers && place == null)
+            {
+                if (a.Flags.Contains("json")) { Console.Out.WriteLine(cuts.ToString(Formatting.Indented)); return 0; }
+                Console.Out.WriteLine("Sahne kesmeleri (eşik " + threshold.ToString("0.###", CultureInfo.InvariantCulture) + "): " + found.Cuts.Count);
+                foreach (SceneCut c in found.Cuts)
+                    Console.Out.WriteLine("  " + c.AtMs.ToString(CultureInfo.InvariantCulture) + " ms"
+                        + (double.IsNaN(c.Score) ? "" : "  puan " + c.Score.ToString("0.000", CultureInfo.InvariantCulture)));
+                return 0;
+            }
+
+            if (found.Cuts.Count == 0)
+            {
+                var none = new JObject
+                {
+                    ["ok"] = true, ["createdIds"] = new JArray(), ["cuts"] = cuts,
+                    ["warnings"] = new JArray("Kesme bulunamadı, proje değişmedi. Daha düşük eşik deneyin (örn. --threshold 0.25)."),
+                    ["errors"] = new JArray()
+                };
+                Console.Out.WriteLine(none.ToString(Formatting.Indented));
+                return 0;
+            }
+
+            // Tek Batch: önce işaretler, sonra efektler. Darbenin tepesi kesmeye denk gelsin diye efekt offsetMs kadar önce başlar (0'a kıstırılır).
+            var batch = new JArray();
+            if (addMarkers)
+                foreach (SceneCut c in found.Cuts)
+                    batch.Add(new JObject { ["command"] = "addMarker", ["args"] = new JObject { ["atMs"] = c.AtMs, ["label"] = label } });
+            if (place != null)
+                foreach (SceneCut c in found.Cuts)
+                    batch.Add(new JObject { ["command"] = "addEffect", ["args"] = new JObject { ["effect"] = place, ["startMs"] = Math.Max(0, c.AtMs + offsetMs) } });
+
+            var session = new EditorSession(doc, OpenEffects(a));
+            CommandResult result = session.ExecuteBatch(batch);
+            if (result.Ok) ProjectFile.Save(input, session.Document);   // atomik kayıt
+            JObject o = JObject.Parse(result.ToJson());
+            o["cuts"] = cuts;
+            o["commands"] = batch;
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
+            return result.Ok ? 0 : 1;
         }
 
         // ---------------------------------------------------------------- Yardımcılar
@@ -398,9 +552,17 @@ namespace VfxCli
             return v;
         }
 
+        private static int ParseRange(string text, string option, int min, int max, string example)
+        {
+            int v;
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out v) || v < min || v > max)
+                throw new UsageException(option + " için " + min + "–" + max + " arasında bir tamsayı bekleniyordu, verilen: '" + text + "'.", "örnek: " + option + " " + example);
+            return v;
+        }
+
         // ---------------------------------------------------------------- Argüman ayrıştırma
 
-        private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height" };
+        private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height", "fps", "width", "threshold", "label", "place", "offset-ms" };
 
         private sealed class Args
         {
@@ -493,6 +655,15 @@ namespace VfxCli
                 _last = pct;
                 Console.Error.WriteLine("%" + pct.ToString(CultureInfo.InvariantCulture));
             }
+        }
+
+        /// <summary>Bir alt işin 0–1 ilerlemesini genel ilerlemenin [from, to] dilimine eşler (render → GIF iki aşama).</summary>
+        private sealed class ScaledProgress : IProgress<double>
+        {
+            private readonly IProgress<double> _inner;
+            private readonly double _from, _to;
+            public ScaledProgress(IProgress<double> inner, double from, double to) { _inner = inner; _from = from; _to = to; }
+            public void Report(double value) { _inner.Report(_from + (_to - _from) * value); }
         }
     }
 }

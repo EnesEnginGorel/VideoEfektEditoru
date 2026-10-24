@@ -167,6 +167,36 @@ namespace MyProject.Engine
             return true;
         }
 
+        /// <summary>
+        /// Belgeyi BÜTÜNÜYLE değiştirir (ör. proje dosyası dışarıda — vfxcli, MCP, LLM — değişti). TEK geri alma adımıdır:
+        /// Geri Al önceki belgeye döner, Yinele yeniden yükler. Verilen nesnenin derin kopyası alınır (çağıran onu sonra değiştirse de etkilemez).
+        /// </summary>
+        public void ReplaceDocument(ProjectDocument doc, string reason)
+        {
+            if (doc == null) throw new ArgumentNullException("doc");
+            ProjectDocument copy = doc.Clone();
+            PushUndo(_doc.ToJson());
+            _redo.Clear();
+            _doc = copy;
+            _revision++;
+            _lastKey = null;
+            RaiseChanged(string.IsNullOrEmpty(reason) ? "replace" : reason);
+        }
+
+        /// <summary>
+        /// Başka bir projeye geçer (Yeni / Aç): belge değişir ve geri al/yinele geçmişi SİLİNİR (önceki projeye Ctrl+Z ile dönülmez).
+        /// </summary>
+        public void ResetDocument(ProjectDocument doc, string reason)
+        {
+            if (doc == null) throw new ArgumentNullException("doc");
+            _doc = doc.Clone();
+            _undo.Clear();
+            _redo.Clear();
+            _revision++;
+            _lastKey = null;
+            RaiseChanged(string.IsNullOrEmpty(reason) ? "reset" : reason);
+        }
+
         // ---------------------------------------------------------------- İç
 
         /// <summary>Tek komutu çalışma kopyasına uygular: önce şemadan doğrular, sonra anlamsal kurallar. Başarılıysa true.</summary>

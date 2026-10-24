@@ -1,0 +1,29 @@
+/*{
+  "schemaVersion": 1,
+  "code": "motionblur",
+  "name": "Yön Bulanıklığı",
+  "category": "Bozulma",
+  "description": "Görüntü seçilen yönde hızla kaymış gibi çizgisel olarak bulanıklaşır; savrulma, hızlı kaydırma ve geçişler için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 100, "decayMs": 300, "curve": "exp" }
+}*/
+// Yön bulanıklığı: θ yönünde, pikselin iki yanına uzanan L · uEnv uzunluğunda bir çizgi üzerinde 12 örnek alıp ortalar.
+// Kamera o yönde hızla hareket ederken pozlama süresince her nokta bir çizgiye yayılır; burada bu çizgiyi geriye doğru toplarız.
+// Çizgi piksele ortalandığı için görüntü kaymaz, yalnız θ yönündeki kenarlar uzar ve yumuşar; dik kenarlar net kalır.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float blurLength;   // @label "Uzunluk (px)" @unit px @min 0 @max 200 @default 40 @desc "Bulanıklık izinin toplam uzunluğu (1080p pikseli)."
+uniform float angle;        // @label "Açı (°)" @min 0 @max 360 @default 0 @desc "Hareket yönü; 0 yatay, 90 dikey."
+
+half4 main(float2 p) {
+    float a = angle * 0.01745329;
+    float2 dir = float2(cos(a), sin(a)) * blurLength * uEnv * uIntensity;
+    float4 sum = float4(0.0);
+    for (int i = 0; i < 12; i++) {
+        float2 q = p + dir * (float(i) / 11.0 - 0.5);       // −L/2 … +L/2
+        sum += float4(image.eval(clamp(q, float2(0.5), uResolution - 0.5)));
+    }
+    return half4(sum / 12.0);
+}

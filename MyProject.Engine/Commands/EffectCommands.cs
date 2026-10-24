@@ -97,10 +97,12 @@ namespace MyProject.Engine
                 return;
             }
             long duration = CommandContext.Long(a, "durationMs");
+            string sourcePath = a["sourcePath"] != null && a["sourcePath"].Type == JTokenType.String ? (string)a["sourcePath"] : null;
             c.Doc.Fps = rate.ToString();
             c.Doc.Media = new MediaRef
             {
                 Path = path,
+                SourcePath = string.IsNullOrWhiteSpace(sourcePath) ? null : sourcePath,
                 DurationMs = duration,
                 Width = (int)CommandContext.Long(a, "width"),
                 Height = (int)CommandContext.Long(a, "height")

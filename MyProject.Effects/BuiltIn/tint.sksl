@@ -1,0 +1,25 @@
+/*{
+  "schemaVersion": 1,
+  "code": "tint",
+  "name": "Sıcaklık / Renk Tonu",
+  "category": "Renk",
+  "description": "Görüntüyü sıcak (turuncu) ya da soğuk (mavi) yapar, isteğe bağlı yeşil/mor ton ekler; beyaz dengesi ayarı gibi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
+}*/
+// Sıcaklık: kırmızı kanal (1+k) ile büyür, mavi (1−k) ile küçülür → k > 0 gün batımı gibi sıcak, k < 0 ay ışığı gibi soğuk.
+// Renk tonu: yeşil kanal (1+m) ile çarpılır → m > 0 yeşilimsi (floresan ışığı), m < 0 mor/pembe (macenta).
+// Çarpma oransaldır: siyah siyah kalır, açık tonlar daha çok renklenir.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float temperature;   // @label "Sıcaklık" @min -1 @max 1 @default 0.2 @desc "Artı değer turuncuya (sıcak), eksi değer maviye (soğuk) çeker."
+uniform float tintAmount;    // @label "Renk Tonu" @min -1 @max 1 @default 0 @desc "Artı değer yeşile, eksi değer mora (macenta) çeker."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    half3 t = c.rgb * half3(1.0 + temperature, 1.0 + tintAmount, 1.0 - temperature);   // kanal başına çarpan
+    t = clamp(t, half(0.0), half(1.0));
+    c.rgb = mix(c.rgb, t, half(clamp(uEnv * uIntensity, 0.0, 1.0)));                   // zarf kadar uygula
+    return c;
+}

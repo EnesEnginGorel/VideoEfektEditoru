@@ -72,6 +72,7 @@ namespace RenderSandbox
                 T15_Performance();
                 T16_Scrub();
                 T17_ThumbnailSource(m);
+                T18_CliScenesGif();
             }
             catch (Exception ex)
             {
@@ -598,6 +599,9 @@ namespace RenderSandbox
 
             CliResult n = Cli("new " + Q(proj) + " " + Q(srcVideo) + " --cache-dir " + Q(cache));
             Check("new → çıkış 0, proje dosyası var", n.Code == 0 && File.Exists(proj), n.Out + n.Err);
+            JObject projJson = File.Exists(proj) ? SafeParse(File.ReadAllText(proj, Encoding.UTF8)) : null;
+            string sourcePath = projJson == null ? null : (string)projJson.SelectToken("media.sourcePath");
+            Check("new → .vfxproj'da media.sourcePath = girdi videonun tam yolu", sourcePath == System.IO.Path.GetFullPath(srcVideo), sourcePath ?? "(yok)");
             CliResult n2 = Cli("new " + Q(proj) + " " + Q(srcVideo) + " --cache-dir " + Q(cache));
             Check("new (dosya var, --force yok) → çıkış 1", n2.Code == 1 && n2.Out.Contains("--force"));
 
@@ -647,6 +651,100 @@ namespace RenderSandbox
             CliResult cat = Cli("catalog --effects-dir " + Q(fxDir));
             JArray catArr = SafeParseArray(cat.Out);
             Check("catalog --effects-dir → 'user/e2e_tint' var", cat.Code == 0 && catArr != null && catArr.Any(t => (string)t["code"] == "user/e2e_tint"), cat.Out);
+        }
+
+        // ---------------------------------------------------------------- 18) vfxcli scenes + GIF (G32)
+
+        private static void T18_CliScenesGif()
+        {
+            Section("18) vfxcli scenes (--json, --add-markers, --place) + render --out .gif");
+            // 3 parça × 1 sn (hareketli desen / renk çubukları / düz kırmızı) → kesmeler 1000 ve 2000 ms
+            string src = System.IO.Path.Combine(_dir, "scenes_src.mp4");
+            Ffmpeg("-f lavfi -i \"testsrc2=size=640x360:rate=30:duration=1\" -f lavfi -i \"smptebars=size=640x360:rate=30:duration=1\""
+                + " -f lavfi -i \"color=c=red:size=640x360:rate=30:duration=1\" -filter_complex \"[0:v][1:v][2:v]concat=n=3:v=1[v]\" -map \"[v]\""
+                + " -c:v libx264 -pix_fmt yuv420p \"" + src + "\"");
+            string cache = System.IO.Path.Combine(_dir, "cache");
+            string proj = System.IO.Path.Combine(_dir, "scenes.vfxproj");
+            string fresh = System.IO.Path.Combine(_dir, "scenes_fresh.vfxproj");
+            CliResult n = Cli("new " + Q(proj) + " " + Q(src) + " --cache-dir " + Q(cache));
+            Check("new (3 sahneli video) → çıkış 0", n.Code == 0, n.Out + n.Err);
+            File.Copy(proj, fresh, true);   // işaretsiz/efektsiz hâli: geri alma denemesi ve --place için
+
+            // a) --json: [{atMs, score}]
+            CliResult s = Cli("scenes " + Q(src) + " --json");
+            JArray cuts = SafeParseArray(s.Out);
+            bool two = s.Code == 0 && cuts != null && cuts.Count == 2;
+            Check("scenes <video> --json → çıkış 0, 2 kesme", two, s.Out + s.Err);
+            if (two)
+                Check("kesmeler 1000 ± 40 ve 2000 ± 40 ms, score sayı",
+                    Math.Abs((long)cuts[0]["atMs"] - 1000) <= 40 && Math.Abs((long)cuts[1]["atMs"] - 2000) <= 40
+                    && cuts[0]["score"].Type == JTokenType.Float, cuts.ToString());
+            CliResult sp = Cli("scenes " + Q(proj) + " --json");
+            JArray pcuts = SafeParseArray(sp.Out);
+            Check("scenes <proje> --json → projenin videosu taranır, 2 kesme", sp.Code == 0 && pcuts != null && pcuts.Count == 2, sp.Out + sp.Err);
+            CliResult bad = Cli("scenes " + Q(src) + " --threshold 1.2");
+            Check("--threshold 1.2 → çıkış 2, mesajda aralık 0.05–0.95", bad.Code == 2 && bad.Out.Contains("0.05") && bad.Out.Contains("0.95"), bad.Out);
+            CliResult notProj = Cli("scenes " + Q(src) + " --add-markers");
+            Check("--add-markers video ile → çıkış 2 (proje ister)", notProj.Code == 2, notProj.Out);
+
+            // b) --add-markers: 2 işaret, tek Batch (revision 1; aynı komutlar tek Undo ile geri alınır)
+            CliResult mk = Cli("scenes " + Q(proj) + " --add-markers");
+            JObject mj = SafeParse(mk.Out);
+            ProjectLoadResult after = ProjectFile.Load(proj);
+            bool marked = mk.Code == 0 && mj != null && after.Success && after.Document.Markers.Count == 2;
+            Check("--add-markers → çıkış 0, kayıtlı projede 2 işaret (label 'kesme')",
+                marked && after.Document.Markers.TrueForAll(x => x.Label == "kesme"), mk.Out + mk.Err);
+            if (marked)
+            {
+                Check("işaret anları kesme anlarıyla aynı", after.Document.Markers[0].AtMs == (long)mj["cuts"][0]["atMs"] && after.Document.Markers[1].AtMs == (long)mj["cuts"][1]["atMs"]);
+                Check("tek Batch: revision 1, createdIds [mk_1, mk_2]",
+                    (long)mj["revision"] == 1 && string.Join(",", mj["createdIds"].Select(t => (string)t)) == "mk_1,mk_2", mk.Out);
+                var session = new EditorSession(ProjectFile.Load(fresh).Document, Effects);
+                CommandResult replay = session.ExecuteBatch((JArray)mj["commands"]);
+                bool undone = replay.Ok && session.Document.Markers.Count == 2 && session.Undo();
+                Check("aynı komutlar tek geri alma adımı: 1 Undo → 0 işaret, geri alınacak başka adım yok",
+                    undone && session.Document.Markers.Count == 0 && !session.CanUndo);
+            }
+
+            // c) --place flash: 2 öğe, startMs = kesme − 40
+            string placed = System.IO.Path.Combine(_dir, "scenes_place.vfxproj");
+            File.Copy(fresh, placed, true);
+            CliResult pl = Cli("scenes " + Q(placed) + " --place flash");
+            JObject pj = SafeParse(pl.Out);
+            ProjectLoadResult pdoc = ProjectFile.Load(placed);
+            List<EffectItem> items = pdoc.Success ? pdoc.Document.EffectsTrack.Items : new List<EffectItem>();
+            bool placedOk = pl.Code == 0 && pj != null && items.Count == 2 && items.TrueForAll(i => i.Effect == "flash");
+            Check("--place flash → çıkış 0, 2 flash öğesi", placedOk, pl.Out + pl.Err);
+            if (placedOk)
+                Check("startMs = kesme − 40 (" + items[0].StartMs + ", " + items[1].StartMs + ")",
+                    items[0].StartMs == (long)pj["cuts"][0]["atMs"] - 40 && items[1].StartMs == (long)pj["cuts"][1]["atMs"] - 40);
+            CliResult big = Cli("scenes " + Q(placed) + " --place flash --offset-ms -5000");
+            ProjectLoadResult bdoc = ProjectFile.Load(placed);
+            Check("--offset-ms -5000 → başlangıçlar 0'a kıstırıldı",
+                big.Code == 0 && bdoc.Success && bdoc.Document.EffectsTrack.Items.Skip(2).All(i => i.StartMs == 0) && bdoc.Document.EffectsTrack.Items.Count == 4, big.Out);
+            CliResult unk = Cli("scenes " + Q(placed) + " --place flsh");
+            JObject uj = SafeParse(unk.Out);
+            JToken ue = uj == null ? null : uj["errors"].FirstOrDefault();
+            Check("--place flsh → çıkış 1, UNKNOWN_EFFECT, hint 'flash', proje değişmedi",
+                unk.Code == 1 && ue != null && (string)ue["code"] == "UNKNOWN_EFFECT" && ((string)ue["hint"] ?? "").Contains("flash")
+                && ProjectFile.Load(placed).Document.EffectsTrack.Items.Count == 4, unk.Out);
+
+            // d) render --out .gif (proje: işaretli + 2 flash)
+            string gif = System.IO.Path.Combine(_dir, "scenes.gif");
+            int tempBefore = Directory.GetFiles(System.IO.Path.GetTempPath(), "vfxcli_gif_*.mp4").Length;
+            CliResult g = Cli("render " + Q(placed) + " --out " + Q(gif) + " --fps 15 --width 320");
+            JObject gj = SafeParse(g.Out);
+            Check("render --out .gif → çıkış 0, GIF var", g.Code == 0 && gj != null && (bool)gj["ok"] && File.Exists(gif), g.Out + g.Err);
+            if (File.Exists(gif))
+            {
+                VideoInfo gi = VideoInfo.Probe(gif);
+                Check("GIF genişliği 320 (" + gi.Width + "x" + gi.Height + ")", gi.Width == 320 && gi.Height == 180);
+            }
+            Check("geçici mp4 silindi", Directory.GetFiles(System.IO.Path.GetTempPath(), "vfxcli_gif_*.mp4").Length <= tempBefore);
+            CliResult gf = Cli("render " + Q(placed) + " --out " + Q(gif) + " --fps 60");
+            Check("--fps 60 → çıkış 2, aralık 5–30", gf.Code == 2 && gf.Out.Contains("5–30"), gf.Out);
+            CliResult mf = Cli("render " + Q(placed) + " --out " + Q(System.IO.Path.Combine(_dir, "x.mp4")) + " --fps 15");
+            Check("mp4 çıktısında --fps → çıkış 2", mf.Code == 2, mf.Out);
         }
 
         private static JObject SafeParse(string text)

@@ -2,18 +2,25 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
 using MyProject.UI.Controls;
+using MyProject.Video;
+using Timer = System.Windows.Forms.Timer;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
 {
     /// <summary>
     /// Katmanlı zaman çizgisi: cetvel, işaret satırı, efekt satırları (belgedeki sıra = satır sırası = efekt zincirinin sırası),
-    /// video izi ve oynatma kafası. İŞ MANTIĞI YOK: belgeyi yalnız okur ve çizer; her fare eylemi TEK EditorSession komutuna
+    /// video izi (küçük resim şeridi), ses izi (dalga formu) ve oynatma kafası. İŞ MANTIĞI YOK: belgeyi yalnız okur ve çizer; her fare eylemi TEK EditorSession komutuna
     /// (ya da tek Batch'e) dönüşür. Sürükleme sırasında komut gönderilmez, yalnız hayalet çubuk çizilir; fare bırakılınca gönderilir.
     ///
     /// Zaman ↔ piksel: x = (ms − ScrollMs) · PixelsPerSecond / 1000. Tersi: ms = ScrollMs + x · 1000 / PixelsPerSecond.
@@ -35,6 +42,10 @@ namespace MyProject.UI.Editor
         private const int MarkerHitPixels = 6;
         private static readonly long[] TickStepsMs = { 100, 500, 1000, 2000, 5000, 10000, 30000, 60000, 300000 };
         private const int MinTickPixels = 60;
+        // Şeritler (G34): 500 ms'de bir 48 px küçük resim, saniyede 100 kovalık dalga formu (MediaStrips önbellek adları bunlara göre)
+        private const int ThumbSourceHeightPx = 48;
+        private const int ThumbIntervalMs = 500;
+        private const int WaveBucketsPerSecond = 100;
 
         private enum DragMode { None, Seek, Move, Resize }
 
@@ -76,6 +87,16 @@ namespace MyProject.UI.Editor
         private long _dropMs;
         private int _dropLane;
 
+        // küçük resim şeridi + dalga formu: arka planda yüklenir, bitince UI iş parçacığına verilir (son istek kazanır)
+        private string _stripPath;                  // şeritlerin ait olduğu medya yolu (değişince yeniden yüklenir)
+        private CancellationTokenSource _stripCts;
+        private int _stripRequest;
+        private bool _stripsLoading;
+        private string _stripsError;
+        private List<Bitmap> _thumbs;               // bir kez oluşturulur; OnPaint yalnız çizer (byte[] → Bitmap çevrimi yok)
+        private int _thumbIntervalMs;
+        private Waveform _wave;
+
         public TimelineView()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer
@@ -83,7 +104,8 @@ namespace MyProject.UI.Editor
             DoubleBuffered = true;
             TabStop = true;
             AllowDrop = true;
-            MinimumSize = new Size(UiTheme.LabelWidth, UiTheme.RowHeight * 4);
+            // cetvel + işaret satırı + bir efekt satırı + video izi (1.5 satır) + ses izi
+            MinimumSize = new Size(UiTheme.LabelWidth, UiTheme.RowHeight * 3 + LaneHeight * 5 / 2);
 
             _hbar.Dock = DockStyle.Bottom;
             _hbar.TabStop = false;
@@ -173,6 +195,25 @@ namespace MyProject.UI.Editor
             }
         }
 
+        /// <summary>Video izi (küçük resim şeridi) yüksekliği: efekt satırının 1.5 katı.</summary>
+        public int VideoTrackHeight { get { return LaneHeight * 3 / 2; } }
+        /// <summary>Ses izi (dalga formu) yüksekliği.</summary>
+        public int AudioTrackHeight { get { return UiTheme.RowHeight; } }
+        /// <summary>Test için: video ve ses izlerinin denetim koordinatlarındaki dikdörtgenleri.</summary>
+        public Rectangle VideoTrackBounds { get { return new Rectangle(0, FooterTop, CanvasWidth, VideoTrackHeight); } }
+        public Rectangle AudioTrackBounds { get { return new Rectangle(0, FooterTop + VideoTrackHeight, CanvasWidth, AudioTrackHeight); } }
+
+        /// <summary>Şerit/dalga formu arka planda yükleniyor mu.</summary>
+        public bool StripsLoading { get { return _stripsLoading; } }
+        /// <summary>Yüklenen küçük resim sayısı (yoksa 0).</summary>
+        public int ThumbnailCount { get { return _thumbs != null ? _thumbs.Count : 0; } }
+        /// <summary>Yüklenen dalga formunun kova sayısı (yüklenmediyse −1, ses yoksa 0).</summary>
+        public int WaveformBucketCount { get { return _wave != null ? _wave.Peaks.Length : -1; } }
+        /// <summary>Son yükleme hatası (yoksa null).</summary>
+        public string StripsError { get { return _stripsError; } }
+        /// <summary>Şerit/dalga formu yüklemesi bitti (başarılı ya da hatalı); UI iş parçacığında.</summary>
+        public event EventHandler StripsLoaded;
+
         public void Attach(EditorSession session, IEffectSource effects, Func<long> playheadMs, Action<long> seekMs)
         {
             _session = session;
@@ -184,12 +225,19 @@ namespace MyProject.UI.Editor
             RefreshFromDocument();
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            EnsureStrips(); // tutamak yokken gelen medya yolu şimdi yüklensin (BeginInvoke tutamak ister)
+        }
+
         /// <summary>Session.Changed'de çağrılır. Seçim kimlikle korunur; sürüklenen öğe yok olduysa sürükleme iptal edilir.</summary>
         public void RefreshFromDocument()
         {
             if (_session == null) return;
             if (_selectedId != null && _session.Document.FindItem(_selectedId) == null) SetSelected(null);
             if (_mode != DragMode.None && _dragId != null && _session.Document.FindItem(_dragId) == null) CancelDrag();
+            EnsureStrips();
             SyncScrollBars();
             Invalidate();
         }
@@ -262,7 +310,9 @@ namespace MyProject.UI.Editor
 
         private int CanvasWidth { get { return ClientSize.Width - (_vbar.Visible ? _vbar.Width : 0); } }
         private int CanvasHeight { get { return ClientSize.Height - _hbar.Height; } }
-        private int FooterTop { get { return CanvasHeight - UiTheme.RowHeight; } }
+        /// <summary>Video izi + ses izi (efekt satırlarının altında).</summary>
+        private int FooterHeight { get { return VideoTrackHeight + AudioTrackHeight; } }
+        private int FooterTop { get { return CanvasHeight - FooterHeight; } }
         private int LanesViewHeight { get { return Math.Max(0, FooterTop - HeaderHeight); } }
         private long PlayheadNow { get { return _playheadMs != null ? _playheadMs() : 0; } }
         private long VisibleMs { get { return (long)Math.Round(CanvasWidth * 1000.0 / _pps); } }
@@ -799,12 +849,127 @@ namespace MyProject.UI.Editor
             Invalidate(new Rectangle(x - half, 0, half * 2 + 1, Height));
         }
 
+        // ---------------------------------------------------------------- Küçük resim şeridi + dalga formu (arka plan)
+
+        /// <summary>Belgenin medya yolu değiştiyse eski yüklemeyi iptal eder, yenisini arka planda başlatır.</summary>
+        private void EnsureStrips()
+        {
+            string path = _session != null && _session.Document.Media != null ? _session.Document.Media.Path : null;
+            if (string.Equals(path, _stripPath, StringComparison.OrdinalIgnoreCase)) return;
+            if (!IsHandleCreated || IsDisposed) return; // OnHandleCreated yeniden çağırır
+            _stripPath = path;
+            CancelStrips();
+            ClearStrips();
+            _stripsError = null;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) { Invalidate(); return; }
+
+            _stripsLoading = true;
+            var cts = new CancellationTokenSource();
+            _stripCts = cts;
+            int request = _stripRequest;
+            int thumbHeight = VideoTrackHeight - UiTheme.SmallGap;
+            Task.Run(() => LoadStrips(path, thumbHeight, request, cts.Token));
+            Invalidate();
+        }
+
+        /// <summary>ARKA PLAN iş parçacığı: ffmpeg (ya da önbellek) → Bitmap'ler. Sonucu UI'ya BeginInvoke ile verir; denetimin alanlarına dokunmaz.</summary>
+        private void LoadStrips(string path, int thumbHeight, int request, CancellationToken ct)
+        {
+            List<Bitmap> thumbs = null;
+            int interval = 0;
+            Waveform wave = null;
+            string error = null;
+            try
+            {
+                ThumbnailStrip strip = MediaStrips.ExtractThumbnails(path, ThumbSourceHeightPx, ThumbIntervalMs, ct);
+                interval = strip.IntervalMs;
+                thumbs = new List<Bitmap>(strip.Frames.Count);
+                foreach (byte[] frame in strip.Frames) thumbs.Add(ToBitmap(frame, strip.Width, strip.Height, thumbHeight));
+                wave = MediaStrips.ExtractWaveform(path, WaveBucketsPerSecond, ct);
+            }
+            catch (OperationCanceledException) { DisposeAll(thumbs); return; }
+            catch (Exception ex) { error = ex.Message; }
+            if (ct.IsCancellationRequested) { DisposeAll(thumbs); return; }
+
+            try
+            {
+                BeginInvoke(new Action(() => OnStripsLoaded(request, thumbs, interval, wave, error)));
+            }
+            catch (InvalidOperationException) { DisposeAll(thumbs); } // denetim kapandı (tutamak yok)
+        }
+
+        private void OnStripsLoaded(int request, List<Bitmap> thumbs, int interval, Waveform wave, string error)
+        {
+            if (request != _stripRequest || IsDisposed) { DisposeAll(thumbs); return; } // eski istek: yenisi kazanır
+            ClearStrips();
+            _thumbs = thumbs;
+            _thumbIntervalMs = interval;
+            _wave = wave;
+            _stripsError = error;
+            _stripsLoading = false;
+            Invalidate();
+            var handler = StripsLoaded;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        /// <summary>Süren yüklemeyi iptal eder (ffmpeg ölür); istek numarası artar ki geç gelen sonuç yok sayılsın.</summary>
+        private void CancelStrips()
+        {
+            if (_stripCts != null) { _stripCts.Cancel(); _stripCts = null; }
+            _stripRequest++;
+            _stripsLoading = false;
+        }
+
+        private void ClearStrips()
+        {
+            DisposeAll(_thumbs);
+            _thumbs = null;
+            _wave = null;
+        }
+
+        private static void DisposeAll(List<Bitmap> bitmaps)
+        {
+            if (bitmaps == null) return;
+            foreach (Bitmap b in bitmaps) b.Dispose();
+        }
+
+        /// <summary>Ham BGRA kareyi BİR KEZ Bitmap'e çevirir ve iz yüksekliğine ölçekler (çizimde ölçekleme yok, hızlı DrawImage).</summary>
+        private static Bitmap ToBitmap(byte[] bgra, int width, int height, int targetHeight)
+        {
+            using (var raw = new Bitmap(width, height, PixelFormat.Format32bppPArgb))
+            {
+                // BGRA bellek düzeni GDI+'nın 32 bpp düzeniyle aynı; alfa 255 olduğundan önçarpımlı = düz
+                BitmapData data = raw.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    for (int y = 0; y < height; y++)
+                        Marshal.Copy(bgra, y * width * 4, data.Scan0 + y * data.Stride, width * 4);
+                }
+                finally { raw.UnlockBits(data); }
+
+                int h = Math.Max(1, targetHeight);
+                int w = Math.Max(1, (int)Math.Round((double)width * h / height));
+                var scaled = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(scaled))
+                using (var attrs = new ImageAttributes())
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    attrs.SetWrapMode(WrapMode.TileFlipXY); // kenarda yarı saydam çizgi kalmasın
+                    g.DrawImage(raw, new Rectangle(0, 0, w, h), 0, 0, width, height, GraphicsUnit.Pixel, attrs);
+                }
+                return scaled;
+            }
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
                 _timer.Dispose();
                 _tip.Dispose();
+                CancelStrips();
+                ClearStrips();
             }
             base.Dispose(disposing);
         }
@@ -882,7 +1047,7 @@ namespace MyProject.UI.Editor
 
             DrawFooter(g, cw, footerTop);
             DrawHeader(g, cw, firstTick, step);
-            DrawPlayhead(g, cw, footerTop + UiTheme.RowHeight);
+            DrawPlayhead(g, cw, CanvasHeight);
         }
 
         private void DrawBar(Graphics g, EffectItem item, int lane, int canvasWidth)
@@ -970,25 +1135,124 @@ namespace MyProject.UI.Editor
 
         private void DrawFooter(Graphics g, int cw, int footerTop)
         {
-            using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, 0, footerTop, cw, UiTheme.RowHeight);
+            using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, 0, footerTop, cw, FooterHeight);
             MediaRef media = _session.Document.Media;
             if (media == null)
             {
-                TextRenderer.DrawText(g, "Video yok", UiTheme.BodyFont, new Rectangle(UiTheme.Gap, footerTop, cw, UiTheme.RowHeight),
+                TextRenderer.DrawText(g, "Video yok", UiTheme.BodyFont, new Rectangle(UiTheme.Gap, footerTop, cw, VideoTrackHeight),
                     UiTheme.TimelineRulerText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 return;
             }
             int x0 = XAtMs(0);
             int x1 = XAtMs(media.DurationMs);
-            Rectangle bar = new Rectangle(x0, footerTop + UiTheme.SmallGap / 2, Math.Max(MinBarWidth, x1 - x0), UiTheme.RowHeight - UiTheme.SmallGap);
+            DrawVideoTrack(g, cw, footerTop, x0, x1, media);
+            DrawAudioTrack(g, cw, footerTop + VideoTrackHeight, x0, x1);
+        }
+
+        /// <summary>
+        /// Video izi: küçük resimler 0 anından başlayarak kesintisiz döşenir. Her döşemeye, ORTASININ zamanına en yakın kare konur:
+        /// yakınlaşınca (döşeme 500 ms'den kısa sürer) aynı kare tekrarlanır, uzaklaşınca (uzun sürer) aradaki kareler atlanır.
+        /// </summary>
+        private void DrawVideoTrack(Graphics g, int cw, int top, int x0, int x1, MediaRef media)
+        {
+            Rectangle bar = new Rectangle(x0, top + UiTheme.SmallGap / 2, Math.Max(MinBarWidth, x1 - x0), VideoTrackHeight - UiTheme.SmallGap);
             SmoothingMode oldMode = g.SmoothingMode;
             RoundRect.Smooth(g);
             RoundRect.Fill(g, bar, UiTheme.RadiusSmall, UiTheme.TimelineVideoBar);
             g.SmoothingMode = oldMode;
-            string file = !string.IsNullOrEmpty(MediaDisplayName) ? MediaDisplayName : string.IsNullOrEmpty(media.Path) ? "video" : System.IO.Path.GetFileName(media.Path);
-            Rectangle tr = new Rectangle(Math.Max(bar.Left, 0) + UiTheme.SmallGap, bar.Top, Math.Max(0, Math.Min(bar.Right, cw) - Math.Max(bar.Left, 0) - UiTheme.SmallGap), bar.Height);
-            TextRenderer.DrawText(g, file, UiTheme.BodyFont, tr, UiTheme.TimelineBarText,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+
+            string file = !string.IsNullOrEmpty(MediaDisplayName) ? MediaDisplayName : string.IsNullOrEmpty(media.Path) ? "video" : Path.GetFileName(media.Path);
+            int visLeft = Math.Max(bar.Left, 0), visRight = Math.Min(bar.Right, cw);
+            const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+            if (_thumbs != null && _thumbs.Count > 0 && _thumbIntervalMs > 0)
+            {
+                Region oldClip = g.Clip;
+                g.SetClip(Rectangle.Intersect(bar, new Rectangle(0, bar.Top, cw, bar.Height)));
+                int tw = _thumbs[0].Width, th = _thumbs[0].Height;
+                int ty = bar.Top + (bar.Height - th) / 2;
+                int first = x0 < 0 ? -x0 / tw : 0;                          // görünür alanın solundaki döşemeler atlanır
+                for (int k = first; ; k++)
+                {
+                    int x = x0 + k * tw;
+                    if (x >= visRight) break;
+                    double centerMs = (k * tw + tw / 2.0) * 1000.0 / _pps;    // döşemenin ortası hangi ana denk geliyor
+                    int idx = (int)Math.Round(centerMs / _thumbIntervalMs);     // n. kare n·aralık anını gösterir
+                    idx = Math.Max(0, Math.Min(_thumbs.Count - 1, idx));
+                    g.DrawImage(_thumbs[idx], x, ty, tw, th);                  // önceden ölçeklenmiş: çizimde ölçekleme yok
+                }
+                g.Clip = oldClip;
+                oldClip.Dispose();
+
+                // Dosya adı küçük resimlerin üstünde de okunsun: video izi renginde küçük hap
+                Size ts = TextRenderer.MeasureText(file, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                int pillW = Math.Min(ts.Width + UiTheme.Gap, Math.Max(0, visRight - visLeft - UiTheme.SmallGap * 2));
+                if (pillW > UiTheme.Gap)
+                {
+                    Rectangle pill = new Rectangle(visLeft + UiTheme.SmallGap, bar.Top + UiTheme.SmallGap, pillW, ts.Height);
+                    RoundRect.Smooth(g);
+                    RoundRect.Fill(g, pill, UiTheme.RadiusSmall, UiTheme.TimelineVideoBar);
+                    g.SmoothingMode = oldMode;
+                    TextRenderer.DrawText(g, file, UiTheme.CaptionFont, pill, UiTheme.TimelineBarText, flags | TextFormatFlags.HorizontalCenter);
+                }
+                return;
+            }
+
+            Rectangle tr = new Rectangle(visLeft + UiTheme.SmallGap, bar.Top, Math.Max(0, visRight - visLeft - UiTheme.SmallGap), bar.Height);
+            string state = _stripsLoading ? "küçük resimler hazırlanıyor…" : _stripsError != null ? "küçük resimler yüklenemedi" : null;
+            if (state == null)
+            {
+                TextRenderer.DrawText(g, file, UiTheme.BodyFont, tr, UiTheme.TimelineBarText, flags);
+                return;
+            }
+            // ad üstte, durum altında ince yazı
+            Rectangle upper = new Rectangle(tr.X, tr.Y, tr.Width, tr.Height / 2);
+            Rectangle lower = new Rectangle(tr.X, tr.Y + tr.Height / 2, tr.Width, tr.Height - tr.Height / 2);
+            TextRenderer.DrawText(g, file, UiTheme.BodyFont, upper, UiTheme.TimelineBarText, flags);
+            TextRenderer.DrawText(g, state, UiTheme.CaptionFont, lower, UiTheme.TimelineBarText, flags);
+        }
+
+        /// <summary>
+        /// Ses izi: her piksel sütunu için o sütunun zaman aralığındaki EN BÜYÜK tepe, ortadan yukarı ve aşağı simetrik çizgi.
+        /// Tepe kullanılır çünkü vuruş (davul, alkış) kısa ve sivridir: ortalama alınırsa çevresindeki sessizlikle karışıp kaybolur.
+        /// </summary>
+        private void DrawAudioTrack(Graphics g, int cw, int top, int x0, int x1)
+        {
+            int h = AudioTrackHeight;
+            using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, 0, top, cw, top);
+            int visLeft = Math.Max(x0, 0), visRight = Math.Min(x1, cw);
+            const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+            Rectangle textRect = new Rectangle(visLeft + UiTheme.SmallGap, top, Math.Max(0, cw - visLeft - UiTheme.SmallGap), h);
+
+            if (_wave == null)
+            {
+                string state = _stripsLoading ? "ses dalga formu hazırlanıyor…" : _stripsError != null ? "ses okunamadı" : null;
+                if (state != null) TextRenderer.DrawText(g, state, UiTheme.CaptionFont, textRect, UiTheme.TimelineRulerText, flags);
+                return;
+            }
+            float[] peaks = _wave.Peaks;
+            if (peaks.Length == 0)
+            {
+                TextRenderer.DrawText(g, "ses yok", UiTheme.CaptionFont, textRect, UiTheme.TimelineRulerText, flags);
+                return;
+            }
+
+            int mid = top + h / 2;
+            double half = (h - UiTheme.SmallGap) / 2.0;
+            double bucketsPerPixel = _wave.BucketsPerSecond / _pps;    // 1 piksel sütunu kaç kovaya denk geliyor
+            using (var midPen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(midPen, visLeft, mid, visRight, mid);
+            using (var pen = new Pen(UiTheme.Blend(UiTheme.Accent, UiTheme.TimelineRuler, 0.2)))
+                for (int x = visLeft; x < visRight; x++)
+                {
+                    int b0 = (int)Math.Floor((x - x0) * bucketsPerPixel);
+                    int b1 = Math.Max(b0 + 1, (int)Math.Ceiling((x + 1 - x0) * bucketsPerPixel));
+                    if (b0 >= peaks.Length) break;
+                    if (b1 > peaks.Length) b1 = peaks.Length;
+                    float peak = 0;
+                    for (int b = Math.Max(0, b0); b < b1; b++) if (peaks[b] > peak) peak = peaks[b];
+                    int len = (int)Math.Round(peak * half);                 // tepe 1 = izin yarı yüksekliği
+                    if (len > 0) g.DrawLine(pen, x, mid - len, x, mid + len);
+                }
         }
 
         private void DrawHeader(Graphics g, int cw, long firstTick, long step)

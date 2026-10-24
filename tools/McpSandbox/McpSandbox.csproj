@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>McpSandbox</RootNamespace>
+    <AssemblyName>McpSandbox</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- vfxmcp önce derlensin; exe kendi klasöründen çalıştırılır (bağımlılıkları ve exe.config'i orada) -->
+    <ProjectReference Include="..\vfxmcp\vfxmcp.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+</Project>

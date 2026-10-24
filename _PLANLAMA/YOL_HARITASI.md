@@ -66,6 +66,21 @@ dışa aktar) önce `vfxcli` ile uçtan uca doğrulanır, sonra forma bağlanır
 > M2/M3 maddeleri oradan seçilir; motorun büyüme sırası KATALOG §C.
 
 ## M2 · Kütüphane ve köprü
+
+### M2 Dalga 1 (2026-10-23, 9 worker paralel, Opus 5.5 medium; dosya sahipliği GOREVLER\_M2_ORTAK.txt)
+| Görev | Konu | Durum |
+|---|---|---|
+| G26 | Proje kaydet/aç .vfxproj, son projeler, otomatik kayıt + kurtarma, dış değişikliği canlı yükleme (geri alınır), sourcePath ile yeniden içe aktarma | ✅ |
+| G27 | Paket dışa/içe aktarma .pkt.json (gömülü preset + kullanıcı efekti, tek transaction, çakışma adlandırma), docs\PAKET_BICIMI.md | ✅ |
+| G28 | blend add/screen/multiply + 4 ışık efekti (lightleak, shockring, speedlines, sparks), EFEKT_YAZMA güncel | ✅ |
+| G29 | +12 efekt hareket/bozulma/bulanıklık (rotshake … motionblur) | ✅ |
+| G30 | +12 efekt renk/doku/retro (strobe … dither) | ✅ |
+| G31 | MCP sunucusu tools\vfxmcp (8 araç, render_frame görüntü döndürür) + McpSandbox, docs\MCP.md | ✅ |
+| G32 | Sahne kesmesi (SceneDetector) + GIF + vfxcli scenes/--add-markers/--place | ✅ |
+| G33 | GLSL/ShaderToy/ISF → SkSL dönüştürücü (lexer) + GlslImportForm | ⏸ rafa (yarım, commit dışı) |
+| G34 | Zaman çizgisinde küçük resim şeridi + ses dalga formu | ✅ |
+Sonraki dalga adayları: editörde "sahne kesmelerini işaretle" düğmesi (G26+G32 sonrası), paylaşılan galeri (DB), VFX Factory köprüsü, glow/bloom (çok geçiş), yazı/başlık overlay'i.
+
 - GLSL/ShaderToy/ISF → SkSL yarı otomatik dönüştürücü (F-003, R-03, R-04)
 - Hazır efekt kütüphanesi 15–30 efekt, kaynak/lisans sütunları (F-005)
 - Işık overlay'leri: siyah zemin + add/screen (K-011, R-09)

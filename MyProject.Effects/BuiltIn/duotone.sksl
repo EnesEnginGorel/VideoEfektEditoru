@@ -1,0 +1,24 @@
+/*{
+  "schemaVersion": 1,
+  "code": "duotone",
+  "name": "İki Ton",
+  "category": "Renk",
+  "description": "Görüntüyü yalnız iki renkle boyar: koyular birinci renge, açıklar ikinci renge döner; afiş ve klip havası verir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
+}*/
+// İki ton: önce her pikselin parlaklığı (luma, 0..1) bulunur; renk bilgisi atılır.
+// Sonra bu parlaklık iki renk arasında "kaydırıcı" olur: 0 (siyah) → renk A, 1 (beyaz) → renk B, aradakiler iki rengin karışımı.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform half3 colorA;   // @color @label "Koyu Renk" @default #1B1F5C @desc "Gölgelerin (koyu yerlerin) boyanacağı renk."
+uniform half3 colorB;   // @color @label "Açık Renk" @default #FFB36B @desc "Işıkların (açık yerlerin) boyanacağı renk."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    half l = luma(c.rgb);                 // 0 = siyah, 1 = beyaz
+    half3 d = mix(colorA, colorB, l);     // parlaklığa göre A ile B arası
+    c.rgb = mix(c.rgb, d, half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}

@@ -1,0 +1,24 @@
+/*{
+  "schemaVersion": 1,
+  "code": "threshold",
+  "name": "Eşik",
+  "category": "Renk",
+  "description": "Görüntüyü yalnız siyah ve beyaza ayırır: eşikten açık yerler beyaz, koyu yerler siyah olur; fotokopi ve gölge oyunu görünümü.",
+  "blend": "normal",
+  "envelope": { "attackMs": 50, "holdMs": 1000, "decayMs": 300, "curve": "linear" }
+}*/
+// Eşik: pikselin parlaklığı (luma) eşik değeriyle karşılaştırılır; büyük ya da eşitse beyaz, küçükse siyah.
+// Yumuşaklık > 0 iken sert geçiş yerine smoothstep(e−s, e+s, luma) kullanılır: eşiğe yakın tonlar griye kayar, kenarlar tırtıklı görünmez.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float level;      // @label "Eşik" @min 0 @max 1 @default 0.5 @desc "Bu parlaklıktan açık yerler beyaz, koyu yerler siyah olur."
+uniform float softness;   // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.02 @desc "Eşik çevresindeki gri geçişin genişliği; 0 = yalnız siyah ve beyaz."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float l = dot(float3(c.rgb), float3(0.2126, 0.7152, 0.0722));   // algısal parlaklık (tam duyarlıkta)
+    float v = softness > 0.0 ? smoothstep(level - softness, level + softness, l) : step(level, l);
+    c.rgb = mix(c.rgb, half3(v), half(clamp(uEnv * uIntensity, 0.0, 1.0)));
+    return c;
+}
