@@ -200,4 +200,5 @@ Bu dosyanın en altındaki "WORKER RAPORU"nu doldur: değişen dosyalar, ✅/❌
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+
+✅ onay (G36-b ile; commit 9d39630). BM strict check.ps1 çıkış 0, 13 sandbox. screen_user_main_dark / screen_login_remembered_dark bakıldı: koyu, okunur, yerleşim aynı. Küçük: ana ekranda "Parola Değiştir"/"Çıkış Yap" köşeli yerli düğme, GroupBox kenarı açık → cila listesi. G36-b: token UsedAt IS NULL + tek kazanan testi, try/catch, Admin rolü adıyla; demo kaldı.

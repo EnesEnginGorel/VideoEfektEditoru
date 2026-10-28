@@ -188,4 +188,5 @@ Durdur'a basınca ses gecikmeli susar. Bir de: düğme testinde `PerformClick` g
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_
+
+✅ onay (commit 9d39630). BM strict check.ps1 (tek başına, 2026-10-28): çıkış 0, 13 sandbox. A1 kök nedeni ikna edici ve kanıt testli: RoundButton UserPaint + StandardClick → gerçek tıkta 2 Click (öğrencinin ekran kaydında düğme "Oynat"ta kalıyor; kayıt 10-27 derlemesiyle). BM dersi: PerformClick yanıltıcı (hafıza ui-click-testing). Ses: waveOut + ses saati; kulakla dinleme öğrenciyle.
