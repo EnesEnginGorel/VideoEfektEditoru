@@ -341,5 +341,14 @@ namespace MyProject.UI
         {
             ThemeApplier.Apply(root);
         }
+
+        /// <summary>
+        /// Hocanın formları (giriş, kayıt, ana ekranlar, kullanıcı yönetimi) için: YALNIZ renkler temaya girer, yazı tipi ve yerleşim
+        /// tasarımcıdaki gibi kalır (form yazı tipi değişseydi AutoScaleMode.Font tüm kontrolleri yeniden ölçeklerdi). Tema değişince yeniden boyanır.
+        /// </summary>
+        public static void ApplyColorsOnly(Control root)
+        {
+            ThemeApplier.ApplyColorsOnly(root);
+        }
     }
 }

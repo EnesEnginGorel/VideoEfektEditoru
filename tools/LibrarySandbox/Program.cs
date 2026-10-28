@@ -54,6 +54,7 @@ namespace LibrarySandbox
                 int b = EnsureUser(EmailB);
                 Run(a, b);
                 RunExchange(a, b);
+                RunPasswordFixes();   // G36-b: token yarışı, rol kimliği (kendi test kullanıcılarını kurar ve siler)
             }
             catch (Exception ex)
             {
@@ -585,6 +586,138 @@ namespace LibrarySandbox
                     new[] { new SqlParameter("@U", ev.U), new SqlParameter("@E", ev.E), new SqlParameter("@S", start) });
                 Check("13z audit " + ev.E + (ev.U == a ? " (A)" : " (B)"), Convert.ToInt32(n) >= 1);
             }
+            CurrentSession.Clear();
+        }
+
+        // ================================================================ G36-b: parola sıfırlama token yarışı, kendi rolünü düşürme
+
+        private const string PwUserEmail = "password.sandbox.user@example.com";
+        private const string PwAdminEmail = "password.sandbox.admin@example.com";
+
+        private static void RunPasswordFixes()
+        {
+            Console.WriteLine("== G36-b: parola sıfırlama ve rol ==");
+            DeletePwUsers();
+            try
+            {
+                int userId = InsertPwUser(PwUserEmail, "User", true);    // sıfırlama aktif hesap ister
+                int adminId = InsertPwUser(PwAdminEmail, "Admin", false); // pasif: giriş yapılamaz
+                TestTokenRace(userId);
+                TestOwnRole(adminId);
+            }
+            finally
+            {
+                CurrentSession.Clear();
+                DeletePwUsers();   // token ve parola geçmişi ON DELETE CASCADE ile gider
+                object left = DbConnectionFactory.ExecuteScalar("SELECT COUNT(*) FROM Users WHERE Email IN (@A, @B);",
+                    new[] { new SqlParameter("@A", PwUserEmail), new SqlParameter("@B", PwAdminEmail) });
+                Check("G36-b temizlik: test kullanıcıları silindi", Convert.ToInt32(left) == 0);
+            }
+        }
+
+        private static void DeletePwUsers()
+        {
+            DbConnectionFactory.ExecuteNonQuery("DELETE FROM Users WHERE Email IN (@A, @B);",
+                new[] { new SqlParameter("@A", PwUserEmail), new SqlParameter("@B", PwAdminEmail) });
+        }
+
+        private static int InsertPwUser(string email, string roleName, bool active)
+        {
+            object roleId = DbConnectionFactory.ExecuteScalar("SELECT RoleId FROM Roles WHERE RoleName = @R;", new[] { new SqlParameter("@R", roleName) });
+            // Gerçek PBKDF2 özeti, kimsenin bilmediği rastgele parolayla (sıfırlama "eski parolayla aynı mı" kontrolü bunu doğrular)
+            var hash = PasswordHasher.HashPassword("Rastgele!" + Guid.NewGuid().ToString("N"));
+            DbConnectionFactory.ExecuteNonQuery(@"
+                INSERT INTO Users (Email, FirstName, LastName, BirthDate, PasswordHash, PasswordSalt, PasswordIterations, RoleId, IsActive, MustChangePassword, CreatedAt)
+                VALUES (@Email, 'Parola', 'Sandbox', NULL, @Hash, @Salt, @Iter, @RoleId, @Active, 0, SYSDATETIME());",
+                new[] {
+                    new SqlParameter("@Email", email),
+                    new SqlParameter("@Hash", hash.Hash),
+                    new SqlParameter("@Salt", hash.Salt),
+                    new SqlParameter("@Iter", hash.Iterations),
+                    new SqlParameter("@RoleId", Convert.ToInt32(roleId)),
+                    new SqlParameter("@Active", active)
+                });
+            return Convert.ToInt32(DbConnectionFactory.ExecuteScalar("SELECT UserId FROM Users WHERE Email = @Email;", new[] { new SqlParameter("@Email", email) }));
+        }
+
+        private static string NewToken(int userId)
+        {
+            string raw = TokenGenerator.GenerateToken();
+            new PasswordResetTokenRepository().CreateToken(userId, TokenGenerator.HashToken(raw), DateTime.Now.AddMinutes(15));
+            return raw;
+        }
+
+        /// <summary>
+        /// Aynı token'la iki iş parçacığı aynı anda sıfırlama yapar: tam olarak biri başarılı olmalı. Kaybeden, doğrulamayı
+        /// birlikte geçtiyse "zaten kullanılmış" alır (işlem içi kilit); kazanan çok erken bitirdiyse token zaten geçersiz görünür.
+        /// Yarış zamanlamaya bağlı olduğundan 3 tur denenir; "zaten kullanılmış" yolu en az bir turda görülmeli.
+        /// </summary>
+        private static void TestTokenRace(int userId)
+        {
+            bool allExactlyOne = true, sawAlreadyUsed = false;
+            var details = new List<string>();
+            string[] passwords = { "Yrs!0kQz#TmaWp", "Yrs!4kQz#TmbWp", "Yrs!8kQz#TmcWp" };   // politikaya uygun, her tur farklı (geçmiş kontrolü)
+            for (int round = 0; round < 3; round++)
+            {
+                string raw = NewToken(userId);
+                string password = passwords[round];
+                var results = new Result[2];
+                var barrier = new System.Threading.Barrier(2);
+                var threads = new System.Threading.Thread[2];
+                for (int t = 0; t < 2; t++)
+                {
+                    int slot = t;
+                    threads[t] = new System.Threading.Thread(() =>
+                    {
+                        var svc = new PasswordResetService();
+                        barrier.SignalAndWait();
+                        try { results[slot] = svc.ResetPasswordWithToken(raw, password, password); }
+                        catch (Exception ex) { results[slot] = Result.Fail("İSTİSNA: " + ex.Message); }
+                    });
+                    threads[t].Start();
+                }
+                foreach (var th in threads) th.Join();
+
+                int ok = results.Count(r => r.Success);
+                var loser = results.FirstOrDefault(r => !r.Success);
+                if (ok != 1) allExactlyOne = false;
+                if (loser != null && loser.Message == "Bu bağlantı zaten kullanılmış.") sawAlreadyUsed = true;
+                details.Add("tur " + (round + 1) + ": başarılı " + ok + ", diğeri \"" + (loser == null ? "-" : loser.Message) + "\"");
+
+                if (round == 0)
+                {
+                    // (b) Aynı token'ın sonradan ikinci kez kullanımı
+                    var again = new PasswordResetService().ResetPasswordWithToken(raw, "Bsk!9vLq#Xr2Tz", "Bsk!9vLq#Xr2Tz");
+                    Check("G36-b (b) kullanılmış token sıralı ikinci kullanımda reddedildi", !again.Success, again.Message);
+                }
+            }
+            Console.WriteLine("         " + string.Join(" | ", details));
+            Check("G36-b (a) aynı token'la eşzamanlı iki sıfırlama: her turda tam olarak biri başarılı", allExactlyOne, string.Join(" | ", details));
+            Check("G36-b (a) kaybeden istek \"Bu bağlantı zaten kullanılmış.\" aldı (en az bir turda)", sawAlreadyUsed, string.Join(" | ", details));
+
+            object open = DbConnectionFactory.ExecuteScalar("SELECT COUNT(*) FROM PasswordResetTokens WHERE UserId = @U AND UsedAt IS NULL;", new[] { new SqlParameter("@U", userId) });
+            Check("G36-b açık (kullanılmamış) token kalmadı", Convert.ToInt32(open) == 0);
+        }
+
+        /// <summary>(c) Admin kendi rolünü düşüremez; Admin kimliği rol adından bulunur (sabit 1 varsayılmaz).</summary>
+        private static void TestOwnRole(int adminId)
+        {
+            int adminRoleId = Convert.ToInt32(DbConnectionFactory.ExecuteScalar("SELECT RoleId FROM Roles WHERE RoleName = @R;", new[] { new SqlParameter("@R", "Admin") }));
+            int userRoleId = Convert.ToInt32(DbConnectionFactory.ExecuteScalar("SELECT RoleId FROM Roles WHERE RoleName = @R;", new[] { new SqlParameter("@R", "User") }));
+            CurrentSession.Start(adminId, PwAdminEmail, "Parola", "Sandbox", "Admin");
+            var svc = new UserService();
+
+            var toUser = svc.UpdateUserRole(adminId, userRoleId);
+            Check("G36-b (c) kendi rolünü User'a (RoleId " + userRoleId + ") düşürme reddedildi", !toUser.Success && toUser.Message.Contains("Kendi yönetici"), toUser.Message);
+
+            // Rol kimliğinden bağımsız: Admin'in kimliği dışındaki HER değer (1 değilse 1, 1 ise var olmayan 9999) reddedilir
+            int other = adminRoleId == 1 ? 9999 : 1;
+            var toOther = svc.UpdateUserRole(adminId, other);
+            Check("G36-b (c) kendi rolünü RoleId " + other + " yapma reddedildi (Admin RoleId = " + adminRoleId + ", addan bulundu)", !toOther.Success && toOther.Message.Contains("Kendi yönetici"), toOther.Message);
+
+            var keep = svc.UpdateUserRole(adminId, adminRoleId);
+            object role = DbConnectionFactory.ExecuteScalar("SELECT RoleId FROM Users WHERE UserId = @U;", new[] { new SqlParameter("@U", adminId) });
+            Check("G36-b (c) kendi rolünü Admin bırakmak serbest, rol değişmedi", keep.Success && Convert.ToInt32(role) == adminRoleId, keep.Message);
             CurrentSession.Clear();
         }
     }

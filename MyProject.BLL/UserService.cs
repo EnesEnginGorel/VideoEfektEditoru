@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using MyProject.DAL;
 using MyProject.Entities;
@@ -232,8 +233,15 @@ namespace MyProject.BLL
         {
             _authz.EnsureAdmin();
 
-            if (CurrentSession.UserId == userId && newRoleId != 1)
-                return Result.Fail("Kendi yönetici rolünüzü değiştiremezsiniz.");
+            if (CurrentSession.UserId == userId)
+            {
+                // Admin rolünün kimliği sabit (1) varsayılmaz: Roles tablosundan adıyla bulunur
+                Role adminRole = _roleRepo.GetRoles().FirstOrDefault(r => string.Equals(r.RoleName, "Admin", StringComparison.OrdinalIgnoreCase));
+                if (adminRole == null)
+                    return Result.Fail("Roles tablosunda \"Admin\" rolü bulunamadı; rol değiştirilemedi.");
+                if (newRoleId != adminRole.RoleId)
+                    return Result.Fail("Kendi yönetici rolünüzü değiştiremezsiniz.");
+            }
 
             bool success = _userRepo.UpdateRole(userId, newRoleId);
             if (success)

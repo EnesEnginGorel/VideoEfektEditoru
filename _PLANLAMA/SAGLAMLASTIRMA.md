@@ -35,6 +35,17 @@
 | c9 | Dışa aktarmayı iptal → yarım dosya silindi mi | | |
 | c10 | Çıktı mp4'ü oynatıcıda aç: ses var mı, efektler önizlemeyle aynı mı | | |
 
+## c2. M2 Dalga 1 özellikleri (commit 5ef439c)
+| # | Adım | Sonuç |
+|---|---|---|
+| m1 | Proje ▾ → Kaydet (Ctrl+S) → uygulamayı kapat → Son projeler'den aç: aynı mı; başlıkta `*` doğru mu | |
+| m2 | Editör açıkken `vfxcli scenes <proje> --place flash` → editör ≤ 1 sn'de gösteriyor mu, Ctrl+Z geri alıyor mu | |
+| m3 | Paketlerim → Dışa aktar… → sil → İçe aktar… → zaman çizgisine bırak: aynı sonuç | |
+| m4 | Zaman çizgisinde küçük resim şeridi + dalga formu gerçek klipte (dikey dahil) doğru mu | |
+| m5 | Işık efektleri (Işık Sızıntısı, Şok Halkası, Hız Çizgileri, Kıvılcımlar) gerçek klipte görünür mü (kıvılcım/şok halkası soluk olabilir) | |
+| m6 | `claude mcp add vfx -- C:\Proje\tools\vfxmcp\bin\Debug\net48\vfxmcp.exe` → Claude Code'da "3. sn'ye sarsıntı koy, kareyi göster" | |
+| m7 | Editörde ekranda tek birincil düğme mi ("Oynat" da Primary görünüyor) | |
+
 ## d. Sunum yedeği
 | # | Adım | Sonuç |
 |---|---|---|

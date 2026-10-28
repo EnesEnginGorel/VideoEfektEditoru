@@ -16,6 +16,7 @@ namespace MyProject.UI
             MainMenuExtras.AddButton(this, "Video Editörü",(s, e) => new MyProject.UI.Editor.EditorForm().Show());
             MainMenuExtras.AddButton(this, "Paketlerim", (s, e) => new MyProject.UI.Packs.PackManagerForm().Show());
             MainMenuExtras.AddThemeToggle(this);
+            UiTheme.ApplyColorsOnly(this);   // koyu/açık tema: yalnız renkler, yerleşim tasarımcıdaki gibi
         }
 
         private void btnUserManagement_Click(object sender, EventArgs e)

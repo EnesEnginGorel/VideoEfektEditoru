@@ -1,6 +1,7 @@
 using System;
 using System.Windows.Forms;
 using MyProject.BLL;
+using MyProject.Entities;
 using MyProject.Helpers;
 
 namespace MyProject.UI
@@ -18,6 +19,9 @@ namespace MyProject.UI
             {
                 txtToken.Text = initialToken.Trim();
             }
+
+            lblPolicy.ForeColor = UiTheme.MutedText;   // tasarımcının DarkSlateGray'i koyu temada okunmaz: soluk metin rolü
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private void chkShowPasswords_CheckedChanged(object sender, EventArgs e)
@@ -40,7 +44,16 @@ namespace MyProject.UI
                 return;
             }
 
-            var result = _resetService.ResetPasswordWithToken(token, newPass, newPassConfirm);
+            Result result;
+            try
+            {
+                result = _resetService.ResetPasswordWithToken(token, newPass, newPassConfirm);
+            }
+            catch (Exception ex)
+            {
+                MessageHelper.Error("Parola sıfırlanırken beklenmeyen bir hata oluştu. Lütfen tekrar deneyin; sorun sürerse yöneticinize bildirin.\n\nAyrıntı: " + ex.Message);
+                return;
+            }
 
             if (!result.Success)
             {

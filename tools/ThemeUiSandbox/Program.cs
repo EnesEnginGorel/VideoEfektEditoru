@@ -21,7 +21,7 @@ namespace ThemeUiSandbox
     /// SegmentedTabs, ToggleSwitch, ColorSwatch) testi. Argümansız çalışır; DB gerekmez. Gerçek bir Application.Run mesaj döngüsü
     /// içinde çalışır; fare/klavye Win32 mesajlarıyla (SendMessage) gönderilir. Kullanıcının gerçek settings.json'una DOKUNMAZ.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         private static int _total;
@@ -97,6 +97,11 @@ namespace ThemeUiSandbox
             TestRoundComboBox();
             Console.WriteLine("== 7) Galeri PNG ==");
             TestGallery();
+            Console.WriteLine("== 8) Hocanın formları koyu/açık temada (G36) ==");
+            TestClassicForms();
+            Console.WriteLine("== 9) Şifremi hatırla: DPAPI kaydı ve giriş formu (G36) ==");
+            TestRememberedCredentials();
+            TestLoginRemember();
             UiTheme.SetTheme(ThemeKind.Dark);
         }
 

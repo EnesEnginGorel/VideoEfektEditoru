@@ -26,6 +26,9 @@ namespace MyProject.Engine
     /// Editör önizlemesi. UI'yı BİLMEZ. Tek render iş parçacığı (K-025): Renderer (Skia) ve FrameReader (ffmpeg) YALNIZ o iş
     /// parçacığında yaşar. UI ile paylaşılan iki şey var: komut kuyruğu ve "son bitmiş kare" yuvası (ikisi de kilit altında).
     ///
+    /// Ses (G35): oynarken ayrı bir besleyici iş parçacığı (PreviewAudio) sesi hoparlöre verir ve oynatma SAATİ ses saatidir
+    /// (hoparlörden çıkan örnek / 48000); görüntü kareyi ona göre seçer. Ses yoksa/açılamazsa Stopwatch saati.
+    ///
     /// Efektsiz (ham) son 60 kare bir halka havuzunda tutulur: duraklatılmışken parametre değişince kare yeniden
     /// KOD ÇÖZÜLMEDEN, önbellekteki ham kareye efektler yeniden uygulanarak çizilir. Efektli kare saklanmaz,
     /// yoksa parametre değişince eski efektli kare görünürdü.
@@ -37,6 +40,14 @@ namespace MyProject.Engine
         private const int CacheSize = 60;
         // Bu kadar kareden fazla ileri atlamada okuyucu yeniden başlatılır (daha azında aradaki kareler çözülüp atlanır)
         private const int MaxSkipForward = 30;
+        // Ses saati bu kadar süre ilerlemezse (aygıt takıldı, ffmpeg ses vermiyor) görüntü Stopwatch saatine geçer
+        private const int AudioStallMs = 750;
+
+        /// <summary>
+        /// Yeni oynatıcıların ses çıkışı. Varsayılan Windows waveOut; null = önizleme sesi yok. Sandbox'lar sahte çıkış verir
+        /// (testte hoparlör çalmasın, gerçek zamanlı tüketim ölçülebilsin). Uygulama/sandbox başında bir kez atanır.
+        /// </summary>
+        public static Func<IAudioOutput> DefaultAudioOutput = () => new WaveOutAudioOutput();
 
         private readonly IEffectSource _effects;
         private readonly Thread _thread;
@@ -66,6 +77,12 @@ namespace MyProject.Engine
         private volatile int _height;
         private int _readerRestarts, _framesDecoded, _framesRendered, _framesDropped, _documentUpdates;
         private long _lastRenderTicks;
+        private int _commandsProcessed;
+        private long _lastCommandTicks;
+        private long _audioClockMs = -1;
+        private int _playRequests, _pauseRequests;
+        private volatile float _volume = 0.8f;
+        private volatile bool _muted;
 
         // ---- Yalnız render iş parçacığına ait durum ----
         private Renderer _renderer;
@@ -83,17 +100,31 @@ namespace MyProject.Engine
         private byte[] _out;
         private long _playStartFrame;
         private long _playStartTicks;
+        private readonly PreviewAudio _audio;
+        private bool? _mediaHasAudio;       // ilk Oynat'ta bir kez ffprobe ile öğrenilir (sessiz videoda ses yolu hiç açılmaz)
+        private bool _clockIsAudio;         // bu oynatmada saat sesten mi geliyor
+        private double _lastAudioSec;
+        private long _lastAudioChangeTicks;
 
-        public PreviewPlayer(IEffectSource effects)
+        public PreviewPlayer(IEffectSource effects) : this(effects, DefaultAudioOutput)
+        {
+        }
+
+        /// <param name="audioOutput">Ses çıkışı üreticisi; null = sessiz önizleme.</param>
+        public PreviewPlayer(IEffectSource effects, Func<IAudioOutput> audioOutput)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            _audio = new PreviewAudio(audioOutput);
+            _audio.Unavailable += msg => { var h = AudioNotice; if (h != null) h(this, new PreviewErrorEventArgs(msg, null)); };
             _thread = new Thread(Run) { IsBackground = true, Name = "PreviewRender" };
             _thread.Start();
         }
 
         public event EventHandler FrameReady;
         public event EventHandler<PreviewErrorEventArgs> Error;
+        /// <summary>Ses aygıtı yok/açılamadı: bir kez, bilgi mesajı (hata değil; görüntü sessiz oynar). Render iş parçacığından gelir.</summary>
+        public event EventHandler<PreviewErrorEventArgs> AudioNotice;
 
         public bool IsPlaying { get { return _playing; } }
         /// <summary>Render iş parçacığı bitti mi (Dispose sonrası true). Tanı/test için.</summary>
@@ -117,6 +148,28 @@ namespace MyProject.Engine
         /// <summary>SetDocument kaç kez çağrıldı (efektler değişmediyse gereksiz yeniden hazırlama olmadığını test etmek için).</summary>
         public int DocumentUpdates { get { return Volatile.Read(ref _documentUpdates); } }
         public double LastRenderMs { get { return Interlocked.Read(ref _lastRenderTicks) * 1000.0 / Stopwatch.Frequency; } }
+
+        /// <summary>Kuyrukta bekleyen komut sayısı (G35 tanı: Play kuyruğa girip işlenmiyor mu?).</summary>
+        public int QueueLength { get { lock (_gate) return _queue.Count; } }
+        /// <summary>Render iş parçacığının işlediği komut sayısı.</summary>
+        public int CommandsProcessed { get { return Volatile.Read(ref _commandsProcessed); } }
+        /// <summary>Son komut işleneli kaç ms oldu (hiç işlenmediyse -1).</summary>
+        public double MsSinceLastCommand
+        {
+            get
+            {
+                long t = Interlocked.Read(ref _lastCommandTicks);
+                return t == 0 ? -1 : (Stopwatch.GetTimestamp() - t) * 1000.0 / Stopwatch.Frequency;
+            }
+        }
+        /// <summary>Play / Pause çağrı sayısı (UI'dan gelen istekler; çift tık gibi hataları yakalamak için).</summary>
+        public int PlayRequests { get { return Volatile.Read(ref _playRequests); } }
+        public int PauseRequests { get { return Volatile.Read(ref _pauseRequests); } }
+
+        /// <summary>Oynarken ses saatinin videodaki konumu (ms); ses saati kullanılmıyorsa -1.</summary>
+        public long AudioClockMs { get { return Interlocked.Read(ref _audioClockMs); } }
+        /// <summary>Ses yolu kaç kez başlatıldı (sessiz videoda 0 kalmalı).</summary>
+        public int AudioStarts { get { return _audio.Starts; } }
 
         // ---------------------------------------------------------------- UI'dan çağrılan (kuyruğa atan) metotlar
 
@@ -143,14 +196,27 @@ namespace MyProject.Engine
             RequestTarget(false, frameIndex);
         }
 
-        public void Play() { Enqueue(DoPlay); }
+        public void Play() { Interlocked.Increment(ref _playRequests); Enqueue(DoPlay); }
 
-        public void Pause() { Enqueue(() => _playing = false); }
+        public void Pause() { Interlocked.Increment(ref _pauseRequests); Enqueue(DoPause); }
+
+        /// <summary>Önizleme ses seviyesi (0–1) ve sessiz. Kalıcı değil; dışa aktarma sesini etkilemez.</summary>
+        public void SetVolume(double volume, bool muted)
+        {
+            float v = (float)Math.Max(0.0, Math.Min(1.0, volume));
+            _volume = v;
+            _muted = muted;
+            Enqueue(() => _audio.SetVolume(v, muted));
+        }
+
+        /// <summary>Son istenen ses seviyesi (0–1; varsayılan 0,8) ve sessiz durumu: aynı oynatıcıya bağlı oynatma çubukları bunu gösterir.</summary>
+        public double Volume { get { return _volume; } }
+        public bool Muted { get { return _muted; } }
 
         /// <summary>Adım at (oynatmayı durdurur). Delta eski CurrentFrame'e değil İSTENEN kareye göre hesaplanır: art arda tuş basışları birikir.</summary>
         public void StepFrames(int delta)
         {
-            Enqueue(() => _playing = false);
+            Enqueue(DoPause);
             RequestTarget(true, delta);
         }
 
@@ -269,11 +335,15 @@ namespace MyProject.Engine
                     if (cmd != null)
                     {
                         Guarded(cmd);
+                        Interlocked.Increment(ref _commandsProcessed);
+                        Interlocked.Exchange(ref _lastCommandTicks, Stopwatch.GetTimestamp());
                         continue;
                     }
 
                     int waitMs = 0;
                     if (_playing) Guarded(() => waitMs = PlayTick());
+                    // Oynatma hangi yoldan biterse bitsin (sona varma, okuma hatası, istisna) ses de durur
+                    if (!_playing && _audio.IsRunning) StopAudio();
                     lock (_gate)
                     {
                         if (_stop) break;
@@ -286,6 +356,7 @@ namespace MyProject.Engine
             finally
             {
                 CloseReader();
+                _audio.Dispose();
                 if (_renderer != null) { _renderer.Dispose(); _renderer = null; }
             }
         }
@@ -303,8 +374,10 @@ namespace MyProject.Engine
         private void DoOpen(string path, FrameRate fps, int mediaWidth, int mediaHeight, long durationMs)
         {
             _playing = false;
+            StopAudio();
             CloseReader();
             _hasMedia = false;
+            _mediaHasAudio = null;
 
             if (!fps.IsValid || mediaWidth < 1 || mediaHeight < 1)
             {
@@ -380,12 +453,7 @@ namespace MyProject.Engine
             if (frame > last) frame = last;
             if (frame < 0) frame = 0;
             Interlocked.Exchange(ref _currentFrame, frame);
-            if (_playing)
-            {
-                // Oynatma saati yeni konumdan sürsün
-                _playStartFrame = frame;
-                _playStartTicks = Stopwatch.GetTimestamp();
-            }
+            if (_playing) StartClock(frame);   // oynatma saati (ve ses) yeni konumdan sürsün
             DrawCurrent();
         }
 
@@ -395,9 +463,68 @@ namespace MyProject.Engine
             long last = Interlocked.Read(ref _frameCount) - 1;
             long cur = Interlocked.Read(ref _currentFrame);
             if (cur >= last) { cur = 0; Interlocked.Exchange(ref _currentFrame, 0); SyncTargetToCurrent(); } // sondaysa baştan
-            _playStartFrame = cur;
-            _playStartTicks = Stopwatch.GetTimestamp();
             _playing = true;
+            StartClock(cur);
+        }
+
+        private void DoPause()
+        {
+            _playing = false;
+            StopAudio();
+        }
+
+        /// <summary>
+        /// Oynatma saatini frame'den başlatır. Ses varsa ses de TAM bu karenin anından başlar ve saat ses saati olur:
+        /// hoparlör ne kadar çaldıysa görüntü o kadar ilerler (ses tamponu gecikse görüntü de bekler, kayma birikmez).
+        /// </summary>
+        private void StartClock(long frame)
+        {
+            _playStartFrame = frame;
+            _playStartTicks = Stopwatch.GetTimestamp();
+            _clockIsAudio = false;
+            Interlocked.Exchange(ref _audioClockMs, -1);
+            if (_mediaHasAudio == null) _mediaHasAudio = AudioReader.HasAudioStream(_mediaPath);
+            if (_mediaHasAudio == true && _audio.Start(_mediaPath, TimeMap.MsOfFrame(_fps, frame) / 1000.0))
+            {
+                _clockIsAudio = true;
+                _lastAudioSec = 0;
+                _lastAudioChangeTicks = Stopwatch.GetTimestamp();
+            }
+        }
+
+        private void StopAudio()
+        {
+            _audio.Stop();
+            _clockIsAudio = false;
+            Interlocked.Exchange(ref _audioClockMs, -1);
+        }
+
+        /// <summary>
+        /// Oynatma başından bu yana geçen süre (sn). Ses saati varsa: çalınan örnek / 48000. Ses biter ya da takılırsa
+        /// Stopwatch saatine KESİNTİSİZ geçilir (Stopwatch başlangıcı, o ana kadarki ses süresi kadar geriye alınır).
+        /// </summary>
+        private double ElapsedSeconds()
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (_clockIsAudio)
+            {
+                double sec;
+                if (_audio.TryGetPlayedSeconds(out sec))
+                {
+                    if (sec != _lastAudioSec) { _lastAudioSec = sec; _lastAudioChangeTicks = now; }
+                    if ((now - _lastAudioChangeTicks) * 1000.0 / Stopwatch.Frequency <= AudioStallMs)
+                    {
+                        Interlocked.Exchange(ref _audioClockMs, (long)Math.Round(TimeMap.MsOfFrame(_fps, _playStartFrame) + sec * 1000.0));
+                        return sec;
+                    }
+                }
+                // Ses bitti ya da takıldı: görüntü kaldığı yerden Stopwatch ile sürer
+                _clockIsAudio = false;
+                Interlocked.Exchange(ref _audioClockMs, -1);
+                _playStartTicks = now - (long)(_lastAudioSec * Stopwatch.Frequency);
+                _audio.Stop();
+            }
+            return (now - _playStartTicks) / (double)Stopwatch.Frequency;
         }
 
         /// <summary>Oynatma adımı: gerçek zamana göre hedef kareyi bulur. Dönüş: sonraki işe kadar beklenecek ms.</summary>
@@ -407,8 +534,8 @@ namespace MyProject.Engine
             long last = Interlocked.Read(ref _frameCount) - 1;
             long cur = Interlocked.Read(ref _currentFrame);
 
-            double elapsedSec = (Stopwatch.GetTimestamp() - _playStartTicks) / (double)Stopwatch.Frequency;
-            long target = _playStartFrame + (long)Math.Floor(elapsedSec * _fps.Num / _fps.Den);
+            double elapsedSec = ElapsedSeconds();
+            long target = _playStartFrame + (long)Math.Floor(elapsedSec * _fps.Num / _fps.Den + 1e-9);
             bool atEnd = target >= last;
             if (atEnd) target = last;
 
@@ -427,6 +554,8 @@ namespace MyProject.Engine
             // Sıradaki karenin zamanına kadar bekle
             double nextSec = (target + 1 - _playStartFrame) * (double)_fps.Den / _fps.Num;
             int ms = (int)Math.Floor((nextSec - elapsedSec) * 1000.0);
+            // Ses saati adım adım ilerleyebilir (aygıt konumu birkaç ms'de bir güncellenir): uzun uyuma, sık bak
+            if (_clockIsAudio && ms > 5) ms = 5;
             return ms < 1 ? 1 : ms;
         }
 

@@ -22,8 +22,12 @@ namespace MyProject.UI.Controls
 
         public RoundButton()
         {
+            // StandardClick AÇILMAZ (G35, "Oynat'a basınca hiçbir şey olmuyor"): Button, UserPaint iken Click'i kendi OnMouseUp'ında
+            // zaten tetikler; StandardClick de açıksa Control.WmMouseUp bir kez daha tetikler → gerçek fare tıkında Click İKİ kez
+            // (Oynat → hemen Durdur, Geri Al → iki adım). PerformClick/klavye tek yoldan geçtiği için testlerde görünmüyordu.
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
-                     | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
+                     | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            SetStyle(ControlStyles.StandardClick, false);
             TabStop = true;
             Font = UiTheme.BodyFont;
             Cursor = Cursors.Hand;

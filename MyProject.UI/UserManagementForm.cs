@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Entities;
@@ -15,36 +16,49 @@ namespace MyProject.UI
             InitializeComponent();
             _userService = new UserService();
             LoadUsers();
+            UiTheme.ApplyColorsOnly(this);
+        }
+
+        /// <summary>Test/önizleme: verilen listeyi gösterir, veritabanına gitmez (ThemeUiSandbox iki temada ekran görüntüsü alır).</summary>
+        internal UserManagementForm(List<User> users)
+        {
+            InitializeComponent();
+            BindUsers(users);
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private void LoadUsers()
         {
             try
             {
-                var users = _userService.GetAllUsers();
-                dgvUsers.DataSource = null;
-                dgvUsers.DataSource = users;
-
-                // Gizlenecek kolonlar
-                if (dgvUsers.Columns["PasswordHash"] != null) dgvUsers.Columns["PasswordHash"].Visible = false;
-                if (dgvUsers.Columns["PasswordSalt"] != null) dgvUsers.Columns["PasswordSalt"].Visible = false;
-                if (dgvUsers.Columns["PasswordIterations"] != null) dgvUsers.Columns["PasswordIterations"].Visible = false;
-                if (dgvUsers.Columns["CreatedBy"] != null) dgvUsers.Columns["CreatedBy"].Visible = false;
-
-                // Başlıklar
-                if (dgvUsers.Columns["UserId"] != null) dgvUsers.Columns["UserId"].HeaderText = "ID";
-                if (dgvUsers.Columns["Email"] != null) dgvUsers.Columns["Email"].HeaderText = "E-Posta";
-                if (dgvUsers.Columns["FullName"] != null) dgvUsers.Columns["FullName"].HeaderText = "Ad Soyad";
-                if (dgvUsers.Columns["BirthDate"] != null) dgvUsers.Columns["BirthDate"].HeaderText = "Doğum Tarihi";
-                if (dgvUsers.Columns["RoleName"] != null) dgvUsers.Columns["RoleName"].HeaderText = "Rol";
-                if (dgvUsers.Columns["IsActive"] != null) dgvUsers.Columns["IsActive"].HeaderText = "Aktif Mi?";
-                if (dgvUsers.Columns["MustChangePassword"] != null) dgvUsers.Columns["MustChangePassword"].HeaderText = "İlk Giriş?";
-                if (dgvUsers.Columns["CreatedAt"] != null) dgvUsers.Columns["CreatedAt"].HeaderText = "Kayıt Tarihi";
+                BindUsers(_userService.GetAllUsers());
             }
             catch (Exception ex)
             {
                 MessageHelper.Error("Kullanıcılar yüklenirken hata oluştu: " + ex.Message);
             }
+        }
+
+        private void BindUsers(List<User> users)
+        {
+            dgvUsers.DataSource = null;
+            dgvUsers.DataSource = users;
+
+            // Gizlenecek kolonlar
+            if (dgvUsers.Columns["PasswordHash"] != null) dgvUsers.Columns["PasswordHash"].Visible = false;
+            if (dgvUsers.Columns["PasswordSalt"] != null) dgvUsers.Columns["PasswordSalt"].Visible = false;
+            if (dgvUsers.Columns["PasswordIterations"] != null) dgvUsers.Columns["PasswordIterations"].Visible = false;
+            if (dgvUsers.Columns["CreatedBy"] != null) dgvUsers.Columns["CreatedBy"].Visible = false;
+
+            // Başlıklar
+            if (dgvUsers.Columns["UserId"] != null) dgvUsers.Columns["UserId"].HeaderText = "ID";
+            if (dgvUsers.Columns["Email"] != null) dgvUsers.Columns["Email"].HeaderText = "E-Posta";
+            if (dgvUsers.Columns["FullName"] != null) dgvUsers.Columns["FullName"].HeaderText = "Ad Soyad";
+            if (dgvUsers.Columns["BirthDate"] != null) dgvUsers.Columns["BirthDate"].HeaderText = "Doğum Tarihi";
+            if (dgvUsers.Columns["RoleName"] != null) dgvUsers.Columns["RoleName"].HeaderText = "Rol";
+            if (dgvUsers.Columns["IsActive"] != null) dgvUsers.Columns["IsActive"].HeaderText = "Aktif Mi?";
+            if (dgvUsers.Columns["MustChangePassword"] != null) dgvUsers.Columns["MustChangePassword"].HeaderText = "İlk Giriş?";
+            if (dgvUsers.Columns["CreatedAt"] != null) dgvUsers.Columns["CreatedAt"].HeaderText = "Kayıt Tarihi";
         }
 
         private User GetSelectedUser()

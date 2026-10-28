@@ -18,8 +18,11 @@ namespace MyProject.UI.Controls
 
         public ToggleSwitch()
         {
+            // StandardClick AÇILMAZ: CheckBox UserPaint iken Click'i kendi OnMouseUp'ında tetikler; ikisi birden açıkken gerçek fare
+            // tıkı iki Click (iki kez değiş = değişmemiş) üretirdi (G35, RoundButton'daki çift tık hatasıyla aynı).
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
-                     | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
+                     | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            SetStyle(ControlStyles.StandardClick, false);
             Appearance = Appearance.Normal;
             TabStop = true;
             Font = UiTheme.BodyFont;

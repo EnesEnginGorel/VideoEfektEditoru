@@ -64,6 +64,7 @@ namespace MyProject.UI.Editor
         private TabControl _tabs;
         private SegmentedTabs _rightTabs;
         private readonly List<ShaderEditorForm> _shaderEditors = new List<ShaderEditorForm>();
+        private FullscreenPreviewForm _fullscreen;
 
         private CancellationTokenSource _importCts;
         private bool _importing;
@@ -124,6 +125,9 @@ namespace MyProject.UI.Editor
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
+            Player.AudioNotice += OnPlayerAudioNotice;
+            _transport.FullscreenRequested += (s, e) => ToggleFullscreen();
+            _preview.SurfaceDoubleClick += (s, e) => ToggleFullscreen();
             _userEffectsSignature = UserEffectsSignature();
             Player.SetDocument(Session.Snapshot());
 
@@ -441,6 +445,37 @@ namespace MyProject.UI.Editor
                 if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(() => ShowStatus(e.Message, true)));
             }
             catch (InvalidOperationException) { }
+        }
+
+        /// <summary>Ses aygıtı yok: bilgi (hata değil), görüntü sessiz oynar.</summary>
+        private void OnPlayerAudioNotice(object sender, PreviewErrorEventArgs e)
+        {
+            try
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(() => ShowStatus(e.Message, false)));
+            }
+            catch (InvalidOperationException) { }
+        }
+
+        // ---------------------------------------------------------------- Tam ekran önizleme
+
+        /// <summary>Açık tam ekran penceresi (yoksa null). Test/tanı için.</summary>
+        public FullscreenPreviewForm Fullscreen { get { return _fullscreen; } }
+
+        /// <summary>F, önizlemeye çift tık ya da "Tam ekran": video açıksa formun bulunduğu ekranda tam ekran önizleme açar/kapatır.</summary>
+        public void ToggleFullscreen()
+        {
+            if (_fullscreen != null) { _fullscreen.Close(); return; }
+            if (Session.Document.Media == null || _importing) return;
+            var fs = new FullscreenPreviewForm(Player, _transport.Fps, Screen.FromControl(this));
+            fs.FormClosed += (s, e) =>
+            {
+                _fullscreen = null;
+                if (!IsDisposed) Activate();   // klavye kısayolları yeniden editöre gelsin
+            };
+            _fullscreen = fs;
+            fs.Show(this);
+            fs.Activate();
         }
 
         private void UpdateButtons()
@@ -1005,6 +1040,7 @@ namespace MyProject.UI.Editor
             if (_importCts != null) _importCts.Cancel();
             _statsTimer.Stop();
             _thumbTimer.Stop();
+            if (_fullscreen != null) _fullscreen.Close();
             _thumbs.Dispose();
             Player.Dispose();
         }

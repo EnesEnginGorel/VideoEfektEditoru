@@ -16,6 +16,7 @@ namespace MyProject.UI
         {
             InitializeComponent();
             _userService = new UserService();
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private void chkShowPassword_CheckedChanged(object sender, EventArgs e)

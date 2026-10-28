@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Helpers;
@@ -8,6 +9,8 @@ namespace MyProject.UI
     public partial class AuditLogForm : Form
     {
         private readonly AuditService _auditService;
+        /// <summary>Doluysa veritabanı yerine bu liste gösterilir (test/önizleme).</summary>
+        private readonly List<Entities.AuditLog> _fixedLogs;
 
         public AuditLogForm()
         {
@@ -15,6 +18,17 @@ namespace MyProject.UI
             _auditService = new AuditService();
             cmbFilter.SelectedIndex = 0; // "Tümü"
             LoadLogs();
+            UiTheme.ApplyColorsOnly(this);
+        }
+
+        /// <summary>Test/önizleme: verilen kayıtları gösterir, veritabanına gitmez (ThemeUiSandbox iki temada ekran görüntüsü alır).</summary>
+        internal AuditLogForm(List<Entities.AuditLog> logs)
+        {
+            InitializeComponent();
+            _fixedLogs = logs;
+            cmbFilter.SelectedIndex = 0; // "Tümü"
+            LoadLogs();
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private void LoadLogs()
@@ -22,7 +36,7 @@ namespace MyProject.UI
             try
             {
                 string selectedFilter = cmbFilter.SelectedItem?.ToString();
-                var logs = _auditService.GetAuditLogs(300, selectedFilter);
+                var logs = _fixedLogs ?? _auditService.GetAuditLogs(300, selectedFilter);
 
                 dgvLogs.DataSource = null;
                 dgvLogs.DataSource = logs;

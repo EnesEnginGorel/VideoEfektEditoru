@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Entities;
 using MyProject.Helpers;
+using MyProject.UI.Security;
 
 namespace MyProject.UI
 {
@@ -11,6 +12,9 @@ namespace MyProject.UI
         private readonly AuthService _authService;
         private readonly ToolTip _capsTip = new ToolTip();
 
+        /// <summary>"Şifremi hatırla" (G36): tasarımcıya dokunmadan kodla, "Şifreyi Göster"in yanına eklenir.</summary>
+        internal readonly CheckBox chkRemember;
+
         public LoginForm()
         {
             InitializeComponent();
@@ -18,6 +22,53 @@ namespace MyProject.UI
 
             txtPassword.KeyUp += (s, e) => CheckCapsLock();
             txtPassword.GotFocus += (s, e) => CheckCapsLock();
+
+            chkRemember = new CheckBox
+            {
+                Name = "chkRemember",
+                Text = "Şifremi hatırla",
+                AutoSize = true,
+                Font = chkShowPassword.Font,
+                Left = chkShowPassword.Right + UiTheme.Space5,
+                Top = chkShowPassword.Top,
+                TabIndex = chkShowPassword.TabIndex,
+                UseVisualStyleBackColor = true
+            };
+            // İşaret kaldırılınca kayıt hemen silinir (kullanıcı "hatırlama" dedi)
+            chkRemember.CheckedChanged += (s, e) => { if (!chkRemember.Checked) RememberedCredentials.Clear(); };
+            Controls.Add(chkRemember);
+
+            FillRemembered();
+            btnLogin.BackColor = UiTheme.Accent;   // ekranın tek birincil düğmesi; Apply rolü Accent olarak korur
+            UiTheme.ApplyColorsOnly(this);
+        }
+
+        /// <summary>Kayıtlı giriş varsa kutuları doldurur ve onayı işaretler. Otomatik giriş YOK: kullanıcı "Giriş Yap"a basar.</summary>
+        internal void FillRemembered()
+        {
+            SavedLogin saved = RememberedCredentials.Load();
+            if (saved == null) return;
+            txtEmail.Text = saved.Email;
+            txtPassword.Text = saved.Password;
+            chkRemember.Checked = true;
+        }
+
+        /// <summary>
+        /// Giriş denemesinin sonucuna göre hatırlanan bilgiyi günceller. Başarılı + işaretli → şifreli kaydet; başarılı + işaretsiz → sil;
+        /// başarısız ve denenen bilgiler kayıttakilerse (parola başka yerden değişmiş) → sil.
+        /// </summary>
+        internal void UpdateRemembered(bool loginSucceeded, string email, string password)
+        {
+            if (loginSucceeded)
+            {
+                if (chkRemember.Checked) RememberedCredentials.Save(email, password);
+                else RememberedCredentials.Clear();
+                return;
+            }
+
+            SavedLogin saved = RememberedCredentials.Load();
+            if (saved != null && string.Equals(saved.Email, email, StringComparison.OrdinalIgnoreCase) && saved.Password == password)
+                RememberedCredentials.Clear();
         }
 
         private void CheckCapsLock()
@@ -62,11 +113,13 @@ namespace MyProject.UI
 
                 if (!result.Success)
                 {
+                    UpdateRemembered(false, email, password);
                     MessageHelper.Warning(result.Message);
                     return;
                 }
 
                 User user = result.Data;
+                bool mustChange = user.MustChangePassword;
 
                 // Kılavuz Madde 8: İlk girişte zorunlu parola değişimi kontrolü
                 if (user.MustChangePassword)
@@ -84,6 +137,9 @@ namespace MyProject.UI
                         }
                     }
                 }
+
+                // Geçici parola değiştirildiyse eski parolayı hatırlamanın anlamı yok (ChangePasswordForm kaydı zaten siler)
+                if (!mustChange) UpdateRemembered(true, email, password);
 
                 // Rolüne göre ilgili ana formu aç
                 this.Hide();
@@ -105,6 +161,7 @@ namespace MyProject.UI
 
                 _authService.Logout();
                 txtPassword.Clear();
+                FillRemembered();
                 this.Show();
             }
             catch (Exception ex)

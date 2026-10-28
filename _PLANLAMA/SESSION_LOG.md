@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-10-28 · BM · Oturum 10 (devam) — öğrencinin ilk elle denemesi, eksik listesi, G35 ‖ G36
+
+- Öğrenci: telefon 9:16 klip açıldı; **Oynat düğmesi hiç tepki vermiyor** (her videoda); keyframe/kes/döndür/ikinci video/ses ayarı/tam ekran yok; GLSL denedi
+  olmadı (G33 rafta, arayüzü yok); ana ekran beyaz; "şifremi hatırla"; 4 haneli PIN; roller; matematikle ses + Fourier; "flash+shake+rgb tek efekt" (= Paket, VAR);
+  "3 GB indirdim" (İndirilenler'de yok; Visual Studio açık — sorulacak). Başka LLM'in 6 bulgusu doğrulandı (4'ü hocanın parola kodunda; biri bilinçli demo).
+- BM ölçümü (scratchpad playprobe): EditorForm + Oynat PerformClick → 1080p yatay, döndürülmüş dikey ve öğrencinin WhatsApp klibinde (478x850 VFR) oynatma
+  gerçek zamanlı; yönetilen z-sırasında düğme en üstte. Ekran kilitli olduğu için gerçek fare denenemedi. **Önizlemede ses hiç yok.**
+- Liste: _PLANLAMA\EKSIKLER_2026-10-28.md (P0/P1/P2). Öğrenci önceliği: önce gösterimde gerekenler.
+- **K-030 değişti (öğrenci):** ana ekranlar + giriş/kayıt formları temaya girer, yerleşim aynı.
+- G35 (Oynat kök nedeni + önizlemede ses + tam ekran) ‖ G36 (ana ekran/giriş teması + şifremi hatırla, DPAPI) başlatıldı (Opus 5.5, medium, doğrulandı).
+
+- G36 ✅ (ana ekran + giriş formları temada, Şifremi hatırla DPAPI; ThemeUiSandbox 238/238). G36-b ✅ (öğrenci izniyle hocanın parola kodu: token çift kullanımı
+  `UsedAt IS NULL`, ResetPasswordForm try/catch, Admin rolü adıyla; demo kaldı; LibrarySandbox 115/115). **G35: A1 kök nedeni = RoundButton'da UserPaint +
+  StandardClick → gerçek fare tıkında Click İKİ kez** (Oynat→Durdur, Geri Al iki adım); düzeltildi + kanıt testi; önizlemede ses (waveOut, ses saati) + tam ekran.
+  Worker'ların check.ps1'i öğrencinin açık MyProject.UI.exe'si (PID 30440) bin'i kilitlediği için derlemede kaldı; ayrı klasörde 13 sandbox geçti.
+  BM strict koşusu exe kapanınca. Commit bekliyor.
+
+**Devam:** exe kapanınca strict check.ps1 → G35/G36 inceleme notları + commit → P0 kalanı: zaman çizgisinde seçili öğeleri "Paket olarak kaydet"; sonra P1: kes/kırp (şema v2 clips), döndür/çevir/tuval, ses seviyesi/fade,
+keyframe, Fourier efekti. Öğrenciye sor: 3 GB ne; hocanın parola kodundaki 4 bulgu düzeltilsin mi; PIN neyi kilitlesin.
+
+---
+
 ## 2026-10-23 · BM · Oturum 10 — M2 Dalga 1 (9 worker)
 
 - Yeni BM. Başlangıç strict check.ps1: çıkış 0, 12 sandbox, ~157 sn. Sağlamlaştırma listesi yazıldı (SAGLAMLASTIRMA.md) ama öğrenci "şimdi kalsın" dedi → ERTELENDİ.
@@ -19,6 +41,12 @@
   (hız hedefi 25 ms BM hatası; 37–89 ms kabul). G29 ‖ G30 kapanış ✅ (G29-b: zoomblur/motionblur strict 250 ms). BM strict check.ps1 tek başına: çıkış 0,
   13 sandbox, ~5,5 dk; all_effects.png 44 efekt bakıldı. Öğrenci: G31 + G34 bitsin (devam ettirildi), **G33 rafa** (Glsl\ yarım, ağaçta, testsiz);
   commit "hepsi bitince tek commit".
+
+- G31 ✅ (resmî MCP SDK .Core 2.3.0, McpSandbox 62/62), G34 ✅ (60 sn 1080p şerit+dalga 1,1 sn; screen png iki temada bakıldı). BM belge işleri: README (44 efekt,
+  yeni özellikler, MCP), EFEKT_YAZMA §11 (+24 satır), CLAUDE.md tuzakları (SkSL yerleşik adlar, CPU Skia hızı, MCP Unsafe redirect). Son strict check.ps1: 13 sandbox
+  GEÇTİ. **Commit 5ef439c** (G33'ün Glsl\ + GlslSamples.cs'i commit DIŞI, ağaçta). SAGLAMLASTIRMA.md'ye c2 (M2 özellikleri m1–m7).
+
+**Devam:** sağlamlaştırma günü (öğrenciyle) a1'den başla; G33 rafta.
 
 **Devam (eski, 2 saat sonra):**
 1. Durdurulan 6 oturuma (G28 local_17c6c0ad…, G29 local_8183e46f…, G30 local_124a12d0…, G31 local_842c149e…, G33 local_7e05d6b8…, G34 local_225c39b6…)

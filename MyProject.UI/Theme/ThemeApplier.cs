@@ -29,6 +29,14 @@ namespace MyProject.UI.Theme
         private static readonly ConditionalWeakTable<Control, Painted> PaintedTable = new ConditionalWeakTable<Control, Painted>();
         private static readonly ConditionalWeakTable<Control, object> AddedHooked = new ConditionalWeakTable<Control, object>();
         private static readonly ConditionalWeakTable<Control, object> HandleHooked = new ConditionalWeakTable<Control, object>();
+        /// <summary>Yalnız renk boyanan kökler (hocanın formları): yazı tipi ve kenarlık stili korunur, yerleşim değişmez.</summary>
+        private static readonly ConditionalWeakTable<Control, object> ColorsOnlyRoots = new ConditionalWeakTable<Control, object>();
+
+        /// <summary>
+        /// Test anahtarı: false iken ApplyColorsOnly hiçbir şey yapmaz. ThemeUiSandbox temasız "referans" form kurup
+        /// kontrol konumlarını (Bounds) temalı formla karşılaştırmak için kullanır. Uygulamada hep true.
+        /// </summary>
+        internal static bool ColorsOnlyEnabled = true;
 
         // ---------------------------------------------------------------- Giriş noktaları
 
@@ -40,6 +48,30 @@ namespace MyProject.UI.Theme
             root.Font = UiTheme.BodyFont;
             PaintTree(root);
             root.Invalidate(true);
+        }
+
+        /// <summary>
+        /// Hocanın formları için: yalnız renkleri boyar (zemin, yazı rengi, düz düğme, tablo stilleri, koyu başlık çubuğu).
+        /// Yazı tipine ve metin kutusu kenarlığına DOKUNMAZ: bu formlar AutoScaleMode.Font kullanır, form yazı tipi değişirse
+        /// Windows tüm kontrolleri yeni yazı tipine göre ölçekler ve yerleşim kayar. Kök kaydolur, tema değişince yeniden boyanır.
+        /// </summary>
+        public static void ApplyColorsOnly(Control root)
+        {
+            if (root == null) throw new ArgumentNullException("root");
+            if (!ColorsOnlyEnabled) return;
+            ColorsOnlyRoots.GetValue(root, key => new object());
+            Register(root);
+            PaintTree(root);
+            root.Invalidate(true);
+        }
+
+        /// <summary>Kontrol, ApplyColorsOnly ile boyanan bir kökün altında mı (kendisi dahil)?</summary>
+        private static bool InColorsOnlyTree(Control c)
+        {
+            object dummy;
+            for (Control p = c; p != null; p = p.Parent)
+                if (ColorsOnlyRoots.TryGetValue(p, out dummy)) return true;
+            return false;
         }
 
         /// <summary>Kaydolmuş, hâlâ yaşayan tüm kökleri yeniden boyar (tema değişti).</summary>
@@ -149,7 +181,8 @@ namespace MyProject.UI.Theme
             {
                 var tb = (TextBoxBase)c;
                 PaintColors(c, BackRole.Input, ForeRole.Text, keepBackRoles: true);
-                if (tb.BorderStyle == BorderStyle.Fixed3D) tb.BorderStyle = BorderStyle.FixedSingle;
+                // Kenarlık değişirse tek satırlı kutunun yüksekliği 2 px kısalır: hocanın formlarında yerleşim aynı kalsın
+                if (tb.BorderStyle == BorderStyle.Fixed3D && !InColorsOnlyTree(c)) tb.BorderStyle = BorderStyle.FixedSingle;
                 HookNative(c, dark, false);
                 return false;
             }
@@ -165,7 +198,7 @@ namespace MyProject.UI.Theme
             {
                 var ud = (UpDownBase)c;
                 PaintColors(c, BackRole.Input, ForeRole.Text);
-                if (ud.BorderStyle == BorderStyle.Fixed3D) ud.BorderStyle = BorderStyle.FixedSingle;
+                if (ud.BorderStyle == BorderStyle.Fixed3D && !InColorsOnlyTree(c)) ud.BorderStyle = BorderStyle.FixedSingle;
                 HookNative(c, dark, false);
                 return true;   // içindeki metin kutusu/ok düğmeleri de rengi miras alsın
             }
@@ -179,9 +212,27 @@ namespace MyProject.UI.Theme
                 PaintButton((Button)c);
                 return false;
             }
+            if (c is DateTimePicker)
+            {
+                // Tarih seçici zemin/yazı rengini yok sayar (Windows çizer); boyamak yalnız açılır takvimi bozar
+                return false;
+            }
+            if (c is LinkLabel)
+            {
+                // Bağlantı metni LinkColor ile çizilir (ForeColor değil): varsayılan saf mavi koyu zeminde okunmaz → Accent
+                var link = (LinkLabel)c;
+                PaintColors(c, BackRole.None, ForeRole.Text);
+                link.LinkColor = UiTheme.Accent;
+                link.VisitedLinkColor = UiTheme.Accent;
+                link.ActiveLinkColor = UiTheme.AccentHover;
+                return false;
+            }
             if (c is Label || c is GroupBox)
             {
                 PaintColors(c, BackRole.None, ForeRole.Text);
+                // GroupBox başlığını görsel stil çizicisi yalnız AÇIKÇA atanmış ForeColor ile çizer; formdan miras renkte
+                // siyah çizer (koyu temada okunmaz). Aynı değeri yeniden atamak rengi "açıkça atanmış" yapar.
+                if (c is GroupBox) c.ForeColor = c.ForeColor;
                 return c is GroupBox;
             }
             if (c is DataGridView)
@@ -229,7 +280,14 @@ namespace MyProject.UI.Theme
             // Bilinçli Accent zeminli düğme (birincil) vurgu olarak kalır; diğerleri ikincil yüzey
             bool accent = ResolveBack(b, BackRole.Raised, false) == BackRole.Accent;
 
-            if (accent) PaintColors(b, BackRole.Accent, ForeRole.AccentText);
+            if (accent)
+            {
+                // Yazı rengi formdan miras (Text) görünür; vurgulu zeminde her zaman AccentText olmalı (yoksa kontrast ~2.6)
+                PaintColors(b, BackRole.Accent, ForeRole.None);
+                var rec = PaintedTable.GetOrCreateValue(b);
+                if (b.ForeColor.ToArgb() != UiTheme.AccentText.ToArgb()) b.ForeColor = UiTheme.AccentText;
+                rec.Fore = ForeRole.AccentText; rec.ForeArgb = UiTheme.AccentText.ToArgb();
+            }
             else PaintColors(b, BackRole.Raised, ForeRole.Text);
 
             b.FlatStyle = FlatStyle.Flat;

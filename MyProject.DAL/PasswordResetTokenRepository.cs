@@ -53,10 +53,14 @@ namespace MyProject.DAL
             };
         }
 
-        public void MarkTokenUsed(long tokenId, SqlTransaction trans = null)
+        /// <summary>
+        /// Token'ı kullanılmış işaretler; yalnız henüz kullanılmamışsa (UsedAt IS NULL). Etkilenen satır sayısını döndürür:
+        /// 0 = başka bir istek bu token'ı az önce kullandı. Aynı anda gelen iki istekten SQL Server satır kilidiyle yalnız biri 1 alır.
+        /// </summary>
+        public int MarkTokenUsed(long tokenId, SqlTransaction trans = null)
         {
-            string query = "UPDATE PasswordResetTokens SET UsedAt = SYSDATETIME() WHERE TokenId = @TokenId";
-            DbConnectionFactory.ExecuteNonQuery(query, new[] {
+            string query = "UPDATE PasswordResetTokens SET UsedAt = SYSDATETIME() WHERE TokenId = @TokenId AND UsedAt IS NULL";
+            return DbConnectionFactory.ExecuteNonQuery(query, new[] {
                 new SqlParameter("@TokenId", SqlDbType.BigInt) { Value = tokenId }
             }, trans);
         }

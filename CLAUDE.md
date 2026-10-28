@@ -16,7 +16,7 @@ sandbox'ı yüzünden kalabilir: bunu raporda belirt.
 ## Yapı ve bağımlılık yönü
 
 ```
-Entities ← Helpers ← DAL ← BLL ← UI          (hocanın katmanlı yapısı; UI yalnız BLL'yi çağırır)
+Entities ← Helpers ← DAL ← BLL ← UI          (hocanın kılavuzundaki katmanlı yapı; UI yalnız BLL'yi çağırır)
 UI → Engine → Effects, Video                  (Engine: ProjectDocument + komutlar + render; UI ve DB bilmez)
 BLL → Effects                                 (yalnız efekt kodu/preset doğrulaması; Effects DB bilmez)
 tools\vfxcli → Engine                         (komut satırı yüzü)
@@ -46,10 +46,10 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 - Form kökünde `UiTheme.Apply(this)` (alt kontrolleri özyinelemeli boyar, tema değişince yeniden uygular). Kendi çizen kontrol `IThemeAware` olur.
 - Yeni ekranda Windows'un hazır kontrolleri yerine kit (`MyProject.UI\Controls\`): `RoundButton`, `CardPanel`, `ModernSlider` (TrackBar yerine),
   `NumberBox` (NumericUpDown yerine), `SegmentedTabs` (TabControl başlıkları yerine), `ToggleSwitch`, `ColorSwatch`.
-- Hocanın formları (giriş, kayıt, ana menü, kullanıcı yönetimi) temaya girmez; yalnız `MainMenuExtras` ile düğme eklenir.
+- Giriş, kayıt, ana menü ve kullanıcı yönetimi formları da temaya girer (yalnız renk; yerleşimleri ve olayları değişmez). Ana menüye düğme `MainMenuExtras` ile eklenir.
 - Tekrar eden parçalar UserControl olur (parametre paneli, efekt listesi, zaman çizgisi); form onları yalnız yerleştirir.
 - Form iş mantığı içermez: kullanıcı eylemi = `EditorSession` komutu ya da BLL çağrısı; form yalnız sonucu gösterir.
-- Hocanın mevcut formlarına (Login, kullanıcı yönetimi vb.) tasarım için dokunulmaz.
+- Bu mevcut formların (Login, kullanıcı yönetimi vb.) yerleşimi tasarım için değiştirilmez.
 
 ## Veri biçimleri (yapay zekâ ve insanlar aynı biçimi kullanır)
 
@@ -94,8 +94,8 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 
 ## Dokunma
 
-- Hocanın güvenlik/oturum kodu: `PasswordHasher`, `PasswordPolicyValidator`, `AuthService`, `CurrentSession` (görev açıkça istemedikçe).
-  Koddaki "Kılavuz Madde N" atıfları hocanın kılavuzuna aittir; silme.
+- Mevcut güvenlik/oturum kodu: `PasswordHasher`, `PasswordPolicyValidator`, `AuthService`, `CurrentSession` (görev açıkça istemedikçe). Bu kodu öğrenci
+  hocanın kılavuzuna göre (başka bir LLM ile) yazdı; koddaki "Kılavuz Madde N" atıfları o kılavuza aittir, silme.
 - `_PLANLAMA\` başmühendisin planlama klasörüdür: görev promptun aksini söylemedikçe okuma, yalnız kendi görev dosyanın
   "WORKER RAPORU" bölümünü yaz.
 - `git commit` atma; commit'i inceleme sonrası öğrenci atar.

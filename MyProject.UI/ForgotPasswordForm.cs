@@ -19,6 +19,8 @@ namespace MyProject.UI
             {
                 txtEmail.Text = initialEmail;
             }
+
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private async void btnSend_Click(object sender, EventArgs e)

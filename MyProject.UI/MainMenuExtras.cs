@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
+using MyProject.UI.Controls;
 
 namespace MyProject.UI
 {
@@ -21,7 +22,8 @@ namespace MyProject.UI
             }
             if (left == int.MaxValue) { left = UiTheme.Gap; right = form.ClientSize.Width - UiTheme.Gap; }
 
-            var button = new Button
+            // Kit düğmesi: kendi çizer, iki temada okunur; konum/boyut eski Button ile aynı
+            var button = new RoundButton
             {
                 Text = text,
                 Font = UiTheme.BodyFont,

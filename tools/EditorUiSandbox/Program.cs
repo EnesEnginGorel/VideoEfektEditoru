@@ -30,7 +30,7 @@ namespace EditorUiSandbox
     /// Editör ekranının testi: A) PreviewPlayer tek başına, B) EditorForm ekran dışında (PNG ile doğrulanır).
     /// Argümansız çalışır, çıktıyı %TEMP%\EditorUiSandbox'a yazar. Her kontrol GEÇTİ/KALDI yazar; çıkış kodu 0/1.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         // Yerleşik efekt sayısı sabit değil (M2'de efekt eklendikçe artar): testler bunu kütüphaneden okur
@@ -66,10 +66,14 @@ namespace EditorUiSandbox
         }
 
         [STAThread]
-        private static int Main()
+        private static int Main(string[] args)
         {
             MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
+            // G35 tık testinin çocuk süreci (ayrı masaüstünde; check.ps1 argümansız çalıştırır)
+            if (args.Length > 0 && args[0] == ClickProbeArg) return RunClickProbeChild(args);
             Console.OutputEncoding = new UTF8Encoding(false);
+            // Önizleme sesi testte hoparlörden çalmasın: gerçek zamanlı tüketen sahte çıkış (G35)
+            PreviewPlayer.DefaultAudioOutput = NewFakeOutput;
             // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
@@ -109,8 +113,10 @@ namespace EditorUiSandbox
             {
                 Media landscape = MakeMedia("yatay", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 Media portrait = MakeMedia("dikey", "testsrc2=size=720x1280:rate=30:duration=2", true);
+                Media silent = MakeMedia("sessiz", "testsrc2=size=640x360:rate=30:duration=2", false);
                 RunPlayerTests(landscape, portrait);
                 RunFormTests(landscape);
+                RunG35Tests(landscape, portrait, silent);
                 RunInspectorTests(landscape);
                 RunLayoutTests();
                 RunShellTests(landscape);

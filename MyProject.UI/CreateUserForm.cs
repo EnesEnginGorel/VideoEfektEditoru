@@ -15,6 +15,7 @@ namespace MyProject.UI
             InitializeComponent();
             _userService = new UserService();
             LoadRoles();
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private void LoadRoles()

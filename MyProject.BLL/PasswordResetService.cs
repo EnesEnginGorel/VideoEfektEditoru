@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Threading.Tasks;
 using MyProject.DAL;
@@ -88,17 +89,29 @@ namespace MyProject.BLL
 
             // Token hash'ini hesapla ve veritabanında ara
             string tokenHash = TokenGenerator.HashToken(rawToken);
-            var tokenRecord = _tokenRepo.GetValidTokenByHash(tokenHash);
-
-            if (tokenRecord == null || !tokenRecord.IsValid)
+            PasswordResetToken tokenRecord;
+            User user;
+            List<PasswordHistory> histories;
+            try
             {
-                return Result.Fail("Bağlantının süresi dolmuş veya bağlantı geçersiz.");
+                tokenRecord = _tokenRepo.GetValidTokenByHash(tokenHash);
+                if (tokenRecord == null || !tokenRecord.IsValid)
+                {
+                    return Result.Fail("Bağlantının süresi dolmuş veya bağlantı geçersiz.");
+                }
+
+                user = _userRepo.GetById(tokenRecord.UserId);
+                if (user == null || !user.IsActive)
+                {
+                    return Result.Fail("Kullanıcı hesabı bulunamadı veya pasif durumda.");
+                }
+
+                histories = _historyRepo.GetTop3HistoriesByUserId(user.UserId);
             }
-
-            var user = _userRepo.GetById(tokenRecord.UserId);
-            if (user == null || !user.IsActive)
+            catch (SqlException ex)
             {
-                return Result.Fail("Kullanıcı hesabı bulunamadı veya pasif durumda.");
+                // Veritabanına ulaşılamadı / sorgu hatası: istisna formu çökertmesin, anlaşılır hata dönsün
+                return Result.Fail("Veritabanına ulaşılamadığı için parola sıfırlanamadı. Lütfen biraz sonra tekrar deneyin. (SQL: " + ex.Message + ")");
             }
 
             // Parola politikası doğrulaması
@@ -121,7 +134,6 @@ namespace MyProject.BLL
             }
 
             // Son 3 şifre geçmişi kontrolü
-            var histories = _historyRepo.GetTop3HistoriesByUserId(user.UserId);
             foreach (var hist in histories)
             {
                 int hIter = hist.PasswordIterations ?? PasswordHasher.DefaultIterations;
@@ -135,37 +147,50 @@ namespace MyProject.BLL
             var newHash = PasswordHasher.HashPassword(newPassword);
 
             // SQL Transaction ile atomik güncelleme (Kılavuz Madde 14)
-            using (var conn = DbConnectionFactory.CreateConnection())
+            try
             {
-                conn.Open();
-                using (var trans = conn.BeginTransaction())
+                using (var conn = DbConnectionFactory.CreateConnection())
                 {
-                    try
+                    conn.Open();
+                    using (var trans = conn.BeginTransaction())
                     {
-                        // 1. Eski parolayı geçmişe ekle
-                        _historyRepo.AddHistory(user.UserId, user.PasswordHash, user.PasswordSalt, userIter, trans);
+                        try
+                        {
+                            // 1. Tokenı kullanılmış işaretle (Kılavuz Madde 10). İLK yazım budur: aynı token'la aynı anda gelen ikinci istek
+                            //    bu satırda bekler, ilki bitince 0 satır günceller ve hiçbir şey yazmadan geri alınır (tek kullanımlık garanti).
+                            if (_tokenRepo.MarkTokenUsed(tokenRecord.TokenId, trans) == 0)
+                            {
+                                trans.Rollback();
+                                return Result.Fail("Bu bağlantı zaten kullanılmış.");
+                            }
 
-                        // 2. Yeni parolayı güncelle ve MustChangePassword'ü kaldır
-                        _userRepo.UpdatePassword(user.UserId, newHash.Hash, newHash.Salt, newHash.Iterations, false, trans);
+                            // 2. Eski parolayı geçmişe ekle
+                            _historyRepo.AddHistory(user.UserId, user.PasswordHash, user.PasswordSalt, userIter, trans);
 
-                        // 3. Tokenı kullanılmış işaretle (Kılavuz Madde 10)
-                        _tokenRepo.MarkTokenUsed(tokenRecord.TokenId, trans);
+                            // 3. Yeni parolayı güncelle ve MustChangePassword'ü kaldır
+                            _userRepo.UpdatePassword(user.UserId, newHash.Hash, newHash.Salt, newHash.Iterations, false, trans);
 
-                        // 4. Kullanıcının diğer tüm açık tokenlarını geçersiz kıl
-                        _tokenRepo.InvalidateOtherTokens(user.UserId, trans);
+                            // 4. Kullanıcının diğer tüm açık tokenlarını geçersiz kıl
+                            _tokenRepo.InvalidateOtherTokens(user.UserId, trans);
 
-                        // 5. Audit log
-                        _audit.Log(user.UserId, "PASSWORD_RESET", "Parola reset token ile başarıyla yenilendi.", trans);
+                            // 5. Audit log
+                            _audit.Log(user.UserId, "PASSWORD_RESET", "Parola reset token ile başarıyla yenilendi.", trans);
 
-                        trans.Commit();
-                        return Result.Ok("Parolanız başarıyla sıfırlandı. Yeni parolanızla giriş yapabilirsiniz.");
-                    }
-                    catch (Exception ex)
-                    {
-                        trans.Rollback();
-                        return Result.Fail("Parola sıfırlanırken hata oluştu: " + ex.Message);
+                            trans.Commit();
+                            return Result.Ok("Parolanız başarıyla sıfırlandı. Yeni parolanızla giriş yapabilirsiniz.");
+                        }
+                        catch (Exception ex)
+                        {
+                            trans.Rollback();
+                            return Result.Fail("Parola sıfırlanırken hata oluştu: " + ex.Message);
+                        }
                     }
                 }
+            }
+            catch (SqlException ex)
+            {
+                // Bağlantı açılamadı / geri alma başarısız
+                return Result.Fail("Veritabanına ulaşılamadığı için parola sıfırlanamadı. Lütfen biraz sonra tekrar deneyin. (SQL: " + ex.Message + ")");
             }
         }
     }

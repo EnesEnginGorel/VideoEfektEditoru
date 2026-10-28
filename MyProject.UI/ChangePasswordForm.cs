@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Entities;
 using MyProject.Helpers;
+using MyProject.UI.Security;
 
 namespace MyProject.UI
 {
@@ -25,6 +26,9 @@ namespace MyProject.UI
                 lblOldPassword.Text = "Geçici Parolanız:";
                 btnCancel.Text = "Vazgeç (Çıkış)";
             }
+
+            lblPolicy.ForeColor = UiTheme.MutedText;   // tasarımcının DarkSlateGray'i koyu temada okunmaz: soluk metin rolü
+            UiTheme.ApplyColorsOnly(this);
         }
 
         private void chkShowPasswords_CheckedChanged(object sender, EventArgs e)
@@ -55,6 +59,7 @@ namespace MyProject.UI
                 return;
             }
 
+            RememberedCredentials.Clear();   // "Şifremi hatırla" kaydı artık eski parolayı tutuyor
             MessageHelper.Info("Parolanız başarıyla güncellendi.");
             _user.MustChangePassword = false;
             this.DialogResult = DialogResult.OK;

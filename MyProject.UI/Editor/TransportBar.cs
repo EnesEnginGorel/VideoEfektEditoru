@@ -9,7 +9,7 @@ using MyProject.Video;
 namespace MyProject.UI.Editor
 {
     /// <summary>
-    /// Oynat/Durdur, kare adımı, kaydırıcı ve süre etiketi. Yalnız PreviewPlayer'a komut gönderir; durumu 150 ms'de bir
+    /// İki satır: üstte konum kaydırıcısı + süre etiketi; altta kare adımı, Oynat/Durdur, önizleme sesi (sessiz + seviye) ve Tam ekran. Yalnız PreviewPlayer'a komut gönderir; durumu 150 ms'de bir
     /// oynatıcıdan okur (oynatıcı kendi iş parçacığında asenkron ilerlediği için olay yerine yoklama yeterli ve basit).
     /// Düğmeler RoundButton, konum kaydırıcısı ModernSlider (kullanıcı sürüklerken değer koddan atanmaz: G20 kuralı).
     /// </summary>
@@ -18,26 +18,34 @@ namespace MyProject.UI.Editor
         private const int RefreshMs = 150;          // dururken
         private const int PlayingRefreshMs = 33;    // oynarken (~30 fps): kafa akıcı ilerlesin
         private const int FastStepFrames = 10;
+        private const int DefaultVolumePercent = 80;
 
         private readonly RoundButton _play = new RoundButton { Kind = ButtonKind.Primary };
         private readonly RoundButton _back = new RoundButton { Kind = ButtonKind.Secondary };
         private readonly RoundButton _forward = new RoundButton { Kind = ButtonKind.Secondary };
         private readonly ModernSlider _slider = new ModernSlider();
+        private readonly RoundButton _mute = new RoundButton { Kind = ButtonKind.Ghost };
+        private readonly ModernSlider _volume = new ModernSlider();
+        private readonly RoundButton _fullscreen = new RoundButton { Kind = ButtonKind.Ghost };
         private readonly Label _label = new Label();
         private readonly Timer _timer = new Timer();
         private PreviewPlayer _player;
         private FrameRate _fps = new FrameRate(30, 1);
         private bool _assigning;   // kaydırıcıya koddan değer atılıyor: ValueChanged Seek göndermesin
+        private bool _muted;
 
         public TransportBar()
         {
             _play.Text = "Oynat";
             _back.Text = "◀ kare";
             _forward.Text = "kare ▶";
+            _fullscreen.Text = "Tam ekran";
             _play.AccessibleName = "Oynat / Durdur";
             _back.AccessibleName = "Önceki kare";
             _forward.AccessibleName = "Sonraki kare";
-            foreach (RoundButton b in new[] { _play, _back, _forward })
+            _mute.AccessibleName = "Önizleme sesi aç / kapat";
+            _fullscreen.AccessibleName = "Tam ekran önizleme (F)";
+            foreach (RoundButton b in new[] { _play, _back, _forward, _mute, _fullscreen })
             {
                 b.Dock = DockStyle.Fill;
                 b.TabStop = false;   // Space/oklar forma gider (kısayol), düğme odak çalmaz
@@ -51,33 +59,68 @@ namespace MyProject.UI.Editor
             _slider.TabStop = false;
             _slider.AccessibleName = "Konum";
 
+            // Önizleme ses seviyesi 0–100 (yalnız bu oturum; dışa aktarma sesini değiştirmez)
+            _volume.Dock = DockStyle.Fill;
+            _volume.Minimum = 0;
+            _volume.Maximum = 100;
+            _volume.SmallStep = 5;
+            _volume.LargeStep = 10;
+            _volume.DefaultValue = DefaultVolumePercent;
+            _volume.Value = DefaultVolumePercent;
+            _volume.TabStop = false;
+            _volume.AccessibleName = "Önizleme ses seviyesi";
+
             _label.AutoSize = false;
             _label.Dock = DockStyle.Fill;
             _label.TextAlign = ContentAlignment.MiddleRight;
             _label.Font = UiTheme.MonoFont;
 
+            // Üst satır: kaydırıcı + süre; alt satır: düğmeler (orta panel dar olsa da hepsi sığsın diye iki satır)
+            var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth * 2));
+            top.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            top.Controls.Add(_slider, 0, 0);
+            top.Controls.Add(_label, 1, 0);
+
+            int stepW = UiTheme.ButtonWidth * 3 / 4;
+            var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, Margin = new Padding(0) };
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            bottom.Controls.Add(_back, 0, 0);
+            bottom.Controls.Add(_play, 1, 0);
+            bottom.Controls.Add(_forward, 2, 0);
+            bottom.Controls.Add(_mute, 4, 0);
+            bottom.Controls.Add(_volume, 5, 0);
+            bottom.Controls.Add(_fullscreen, 6, 0);
+
+            int rowH = UiTheme.ControlHeight + UiTheme.Space1;
             var table = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 5,
-                RowCount = 1,
+                ColumnCount = 1,
+                RowCount = 2,
                 Padding = new Padding(UiTheme.Space2)
             };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth * 2));
-            table.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            table.Controls.Add(_back, 0, 0);
-            table.Controls.Add(_play, 1, 0);
-            table.Controls.Add(_forward, 2, 0);
-            table.Controls.Add(_slider, 3, 0);
-            table.Controls.Add(_label, 4, 0);
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, rowH));
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, rowH));
+            table.Controls.Add(top, 0, 0);
+            table.Controls.Add(bottom, 0, 1);
             Controls.Add(table);
-            Height = UiTheme.ControlHeight + UiTheme.Space2 * 2 + UiTheme.Space1;
+            Height = 2 * rowH + UiTheme.Space2 * 2 + UiTheme.Space1;
+            UpdateMuteText();
 
             _play.Click += (s, e) => TogglePlay();
+            _mute.Click += (s, e) => { _muted = !_muted; UpdateMuteText(); PushVolume(); };
+            _volume.ValueChanged += (s, e) => { if (!_assigning) PushVolume(); };
+            _fullscreen.Click += (s, e) => RequestFullscreen();
             _back.Click += (s, e) => Step(-1);
             _forward.Click += (s, e) => Step(1);
             // ValueChanged yalnız kullanıcı kaydırınca Seek gönderir (koddan atama _assigning ile ayrılır)
@@ -90,7 +133,57 @@ namespace MyProject.UI.Editor
         public void Attach(PreviewPlayer player)
         {
             _player = player;
+            if (_player != null)
+            {
+                // Aynı oynatıcıya bağlı başka çubuk (tam ekran) varsa onun ayarını devral
+                _muted = _player.Muted;
+                SetVolumeSlider(_player.Volume);
+                UpdateMuteText();
+            }
             _timer.Start();
+        }
+
+        /// <summary>"Tam ekran" düğmesi ya da F tuşu (form açar/kapatır).</summary>
+        public event EventHandler FullscreenRequested;
+
+        /// <summary>Tam ekran düğmesinin metni (tam ekran penceresinde "Çık").</summary>
+        public string FullscreenButtonText
+        {
+            get { return _fullscreen.Text; }
+            set { _fullscreen.Text = value; }
+        }
+
+        /// <summary>Ses seviyesi kaydırıcısı (0–100), düğmeler (test/tanı için).</summary>
+        public ModernSlider VolumeSlider { get { return _volume; } }
+        public Button MuteButton { get { return _mute; } }
+        public Button FullscreenButton { get { return _fullscreen; } }
+        public Button PlayButton { get { return _play; } }
+        public Button ForwardButton { get { return _forward; } }
+        public bool IsMuted { get { return _muted; } }
+
+        private void RequestFullscreen()
+        {
+            var handler = FullscreenRequested;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void UpdateMuteText()
+        {
+            _mute.Text = _muted ? "Sessiz" : "Ses açık";
+        }
+
+        private void PushVolume()
+        {
+            if (_player != null) _player.SetVolume(_volume.Value / 100.0, _muted);
+        }
+
+        private void SetVolumeSlider(double volume01)
+        {
+            int v = (int)Math.Round(volume01 * 100);
+            if ((int)_volume.Value == v) return;
+            _assigning = true;
+            try { _volume.Value = v; }
+            finally { _assigning = false; }
         }
 
         /// <summary>Süre etiketi için videonun kare hızı (Video Aç sonrası form verir).</summary>
@@ -133,6 +226,9 @@ namespace MyProject.UI.Editor
             Keys key = keyData & Keys.KeyCode;
             bool shift = (keyData & Keys.Shift) == Keys.Shift;
             if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
+            // Yazı kutusundayken (kütüphane araması, etiket, sayı kutusu) tuşlar yazıya gider: Boşluk boşluk, J/K/L/F harf,
+            // oklar imleç olsun (G35: aramada Boşluk Oynat'a gidiyor, boşluk yazılmıyordu)
+            if (IsTextInputFocused()) return false;
 
             int oneSecond = (int)Math.Round(_fps.Value);
             switch (key)
@@ -144,9 +240,9 @@ namespace MyProject.UI.Editor
                 case Keys.J: Step(-oneSecond); return true;
                 case Keys.K: _player.Pause(); return true;
                 case Keys.L: Step(oneSecond); return true;
-                // Home/End yazı kutularında satır başı/sonu içindir: oralarda dokunma
-                case Keys.Home: if (IsTextInputFocused()) return false; _player.Seek(0); return true;
-                case Keys.End: if (IsTextInputFocused()) return false; _player.Seek(Math.Max(0, _player.FrameCount - 1)); return true;
+                case Keys.F: RequestFullscreen(); return true;
+                case Keys.Home: _player.Seek(0); return true;
+                case Keys.End: _player.Seek(Math.Max(0, _player.FrameCount - 1)); return true;
             }
             return false;
         }
@@ -177,6 +273,12 @@ namespace MyProject.UI.Editor
                     if ((int)_slider.Value != value) _slider.Value = value;
                 }
                 finally { _assigning = false; }
+            }
+
+            if (!_volume.IsDragging)
+            {
+                SetVolumeSlider(_player.Volume);
+                if (_muted != _player.Muted) { _muted = _player.Muted; UpdateMuteText(); }
             }
 
             bool playing = _player.IsPlaying;
