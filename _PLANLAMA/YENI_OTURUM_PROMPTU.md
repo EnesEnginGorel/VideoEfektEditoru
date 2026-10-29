@@ -33,7 +33,7 @@ GOREVLER\ (her görev dosyasının sonunda "BAŞMÜHENDİS İNCELEMESİ"). Sonra
 İleride editörü kendi LLM'lerimle kullanacağım (komut katmanı, vfxcli, MCP sunucusu tools\vfxmcp hazır). Bilmediğini tahmin gibi söyleme; ölç.
 Giriş/kayıt/parola kodu HOCANIN DEĞİL: hoca kılavuz verdi, ben başka bir LLM ile yazdım (K-031).
 
-## ŞU ANKİ DURUM (2026-10-29, son commit: ecab8af)
+## ŞU ANKİ DURUM (2026-10-29, son commit: 0dd94b4 — devir belgeleri)
 - M1 ✅ (G01–G25) + M2 Dalga 1 ✅ (5ef439c): proje kaydet/aç + canlı yükleme, paket dışa/içe aktarma, 44 efekt (blend add/screen/multiply, 4 ışık),
   MCP sunucusu, sahne kesmesi + GIF (vfxcli), zaman çizgisinde şerit + dalga formu. G35 ‖ G36 ✅ (9d39630): Oynat'ın çift tık hatası (RoundButton),
   önizlemede ses, tam ekran; ana ekran + giriş formları temada, "Şifremi hatırla" (DPAPI), parola sıfırlama düzeltmeleri. Ben elle denedim: Oynat ve tam ekran çalışıyor.
@@ -47,7 +47,7 @@ Giriş/kayıt/parola kodu HOCANIN DEĞİL: hoca kılavuz verdi, ben başka bir L
   alınabilir; dış referans materyal hayır, K-012). Açık kaynak: halfof8/patterngen-oss (MIT; fikir olarak "hareketli desen" efektleri) — MIMARI_ONERI_v2 §6c.
 
 ## İLK İŞİN
-1. Durum özeti; git status temiz mi (yalnız G33'ün iki commit-dışı yolu beklenir), son commit ecab8af mi bak.
+1. Durum özeti; git status temiz mi (yalnız G33'ün iki commit-dışı yolu beklenir), son commit 0dd94b4 (devir) mi bak.
 2. VFX Factory promptunu okuyunca: ne getiriyor, MIMARI_ONERI_v2'ye nereye oturuyor (efekt, prelude, Synth/ses, Kombo, kamera) — bana özetle.
 3. MIMARI_ONERI_v2.md'yi benimle konuş: şema 2 (izler + klipler + Animatable keyframe + tuval + ses izi + maske + grup + kamera), dalga sırası, "zamanlayıcı"nın anlamı.
    Onayımla Dalga A: G37 (ProjectDocument v2, render yok) ‖ G38 (kit: IconButton, ScrubSlider, "Göster" süpürmesi, sürüklenebilir zarf).
