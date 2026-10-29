@@ -22,7 +22,19 @@
   Worker'ların check.ps1'i öğrencinin açık MyProject.UI.exe'si (PID 30440) bin'i kilitlediği için derlemede kaldı; ayrı klasörde 13 sandbox geçti.
   BM strict koşusu exe kapanınca. Commit bekliyor.
 
-**Devam:** exe kapanınca strict check.ps1 → G35/G36 inceleme notları + commit → P0 kalanı: zaman çizgisinde seçili öğeleri "Paket olarak kaydet"; sonra P1: kes/kırp (şema v2 clips), döndür/çevir/tuval, ses seviyesi/fade,
+- BM strict check 13 sandbox GEÇTİ → commit 9d39630 (G35+G36) + ecab8af (notlar). Öğrenci elle denedi: **Oynat ve tam ekran çalışıyor.**
+- Öğrenci geri bildirimi: simgeler, rahat kaydırıcılar, "Göster" süpürmesi; keyframe, zamanlayıcı, kesme, yön, ikinci video + hareket, maske, matematik ses,
+  Fourier, aralık seçerek kombo kaydetme; "önce mimariyi düzeltelim"; ana ekran birleşsin mi. → BM **MIMARI_ONERI_v2.md** yazdı (şema 2: izler + klipler +
+  Animatable keyframe + tuval + ses izi/AudioMixer/Synth + maske + grup; dalgalar A–D). Öğrenci: önce belgeyi okuyup konuşalım; K-032 (Kütüphanem+Projelerim, Kombo).
+
+- Öğrenci: kamera + kamera kontrolü eklensin; VFX Factory'den kod/bilgi gelecek; patterngen-oss (MIT, TS/Canvas — kod değil fikir). → MIMARI_ONERI_v2 §6b kamera,
+  §6c dış kaynaklar; EKSIKLER C8, C9.
+- 2026-10-29: öğrenci yeni başmühendis atıyor, VFX Factory BM'sinin promptunu yeni BM'ye yapıştıracak. YENI_OTURUM_PROMPTU.md güncellendi. Çalışan worker YOK.
+
+**Devam (yeni BM):** YENI_OTURUM_PROMPTU.md "İLK İŞİN": VFX Factory promptunu değerlendir → MIMARI_ONERI_v2'yi öğrenciyle konuş ("zamanlayıcı" anlamı dahil)
+→ onaylanınca Dalga A (G37 şema v2 ‖ G38 kit kontrolleri; Opus 5.5 medium, en fazla 2–3 worker) → EKSIKLER A2/D, G33 kararı.
+
+**Devam (eski):** exe kapanınca strict check.ps1 → G35/G36 inceleme notları + commit → P0 kalanı: zaman çizgisinde seçili öğeleri "Paket olarak kaydet"; sonra P1: kes/kırp (şema v2 clips), döndür/çevir/tuval, ses seviyesi/fade,
 keyframe, Fourier efekti. Öğrenciye sor: 3 GB ne; hocanın parola kodundaki 4 bulgu düzeltilsin mi; PIN neyi kilitlesin.
 
 ---
