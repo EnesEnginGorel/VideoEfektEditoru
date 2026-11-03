@@ -5,7 +5,7 @@
 
 ---
 
-## 2026-10-30 · BM · Oturum 11 — devir alındı, mimari v2 onaylandı, Dalga A
+## 2026-10-30 → 11-03 · BM · Oturum 11 — devir alındı, mimari v2 onaylandı, Dalga A + B1 bitti, GPU ölçümü, devir
 
 - Yeni BM. Ağaç: yalnız G33'ün commit dışı iki yolu; son commit 6b93827. VFX Factory incelendi (DOKU_DERSLERI, KOPYA_SINAVI_ACHREF, engine/blocks, shader manifest:
   18 MIT + 11 CC0 = 29). Işık cilası, prelude adayları, ön-üretilmiş dokular → G41 (Dalga B). "3 GB" kapandı (öğrencinin başka projesi).
@@ -45,7 +45,9 @@
 
 - Öğrenci gerçek fareyle denedi: 5 maddenin 5'i çalışıyor (dikey tam ekrandaki siyah yanlar doğru; bulanık dolgu fikri C19). → G40 + G49 commit.
 
-**Devam:** B2 promptları G54 (GPU) ‖ G50 (eğriler) — öğrenci "başlat" deyince → B3 G41 ‖ G33 → B4 G42 → C.
+- Öğrenci yeni BM oturumuna geçiyor → YENI_OTURUM_PROMPTU.md güncellendi (Oturum 11 devri). Çalışan worker YOK.
+
+**Devam (yeni BM):** YENI_OTURUM_PROMPTU.md "İLK İŞİN": B2 promptları G54 (GPU) ‖ G50 (eğriler) — öğrenci "başlat" deyince → B3 G41 ‖ G33 → B4 G42 → C.
 **Devam (eski):** G40-b bitince BM strict tek başına → geçerse G40+G49 commit (öğrenci gerçek fare: Projelerim → Yeni proje → düzenle → kapat → aç) → B2 promptları G54 ‖ G50 (öğrenci "başlat" deyince) → B3 G41 ‖ G33 → B4 G42 → C.
 **Devam (2026-11-03 kapanış, kısmen yapıldı):**
 1. G40 ve G49'a aynı oturumlarına "kaldığın yerden devam et, önce git status" mesajı (bağlam onlarda). G49'un "Yeni proje penceresi" ekini aldığını doğrula (list_events).
