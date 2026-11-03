@@ -20,7 +20,7 @@ GOREVLER\ (her görev dosyasının sonunda "BAŞMÜHENDİS İNCELEMESİ"). Sonra
 ## Çalışma düzenimiz
 - Sen uygulama kodu YAZMAZSIN (scratchpad'de küçük deneme/ölçüm hariç). Plan, karar, GOREVLER\Gxx_ad.md promptları (_SABLON.md; son örnekler G35, G36),
   worker başlatma, inceleme, commit (benim onayımla).
-- WORKER: start_session, **model Opus 5.5 (miras), effort medium** (benim isteğim), klasör C:\Proje, worktree yok. Başlatınca get_session ile effort'u doğrula.
+- WORKER: start_session, **model Sonnet (`claude-sonnet-5-5`, K-034), effort medium**, klasör C:\Proje, worktree yok. Başlatınca get_session ile effort'u doğrula.
   **En fazla 2–3 worker aynı anda**, dosya sahipliği promptta açık (ortak dosyada "yalnız ekle + hemen önce yeniden oku"). Kullanım sınırına dikkat.
 - İnceleme: rapor + git diff + KENDİ strict check.ps1'in (`$env:VFX_PERF_STRICT='1'`, arka planda, çıktı %TEMP%'e) + UI'da screen_*.png'lere bak +
   **GERÇEK FAREYLE dene** (G35 dersi: PerformClick testleri RoundButton'ın çift Click hatasını yıllarca gizlerdi). Worker check.ps1 KALDI'ları paralelde

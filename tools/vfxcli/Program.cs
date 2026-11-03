@@ -173,7 +173,8 @@ namespace VfxCli
             string video = a.Positional[0];
             if (!File.Exists(video)) return Fail(ErrorCodes.NotFound, "Video dosyası bulunamadı: " + video, "yolu kontrol edin", "video");
 
-            ImportResult r = MediaImporter.Import(video, new StderrProgress("içe aktarma"), CancellationToken.None);
+            ImportResult r;
+            if (!TryImport(video, out r)) return 1;
             JObject o = ImportJson(r);
             o["ok"] = true;
             Console.Out.WriteLine(o.ToString(Formatting.Indented));
@@ -190,7 +191,8 @@ namespace VfxCli
                 return Fail(ErrorCodes.InvalidValue, "Proje dosyası zaten var: " + project, "üzerine yazmak için --force ekleyin", "project");
             if (!File.Exists(video)) return Fail(ErrorCodes.NotFound, "Video dosyası bulunamadı: " + video, "yolu kontrol edin", "video");
 
-            ImportResult r = MediaImporter.Import(video, new StderrProgress("içe aktarma"), CancellationToken.None);
+            ImportResult r;
+            if (!TryImport(video, out r)) return 1;
             JObject media = ImportJson(r);
 
             var session = new EditorSession(ProjectDocument.CreateEmpty(r.WorkingInfo.Fps), effects);
@@ -262,6 +264,7 @@ namespace VfxCli
                 ["errors"] = ErrorsJson(r.Errors)
             };
             Console.Out.WriteLine(o.ToString(Formatting.Indented));
+            if (!r.Ok) WriteErrorJsonToStderr(r.Errors);
             return r.Ok ? 0 : 1;
         }
 
@@ -291,9 +294,12 @@ namespace VfxCli
                         ["framesWritten"] = r.FramesWritten,
                         ["elapsedMs"] = (long)r.Elapsed.TotalMilliseconds,
                         ["framesPerSecond"] = Math.Round(r.FramesPerSecond, 1),
+                        ["warnings"] = ErrorsJson(r.Warnings),
                         ["errors"] = ErrorsJson(r.Errors.Concat(r.PrepareErrors))
                     };
+                    foreach (EngineError w in r.Warnings) Console.Error.WriteLine("UYARI: " + w);
                     Console.Out.WriteLine(o.ToString(Formatting.Indented));
+                    if (!r.Ok) WriteErrorJsonToStderr(r.Errors.Concat(r.PrepareErrors));   // G39: hata stderr'de de makinece okunur
                     return r.Ok ? 0 : 1;
                 }
                 catch (OperationCanceledException)
@@ -329,15 +335,28 @@ namespace VfxCli
                     var options = new ExportOptions { OutputPath = tempMp4, MaxHeight = height, IncludeAudio = false };
                     ExportResult r = RenderService.Export(doc, OpenEffects(a), options, new ScaledProgress(progress, 0.0, 0.8), cts.Token);
                     var o = new JObject { ["ok"] = r.Ok, ["out"] = Path.GetFullPath(outPath), ["format"] = "gif", ["fps"] = fps, ["width"] = width };
+                    var errors = r.Errors.Concat(r.PrepareErrors).ToList();
                     if (r.Ok)
                     {
-                        TimeSpan gifTime = GifEncoder.Encode(tempMp4, outPath, fps, width, new ScaledProgress(progress, 0.8, 1.0), cts.Token);
-                        o["elapsedMs"] = (long)(r.Elapsed + gifTime).TotalMilliseconds;
+                        try
+                        {
+                            TimeSpan gifTime = GifEncoder.Encode(tempMp4, outPath, fps, width, new ScaledProgress(progress, 0.8, 1.0), cts.Token);
+                            o["elapsedMs"] = (long)(r.Elapsed + gifTime).TotalMilliseconds;
+                        }
+                        catch (Exception ex) when (ex is InvalidDataException || ex is InvalidOperationException)
+                        {
+                            // G39: GIF geçişi eksik/başarısız: yarım GIF GifEncoder'da silinir
+                            errors.Add(new EngineError(ErrorCodes.RenderFailed, ex.Message, "ffmpeg hata metnine bakın", "outputPath"));
+                            o["ok"] = false;
+                        }
                     }
                     o["framesWritten"] = r.FramesWritten;
-                    o["errors"] = ErrorsJson(r.Errors.Concat(r.PrepareErrors));
+                    o["warnings"] = ErrorsJson(r.Warnings);
+                    o["errors"] = ErrorsJson(errors);
+                    foreach (EngineError w in r.Warnings) Console.Error.WriteLine("UYARI: " + w);
                     Console.Out.WriteLine(o.ToString(Formatting.Indented));
-                    return r.Ok ? 0 : 1;
+                    if (errors.Count > 0) WriteErrorJsonToStderr(errors);
+                    return errors.Count == 0 ? 0 : 1;
                 }
                 catch (OperationCanceledException)
                 {
@@ -406,6 +425,7 @@ namespace VfxCli
                 finally { Console.CancelKeyPress -= onCancel; }
             }
             Console.Error.WriteLine(found.Cuts.Count + " kesme bulundu (" + (long)found.Elapsed.TotalMilliseconds + " ms)");
+            foreach (string w in found.Warnings) Console.Error.WriteLine("UYARI: " + w);   // G39: bozuk/kesik videoda kesmeler eksik olabilir
 
             var cuts = new JArray();
             foreach (SceneCut c in found.Cuts)
@@ -455,6 +475,38 @@ namespace VfxCli
 
         // ---------------------------------------------------------------- Yardımcılar
 
+        /// <summary>
+        /// İçe aktarır; bozuk/kesik kaynakta (G39) anlaşılır MEDIA_DECODE_FAILED hatası yazar (stdout + stderr JSON) ve false döner.
+        /// Yarım çalışma kopyası önbellekte kalmaz (MediaImporter siler).
+        /// </summary>
+        private static bool TryImport(string video, out ImportResult result)
+        {
+            try
+            {
+                result = MediaImporter.Import(video, new StderrProgress("içe aktarma"), CancellationToken.None);
+                foreach (string w in result.Warnings) Console.Error.WriteLine("UYARI: " + w);
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is InvalidOperationException)
+            {
+                result = null;
+                var errors = new List<EngineError>
+                {
+                    new EngineError(ErrorCodes.MediaDecodeFailed, "Video içe aktarılamadı: " + ex.Message, MediaImporter.SourceHint, "video")
+                };
+                WriteErrors(errors);
+                WriteErrorJsonToStderr(errors);
+                return false;
+            }
+        }
+
+        /// <summary>Hata JSON'unu (stdout'takiyle aynı biçim, tek satır) stderr'e de yazar: ilerleme satırları arasında da makinece bulunur.</summary>
+        private static void WriteErrorJsonToStderr(IEnumerable<EngineError> errors)
+        {
+            var o = new JObject { ["ok"] = false, ["errors"] = ErrorsJson(errors) };
+            Console.Error.WriteLine(o.ToString(Formatting.None));
+        }
+
         private static JObject ImportJson(ImportResult r)
         {
             VideoInfo info = r.WorkingInfo;
@@ -466,7 +518,8 @@ namespace VfxCli
                 ["height"] = info.DisplayHeight,
                 ["fps"] = info.Fps.ToString(),
                 ["durationMs"] = (long)Math.Round(info.Duration.TotalMilliseconds),
-                ["hasAudio"] = info.HasAudio
+                ["hasAudio"] = info.HasAudio,
+                ["warnings"] = new JArray(r.Warnings)
             };
         }
 

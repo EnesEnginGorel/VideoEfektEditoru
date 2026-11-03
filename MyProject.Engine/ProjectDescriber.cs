@@ -6,7 +6,11 @@ using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
 {
-    /// <summary>Projenin kısa metin özeti (LLM ve insan için). Biçim bağlayıcıdır; sayılar InvariantCulture.</summary>
+    /// <summary>
+    /// Projenin kısa metin özeti (LLM ve insan için). Biçim bağlayıcıdır; sayılar InvariantCulture.
+    /// Sıra: başlık · medya havuzu · izler (alttan üste) · efekt zinciri (effects izleri) · keyframe'li alanlar · gruplar · işaretler.
+    /// Boş bölümler (havuzda tek medya, gruplar yok, keyframe yok, kamera varsayılan) kısa tutulur.
+    /// </summary>
     internal static class ProjectDescriber
     {
         public static string Describe(ProjectDocument doc, IEffectSource effects)
@@ -15,7 +19,48 @@ namespace MyProject.Engine
             string media = "yok";
             if (doc.Media != null)
                 media = System.IO.Path.GetFileName(doc.Media.Path) + " (" + Suggest.Seconds(doc.Media.DurationMs) + " sn, " + doc.Media.Width + "x" + doc.Media.Height + ")";
-            sb.Append("Proje · v").Append(doc.SchemaVersion).Append(" · ").Append(doc.Fps).Append(" fps · medya: ").Append(media);
+            sb.Append("Proje · v").Append(doc.SchemaVersion).Append(" · ").Append(doc.Fps).Append(" fps · tuval ")
+              .Append(doc.Canvas.Width).Append('x').Append(doc.Canvas.Height).Append(' ').Append(doc.Canvas.Background)
+              .Append(" · medya: ").Append(media);
+
+            if (doc.MediaPool.Count > 1 || (doc.MediaPool.Count == 1 && doc.Media == null))
+            {
+                sb.Append("\nMedya (").Append(doc.MediaPool.Count).Append("):");
+                foreach (MediaRef m in doc.MediaPool)
+                {
+                    sb.Append("\n  ").Append(m.Id).Append(' ').Append(m.Kind).Append(' ').Append(System.IO.Path.GetFileName(m.Path));
+                    if (m.HasDuration) sb.Append(' ').Append(Suggest.Seconds(m.DurationMs)).Append(" sn");
+                    if (m.HasSize) sb.Append(' ').Append(m.Width).Append('x').Append(m.Height);
+                }
+            }
+
+            if (!doc.Camera.IsDefault)
+                sb.Append("\nKamera: x=").Append(Suggest.Num(doc.Camera.X)).Append(" y=").Append(Suggest.Num(doc.Camera.Y))
+                  .Append(" zoom=").Append(Suggest.Num(doc.Camera.Zoom)).Append(" rot=").Append(Suggest.Num(doc.Camera.RotationDeg))
+                  .Append(" shake=").Append(Suggest.Num(doc.Camera.Shake.Amp)).Append('@').Append(Suggest.Num(doc.Camera.Shake.Freq)).Append("Hz");
+
+            sb.Append("\nİzler (alttan üste, ").Append(doc.Tracks.Count).Append("):");
+            for (int ti = 0; ti < doc.Tracks.Count; ti++)
+            {
+                Track t = doc.Tracks[ti];
+                sb.Append("\n  ").Append(ti + 1).Append(". ").Append(t.Id).Append(' ').Append(t.Kind);
+                if (t.Kind == ProjectDocument.EffectsKind) { sb.Append(" (").Append(t.Items.Count).Append(" efekt)"); continue; }
+                if (t.Clips.Count == 0 && t.Texts.Count == 0) { sb.Append(": —"); continue; }
+                foreach (ClipItem c in t.Clips)
+                {
+                    sb.Append("\n     ").Append(c.Id).Append(' ').Append(c.Media).Append(' ')
+                      .Append(Suggest.Seconds(c.StartMs)).Append('–').Append(Suggest.Seconds(Timeline.ClipEndMs(c))).Append(" sn");
+                    if (!c.IsImage)
+                        sb.Append("  kaynak ").Append(Suggest.Seconds(c.InMs)).Append('–').Append(Suggest.Seconds(c.OutMs))
+                          .Append(" hız=").Append(AnimatedPathText(c, "speed", c.Speed));
+                    if (c.Volume != 1 || c.Animations.ContainsKey("volume")) sb.Append(" ses=").Append(AnimatedPathText(c, "volume", c.Volume));
+                    if (c.Effects != null && c.Effects.Count > 0) sb.Append("  efektler: ").Append(string.Join(", ", c.Effects.Select(e => e.Id + " " + e.Effect)));
+                    if (c.Mask != null) sb.Append("  maske=").Append(c.Mask.Shape);
+                }
+                foreach (TextItem x in t.Texts)
+                    sb.Append("\n     ").Append(x.Id).Append(" \"").Append(x.Text).Append("\" ")
+                      .Append(Suggest.Seconds(x.StartMs)).Append('–').Append(Suggest.Seconds(x.StartMs + x.DurationMs)).Append(" sn");
+            }
 
             List<EffectItem> items = doc.AllItems().ToList();
             sb.Append('\n');
@@ -34,9 +79,36 @@ namespace MyProject.Engine
                       .Append(Suggest.Seconds(it.StartMs)).Append('–').Append(Suggest.Seconds(end)).Append(" sn  ");
                     string prms = ParamsText(it, effects);
                     if (prms.Length > 0) sb.Append(prms).Append("  ");
-                    sb.Append("int=").Append(Suggest.Num(it.Intensity))
-                      .Append(" mix=").Append(Suggest.Num(it.Mix))
+                    sb.Append("int=").Append(AnimatedPathText(it, "intensity", it.Intensity))
+                      .Append(" mix=").Append(AnimatedPathText(it, "mix", it.Mix))
                       .Append(" seed=").Append(it.Seed);
+                    if (it.Mask != null) sb.Append(" maske=").Append(it.Mask.Shape);
+                }
+            }
+
+            var animated = new List<string>();
+            foreach (EffectItem e in doc.AllEffectItems()) AddAnimated(animated, e.Id, e);
+            foreach (Track t in doc.Tracks)
+            {
+                foreach (ClipItem c in t.Clips) AddAnimated(animated, c.Id, c);
+                foreach (TextItem x in t.Texts) AddAnimated(animated, x.Id, x);
+            }
+            AddAnimated(animated, CameraData.Id, doc.Camera);
+            if (animated.Count > 0)
+            {
+                sb.Append("\nKeyframe'li alanlar (").Append(animated.Count).Append("):");
+                foreach (string a in animated) sb.Append("\n  ").Append(a);
+            }
+
+            if (doc.Groups.Count > 0)
+            {
+                sb.Append("\nGruplar (").Append(doc.Groups.Count).Append("):");
+                foreach (ItemGroup g in doc.Groups)
+                {
+                    sb.Append("\n  ").Append(g.Id);
+                    if (g.Label != null) sb.Append(" \"").Append(g.Label).Append('"');
+                    sb.Append(": ").Append(string.Join(", ", g.Items));
+                    if (g.SourcePackId.HasValue) sb.Append(" (paket ").Append(g.SourcePackId.Value).Append(')');
                 }
             }
 
@@ -54,13 +126,26 @@ namespace MyProject.Engine
             return sb.ToString();
         }
 
-        /// <summary>Parametreler efektteki sırayla; efekt çözülemezse belgedeki sırayla.</summary>
+        /// <summary>"fx_1 params.amplitude: 0→0 sn 0, 0.5 sn 40 (smooth)" biçiminde satırlar.</summary>
+        private static void AddAnimated(List<string> lines, string id, IAnimatable owner)
+        {
+            foreach (string path in AnimPaths.AnimatedPaths(owner))
+                lines.Add(id + " " + path + ": " + string.Join(", ", owner.Animations[path].Select(k =>
+                    Suggest.Seconds(k.TMs) + " sn=" + Suggest.Num(k.V) + (k.Ease != Animatable.DefaultEase ? " " + k.Ease : ""))));
+        }
+
+        private static string AnimatedPathText(IAnimatable owner, string path, double baseValue)
+        {
+            return AnimPaths.IsAnimated(owner, path) ? "keyframe" : Suggest.Num(baseValue);
+        }
+
+        /// <summary>Parametreler efektteki sırayla; efekt çözülemezse belgedeki sırayla. Keyframe'li parametre "ad=keyframe".</summary>
         private static string ParamsText(EffectItem it, IEffectSource effects)
         {
             EffectDescriptor d = effects.Resolve(it.Effect);
             IEnumerable<string> names = d != null ? d.Params.Select(p => p.Name).Where(n => it.Params[n] != null)
                                                   : it.Params.Properties().Select(p => p.Name);
-            return string.Join(" ", names.Select(n => n + "=" + Suggest.TokenText(it.Params[n])));
+            return string.Join(" ", names.Select(n => n + "=" + (AnimPaths.IsAnimated(it, "params." + n) ? "keyframe" : Suggest.TokenText(it.Params[n]))));
         }
     }
 }

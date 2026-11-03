@@ -24,8 +24,11 @@ namespace LibrarySandbox
         private static int _failed;
         private static int _total;
 
+        private static int _sabotageChecks;   // G39: adı "bilerek-boz:" ile başlayan kontroller
+
         private static void Check(string name, bool ok, string detail = null)
         {
+            if (name.StartsWith("bilerek-boz:", StringComparison.Ordinal)) _sabotageChecks++;
             _total++;
             if (!ok) _failed++;
             Console.WriteLine((ok ? "GEÇTİ  " : "KALDI  ") + name + (!ok && detail != null ? "\n         -> " + detail : ""));
@@ -68,6 +71,7 @@ namespace LibrarySandbox
             }
 
             Console.WriteLine();
+            Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _total + ")"); return 0; }
             Console.WriteLine(_failed + " kontrol KALDI (" + _total + " içinden)");
             return 1;
@@ -226,6 +230,13 @@ namespace LibrarySandbox
             var samePreset = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = shakeId, Name = "Sert Shake", ParamValuesJson = "{}" });
             Check("4e aynı ad → hata", !samePreset.Success && samePreset.Message.Contains("zaten var"), samePreset.Message);
 
+            // G39 bilerek-boz: geçersiz preset JSON'u reddedilmeli (kayıt da oluşmamalı), geçerli olan kabul edilmeli
+            var badJson = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = shakeId, Name = "Bozuk JSON", ParamValuesJson = "{\"params\":{\"amplitude\":" });
+            Check("bilerek-boz: yarım (geçersiz) preset JSON'u reddedildi, kayıt yok", !badJson.Success && presetSvc.GetPresets("Bozuk JSON").Count == 0, Msg(badJson));
+            var arrayJson = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = shakeId, Name = "Dizi JSON", ParamValuesJson = "[1,2]" });
+            Check("bilerek-boz: nesne olmayan preset JSON'u ([1,2]) reddedildi, kayıt yok", !arrayJson.Success && presetSvc.GetPresets("Dizi JSON").Count == 0, Msg(arrayJson));
+            Check("bilerek-boz: geçerli preset JSON'u ('Sert Shake') kabul edildi", sert.Success, Msg(sert));
+
             var su = presetSvc.SavePreset(new EffectPreset { EffectDefinitionId = dalga.Data.EffectDefinitionId, Name = "Su", ParamValuesJson = "{\"params\":{\"genlik\":0.8}}" });
             Check("4f dalga'dan 'Su' preseti oluştu", su.Success, Msg(su));
 
@@ -240,6 +251,9 @@ namespace LibrarySandbox
             Check("4j B: A'nın presetini silemez", !delOther.Success, delOther.Message);
             LoginAs(a, EmailA);
             Check("4k A'nın presetleri sağlam", presetSvc.GetPreset(sert.Data.EffectPresetId).Success);
+            // G39 bilerek-boz: aynı kayıt, iki kullanıcı — sahibi okuyabilmeli, başkası okuyamamalı (4g ile eşli)
+            Check("bilerek-boz: başka kullanıcı (B) A'nın presetine erişemedi", !peek.Success, peek.Message);
+            Check("bilerek-boz: sahibi (A) aynı presete erişti", presetSvc.GetPreset(sert.Data.EffectPresetId).Success);
 
             // 5. SavePack
             Console.WriteLine("-- 5. SavePack");

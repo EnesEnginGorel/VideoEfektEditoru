@@ -331,6 +331,57 @@ namespace MyProject.UI
         public const int ThumbSourceMinDistanceMs = 500;   // ... ve önceki kaynaktan en az bu kadar uzaksa
         public const int ThumbSourceFirstMs = 1000;        // video açılınca ilk kaynak an (süre/3 ile küçüğü)
 
+        // G38: simge düğmesi, kaydırma alanı (ScrubSlider), "Göster" süpürmesi, zarf tutamakları
+        public const int IconButtonSize = 32;              // simge düğmesi (kare)
+        public const int IconButtonSmallSize = 24;         // satır içi küçük simge düğmesi (Göster, zar)
+        public const float IconGlyphSize = 12f;            // simge yazı tipi boyu (pt) → 16 px glif
+        public const float IconGlyphSmallSize = 9f;        // küçük düğmede 12 px glif
+        public const int ScrubHeight = 32;                 // kaydırma alanı satırı
+        public const int ScrubDragThresholdPx = 3;         // fare bu kadar kayınca tıklama değil sürükleme
+        public const double ScrubFillOpacity = 0.25;       // değer dolgusu: Accent %25
+        public const double ScrubFineFactor = 0.1;         // Shift: 1/10 hassasiyet
+        public const int ScrubKeyFastFactor = 10;          // Shift + ok: 10 adım
+        public const int SweepPeriodMs = 2000;             // Göster: en küçük → en büyük → en küçük bir tur
+        public const int SweepIntervalMs = 25;             // ~30 Hz (Windows zamanlayıcısı 15,6 ms katına yuvarlar → ~31 ms)
+        public const double SweepVisibleEnvelope = 0.05;   // kafadaki zarf bundan küçükse "etki görünmüyor" sayılır
+        public const int EnvelopeHandleSize = 10;          // zarf grafiğindeki sürüklenebilir nokta (çap)
+        public const int EnvelopeHandleHitPx = 8;          // noktayı yakalama yarıçapı
+        public const int CurveIconWidth = 24;              // eğri seçimindeki minik çizim
+        public const int CurveIconHeight = 16;
+
+        private static readonly Dictionary<float, Font> IconFonts = new Dictionary<float, Font>();
+
+        /// <summary>
+        /// Simge yazı tipi: Windows 11 "Segoe Fluent Icons", yoksa Windows 10 "Segoe MDL2 Assets" (ikisi de sistemle gelir; dosya/telif yok).
+        /// Glif = yazı tipindeki bir karakter (ör. U+E768 = oynat üçgeni): resim dosyası yerine yazı gibi çizilir, her boyda keskin.
+        /// </summary>
+        public static Font IconFont(float size)
+        {
+            lock (IconFonts)
+            {
+                Font f;
+                if (IconFonts.TryGetValue(size, out f)) return f;
+                f = MakeIconFont("Segoe Fluent Icons", size) ?? MakeIconFont("Segoe MDL2 Assets", size) ?? new Font("Segoe UI Symbol", size);
+                IconFonts[size] = f;
+                return f;
+            }
+        }
+
+        /// <summary>Simge yazı tipinin adı (rapor/test için).</summary>
+        public static string IconFontName { get { return IconFont(IconGlyphSize).Name; } }
+
+        private static Font MakeIconFont(string family, float size)
+        {
+            try
+            {
+                var f = new Font(family, size);
+                if (f.Name == family) return f;   // yazı tipi yoksa GDI+ sessizce başka aileye düşer
+                f.Dispose();
+            }
+            catch (ArgumentException) { }
+            return null;
+        }
+
         // ---------------------------------------------------------------- Uygulama
 
         /// <summary>

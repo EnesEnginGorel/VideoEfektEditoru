@@ -22,14 +22,17 @@ namespace MyProject.UI.Editor
     ///
     /// KARTLAR: "Ortak ayarlar", "Parametreler", "Zarf" kalıcıdır (seçim değişince yeniden yaratılmaz) → açık/kapalı durumları
     /// oturum boyunca korunur. Kart yükseklikleri içerikten hesaplanır (LayoutCards); dikey kaydırma çubuğu gerekirse görünür.
+    ///
+    /// G38: sayı alanları ScrubSlider ("Başlangıç", "Güç", "Görünürlük %" — görünürlük 0–100 gösterilir, belgeye 0–1 yazılır);
+    /// tohum "Gelişmiş" katlanır bölümünde (varsayılan kapalı) zar düğmesiyle. Parametre satırlarındaki "Göster" (▷) ParamSweep'i
+    /// çalıştırır: belgeye dokunmadan yalnız önizlemede değeri gezdirir.
     /// </summary>
     public class ItemInspector : UserControl
     {
         private const double ValueTolerance = 0.0001;
-
-        /// <summary>Tohum satırı: 8 haneli tohum sığsın diye sayı kutusu geniş; "Yeni tohum" düğmesinin metni kesilmesin.</summary>
-        private static readonly int SeedBoxWidth = UiTheme.ButtonWidth * 9 / 10;
-        private static readonly int SeedButtonWidth = UiTheme.ButtonWidth * 4 / 5;
+        private const double MixTolerance = 0.0051;   // görünürlük % tamsayı gösterilir: belgede 0,855 → satırda 86 (yuvarlama farkı ≤ 0,005 sayılmaz)
+        private const double PercentScale = 100.0;
+        private const int StartSoftRangeMs = 60000;   // video yokken "Başlangıç" sürükleme ölçeği
 
         private readonly Label _emptyLabel = new Label();
         private readonly Panel _content = new Panel();
@@ -39,12 +42,15 @@ namespace MyProject.UI.Editor
         private readonly Panel _buttons = new Panel();
         private readonly Panel _buttonGap = new Panel();
         private readonly ParamPanel _panel = new ParamPanel();
-        private readonly NumberBox _start = new NumberBox();
-        private readonly NumberBox _intensity = new NumberBox();
-        private readonly NumberBox _mix = new NumberBox();
+        private readonly ScrubSlider _start = new ScrubSlider();
+        private readonly ScrubSlider _intensity = new ScrubSlider();
+        private readonly ScrubSlider _mix = new ScrubSlider();
         private readonly Label _mixHint = new Label();
-        private readonly NumberBox _seed = new NumberBox();
-        private readonly RoundButton _newSeed = new RoundButton();
+        private readonly ScrubSlider _seed = new ScrubSlider();
+        private readonly IconButton _newSeed = new IconButton();
+        private readonly DisclosureRow _advanced = new DisclosureRow();
+        private Control _seedRow;
+        private ParamSweep _sweep;
         private readonly RoundInputBox _label = new RoundInputBox();
         private readonly RoundButton _savePreset = new RoundButton();
         private readonly RoundButton _defaults = new RoundButton();
@@ -92,41 +98,55 @@ namespace MyProject.UI.Editor
             _warning.Padding = new Padding(0, UiTheme.Space1, 0, UiTheme.Space1);
             _warning.Visible = false;
 
+            _start.Label = "Başlangıç";
+            _start.Description = "Efektin başladığı an (ms).";
             _start.Minimum = 0;
             _start.Maximum = int.MaxValue;
+            _start.SoftMaximum = StartSoftRangeMs;
+            _start.IsInteger = true;
+            _start.Step = 10;
             _start.Unit = "ms";
-            _intensity.DecimalPlaces = 2;
-            _intensity.Increment = 0.05m;
+            _intensity.Label = "Güç";
+            _intensity.Description = "Genel şiddet çarpanı: 0 = etkisiz, 1 = normal, 4 = en güçlü.";
+            _intensity.Decimals = 2;
+            _intensity.Step = 0.05;
             _intensity.Minimum = 0;
             _intensity.Maximum = 4;
-            _mix.DecimalPlaces = 2;
-            _mix.Increment = 0.05m;
+            _intensity.DefaultValue = 1;
+            _mix.Label = "Görünürlük";
+            _mix.Description = "Efektin ne kadar görüneceği: 0 = efekt yok (orijinal görüntü), 100 = tam efekt.";
+            _mix.Decimals = 0;
+            _mix.Step = 5;
             _mix.Minimum = 0;
-            _mix.Maximum = 1;
+            _mix.Maximum = PercentScale;
+            _mix.DefaultValue = PercentScale;
+            _mix.Unit = "%";
+            _seed.Label = "Tohum";
+            _seed.Description = "Rastgelelik tohumu: aynı tohum her seferinde aynı sonucu verir.";
             _seed.Minimum = 1;
             _seed.Maximum = 16777215;
-            _newSeed.Text = "Yeni tohum";
-            _newSeed.Kind = ButtonKind.Ghost;
+            _seed.SoftMaximum = 1000;
+            _seed.IsInteger = true;
+            _seed.DefaultValue = 1;
+            _newSeed.Small = true;
+            _newSeed.Glyph = IconGlyphs.Dice;
+            _newSeed.ToolTipText = "Yeni rastgele tohum";
+            _newSeed.TabStop = false;
+            _advanced.Text = "Gelişmiş";
+            _advanced.AccessibleName = "Gelişmiş ayarlar (tohum)";
             _savePreset.Text = "Preset olarak kaydet…";
             _savePreset.Kind = ButtonKind.Primary;
             _defaults.Text = "Varsayılanlara dön";
             _defaults.Kind = ButtonKind.Secondary;
-            _start.AccessibleName = "Başlangıç (ms)";
-            _intensity.AccessibleName = "Şiddet";
-            _mix.AccessibleName = "Karışım";
-            _seed.AccessibleName = "Tohum";
             _label.AccessibleName = "Etiket";
             _label.MaxLength = 100;
-            _tips.SetToolTip(_start, "Efektin başladığı an (ms).");
-            _tips.SetToolTip(_intensity, "Genel şiddet çarpanı: 0 = etkisiz, 1 = normal, 4 = en güçlü.");
-            _tips.SetToolTip(_mix, "Orijinal görüntüyle karışım: 0 = efekt yok, 1 = tam efekt.");
-            _tips.SetToolTip(_seed, "Rastgelelik tohumu: aynı tohum her seferinde aynı sonucu verir.");
             _tips.SetToolTip(_savePreset, "Preset = efekt + parametreler + zarf. Şiddet, karışım, tohum ve başlangıç presete GİRMEZ: onlar paket öğesinin alanıdır.");
             _tips.SetToolTip(_defaults, "Parametreleri ve zarfı efektin varsayılanlarına çeker (tek Geri Al adımı).");
 
             // Parametre paneli kart içinde durur: kendi içinde kaydırmaz, yüksekliğini içeriğe eşitler; zarf kartı ayrı kart olur
             _panel.EnvelopeExternal = true;
             _panel.FitToContent = true;
+            _panel.SweepButtons = true;
             _panel.Dock = DockStyle.Top;
             _envelopeCard = _panel.EnvelopeCard;
 
@@ -184,14 +204,22 @@ namespace MyProject.UI.Editor
             _panel.ValuesChanged += OnPanelValuesChanged;
             _panel.ContentHeightChanged += (s, e) => LayoutCards();
             // Kart açılırken CardPanel çocukları "daraltmadan önceki" görünürlüğe döndürür; o sırada değişen ipuçlarını yeniden eşle
-            _commonCard.CollapsedChanged += (s, e) => { if (!_commonCard.Collapsed) _mixHint.Visible = _mixHintOn; LayoutCards(); };
+            _commonCard.CollapsedChanged += (s, e) =>
+            {
+                if (!_commonCard.Collapsed) { _mixHint.Visible = _mixHintOn; _seedRow.Visible = _advanced.Expanded; }
+                LayoutCards();
+            };
             _paramsCard.CollapsedChanged += (s, e) => { if (!_paramsCard.Collapsed) _noParams.Visible = _noParamsOn; LayoutCards(); };
             _envelopeCard.CollapsedChanged += (s, e) => LayoutCards();
             _start.ValueChanged += (s, e) => SendCommon("startMs", (long)_start.Value);
-            _intensity.ValueChanged += (s, e) => SendCommon("intensity", (double)_intensity.Value);
-            _mix.ValueChanged += (s, e) => SendCommon("mix", (double)_mix.Value);
+            _intensity.ValueChanged += (s, e) => SendCommon("intensity", _intensity.Value);
+            _mix.ValueChanged += (s, e) => SendCommon("mix", _mix.Value / PercentScale);
             _seed.ValueChanged += (s, e) => SendCommon("seed", (int)_seed.Value);
             _newSeed.Click += (s, e) => _seed.Value = NewSeed();
+            _advanced.Click += (s, e) => SetAdvancedExpanded(!_advanced.Expanded);
+            _panel.SweepRequested += OnSweepRequested;
+            _panel.UserInteraction += (s, e) => StopSweep();
+            foreach (ScrubSlider c in new[] { _start, _intensity, _mix, _seed }) c.InteractionStarted += (s, e) => StopSweep();
             _label.InnerTextBox.Validated += (s, e) => SendLabel();
             _label.InnerTextBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SendLabel(); } };
             _defaults.Click += (s, e) => ResetDefaults();
@@ -210,14 +238,20 @@ namespace MyProject.UI.Editor
         public string ItemId { get { return _itemId; } }
         /// <summary>Panelin baştan kurulma sayısı (geri besleme döngüsü testi için).</summary>
         public int RebindCount { get { return _rebinds; } }
-        public NumberBox StartBox { get { return _start; } }
-        public NumberBox IntensityBox { get { return _intensity; } }
-        public NumberBox MixBox { get { return _mix; } }
-        public NumberBox SeedBox { get { return _seed; } }
+        public ScrubSlider StartBox { get { return _start; } }
+        /// <summary>"Güç" (belgede intensity).</summary>
+        public ScrubSlider IntensityBox { get { return _intensity; } }
+        /// <summary>"Görünürlük %" (0–100 gösterilir; belgede mix = değer / 100).</summary>
+        public ScrubSlider MixBox { get { return _mix; } }
+        public ScrubSlider SeedBox { get { return _seed; } }
         public RoundInputBox LabelBox { get { return _label; } }
         public RoundButton DefaultsButton { get { return _defaults; } }
         public RoundButton SavePresetButton { get { return _savePreset; } }
-        public RoundButton NewSeedButton { get { return _newSeed; } }
+        public IconButton NewSeedButton { get { return _newSeed; } }
+        /// <summary>"Gelişmiş" bölümü (tohum) açık mı? Varsayılan kapalı.</summary>
+        public bool AdvancedExpanded { get { return _advanced.Expanded; } set { SetAdvancedExpanded(value); } }
+        /// <summary>"Göster" süpürmesi (AttachPreview çağrılmadıysa null).</summary>
+        public ParamSweep Sweep { get { return _sweep; } }
         public CardPanel CommonCard { get { return _commonCard; } }
         public CardPanel ParametersCard { get { return _paramsCard; } }
         public CardPanel EnvelopeCard { get { return _envelopeCard; } }
@@ -243,6 +277,34 @@ namespace MyProject.UI.Editor
             if (AskName == null) AskName = AskNameDialog;
         }
 
+        /// <summary>
+        /// "Göster" süpürmesi için önizleme bağlantısı (EditorForm verir): oynatıcı, oynatma kafası (ms) ve kafayı taşıma.
+        /// Verilmezse Göster düğmeleri bir şey yapmaz.
+        /// </summary>
+        public void AttachPreview(PreviewPlayer player, Func<long> playheadMs, Action<long> seekMs)
+        {
+            if (_sweep != null) { _sweep.Stop(); _sweep.Dispose(); _sweep = null; }
+            if (player == null || _session == null) return;
+            _sweep = new ParamSweep(_session, player, playheadMs, seekMs);
+            _sweep.Stopped += (s, e) => { foreach (string n in _panel.FloatParamNames) _panel.SetSweepVisual(n, false, double.NaN); };
+        }
+
+        /// <summary>Süren "Göster"i durdurur (Esc, seçim değişimi, kullanıcı satıra dokununca). Sürmüyorsa false.</summary>
+        public bool StopSweep()
+        {
+            return _sweep != null && _sweep.Stop();
+        }
+
+        private void OnSweepRequested(object sender, ParamSweepRequestEventArgs e)
+        {
+            if (_sweep == null || _itemId == null) return;
+            bool same = _sweep.IsRunning && _sweep.ParamName == e.ParamName && _sweep.ItemId == _itemId;
+            _sweep.Stop();
+            if (same) return;   // aynı satırın Göster'ine yeniden basıldı: yalnız durdur
+            string name = e.ParamName;
+            _sweep.Start(_itemId, name, e.Minimum, e.Maximum, v => _panel.SetSweepVisual(name, true, v));
+        }
+
         /// <summary>Kart listesini en üste kaydırır (yeni öğe seçilince ya da görüntü alırken).</summary>
         public void ScrollToTop()
         {
@@ -252,6 +314,7 @@ namespace MyProject.UI.Editor
         /// <summary>Seçili öğe değişti (EffectListView.SelectedItemChanged).</summary>
         public void SetSelection(string itemId)
         {
+            if (itemId != _itemId) StopSweep();
             _itemId = itemId;
             LoadFromDocument();
         }
@@ -290,10 +353,11 @@ namespace MyProject.UI.Editor
             {
                 MediaRef media = _session.Document.Media;
                 _start.Maximum = media != null ? Math.Max(0, media.DurationMs - 1) : int.MaxValue;
-                _start.Value = Clamp(item.StartMs, _start);
-                _intensity.Value = Clamp(item.Intensity, _intensity);
-                _mix.Value = Clamp(item.Mix, _mix);
-                _seed.Value = Clamp(item.Seed, _seed);
+                _start.SoftMaximum = media != null ? double.NaN : Math.Max(StartSoftRangeMs, item.StartMs);
+                _start.Value = item.StartMs;
+                _intensity.Value = item.Intensity;
+                _mix.Value = item.Mix * PercentScale;
+                _seed.Value = item.Seed;
                 _label.Text = item.Label ?? "";
             }
             finally
@@ -342,24 +406,12 @@ namespace MyProject.UI.Editor
             return new JObject { ["attackMs"] = e.AttackMs, ["holdMs"] = e.HoldMs, ["decayMs"] = e.DecayMs, ["curve"] = e.Curve };
         }
 
-        private static decimal Clamp(double v, NumberBox n)
-        {
-            decimal d = (decimal)v;
-            return d < n.Minimum ? n.Minimum : (d > n.Maximum ? n.Maximum : d);
-        }
-
-        private static decimal Clamp(long v, NumberBox n)
-        {
-            decimal d = v;
-            return d < n.Minimum ? n.Minimum : (d > n.Maximum ? n.Maximum : d);
-        }
-
         /// <summary>Paneldeki/kutulardaki değerler belgedekiyle aynı mı?</summary>
         private bool MatchesDocument(EffectItem item)
         {
             if (_start.Value != item.StartMs || _seed.Value != item.Seed) return false;
-            if (Math.Abs((double)_intensity.Value - item.Intensity) > ValueTolerance) return false;
-            if (Math.Abs((double)_mix.Value - item.Mix) > ValueTolerance) return false;
+            if (Math.Abs(_intensity.Value - item.Intensity) > ValueTolerance) return false;
+            if (Math.Abs(_mix.Value / PercentScale - item.Mix) > MixTolerance) return false;
             if (_label.Text != (item.Label ?? "")) return false;
             if (!_paramsShown) return true;
 
@@ -463,8 +515,8 @@ namespace MyProject.UI.Editor
 
         private static readonly Random SeedRandom = new Random();
 
-        /// <summary>Kullanıcının "Yeni tohum" düğmesi: yalnız arayüz seçimi; değer belgeye yazılır (render yolunda rastgelelik yok).</summary>
-        private static decimal NewSeed()
+        /// <summary>Kullanıcının zar (yeni tohum) düğmesi: yalnız arayüz seçimi; değer belgeye yazılır (render yolunda rastgelelik yok).</summary>
+        private static int NewSeed()
         {
             return SeedRandom.Next(1, 16777216);
         }
@@ -582,17 +634,11 @@ namespace MyProject.UI.Editor
             _commonCard.HeaderText = "Ortak ayarlar";
             _commonCard.Collapsible = true;
 
-            // Tohum satırı: sayı kutusu + "Yeni tohum" düğmesi yan yana
-            var seedHost = new Panel { Height = UiTheme.ControlHeight };
-            seedHost.Controls.Add(_seed);
-            seedHost.Controls.Add(_newSeed);
-            seedHost.Resize += (s, e) =>
-            {
-                _seed.SetBounds(0, 0, SeedBoxWidth, UiTheme.ControlHeight);
-                _newSeed.SetBounds(SeedBoxWidth + UiTheme.Space1, 0, Math.Max(0, seedHost.Width - SeedBoxWidth - UiTheme.Space1), UiTheme.ControlHeight);
-            };
+            // Tohum satırı "Gelişmiş" bölümünde: kaydırma alanı + zar düğmesi yan yana (varsayılan kapalı)
+            _seedRow = new ParamPanel.ScrubLine(_seed, _newSeed);
+            _seedRow.Visible = false;
 
-            _mixHint.Text = "Karışım 0 = efekt görünmez";
+            _mixHint.Text = "Görünürlük 0 = efekt görünmez";
             _mixHint.ForeColor = UiTheme.Warning;
             _mixHint.Dock = DockStyle.Top;
             _mixHint.Height = UiTheme.CardTextLineHeight;
@@ -601,12 +647,13 @@ namespace MyProject.UI.Editor
 
             var items = new List<Control>
             {
-                new ParamRow("Başlangıç", "Efektin başladığı an (ms).", _start, ParamRow.EditorWidth("ms"), null),
-                new ParamRow("Şiddet", "Genel şiddet çarpanı: 0 = etkisiz, 1 = normal, 4 = en güçlü.", _intensity, ParamRow.EditorWidth(null), null),
-                new ParamRow("Karışım", "Orijinal görüntüyle karışım: 0 = efekt yok, 1 = tam efekt.", _mix, ParamRow.EditorWidth(null), null),
+                new ParamPanel.ScrubLine(_start, null),
+                new ParamPanel.ScrubLine(_intensity, null),
+                new ParamPanel.ScrubLine(_mix, null),
                 _mixHint,
-                new ParamRow("Tohum", "Rastgelelik tohumu: aynı tohum her seferinde aynı sonucu verir.", seedHost, SeedBoxWidth + UiTheme.Space1 + SeedButtonWidth, null),
-                new ParamRow("Etiket", "Zaman çizgisinde ve listede görünen kısa ad.", _label, 0, null)
+                new ParamRow("Etiket", "Zaman çizgisinde ve listede görünen kısa ad.", _label, 0, null),
+                _advanced,
+                _seedRow
             };
             _commonItems.AddRange(items);
             for (int i = items.Count - 1; i >= 0; i--) _commonCard.Controls.Add(items[i]);
@@ -616,6 +663,13 @@ namespace MyProject.UI.Editor
         {
             _mixHintOn = _mix.Value == 0;
             _mixHint.Visible = _mixHintOn;
+        }
+
+        private void SetAdvancedExpanded(bool expanded)
+        {
+            _advanced.Expanded = expanded;
+            _seedRow.Visible = expanded;
+            LayoutCards();
         }
 
         private void SetNoParams()
@@ -649,7 +703,12 @@ namespace MyProject.UI.Editor
         private void LayoutCards()
         {
             int commonContent = 0;
-            foreach (Control c in _commonItems) if (!ReferenceEquals(c, _mixHint) || _mixHintOn) commonContent += c.Height;
+            foreach (Control c in _commonItems)
+            {
+                if (ReferenceEquals(c, _mixHint) && !_mixHintOn) continue;
+                if (ReferenceEquals(c, _seedRow) && !_advanced.Expanded) continue;
+                commonContent += c.Height;
+            }
             int paramsContent = _panel.ParamsHeight + (_noParamsOn ? _noParams.Height : 0);
 
             int total = 0;
@@ -669,8 +728,62 @@ namespace MyProject.UI.Editor
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tips.Dispose();
+            if (disposing)
+            {
+                _tips.Dispose();
+                if (_sweep != null) { _sweep.Stop(); _sweep.Dispose(); }
+            }
             base.Dispose(disposing);
+        }
+
+        // ---------------------------------------------------------------- "Gelişmiş" açılır başlığı
+
+        /// <summary>Tıklanınca altındaki bölümü açan/kapatan ince satır: "▸ Gelişmiş" / "▾ Gelişmiş" (MutedText, sola yaslı).</summary>
+        private sealed class DisclosureRow : Control, IThemeAware
+        {
+            private bool _expanded;
+            private bool _hover;
+
+            public DisclosureRow()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                         | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
+                Dock = DockStyle.Top;
+                Height = UiTheme.ControlHeight;
+                Cursor = Cursors.Hand;
+                TabStop = true;
+                AccessibleRole = AccessibleRole.OutlineButton;
+            }
+
+            public bool Expanded
+            {
+                get { return _expanded; }
+                set { _expanded = value; Invalidate(); }
+            }
+
+            public void ApplyTheme() { Invalidate(); }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { OnClick(EventArgs.Empty); e.Handled = true; }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(RoundRect.ParentBack(this));
+                const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding
+                    | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis;
+                string text = (_expanded ? "▾ " : "▸ ") + Text;
+                Color color = _hover || (Focused && ShowFocusCues) ? UiTheme.Text : UiTheme.MutedText;
+                TextRenderer.DrawText(g, text, UiTheme.BoldFont, new Rectangle(0, 0, Width, Height), color, flags);
+            }
         }
 
         // ---------------------------------------------------------------- Başlık şeridi

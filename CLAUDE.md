@@ -78,6 +78,9 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 - PowerShell 5.1 `Get-Content` BOM'suz UTF-8'i bozuk gösterir; dosya okumak için editör araçlarını kullan.
 - **Telefon videosu rotasyonu:** ffprobe kodlanmış boyutu (1280×720) verir, ffmpeg kareyi döndürüp 720×1280 verir.
   Kare boyutunu hep `VideoInfo.DisplayWidth/Height`'ten al.
+- **ffmpeg kesik/içi bozuk dosyada çoğu zaman 0 ile çıkar:** çıkış kodu tek başına yetmez; kare sayısına ve stderr'e de bak
+  (`FrameReader.Finish(expected)` → `FrameReadOutcome`). Önbelleğe/çıktıya giden dosyayı önce `.part`'a yaz, doğrula, sonra taşı.
+- **EditorSession belgeyi her komutta değiştirir:** `var d = s.Document;` önbelleği bayatlar; komuttan sonra hep `s.Document` oku.
 - **fps rasyoneldir** (`FrameRate {Num, Den}`, ffmpeg'e `"30000/1001"`); `double` saklama, 29.97'de kayar.
 - **Kare tamponları:** render/okuma döngüsünde kare boyutlu `new byte[]` yok (1080p = 8,3 MB → büyük nesne yığını parçalanır); tamponu yeniden kullan.
 - **İş parçacığı:** Skia nesneleri ve kare okuyucu yalnız render iş parçacığında; UI'ya bitmiş kare verilir. Paylaşılan değişebilir durum yok.

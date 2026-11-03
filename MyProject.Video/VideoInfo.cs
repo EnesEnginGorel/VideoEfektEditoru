@@ -158,6 +158,16 @@ namespace MyProject.Video
             return codec.Length == 0 ? null : codec;
         }
 
+        /// <summary>İlk ses akışının kapsayıcıda yazan süresi (sn); ses yoksa ya da yazmıyorsa null (G39: kesik dosya denetimi).</summary>
+        internal static double? ProbeAudioDuration(string path)
+        {
+            Dictionary<string, string> a = RunProbe(
+                "-v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1 " + FfmpegProcess.Quote(path), path);
+            double seconds;
+            if (double.TryParse(Get(a, "duration") ?? "", NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) && seconds > 0) return seconds;
+            return null;
+        }
+
         internal static int RoundToEven(double value)
         {
             int even = (int)(Math.Round(value / 2.0, MidpointRounding.AwayFromZero) * 2.0);

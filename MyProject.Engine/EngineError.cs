@@ -22,6 +22,14 @@ namespace MyProject.Engine
         public const string NoMedia = "NO_MEDIA";
         public const string Cancelled = "CANCELLED";
         public const string RenderFailed = "RENDER_FAILED";
+        /// <summary>G39: ffmpeg videoyu okuyamadı/yarıda bıraktı (kesik, bozuk dosya ya da süreç öldü); çıktı üretilmedi.</summary>
+        public const string MediaDecodeFailed = "MEDIA_DECODE_FAILED";
+        /// <summary>G39: video sonuna kadar okundu ama ffmpeg kod çözme hatası bildirdi (uyarı; çıktı üretildi).</summary>
+        public const string MediaDecodeWarning = "MEDIA_DECODE_WARNING";
+        /// <summary>G37: aynı izde iki klip/yazı üst üste biniyor (ipucunda en yakın boş yer).</summary>
+        public const string Overlap = "OVERLAP";
+        /// <summary>G37: keyframe yolu bu öğede yok (ipucunda geçerli yollar).</summary>
+        public const string UnknownPath = "UNKNOWN_PATH";
     }
 
     /// <summary>Makinece okunur hata: ne yanlış (Message) + nasıl düzelir (Hint) + nerede (Path).</summary>

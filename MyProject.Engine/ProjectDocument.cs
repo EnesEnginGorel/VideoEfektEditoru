@@ -6,15 +6,31 @@ using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
 {
+    /// <summary>Medya havuzundaki bir dosya (video, ses ya da görüntü). Klipler buna kimliğiyle ("md_1") başvurur.</summary>
     public sealed class MediaRef
     {
+        public const string VideoKind = "video";
+        public const string AudioKind = "audio";
+        public const string ImageKind = "image";
+        public static readonly string[] Kinds = { VideoKind, AudioKind, ImageKind };
+
+        public string Id { get; set; }
+        /// <summary>"video" | "audio" | "image".</summary>
+        public string Kind { get; set; } = VideoKind;
         /// <summary>Çalışma kopyası (önizleme/render bunu okur).</summary>
         public string Path { get; set; }
-        /// <summary>Kullanıcının açtığı ORİJİNAL video (isteğe bağlı; yoksa null). Çalışma kopyası silinirse buradan yeniden üretilir.</summary>
+        /// <summary>Kullanıcının açtığı ORİJİNAL dosya (isteğe bağlı; yoksa null). Çalışma kopyası silinirse buradan yeniden üretilir.</summary>
         public string SourcePath { get; set; }
+        /// <summary>Video/ses süresi; görüntüde 0 (yazılmaz).</summary>
         public long DurationMs { get; set; }
+        /// <summary>Video/görüntü boyutu (döndürme uygulanmış); seste 0 (yazılmaz).</summary>
         public int Width { get; set; }
         public int Height { get; set; }
+        /// <summary>Videoda ses var mı; null = bilinmiyor (alan yazılmaz).</summary>
+        public bool? HasAudio { get; set; }
+
+        public bool HasDuration { get { return Kind == VideoKind || Kind == AudioKind; } }
+        public bool HasSize { get { return Kind == VideoKind || Kind == ImageKind; } }
     }
 
     public sealed class EnvelopeData
@@ -32,7 +48,7 @@ namespace MyProject.Engine
         }
     }
 
-    public sealed class EffectItem
+    public sealed class EffectItem : IAnimatable
     {
         public string Id { get; set; }
         /// <summary>Efekt kodu: "shake" ya da kullanıcının "user/&lt;code&gt;".</summary>
@@ -42,19 +58,32 @@ namespace MyProject.Engine
         public int Seed { get; set; }
         public double Intensity { get; set; } = 1.0;
         public double Mix { get; set; } = 1.0;
-        /// <summary>Parametre adı → sayı ("#RRGGBB" için metin). Eksiksiz tutulur: belge kendi kendine yeter.</summary>
+        /// <summary>Parametre adı → sayı ("#RRGGBB" için metin). Eksiksiz tutulur: belge kendi kendine yeter. Keyframe'li parametrenin burada TABAN değeri (ilk anahtar) durur.</summary>
         public JObject Params { get; set; } = new JObject();
         public EnvelopeData Envelope { get; set; }
         public int? SourcePackId { get; set; }
+        /// <summary>İsteğe bağlı: efekt yalnız bu bölgeye uygulanır (null = her yere).</summary>
+        public MaskData Mask { get; set; }
+        public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// İz. JSON'da her türün öğeleri "items" dizisindedir; C#'ta türüne göre ayrı listede tutulur (mevcut kod Items'ı EffectItem listesi olarak okur):
+    /// effects izi → <see cref="Items"/>, video/ses izi → <see cref="Clips"/>, yazı izi → <see cref="Texts"/>. Diğer iki liste boş kalır.
+    /// </summary>
     public sealed class Track
     {
         public string Id { get; set; }
-        /// <summary>M1'de yalnız "effects".</summary>
+        /// <summary>"effects" | "video" | "audio" | "text".</summary>
         public string Kind { get; set; }
-        /// <summary>Sıra = efekt zincirinin sırası (zamana göre değil).</summary>
+        /// <summary>Yalnız effects izinde dolu. Sıra = efekt zincirinin sırası (zamana göre değil).</summary>
         public List<EffectItem> Items { get; set; } = new List<EffectItem>();
+        /// <summary>Video ve ses izinde dolu; JSON'a startMs sırasıyla değil, listedeki sırayla yazılır.</summary>
+        public List<ClipItem> Clips { get; set; } = new List<ClipItem>();
+        /// <summary>Yalnız yazı izinde dolu.</summary>
+        public List<TextItem> Texts { get; set; } = new List<TextItem>();
+
+        public bool IsClipTrack { get { return Kind == ProjectDocument.VideoKind || Kind == ProjectDocument.AudioKind; } }
     }
 
     public sealed class Marker
@@ -65,30 +94,41 @@ namespace MyProject.Engine
     }
 
     /// <summary>
-    /// Proje belgesi: videonun üstüne konan efektlerin tam, kendi kendine yeten tanımı. UI, DB, render bilmez.
-    /// Değişiklik yalnız <see cref="EditorSession"/> komutlarıyla yapılır; dışarıya verilen kopya için <c>Clone()</c> kullanılır.
-    /// JSON biçimi (alan adları camelCase) ProjectDocument.Json.cs'tedir.
+    /// Proje belgesi (şema 2): tuval, medya havuzu, kamera, ALTTAN ÜSTE sıralı izler (video/effects/audio/text), gruplar, işaretler.
+    /// UI, DB, render bilmez. Değişiklik yalnız <see cref="EditorSession"/> komutlarıyla yapılır; dışarıya verilen kopya için <c>Clone()</c>.
+    /// JSON biçimi ProjectDocument.Json.cs'te; biçimin tek tanımı docs\PROJE_BICIMI.md.
     /// </summary>
     public sealed partial class ProjectDocument
     {
-        public const int CurrentSchemaVersion = 1;
+        public const int CurrentSchemaVersion = 2;
         public const string EffectsKind = "effects";
+        public const string VideoKind = "video";
+        public const string AudioKind = "audio";
+        public const string TextKind = "text";
+        public static readonly string[] TrackKinds = { VideoKind, EffectsKind, AudioKind, TextKind };
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         /// <summary>FrameRate metni ("30/1", "30000/1001"); belgede double YOK.</summary>
         public string Fps { get; set; }
-        public MediaRef Media { get; set; }
+        public CanvasData Canvas { get; set; } = new CanvasData();
+        /// <summary>Medya havuzu (JSON'da "media" dizisi).</summary>
+        public List<MediaRef> MediaPool { get; set; } = new List<MediaRef>();
+        public CameraData Camera { get; set; } = new CameraData();
+        /// <summary>Sıra = ÇİZİM sırası, alttan üste. Bir effects izi kendinden önceki her şeye uygulanır (ayar katmanı).</summary>
         public List<Track> Tracks { get; set; } = new List<Track>();
+        public List<ItemGroup> Groups { get; set; } = new List<ItemGroup>();
         public List<Marker> Markers { get; set; } = new List<Marker>();
-        /// <summary>Önek ("fx", "mk") → verilmiş en son numara. Kimlikler ASLA yeniden kullanılmaz.</summary>
+        /// <summary>Önek ("fx", "mk", "md", "cl", "tx", "gr", "trk") → verilmiş en son numara. Kimlikler ASLA yeniden kullanılmaz.</summary>
         public Dictionary<string, int> IdCounters { get; set; } = new Dictionary<string, int>();
+
+        internal static readonly string[] CounterPrefixes = { "fx", "mk", "md", "cl", "tx", "gr", "trk" };
 
         public static ProjectDocument CreateEmpty(FrameRate fps)
         {
             var doc = new ProjectDocument { Fps = fps.ToString() };
             doc.Tracks.Add(new Track { Id = "trk_1", Kind = EffectsKind });
-            doc.IdCounters["fx"] = 0;
-            doc.IdCounters["mk"] = 0;
+            foreach (string p in CounterPrefixes) doc.IdCounters[p] = 0;
+            doc.IdCounters["trk"] = 1;
             return doc;
         }
 
@@ -101,20 +141,58 @@ namespace MyProject.Engine
             return r.Document;
         }
 
-        /// <summary>M1'de efektlerin konduğu tek iz.</summary>
+        // ---------------------------------------------------------------- Uyumluluk (v1 kodu bunlarla çalışmaya devam eder)
+
+        /// <summary>
+        /// v1 uyumluluğu: havuzdaki İLK video medyası (yoksa null). Atamak: o medyayı değiştirir (yoksa ekler, tuvali medya boyutuna ayarlar);
+        /// ilk video izinin ana klibi yoksa tüm süreyi kaplayan klip kurar, varsa sınırlarını yeni süreye uydurur (bkz. PROJE_BICIMI.md).
+        /// null atamak ilk video medyasını ve ona bağlı klipleri kaldırır.
+        /// </summary>
+        public MediaRef Media
+        {
+            get { return MediaPool.FirstOrDefault(m => m.Kind == MediaRef.VideoKind); }
+            set { SetMainMedia(value); }
+        }
+
+        /// <summary>İlk effects izi (v1'de tek iz; komutların varsayılan hedefi).</summary>
         public Track EffectsTrack
         {
             get { return Tracks.FirstOrDefault(t => t.Kind == EffectsKind); }
         }
 
+        /// <summary>Effects izlerindeki efekt öğeleri (iz sırasıyla). Klip efektleri dahil DEĞİL: onlar için <see cref="AllEffectItems"/>.</summary>
         public IEnumerable<EffectItem> AllItems()
         {
             return Tracks.SelectMany(t => t.Items);
         }
 
+        /// <summary>Effects izleri + kliplerin kendi efektleri.</summary>
+        public IEnumerable<EffectItem> AllEffectItems()
+        {
+            foreach (Track t in Tracks)
+            {
+                foreach (EffectItem i in t.Items) yield return i;
+                foreach (ClipItem c in t.Clips)
+                    if (c.Effects != null)
+                        foreach (EffectItem i in c.Effects) yield return i;
+            }
+        }
+
         public EffectItem FindItem(string id)
         {
-            return AllItems().FirstOrDefault(i => i.Id == id);
+            return AllEffectItems().FirstOrDefault(i => i.Id == id);
+        }
+
+        /// <summary>Efekt öğesinin bulunduğu liste (effects izinin Items'ı ya da klibin Effects'i); yoksa null.</summary>
+        internal List<EffectItem> ListOf(string effectId)
+        {
+            foreach (Track t in Tracks)
+            {
+                if (t.Items.Any(i => i.Id == effectId)) return t.Items;
+                foreach (ClipItem c in t.Clips)
+                    if (c.Effects != null && c.Effects.Any(i => i.Id == effectId)) return c.Effects;
+            }
+            return null;
         }
 
         public Marker FindMarker(string id)
@@ -122,14 +200,165 @@ namespace MyProject.Engine
             return Markers.FirstOrDefault(m => m.Id == id);
         }
 
+        public MediaRef FindMedia(string id)
+        {
+            return MediaPool.FirstOrDefault(m => m.Id == id);
+        }
+
+        public Track FindTrack(string id)
+        {
+            return Tracks.FirstOrDefault(t => t.Id == id);
+        }
+
+        public ClipItem FindClip(string id)
+        {
+            Track t;
+            return FindClip(id, out t);
+        }
+
+        public ClipItem FindClip(string id, out Track track)
+        {
+            foreach (Track t in Tracks)
+            {
+                ClipItem c = t.Clips.FirstOrDefault(x => x.Id == id);
+                if (c != null) { track = t; return c; }
+            }
+            track = null;
+            return null;
+        }
+
+        public TextItem FindText(string id)
+        {
+            Track t;
+            return FindText(id, out t);
+        }
+
+        public TextItem FindText(string id, out Track track)
+        {
+            foreach (Track t in Tracks)
+            {
+                TextItem x = t.Texts.FirstOrDefault(i => i.Id == id);
+                if (x != null) { track = t; return x; }
+            }
+            track = null;
+            return null;
+        }
+
+        public ItemGroup FindGroup(string id)
+        {
+            return Groups.FirstOrDefault(g => g.Id == id);
+        }
+
+        /// <summary>Öğenin grubu (yoksa null).</summary>
+        public ItemGroup GroupOf(string itemId)
+        {
+            return Groups.FirstOrDefault(g => g.Items.Contains(itemId));
+        }
+
+        /// <summary>Keyframe taşıyabilen öğe: efekt (fx_), klip (cl_), yazı (tx_) ya da "camera".</summary>
+        public IAnimatable FindAnimatable(string id)
+        {
+            if (id == CameraData.Id) return Camera;
+            return (IAnimatable)FindItem(id) ?? (IAnimatable)FindClip(id) ?? FindText(id);
+        }
+
+        /// <summary>Öğenin keyframe saatinin sıfırı (zaman çizgisinde ms): klip/yazı/efekt için startMs; klip efekti için klip + efekt başı; kamera 0.</summary>
+        internal long OriginOf(IAnimatable owner)
+        {
+            var e = owner as EffectItem;
+            if (e != null)
+            {
+                foreach (Track t in Tracks)
+                    foreach (ClipItem c in t.Clips)
+                        if (c.Effects != null && c.Effects.Contains(e)) return c.StartMs + e.StartMs;
+                return e.StartMs;
+            }
+            var clip = owner as ClipItem;
+            if (clip != null) return clip.StartMs;
+            var text = owner as TextItem;
+            if (text != null) return text.StartMs;
+            return 0;
+        }
+
         /// <summary>Sayacı artırıp "fx_N" verir. Sayaç belgenin parçasıdır; geri al onu da geri alır.</summary>
         internal string NextId(string prefix)
+        {
+            return prefix + "_" + NextNumber(prefix).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>İz kimliği: türün harfi + ortak "trk" sayacı ("trk_v5", "trk_a6", "trk_t7", effects için "trk_8").</summary>
+        internal string NextTrackId(string kind)
+        {
+            string letter = kind == VideoKind ? "v" : kind == AudioKind ? "a" : kind == TextKind ? "t" : "";
+            return "trk_" + letter + NextNumber("trk").ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private int NextNumber(string prefix)
         {
             int n;
             IdCounters.TryGetValue(prefix, out n);
             n++;
             IdCounters[prefix] = n;
-            return prefix + "_" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return n;
+        }
+
+        private void SetMainMedia(MediaRef m)
+        {
+            MediaRef existing = Media;
+            if (m == null)
+            {
+                if (existing == null) return;
+                MediaPool.Remove(existing);
+                foreach (Track t in Tracks)
+                    foreach (ClipItem c in t.Clips.Where(c => c.Media == existing.Id).ToList())
+                    {
+                        t.Clips.Remove(c);
+                        RemoveFromGroups(c.Id);
+                    }
+                return;
+            }
+
+            m.Kind = MediaRef.VideoKind;
+            long oldDuration = existing != null ? existing.DurationMs : 0;
+            if (existing != null)
+            {
+                m.Id = existing.Id;
+                MediaPool[MediaPool.IndexOf(existing)] = m;
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(m.Id) || FindMedia(m.Id) != null) m.Id = NextId("md");
+                MediaPool.Insert(0, m);
+                Canvas.Width = m.Width;
+                Canvas.Height = m.Height;
+            }
+
+            Track video = Tracks.FirstOrDefault(t => t.Kind == VideoKind);
+            if (video == null)
+            {
+                video = new Track { Id = NextTrackId(VideoKind), Kind = VideoKind };
+                Tracks.Insert(0, video);
+            }
+            ClipItem main = video.Clips.FirstOrDefault(c => c.Media == m.Id);
+            if (main == null)
+            {
+                if (video.Clips.Count == 0)
+                    video.Clips.Add(new ClipItem { Id = NextId("cl"), Media = m.Id, StartMs = 0, InMs = 0, OutMs = m.DurationMs, Transform = new TransformData(), Effects = new List<EffectItem>() });
+                return;
+            }
+            // Tüm medyayı kaplayan klip yeni medyayı da tümüyle kaplar; kırpılmış klip yeni süreye sığdırılır
+            if (main.InMs == 0 && main.OutMs == oldDuration) main.OutMs = m.DurationMs;
+            else
+            {
+                main.OutMs = Math.Min(main.OutMs, m.DurationMs);
+                main.InMs = Math.Min(main.InMs, main.OutMs - 1);
+            }
+        }
+
+        internal void RemoveFromGroups(string itemId)
+        {
+            foreach (ItemGroup g in Groups) g.Items.Remove(itemId);
+            Groups.RemoveAll(g => g.Items.Count == 0);
         }
     }
 

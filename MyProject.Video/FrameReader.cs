@@ -96,6 +96,7 @@ namespace MyProject.Video
         /// <summary>
         /// Tamponu tam bir kareyle doldurur. Akış bittiyse (ya da son kare yarımsa) false döner.
         /// Tamponu ÇAĞIRAN verir ve tekrar kullanır: kare başına new byte[] büyük nesne yığınını parçalar.
+        /// false "her şey yolunda bitti" DEMEK DEĞİLDİR: sonra Finish ile ffmpeg'in nasıl bittiğine bakın.
         /// </summary>
         public bool ReadFrame(byte[] buffer)
         {
@@ -106,16 +107,46 @@ namespace MyProject.Video
                     + " gerekir (" + Width + "x" + Height + "x4).", "buffer");
 
             // Boru kısmi okuma verebilir; kare dolana kadar döngü
+            if (EndOfStream) return false;
             int read = 0;
             while (read < FrameSizeBytes)
             {
-                int n = _stdout.Read(buffer, read, FrameSizeBytes - read);
-                if (n <= 0) return false;
+                int n;
+                try { n = _stdout.Read(buffer, read, FrameSizeBytes - read); }
+                catch (IOException) { n = 0; }   // süreç dışarıdan öldürüldüyse boru kopabilir: akış sonu say, Finish nedenini söyler
+                if (n <= 0)
+                {
+                    EndOfStream = true;
+                    _partialTailBytes = read;
+                    return false;
+                }
                 read += n;
             }
 
             FramesRead++;
             return true;
+        }
+
+        /// <summary>ReadFrame false döndü: ffmpeg'in çıktısı bitti (normal son, hata ya da süreç öldü — Finish ayırır).</summary>
+        public bool EndOfStream { get; private set; }
+
+        private int _partialTailBytes;
+
+        /// <summary>
+        /// Akış bittikten SONRA çağrılır: ffmpeg'in çıkmasını bekler ve okumanın sonucunu açıklar (çıkış kodu, okunan kare, stderr).
+        /// ffmpeg bozuk/kesik dosyada çoğu zaman 0 ile çıkar; kesikliği yakalamak için expectedFrames verin (TimeMap: süre → kare).
+        /// Akış bitmeden çağrılırsa hata: ffmpeg boru dolu diye bekler, WaitForExit kilitlenirdi. Erken bırakmak için Dispose edin.
+        /// </summary>
+        /// <param name="expectedFrames">Beklenen kare sayısı; bilinmiyorsa -1 (yalnız çıkış kodu ve stderr'e bakılır).</param>
+        public FrameReadOutcome Finish(long expectedFrames = -1, int frameTolerance = FrameReadOutcome.DefaultFrameTolerance)
+        {
+            if (_disposed) throw new ObjectDisposedException("FrameReader");
+            if (!EndOfStream)
+                throw new InvalidOperationException("Finish yalnız ReadFrame false döndükten sonra çağrılır (" + FramesRead
+                    + " kare okundu, akış sürüyor). Okumayı erken bırakmak için Dispose edin.");
+
+            _ffmpeg.Process.WaitForExit(); // parametresiz: asenkron stderr'in bitmesini de bekler
+            return new FrameReadOutcome(_ffmpeg.Process.ExitCode, FramesRead, expectedFrames, frameTolerance, _partialTailBytes, _ffmpeg.Stderr);
         }
 
         public void Dispose()

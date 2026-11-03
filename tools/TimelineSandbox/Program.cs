@@ -54,7 +54,7 @@ namespace TimelineSandbox
         }
     }
 
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         private static int _passed;
@@ -138,8 +138,11 @@ namespace TimelineSandbox
 
         private static void Section(string title) { Console.WriteLine(); Console.WriteLine(title); }
 
+        private static int _sabotageChecks;   // G39: adı "bilerek-boz:" ile başlayan kontroller
+
         private static void Check(string name, bool ok)
         {
+            if (name.StartsWith("bilerek-boz:", StringComparison.Ordinal)) _sabotageChecks++;
             if (ok) _passed++; else _failed++;
             Console.WriteLine("  " + (ok ? "GEÇTİ" : "KALDI") + "  " + name);
         }
@@ -181,6 +184,7 @@ namespace TimelineSandbox
                 Test14FitAndName();
                 Test15Playhead();
                 Test16Strips();
+                Test17CorruptStrips();
             }
             catch (Exception ex)
             {
@@ -189,6 +193,7 @@ namespace TimelineSandbox
             }
 
             Console.WriteLine();
+            Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }
             Console.WriteLine(_failed + " KONTROL KALDI (" + _passed + " geçti)");
             return 1;

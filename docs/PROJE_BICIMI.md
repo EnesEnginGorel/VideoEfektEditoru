@@ -1,0 +1,150 @@
+# Proje biçimi (şema 2)
+
+Bir proje tek bir JSON dosyasıdır (`.vfxproj`). **Bu belge şema 2'nin tek tanımıdır**; insanlar, `vfxcli` ve yapay zekâ (MCP) aynı biçimi okur/yazar.
+Efekt dosyası (`.sksl`) biçimi ayrı: `EFEKT_YAZMA.md`. Komutların dışarıdan görünüşü: `VFXCLI.md`, `MCP.md`.
+
+Genel kurallar: zaman her yerde **tamsayı ms** ve alan adında birim vardır (`startMs`); konum/boyut **0–1** (tuvale oran); öğelere kalıcı metin
+kimliğiyle (`fx_1`, `cl_2`) başvurulur ve **kimlik asla yeniden verilmez** (silinse bile); aynı komut dizisi → bayt bayt aynı JSON.
+
+## 1. Üst düzey alanlar
+
+| Alan | Anlam |
+|---|---|
+| `schemaVersion` | 2 |
+| `fps` | Metin, rasyonel: `"30/1"`, `"30000/1001"` (double yok) |
+| `canvas` | `{ width, height, background }` — çıktı boyutu (piksel, çift sayı önerilir) ve `"#RRGGBB"` arka plan |
+| `media` | Medya havuzu (dizi). Klipler ona kimlikle (`md_1`) başvurur |
+| `camera` | Tüm tuvale uygulanan dönüşüm |
+| `tracks` | İzler, **alttan üste çizim sırasıyla** |
+| `groups` | Kombo grupları (yalnız kimlik listesi) |
+| `markers` | `{ id, atMs, label }` |
+| `idCounters` | Önek → verilmiş en son numara (`fx mk md cl tx gr trk`). Elle düzenlenmiş dosyada geride kalmışsa açılışta yükseltilir |
+
+### Kanonik örnek
+```json
+{ "schemaVersion": 2, "fps": "30/1",
+  "canvas": { "width": 1080, "height": 1920, "background": "#000000" },
+  "media": [
+    { "id": "md_1", "kind": "video", "path": "C:\\cache\\kopya.mp4", "sourcePath": "C:\\videolar\\orijinal.mp4", "durationMs": 16946, "width": 478, "height": 850, "hasAudio": true },
+    { "id": "md_2", "kind": "audio", "path": "C:\\muzik.m4a", "durationMs": 30000 },
+    { "id": "md_3", "kind": "image", "path": "C:\\sticker.png", "width": 512, "height": 512 } ],
+  "camera": { "x": 0.5, "y": 0.5, "zoom": 1, "rotationDeg": 0, "shake": { "amp": 0, "freq": 8, "seed": 1 } },
+  "tracks": [
+    { "id": "trk_v1", "kind": "video", "items": [
+      { "id": "cl_1", "media": "md_1", "startMs": 0, "inMs": 1200, "outMs": 6400, "speed": 1,
+        "transform": { "x": 0.5, "y": 0.5, "scale": 1, "rotationDeg": 0, "flipH": false, "flipV": false, "opacity": 1, "crop": { "l": 0, "t": 0, "r": 0, "b": 0 } },
+        "volume": 1, "fadeInMs": 0, "fadeOutMs": 0, "effects": [], "mask": null } ] },
+    { "id": "trk_1", "kind": "effects", "items": [ /* EffectItem'lar, bkz. §4 */ ] },
+    { "id": "trk_a1", "kind": "audio", "items": [
+      { "id": "cl_2", "media": "md_2", "startMs": 0, "inMs": 0, "outMs": 30000, "speed": 1, "volume": 0.6, "fadeInMs": 0, "fadeOutMs": 500 } ] },
+    { "id": "trk_t1", "kind": "text", "items": [
+      { "id": "tx_1", "text": "Merhaba", "startMs": 0, "durationMs": 2000,
+        "transform": { "x": 0.5, "y": 0.85, "scale": 1, "rotationDeg": 0, "opacity": 1 }, "style": {} } ] } ],
+  "groups": [ { "id": "gr_1", "label": "Vuruş kombosu", "items": ["fx_3", "fx_4"], "sourcePackId": 7 } ],
+  "markers": [],
+  "idCounters": { "fx": 5, "mk": 0, "md": 3, "cl": 2, "tx": 1, "gr": 1, "trk": 4 } }
+```
+
+## 2. İz sırası (çok önemli)
+
+`tracks` listesi **alttan üste çizim sırasıdır** (indeks 0 en altta). Bir **effects izi, listede kendinden ÖNCE gelen her şeye uygulanır** (ayar katmanı gibi):
+videonun üstüne yazı koyup efekt izini yazının altına alırsanız efekt yazıyı etkilemez. Ses izleri görüntüye girmez. Yeni video izi son video izinin hemen
+üstüne konur (effects izleri yeni videoyu da etkilesin); diğer izler en üste.
+
+C# tarafı: JSON'da her iz türü `items` taşır; C#'ta `Track.Items` (effects, `EffectItem`), `Track.Clips` (video/ses, `ClipItem`), `Track.Texts` (yazı) ayrı listelerdir.
+
+## 3. Klip, yazı, tuval, maske, kamera, grup
+
+- **Klip** (`ClipItem`): kaynağın `[inMs, outMs)` aralığı zaman çizgisinde `startMs`'ten başlar. Video, ses ve görüntü aynı sınıf. **Görüntü klibinde `inMs/outMs` yok, `durationMs` var.**
+  Ses klibinde `transform`, `effects`, `mask` yok. Aynı izde klipler (ve yazılar) **üst üste binemez**.
+  Klip süresi (zaman çizgisinde) = kaynağın `outMs`'ine ulaşma anı; sabit hızda `(outMs − inMs) / speed`.
+- **`effects` (klip içinde)**: yalnız o klibe uygulanan efektler; aynı `EffectItem` biçimi, `fx` sayacını paylaşır; `startMs`'leri **klibin başına göredir** (klip taşınınca efektler de gider).
+- **`transform`**: `x,y` merkezin tuvaldeki yeri (0–1), `scale` 1 = tuvale sığacak boy, `rotationDeg` saat yönü, `opacity` 0–1, `crop` kenarlardan kesilen oran (`l+r < 1`, `t+b < 1`). Yazıda `flipH/flipV/crop` yok.
+- **Yazı** (`TextItem`): `text` düz metin (`{…}` yer tutucuları olduğu gibi saklanır), `style` serbest nesne (şimdilik doğrulanmaz).
+- **Maske** (efekt öğesinde ya da klipte): `{ "shape": "rect|ellipse", "x", "y", "w", "h", "feather", "invert" }`, hepsi 0–1 (`feather` 0–0,5). `invert: true` = bölgenin dışına uygula.
+  Bilinmeyen şekil (`path`, `fourier` henüz yok) → hata + geçerli şekiller.
+- **Kamera**: `x,y` bakılan nokta, `zoom` 1 = olduğu gibi (0,1–20), `rotationDeg`, `shake { amp (tuvalin kısa kenarına oran), freq (Hz), seed }`.
+- **Grup**: kombo bırakıldığında öğeleri birlikte tutar; **yalnız kimlik listesidir**, öğeler yerinde durur. Bir öğe en fazla bir grupta. `placePack` yerleştirdiği öğeleri `sourcePackId` ile grup yapar.
+  Klip bölününce sağ parça aynı gruba girer.
+
+## 4. Animatable (keyframe)
+
+Sayı olan her alan iki biçimden biri olabilir:
+```json
+"x": 0.5
+"x": { "keys": [ { "tMs": 0, "v": 0.2 }, { "tMs": 500, "v": 0.8, "ease": "smooth" } ] }
+```
+- `tMs` öğenin **kendi başlangıcına göre** (klip/efekt/yazı için `startMs`'ten itibaren; klip içindeki efektte efektin kendi başı; **kamerada proje başından**).
+- Anahtarlar `tMs`'e göre artan sırada, aynı `tMs` iki kez olmaz, `tMs ≥ 0`. Bozuk liste → belge açılmaz (anlaşılır hata).
+- `ease` = **o anahtardan SONRAKİ parçanın** eğrisi (varsayılan `linear`). İlk anahtardan önce ilk değer, son anahtardan sonra son değer.
+- **Taban değer = ilk anahtarın değeri.** C# özellikleri (`Intensity`, `Transform.X`…) tip değiştirmez; anahtarlar öğenin `Animations` sözlüğünde (`"params.amplitude"` → liste).
+  Anahtarlı alan doğrudan `setTransform`/`setClip` ile değiştirilemez (hata, çözüm: `setKeyframe` ya da `clearKeyframes`).
+
+Keyframe'lenebilen yollar: `intensity`, `mix`, `params.<sayı parametresi>` (renk değil); `transform.x|y|scale|rotationDeg|opacity`, `transform.crop.l|t|r|b`; `volume`;
+`speed` (video/ses); `mask.x|y|w|h|feather` (maske varsa); kamerada `x|y|zoom|rotationDeg|shake.amp|shake.freq` (id `camera`).
+
+### Eğriler (arada ilerleme `0 → 1`; değer = v₀ + (v₁ − v₀) · ilerleme)
+| ease | Gözle ne yapar |
+|---|---|
+| `linear` | Sabit hızla kayar |
+| `smooth` | Yumuşak kalkış, ortada hızlanır, yumuşak iniş; orta noktada tam 0,5 |
+| `exp` | Hızlı başlar, hedefe yaklaştıkça yavaşlar |
+| `bounce` | Hedefe varır, iki kez geri seker |
+| `step` | Parça boyunca eski değerde durur, sonraki anahtarda birden atlar |
+
+Eğriler zarf eğrileriyle (`EnvelopeSpec`) **aynı fonksiyonlardır** (yeniden kullanılır, kopyalanmaz); `step` zarfta yoktur.
+
+### Zarfla birlikte
+Zarf (`envelope` → `uEnv`) efektin **genel güç eğrisidir**, keyframe tek bir parametrenin eğrisi. Render ikisini **çarpar**: etkin değer = keyframe değeri × zarf.
+
+### Hız integrali
+Hız eğrisinin **altındaki alan, kaynakta kat edilen süredir**: hız 2 iken zaman çizgisinde 1000 ms geçince kaynakta 2000 ms ilerlenir (alan = 2 × 1000).
+Kaynak zamanı: `inMs + ∫₀^(t − startMs) speed(τ) dτ`. Doğrusal ve `step` parçalarda alan kesin (yamuk / dikdörtgen); `smooth/exp/bounce` parçalarda 1 ms'lik şeritlerin toplamı (belirlenimli).
+Hız aralığı **0,1–10** (geri sarma yok). Klip, kaynak `outMs`'e ulaştığı anda biter: hız 1→3 doğrusal 1000 ms ise ilk 1000 ms'de (1+3)/2·1000 = 2000 ms kaynak tüketilir.
+
+## 5. Sorgular (`Timeline`, saf fonksiyonlar)
+`ActiveAt(doc, ms)` (etkin klipler iz sırasıyla + yerel/kaynak zamanları, etkin efektler, yazılar) · `SourceMs(clip, ms)` · `ClipEndMs(clip)` · `ProjectDurationMs(doc)`.
+Kare ↔ ms çevirisi yalnız `TimeMap` ile.
+
+## 6. v1 → v2 yükseltme (otomatik)
+v1 dosyaları açılırken `ProjectMigrations.Steps[1]` çalışır:
+- tek `media` nesnesi → `media: [ md_1 ]` (`kind: video`; `hasAudio` bilinmediği için yazılmaz);
+- listenin BAŞINA `trk_v1` video izi ve `cl_1` (`md_1`, `startMs 0`, `inMs 0`, `outMs = durationMs`, `speed 1`) eklenir; effects izleri aynen ardından gelir;
+- `canvas` = medya boyutu (yoksa 1920×1080, `#000000`), `camera` varsayılan, `groups` boş, `idCounters`'a `md cl tx gr trk` eklenir;
+- medyasız v1 → boş `media`, video izi yok.
+Yükseltilmiş belge yeniden kaydedilip açılınca bayt bayt aynıdır. `schemaVersion` bizimkinden büyükse açılmaz (SCHEMA_VERSION hatası).
+Eski koda uyumluluk: `doc.Media` = ilk video medyası, `doc.EffectsTrack` = ilk effects izi.
+
+## 7. Komutlar
+Hepsi geri al/yinele ile çalışır, `Batch` içinde atomiktir. Hata biçimi `{code, message, hint, path}`; hint'te geçerli değerler / "en yakın boş yer" / "bunu mu demek istediniz".
+Güncel liste ve şema: `vfxcli commands`. Yeni komutlar:
+
+| Komut | Örnek |
+|---|---|
+| `addMedia` | `{"path":"C:\\v\\a.mp4","durationMs":10000,"width":1920,"height":1080}` → `md_N` |
+| `addClip` | `{"media":"md_1","startMs":0,"inMs":1000,"outMs":9000}` (`track` yoksa yeni iz) → `cl_N` |
+| `moveClip` | `{"id":"cl_2","startMs":5000}` (binerse OVERLAP + en yakın boş yer) |
+| `trimClip` | `{"id":"cl_2","outMs":6000}` |
+| `splitAt` | `{"id":"cl_1","atMs":3000}` — sol eski kimlik, sağ yeni kimlik |
+| `removeItem` | `{"id":"cl_2"}` (efekt, klip, yazı, grup) |
+| `setClip` | `{"id":"cl_1","speed":2,"volume":0.6,"fadeInMs":200}` |
+| `setTransform` | `{"id":"cl_1","scale":0.5,"opacity":0.8,"crop":{"l":0.1}}` |
+| `setCanvas` | `{"aspect":"9:16"}` (1080×1920; `16:9`, `1:1` 1080×1080, `4:5` 1080×1350) ya da `{"width":1080,"height":1920,"background":"#112233"}` (çift sayı) |
+| `setCamera` | `{"zoom":1.5,"shake":{"amp":0.02,"freq":10,"seed":3}}` |
+| `setMask` | `{"id":"fx_1","mask":{"shape":"ellipse","x":0.5,"y":0.5,"w":0.4,"h":0.4,"feather":0.1}}` ya da `"mask":null` |
+| `setKeyframe` | `{"id":"fx_1","path":"params.amplitude","tMs":300,"v":60,"ease":"exp"}` (geçersiz yol → UNKNOWN_PATH + geçerli yollar) |
+| `removeKeyframe` / `clearKeyframes` | `{"id":"fx_1","path":"params.amplitude","tMs":300}` / `{"id":"fx_1","path":"params.amplitude"}` |
+| `addText` / `setText` | `{"text":"Merhaba","startMs":0,"durationMs":2000}` / `{"id":"tx_1","text":"Selam"}` |
+| `groupItems` / `ungroup` | `{"ids":["fx_1","tx_1"],"label":"kombo"}` / `{"id":"gr_1"}` |
+| `addTrack` / `moveTrack` | `{"kind":"audio"}` / `{"id":"trk_a3","index":0}` (0 = en alt) |
+
+### `splitAt` kuralı
+Klip `atMs`'te ikiye bölünür (kesim zaman çizgisi anıdır; kaynakta kesim = `SourceMs(atMs)`, en yakın ms). Sol parça eski kimliği, sağ parça yeni `cl_N` kimliğini alır.
+- **Keyframe'ler** kesimde ikiye ayrılır: her iki parça kesim anında AYNI değeri gösterir (sol: kesimden öncekiler + kesim anındaki değer; sağ: 0'da kesim değeri + sonrakiler, `atMs` kadar sola kaydırılmış).
+- **Klip efektleri**: tümüyle solda kalan solda, tümüyle sağda kalan sağda (başlangıcı kaydırılır, kimliği korunur); kesimi aşan efekt İKİ parçaya konur (sağdaki yeni `fx_N`, zarf kalan süreye göre).
+- Sol parçanın `fadeOutMs`'i sağa geçer, sağın `fadeInMs`'i 0 olur; maske, dönüşüm, ses düzeyi kopyalanır; klip bir gruptaysa sağ parça da gruba girer.
+- Toplam süre korunur.
+
+## 8. Render notu
+Bu görevde (model) render değişmedi: `Renderer` ana videoyu ve effects izlerini bugünkü gibi çizer. Çok klipli birleştirme, yazı, kamera, maske, klip hızı sonraki görevin (Compositor) işidir;
+bu belgedeki alanlar şimdiden saklanır ve komutlarla düzenlenir.

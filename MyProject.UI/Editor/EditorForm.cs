@@ -34,8 +34,8 @@ namespace MyProject.UI.Editor
         private readonly RoundButton _projectButton = new RoundButton { Text = "Proje ▾", Kind = ButtonKind.Secondary };
         private readonly ContextMenuStrip _projectMenu = new ContextMenuStrip();
         private readonly RoundButton _openButton = new RoundButton { Text = "Video Aç…", Kind = ButtonKind.Secondary };
-        private readonly RoundButton _undoButton = new RoundButton { Text = "Geri Al", Kind = ButtonKind.Ghost };
-        private readonly RoundButton _redoButton = new RoundButton { Text = "Yinele", Kind = ButtonKind.Ghost };
+        private readonly IconButton _undoButton = new IconButton { Glyph = IconGlyphs.Undo, ToolTipText = "Geri al (Ctrl+Z)" };
+        private readonly IconButton _redoButton = new IconButton { Glyph = IconGlyphs.Redo, ToolTipText = "Yinele (Ctrl+Y)" };
         private readonly RoundButton _pngButton = new RoundButton { Text = "Kareyi PNG Kaydet…", Kind = ButtonKind.Ghost };
         private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
         private readonly RoundButton _exportButton = new RoundButton { Text = "Dışa Aktar…", Kind = ButtonKind.Primary };
@@ -109,6 +109,7 @@ namespace MyProject.UI.Editor
             _effectList.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs, library);
             _effectList.StatusChanged += (text, isError) => ShowStatus(text, isError);
             _inspector.Attach(Session, effects, library, ShowStatus);
+            _inspector.AttachPreview(Player, () => _transport.PlayheadMs, SeekToMs);   // "Göster" süpürmesi yalnız önizlemeye yazar
             _inspector.PresetSaved += (s, e) => { _effectList.ReloadPresets(); _libraryPanel.Reload(); };
             _libraryPanel.Attach(effects, library, _thumbs);
             _libraryPanel.Activated += (s, e) => PlaceFromLibrary(e.Data, _transport.PlayheadMs, null);
@@ -181,8 +182,8 @@ namespace MyProject.UI.Editor
         public PreviewView Preview { get { return _preview; } }
         public TransportBar Transport { get { return _transport; } }
         public TimelineView Timeline { get { return _timeline; } }
-        public Button UndoButton { get { return _undoButton; } }
-        public Button RedoButton { get { return _redoButton; } }
+        public IconButton UndoButton { get { return _undoButton; } }
+        public IconButton RedoButton { get { return _redoButton; } }
         /// <summary>Üst araç şeridindeki tema düğmesi (metin: şimdiki temanın adı).</summary>
         public Button ThemeButton { get { return _themeButton; } }
         public string StatusText { get { return _statusLabel.Text; } }
@@ -293,21 +294,17 @@ namespace MyProject.UI.Editor
 
             _projectButton.AccessibleName = "Proje menüsü";
             _openButton.AccessibleName = "Video aç";
-            _undoButton.AccessibleName = "Geri al";
-            _redoButton.AccessibleName = "Yinele";
             _pngButton.AccessibleName = "Kareyi PNG kaydet";
             _themeButton.AccessibleName = "Temayı değiştir";
             _exportButton.AccessibleName = "Dışa aktar";
             _toolTip.SetToolTip(_projectButton, "Yeni, Aç (Ctrl+O), Kaydet (Ctrl+S), Farklı Kaydet (Ctrl+Shift+S), Son projeler");
-            _toolTip.SetToolTip(_undoButton, "Ctrl+Z");
-            _toolTip.SetToolTip(_redoButton, "Ctrl+Y");
             _toolTip.SetToolTip(_exportButton, "Ctrl+E");
             _themeButton.Text = ThemeButtonText(ThemeKind.Dark);   // en uzun metne göre genişlik; ApplyShellTheme gerçeğini yazar
             int themeW = ButtonWidthFor(ThemeButtonText(ThemeKind.Dark));
             themeW = Math.Max(themeW, ButtonWidthFor(ThemeButtonText(ThemeKind.Light)));
 
-            foreach (RoundButton b in new[] { _projectButton, _openButton, _undoButton, _redoButton, _pngButton, _exportButton })
-                b.Size = new System.Drawing.Size(ButtonWidthFor(b.Text), UiTheme.ControlHeight);
+            foreach (RoundButton b in new[] { _projectButton, _openButton, _pngButton, _exportButton })
+                b.Size = new System.Drawing.Size(ButtonWidthFor(b.Text), UiTheme.ControlHeight);   // Geri al / Yinele: kare simge (IconButton)
             _themeButton.Size = new System.Drawing.Size(themeW, UiTheme.ControlHeight);
 
             var left = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
@@ -984,6 +981,7 @@ namespace MyProject.UI.Editor
                 if (keyData == (Keys.Control | Keys.Z)) { _undoButton.PerformClick(); return true; }
                 if (keyData == (Keys.Control | Keys.Y)) { _redoButton.PerformClick(); return true; }
                 if (keyData == (Keys.Control | Keys.E)) { _exportButton.PerformClick(); return true; }
+                if (keyData == Keys.Escape && _inspector.StopSweep()) return true;   // süren "Göster"i durdur
                 if (_transport.HandleKey(keyData)) return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);

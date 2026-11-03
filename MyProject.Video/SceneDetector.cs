@@ -21,6 +21,15 @@ namespace MyProject.Video
         public List<SceneCut> Cuts { get; } = new List<SceneCut>();
         public double Threshold { get; internal set; }
         public TimeSpan Elapsed { get; internal set; }
+
+        /// <summary>
+        /// Taramayı durdurmayan sorunlar (G39): ffmpeg kod çözme hatası yazdıysa video bozuk/kesik olabilir ve
+        /// bozuk bölümdeki kesmeler eksik kalmış olabilir. Boşsa sorun yok.
+        /// </summary>
+        public List<string> Warnings { get; } = new List<string>();
+
+        /// <summary>ffmpeg'in yazdığı [error]/[fatal] satırı sayısı.</summary>
+        public int DecodeErrorCount { get; internal set; }
     }
 
     /// <summary>
@@ -58,7 +67,9 @@ namespace MyProject.Video
             //  metadata      geçen karenin puanını (lavfi.scene_score) stderr'e yazar; showinfo puanı yazmaz
             //  showinfo      geçen karenin zamanını (pts_time, saniye) stderr'e yazar
             string thr = threshold.ToString("0.###", CultureInfo.InvariantCulture);
-            string args = "-hide_banner -nostdin -i " + FfmpegProcess.Quote(path) + " -an -vf \"scale=320:-2,select='gt(scene," + thr + ")',"
+            //  -loglevel level+info: her satırın başına düzeyini yazar ("[info]", "[error]"); kod çözme hatalarını bilgi satırlarından ayırırız.
+            //  ÖLÇÜM (G39): kesik/bozuk dosyada ffmpeg yine 0 ile çıkar, iz yalnız "[error]" satırlarında kalır.
+            string args = "-hide_banner -loglevel level+info -nostdin -i " + FfmpegProcess.Quote(path) + " -an -vf \"scale=320:-2,select='gt(scene," + thr + ")',"
                 + "metadata=print:key=lavfi.scene_score,showinfo\" -progress pipe:1 -nostats -f null -";
 
             var raw = new List<SceneCut>();
@@ -99,7 +110,15 @@ namespace MyProject.Video
             }
 
             var result = new SceneDetectResult { Threshold = threshold };
-            lock (raw) result.Cuts.AddRange(Merge(raw));
+            lock (raw)
+            {
+                result.Cuts.AddRange(Merge(raw));
+                result.DecodeErrorCount = parser.ErrorCount;
+                if (parser.ErrorCount > 0)
+                    result.Warnings.Add("ffmpeg videoyu çözerken " + parser.ErrorCount + " hata yazdı; video bozuk ya da kesik olabilir, "
+                        + "bozuk bölümdeki kesmeler eksik kalmış olabilir. ffmpeg: " + string.Join(" | ", parser.LastErrors)
+                        + " İpucu: " + FrameReadOutcome.Hint + ".");
+            }
             result.Elapsed = sw.Elapsed;
             return result;
         }
@@ -130,12 +149,23 @@ namespace MyProject.Video
             private readonly List<SceneCut> _cuts;
             private double _pendingScore = double.NaN;
 
+            /// <summary>"[error]"/"[fatal]" düzeyli satır sayısı ve son 3'ü (lock(_cuts) altında).</summary>
+            public int ErrorCount;
+            public readonly List<string> LastErrors = new List<string>();
+
             public LineParser(List<SceneCut> cuts) { _cuts = cuts; }
 
             public void Feed(string line)
             {
                 lock (_cuts)
                 {
+                    if (line.IndexOf("[error]", StringComparison.Ordinal) >= 0 || line.IndexOf("[fatal]", StringComparison.Ordinal) >= 0)
+                    {
+                        ErrorCount++;
+                        LastErrors.Add(line.Trim());
+                        if (LastErrors.Count > 3) LastErrors.RemoveAt(0);
+                        return;
+                    }
                     int s = line.IndexOf("lavfi.scene_score=", StringComparison.Ordinal);
                     if (s >= 0)
                     {

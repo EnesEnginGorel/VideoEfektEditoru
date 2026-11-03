@@ -11,7 +11,8 @@ namespace MyProject.UI.Editor
     /// <summary>
     /// İki satır: üstte konum kaydırıcısı + süre etiketi; altta kare adımı, Oynat/Durdur, önizleme sesi (sessiz + seviye) ve Tam ekran. Yalnız PreviewPlayer'a komut gönderir; durumu 150 ms'de bir
     /// oynatıcıdan okur (oynatıcı kendi iş parçacığında asenkron ilerlediği için olay yerine yoklama yeterli ve basit).
-    /// Düğmeler RoundButton, konum kaydırıcısı ModernSlider (kullanıcı sürüklerken değer koddan atanmaz: G20 kuralı).
+    /// Düğmeler IconButton (G38: yazı değil simge; üstüne gelince ipucu kısayoluyla), konum kaydırıcısı ModernSlider
+    /// (kullanıcı sürüklerken değer koddan atanmaz: G20 kuralı). Durum değişince glif + ipucu değişir (Oynat ↔ Durdur, Ses ↔ Sessiz).
     /// </summary>
     public class TransportBar : UserControl
     {
@@ -20,13 +21,21 @@ namespace MyProject.UI.Editor
         private const int FastStepFrames = 10;
         private const int DefaultVolumePercent = 80;
 
-        private readonly RoundButton _play = new RoundButton { Kind = ButtonKind.Primary };
-        private readonly RoundButton _back = new RoundButton { Kind = ButtonKind.Secondary };
-        private readonly RoundButton _forward = new RoundButton { Kind = ButtonKind.Secondary };
+        internal const string PlayTip = "Oynat (Boşluk)";
+        internal const string PauseTip = "Durdur (Boşluk)";
+        internal const string MuteTip = "Sesi kapat";
+        internal const string UnmuteTip = "Sesi aç (şu an sessiz)";
+        internal const string FullscreenTip = "Tam ekran (F)";
+        internal const string ExitFullscreenTip = "Pencereye dön (Esc)";
+
+        private readonly IconButton _play = new IconButton { Kind = ButtonKind.Primary, Glyph = IconGlyphs.Play, ToolTipText = PlayTip };
+        private readonly IconButton _back = new IconButton { Glyph = IconGlyphs.PreviousFrame, ToolTipText = "Önceki kare (←)" };
+        private readonly IconButton _forward = new IconButton { Glyph = IconGlyphs.NextFrame, ToolTipText = "Sonraki kare (→)" };
         private readonly ModernSlider _slider = new ModernSlider();
-        private readonly RoundButton _mute = new RoundButton { Kind = ButtonKind.Ghost };
+        private readonly IconButton _mute = new IconButton { Glyph = IconGlyphs.Volume, ToolTipText = MuteTip };
         private readonly ModernSlider _volume = new ModernSlider();
-        private readonly RoundButton _fullscreen = new RoundButton { Kind = ButtonKind.Ghost };
+        private readonly IconButton _fullscreen = new IconButton { Glyph = IconGlyphs.FullScreen, ToolTipText = FullscreenTip };
+        private bool _exitMode;
         private readonly Label _label = new Label();
         private readonly Timer _timer = new Timer();
         private PreviewPlayer _player;
@@ -36,18 +45,10 @@ namespace MyProject.UI.Editor
 
         public TransportBar()
         {
-            _play.Text = "Oynat";
-            _back.Text = "◀ kare";
-            _forward.Text = "kare ▶";
-            _fullscreen.Text = "Tam ekran";
-            _play.AccessibleName = "Oynat / Durdur";
-            _back.AccessibleName = "Önceki kare";
-            _forward.AccessibleName = "Sonraki kare";
-            _mute.AccessibleName = "Önizleme sesi aç / kapat";
-            _fullscreen.AccessibleName = "Tam ekran önizleme (F)";
-            foreach (RoundButton b in new[] { _play, _back, _forward, _mute, _fullscreen })
+            foreach (IconButton b in new[] { _play, _back, _forward, _mute, _fullscreen })
             {
-                b.Dock = DockStyle.Fill;
+                b.Anchor = AnchorStyles.None;   // hücrede ortalı, kare (32×32) kalır
+                b.Margin = new Padding(0);
                 b.TabStop = false;   // Space/oklar forma gider (kısayol), düğme odak çalmaz
             }
 
@@ -83,15 +84,15 @@ namespace MyProject.UI.Editor
             top.Controls.Add(_slider, 0, 0);
             top.Controls.Add(_label, 1, 0);
 
-            int stepW = UiTheme.ButtonWidth * 3 / 4;
+            int iconW = UiTheme.IconButtonSize + UiTheme.Space1;
             var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, Margin = new Padding(0) };
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepW));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepW));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW + UiTheme.Space1));
             bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             bottom.Controls.Add(_back, 0, 0);
             bottom.Controls.Add(_play, 1, 0);
@@ -146,19 +147,24 @@ namespace MyProject.UI.Editor
         /// <summary>"Tam ekran" düğmesi ya da F tuşu (form açar/kapatır).</summary>
         public event EventHandler FullscreenRequested;
 
-        /// <summary>Tam ekran düğmesinin metni (tam ekran penceresinde "Çık").</summary>
-        public string FullscreenButtonText
+        /// <summary>true: tam ekran düğmesi "Pencereye dön (Esc)" olur (tam ekran penceresindeki çubuk).</summary>
+        public bool FullscreenExitMode
         {
-            get { return _fullscreen.Text; }
-            set { _fullscreen.Text = value; }
+            get { return _exitMode; }
+            set
+            {
+                _exitMode = value;
+                _fullscreen.SetIcon(value ? IconGlyphs.BackToWindow : IconGlyphs.FullScreen, value ? ExitFullscreenTip : FullscreenTip);
+            }
         }
 
         /// <summary>Ses seviyesi kaydırıcısı (0–100), düğmeler (test/tanı için).</summary>
         public ModernSlider VolumeSlider { get { return _volume; } }
-        public Button MuteButton { get { return _mute; } }
-        public Button FullscreenButton { get { return _fullscreen; } }
-        public Button PlayButton { get { return _play; } }
-        public Button ForwardButton { get { return _forward; } }
+        public IconButton MuteButton { get { return _mute; } }
+        public IconButton FullscreenButton { get { return _fullscreen; } }
+        public IconButton PlayButton { get { return _play; } }
+        public IconButton BackButton { get { return _back; } }
+        public IconButton ForwardButton { get { return _forward; } }
         public bool IsMuted { get { return _muted; } }
 
         private void RequestFullscreen()
@@ -169,7 +175,8 @@ namespace MyProject.UI.Editor
 
         private void UpdateMuteText()
         {
-            _mute.Text = _muted ? "Sessiz" : "Ses açık";
+            _mute.SetIcon(_muted ? IconGlyphs.Mute : IconGlyphs.Volume, _muted ? UnmuteTip : MuteTip);
+            _mute.Checked = _muted;
         }
 
         private void PushVolume()
@@ -253,7 +260,9 @@ namespace MyProject.UI.Editor
             Control active = form == null ? null : form.ActiveControl;
             // İç içe kapsayıcılarda (RoundInputBox, NumberBox gibi UserControl'ler) en içteki odaklı kontrole in
             while (active is ContainerControl && ((ContainerControl)active).ActiveControl != null) active = ((ContainerControl)active).ActiveControl;
-            return active is TextBoxBase || active is ComboBox || active is NumericUpDown || active is NumberBox || active is RoundInputBox;
+            // ScrubSlider odaktayken ←/→ değerini adımlar (kare atlatmaz)
+            return active is TextBoxBase || active is ComboBox || active is NumericUpDown || active is NumberBox || active is RoundInputBox
+                || active is ScrubSlider;
         }
 
         public void UpdateFromPlayer()
@@ -282,7 +291,7 @@ namespace MyProject.UI.Editor
             }
 
             bool playing = _player.IsPlaying;
-            _play.Text = playing ? "Durdur" : "Oynat";
+            _play.SetIcon(playing ? IconGlyphs.Pause : IconGlyphs.Play, playing ? PauseTip : PlayTip);
             int wanted = playing ? PlayingRefreshMs : RefreshMs;
             if (_timer.Interval != wanted) _timer.Interval = wanted;
             double nowMs = TimeMap.MsOfFrame(_fps, cur);

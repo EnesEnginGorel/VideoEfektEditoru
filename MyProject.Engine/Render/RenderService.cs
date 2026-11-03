@@ -34,7 +34,11 @@ namespace MyProject.Engine.Render
         public bool Ok { get { return Errors.Count == 0; } }
         public List<EngineError> Errors { get; } = new List<EngineError>();
         public List<EngineError> PrepareErrors { get; } = new List<EngineError>();
+        /// <summary>Dışa aktarmayı durdurmayan sorunlar (ör. MEDIA_DECODE_WARNING: kaynakta kod çözme hatası, kareler tam).</summary>
+        public List<EngineError> Warnings { get; } = new List<EngineError>();
         public long FramesWritten { get; internal set; }
+        /// <summary>Kaynak okumanın sonucu (çıkış kodu, okunan/beklenen kare, stderr özeti); okuma bitmeden durduysa null.</summary>
+        public FrameReadOutcome ReadOutcome { get; internal set; }
         public TimeSpan Elapsed { get; internal set; }
         public double FramesPerSecond { get; internal set; }
     }
@@ -115,8 +119,19 @@ namespace MyProject.Engine.Render
                 {
                     if (!reader.ReadFrame(inBuf))
                     {
-                        result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Kare okunamadı (" + atMs + " ms): " + reader.LastError.Trim(),
-                            "atMs değerini videonun süresi içinde seçin", "atMs"));
+                        // Akış bitti: ffmpeg'in nasıl bittiğine bak. Hata yazdıysa ya da öldüyse dosya bozuktur.
+                        // ÖLÇÜM (G39): kesik dosyada kopuk bölgeye -ss ile atlanınca ffmpeg HİÇ hata yazmadan 0 ile çıkar; an belgedeki
+                        // sürenin son 3 karesinden önceyse dosya belgede yazandan kısadır = kesik. Son 3 kare: süre yuvarlaması, hata sayılmaz.
+                        FrameReadOutcome read = reader.Finish();
+                        long lastFrames = TimeMap.FrameAtMs(fps, doc.Media.DurationMs) - 3;
+                        if (read.Failed || read.HasDecodeErrors || frame < lastFrames)
+                            result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Kare okunamadı (" + atMs + " ms): "
+                                + (read.Failed || read.HasDecodeErrors ? read.Describe()
+                                    : "ffmpeg bu anda kare vermedi; video dosyası belgede yazan süreden (" + doc.Media.DurationMs + " ms) kısa, kesik olabilir."),
+                                FrameReadOutcome.Hint, "media.path"));
+                        else
+                            result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Kare okunamadı (" + atMs + " ms): ffmpeg bu anda kare vermedi.",
+                                "atMs değerini videonun süresi içinde seçin", "atMs"));
                         return result;
                     }
                 }
@@ -152,6 +167,8 @@ namespace MyProject.Engine.Render
         /// <summary>
         /// Videoyu baştan sona efektlerle işleyip mp4 yazar. İptalde OperationCanceledException fırlatır (yarım dosya silinir,
         /// ffmpeg süreçleri kapanır). Belgede efekt hatası varsa HİÇ başlamaz: çıktıda bozuk efekt sessizce eksik kalmasın.
+        /// Kaynak okunamazsa (ffmpeg çıkış kodu ≠ 0 ya da beklenenden 2'den fazla kare eksik) MEDIA_DECODE_FAILED, çıktı dosyası yok;
+        /// kareler tam ama ffmpeg kod çözme hatası yazdıysa başarılı + Warnings'te MEDIA_DECODE_WARNING.
         /// </summary>
         public static ExportResult Export(ProjectDocument doc, IEffectSource effects, ExportOptions opt, IProgress<double> progress, CancellationToken ct)
         {
@@ -215,6 +232,21 @@ namespace MyProject.Engine.Render
                     }
 
                     ct.ThrowIfCancellationRequested();
+
+                    // G39 (A2): akışın bitmesi "başarılı" demek değil. ffmpeg kesik dosyada 0 ile çıkıp kareleri eksik verir;
+                    // öldürülürse kod ≠ 0. Başarısızsa writer.Finish ÇAĞRILMAZ: Dispose ffmpeg'i öldürür ve yarım mp4'ü siler.
+                    FrameReadOutcome read = reader.Finish(expected);
+                    result.ReadOutcome = read;
+                    if (read.Failed)
+                    {
+                        result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Dışa aktarma yarıda kaldı, çıktı kaydedilmedi. " + read.Describe(),
+                            FrameReadOutcome.Hint, "media.path"));
+                        return result;
+                    }
+                    if (read.HasWarning)
+                        result.Warnings.Add(new EngineError(ErrorCodes.MediaDecodeWarning, read.Describe(),
+                            "çıktıyı izleyip kontrol edin; bozuk görünüyorsa " + FrameReadOutcome.Hint, "media.path"));
+
                     try
                     {
                         writer.Finish();

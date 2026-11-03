@@ -43,6 +43,16 @@ Kitin kendi ölçüleri de burada: `SliderTrackHeight`, `SliderThumbSize`, `Togg
 `CardPanel` başlık eylemleri (`AddHeaderAction`) kartın yuvarlak üst köşesine binmez: kart eylemin yüksekliğini `HeaderHeight - Radius`'a kısar, yukarıdan `Radius/2` içeride durur.
 `CardPanel`: açık temada kart zemini ile yüzey ikisi de beyaz olduğundan 1 px `Border` kenarı çizilir; koyu temada kenar yok.
 
+## Arayüz kiti v2 (G38): simge düğmesi, kaydırma alanı, Göster, zarf
+| Kontrol | Yerine | Not |
+|---|---|---|
+| `IconButton` (`Glyph`, `ToolTipText`, `Checked`, `Small`, `SetIcon`) | yazılı düğme (Oynat, Ses, Tam ekran…) | 32×32 (küçük 24×24), Ghost; glif Segoe Fluent Icons / MDL2 (`IconGlyphs` sabitleri, `UiTheme.IconFont`). İpucu ZORUNLU ve kısayolu yazar ("Oynat (Boşluk)"). `RoundButton`'dan türer → gerçek tık = 1 Click |
+| `ScrubSlider` (`Label`, `Unit`, `Minimum`/`Maximum`/`SoftMaximum`, `Step`, `Decimals`, `IsInteger`, `DefaultValue`, `ValueChanged` canlı, `ValueCommitted` bırakınca) | NumberBox + oklar + ayrı kaydırıcı | satırın tamamı kontrol, 32 px. Sürükle = Δpx × aralık / genişlik; Shift = 1/10, Ctrl = adıma yapıştır; imleç gizlenir ve her harekette basılan noktaya geri konur ("sonsuz sürükleme"). Tıkla/çift tık = yaz ("12,5" ve "12.5"; Enter kaydeder, Esc vazgeçer). Sağ tık: Varsayılana dön / Değeri kopyala. Ctrl+tekerlek = adım; çıplak tekerlek paneli kaydırır, değeri değiştirmez |
+| `ParamSweep` (UI\Editor) | — | "Göster" ▷: değer 2000 ms'de en küçük→en büyük→en küçük (`v = min + (max−min)(1−cos 2πt/T)/2`). Belgeye YAZILMAZ: oturum belgesinin kopyası önizleme oynatıcısına verilir; durunca (tekrar bas, Esc, seçim değişimi) eski değer ve kafa konumu döner |
+| `EnvelopeGraph` (üç tutamak) | — | yükseliş tepesi, tutma sonu, sönüm sonu yatay sürüklenir (Shift ince); `ValueChanged` canlı, `ValueCommitted` bırakınca = tek geri al adımı |
+
+Test kuralı: tık/sürükleme testleri pencereye gerçek fare mesajı (WM_LBUTTONDOWN/MOUSEMOVE/UP) gönderir; `PerformClick` yetmez (çift Click hatasını gizler).
+
 ## Yerli kaydırma çubukları ve kategori listesi (G25)
 - Windows'un kendi çizdiği kaydırma çubukları (`ScrollableControl.AutoScroll` panelleri, `RichTextBox`, çok satırlı `TextBox`, `ListBox`, `DataGridView`) `ThemeApplier` tarafından
   `SetWindowTheme("DarkMode_Explorer" / "Explorer")` ile temalanır; kapsayıcıda bir kez **tutamak oluşunca** ve her tema değişiminde yinelenir. Ölçüm (gerçek görünüm,

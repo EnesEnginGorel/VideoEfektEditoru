@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -21,6 +22,12 @@ namespace MyProject.Video
         /// <summary>true: kopya önceden vardı, ffmpeg çalıştırılmadı.</summary>
         public bool FromCache { get; internal set; }
         public TimeSpan Elapsed { get; internal set; }
+
+        /// <summary>
+        /// Dönüştürmeyi durdurmayan sorunlar (G39): kaynakta kod çözme hatası vardı ama kopya doğrulamadan geçti
+        /// (kare sayısı tam; bozuk bölüm tekrar/bozuk kare olabilir). Önbellekten gelen sonuçta boştur.
+        /// </summary>
+        public List<string> Warnings { get; } = new List<string>();
     }
 
     /// <summary>
@@ -33,6 +40,9 @@ namespace MyProject.Video
     {
         /// <summary>Dönüşüm kuralları değişirse artırılır: anahtara girdiği için eski kopyalar geçersiz olur.</summary>
         public const int PipelineVersion = 1;
+
+        /// <summary>Bozuk/kesik KAYNAK için öneri (çalışma kopyası değil, kullanıcının dosyası sorunlu).</summary>
+        public const string SourceHint = "kaynak video bozuk ya da yarım kopyalanmış olabilir; dosyayı yeniden kopyalayıp (ya da indirip) tekrar içe aktarın";
 
         private static string _cacheDirectory;
 
@@ -109,21 +119,24 @@ namespace MyProject.Video
             try
             {
                 if (File.Exists(partPath)) File.Delete(partPath);
-                RunFfmpeg(sourcePath, partPath, source, plan, progress, ct);
+                string stderr = RunFfmpeg(sourcePath, partPath, source, plan, progress, ct);
+                string ffmpegTail = FrameReadOutcome.TailLines(stderr, 3);
 
-                // 4) Doğrula, sonra taşı, en son sidecar (önbellekte yarım dosya olmaz)
+                // 4) Doğrula, sonra taşı, en son sidecar (önbellekte yarım dosya olmaz).
+                // ÖLÇÜM (G39): kesik kaynakta ffmpeg 0 ile çıkar; kopyayı yakalayan kare sayısı kontrolüdür (Validate, ±2 kare).
                 VideoInfo work = VideoInfo.Probe(partPath);
                 string problem = Validate(work, plan, source);
                 if (problem != null)
-                    throw new InvalidDataException("Çalışma kopyası doğrulamadan geçemedi: " + problem + " (kaynak: " + sourcePath + ")");
+                    throw new InvalidDataException("Çalışma kopyası doğrulamadan geçemedi: " + problem + " (kaynak: " + sourcePath + ")."
+                        + (ffmpegTail.Length > 0 ? " ffmpeg: " + ffmpegTail + "." : "") + " İpucu: " + SourceHint + ".");
 
                 if (File.Exists(finalPath)) File.Delete(finalPath);
                 File.Move(partPath, finalPath);
                 moved = true;
-                WriteSidecar(sidecarPath, sourcePath, plan);
+                WriteSidecar(sidecarPath, sourcePath, plan, new FileInfo(finalPath).Length);
 
                 ct.ThrowIfCancellationRequested();
-                return new ImportResult
+                var result = new ImportResult
                 {
                     WorkingCopyPath = finalPath,
                     WorkingInfo = VideoInfo.Probe(finalPath),
@@ -131,6 +144,10 @@ namespace MyProject.Video
                     FromCache = false,
                     Elapsed = sw.Elapsed
                 };
+                if (ffmpegTail.Length > 0)
+                    result.Warnings.Add("Kaynak videoda kod çözme hatası var; çalışma kopyası tam süreli ama bazı kareler bozuk ya da tekrar olabilir. ffmpeg: "
+                        + ffmpegTail + " (kaynak: " + sourcePath + ").");
+                return result;
             }
             catch
             {
@@ -143,7 +160,8 @@ namespace MyProject.Video
 
         // ---------- ffmpeg ----------
 
-        private static void RunFfmpeg(string sourcePath, string partPath, VideoInfo source, ImportPlan plan, IProgress<double> progress, CancellationToken ct)
+        /// <returns>ffmpeg'in stderr metni ("-v error": boş değilse kod çözme hatası olmuştur).</returns>
+        private static string RunFfmpeg(string sourcePath, string partPath, VideoInfo source, ImportPlan plan, IProgress<double> progress, CancellationToken ct)
         {
             string args = BuildArguments(sourcePath, partPath, source, plan);
             double totalSeconds = source.Duration.TotalSeconds;
@@ -177,7 +195,9 @@ namespace MyProject.Video
 
                 ct.ThrowIfCancellationRequested();
                 if (ff.Process.ExitCode != 0)
-                    throw new InvalidOperationException("ffmpeg videoyu çalışma kopyasına çeviremedi (çıkış kodu " + ff.Process.ExitCode + "): " + ff.Stderr.Trim());
+                    throw new InvalidOperationException("ffmpeg videoyu çalışma kopyasına çeviremedi (çıkış kodu " + ff.Process.ExitCode + "): " + ff.Stderr.Trim()
+                        + " İpucu: " + SourceHint + ".");
+                return ff.Stderr;
             }
         }
 
@@ -245,6 +265,9 @@ namespace MyProject.Video
             {
                 JObject sidecar = JObject.Parse(File.ReadAllText(sidecarPath, Encoding.UTF8));
                 if ((int?)sidecar["pipelineVersion"] != PipelineVersion) return null;
+                // G39: yarım/kesik kopya "hazır" sanılmasın. Alan yoksa (G39 öncesi sidecar) boyut denetimi atlanır.
+                long? size = (long?)sidecar["workingSizeBytes"];
+                if (size.HasValue && new FileInfo(finalPath).Length != size.Value) return null;
 
                 VideoInfo work = VideoInfo.Probe(finalPath);
                 int w = (int)sidecar["plan"]["width"];
@@ -263,12 +286,14 @@ namespace MyProject.Video
             }
         }
 
-        private static void WriteSidecar(string sidecarPath, string sourcePath, ImportPlan plan)
+        private static void WriteSidecar(string sidecarPath, string sourcePath, ImportPlan plan, long workingSizeBytes)
         {
             var json = new JObject
             {
                 { "schemaVersion", 1 },
                 { "pipelineVersion", PipelineVersion },
+                // G39: kopya sonradan kesilirse (disk doldu, yarım kopyalandı) boyut tutmaz ve kopya yeniden üretilir
+                { "workingSizeBytes", workingSizeBytes },
                 { "sourcePath", Path.GetFullPath(sourcePath) },
                 { "ffmpegVersion", FfmpegCapabilities.Version },
                 { "createdUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) },

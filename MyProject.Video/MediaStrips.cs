@@ -116,6 +116,13 @@ namespace MyProject.Video
                 ct.ThrowIfCancellationRequested();
                 if (ff.Process.ExitCode != 0)
                     throw new InvalidOperationException("ffmpeg küçük resimleri çıkaramadı (çıkış kodu " + ff.Process.ExitCode + ", " + path + "): " + ff.Stderr.Trim());
+
+                // G39: kesik dosyada ffmpeg 0 ile çıkar ama şerit kısa kalır; kısa şerit önbelleğe yazılırsa hep kısa görünür.
+                // Beklenen kare = süre / aralık (fps=1000/ARALIK); süre bilinmiyorsa (-1) yalnız çıkış koduna bakılır.
+                long expected = info.Duration.TotalMilliseconds > 0 ? (long)Math.Round(info.Duration.TotalMilliseconds / intervalMs) : -1;
+                var outcome = new FrameReadOutcome(ff.Process.ExitCode, frames.Count, expected, FrameReadOutcome.DefaultFrameTolerance, 0, ff.Stderr);
+                if (outcome.Failed)
+                    throw new InvalidDataException("Küçük resim şeridi eksik çıktı (" + path + "): " + outcome.Describe() + " İpucu: " + FrameReadOutcome.Hint + ".");
             }
 
             var strip = new ThumbnailStrip { Width = width, Height = heightPx, IntervalMs = intervalMs, Frames = frames };
@@ -217,6 +224,17 @@ namespace MyProject.Video
                     ct.ThrowIfCancellationRequested();
                     if (ff.Process.ExitCode != 0)
                         throw new InvalidOperationException("ffmpeg sesi okuyamadı (çıkış kodu " + ff.Process.ExitCode + ", " + path + "): " + ff.Stderr.Trim());
+
+                    // G39 ÖLÇÜM: kesik dosyada ffmpeg sesi 0 ile ve stderr'e HİÇ yazmadan erken bitirir. Karşılaştırma görüntüyle değil
+                    // ses akışının kendi (kapsayıcıda yazan) süresiyle yapılır: sesi meşru olarak kısa olan klip yanlışlıkla reddedilmesin.
+                    // Tolerans 0,5 sn ya da sürenin %5'i (AAC baş/son dolgusu).
+                    double? audioSeconds = VideoInfo.ProbeAudioDuration(path);
+                    double readSeconds = sampleIndex / (double)AudioSampleRate;
+                    if (audioSeconds.HasValue && readSeconds < audioSeconds.Value - Math.Max(0.5, audioSeconds.Value * 0.05))
+                        throw new InvalidDataException("Dalga formu eksik çıktı (" + path + "): ses " + readSeconds.ToString("0.0", CultureInfo.InvariantCulture)
+                            + " sn okundu, dosyada yazan ses süresi " + audioSeconds.Value.ToString("0.0", CultureInfo.InvariantCulture) + " sn (ffmpeg 0 koduyla çıktı)."
+                            + (ff.Stderr.Trim().Length > 0 ? " ffmpeg: " + FrameReadOutcome.TailLines(ff.Stderr, 3) + "." : "")
+                            + " İpucu: " + FrameReadOutcome.Hint + ".");
                 }
             }
 

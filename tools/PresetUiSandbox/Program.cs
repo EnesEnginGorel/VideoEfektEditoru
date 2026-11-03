@@ -347,13 +347,13 @@ namespace PresetUiSandbox
 
                     if (theme == ThemeKind.Dark)
                     {
-                        // 12. Geniş düzen: PresetEditForm'daki kaydırıcı tam satır genişliğinde (≥ 250 px); kare TrackBar/NumericUpDown kalmadı
-                        var sliders = new List<ModernSlider>();
+                        // 12. Geniş düzen: PresetEditForm'daki kaydırma alanı (G38 ScrubSlider) tam satır genişliğinde (≥ 250 px); kare TrackBar/NumericUpDown kalmadı
+                        var sliders = new List<ScrubSlider>();
                         var legacy = new List<Control>();
                         CollectSliders(edit, sliders, legacy);
                         int minSlider = int.MaxValue;
                         foreach (var t in sliders) minSlider = Math.Min(minSlider, t.Width);
-                        Check("12. PresetEditForm: ModernSlider genişliği ≥ 250 px: " + (sliders.Count == 0 ? "kaydırıcı yok" : minSlider + " px")
+                        Check("12. PresetEditForm: ScrubSlider genişliği ≥ 250 px: " + (sliders.Count == 0 ? "kaydırıcı yok" : minSlider + " px")
                             + "; TrackBar/NumericUpDown sayısı " + legacy.Count,
                             sliders.Count > 0 && minSlider >= 250 && legacy.Count == 0);
                     }
@@ -731,14 +731,23 @@ namespace PresetUiSandbox
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        /// <summary>Kontrole gerçek farenin gönderdiği mesajı yollar (WndProc → OnMouseDown/Move/Up zincirinin tamamı).</summary>
+        private static void SendMouse(Control c, int msg, int keys, int x, int y)
+        {
+            SendMessage(c.Handle, msg, (IntPtr)keys, (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF)));
+        }
+
         private static string ThemeSuffix(ThemeKind theme) { return theme == ThemeKind.Dark ? "_dark" : "_light"; }
 
-        /// <summary>Formdaki tüm ModernSlider'ları toplar; kare TrackBar / NumericUpDown varsa onları legacy listesine koyar.</summary>
-        private static void CollectSliders(Control parent, List<ModernSlider> sliders, List<Control> legacy)
+        /// <summary>Formdaki tüm ScrubSlider'ları toplar; kare TrackBar / NumericUpDown varsa onları legacy listesine koyar.</summary>
+        private static void CollectSliders(Control parent, List<ScrubSlider> sliders, List<Control> legacy)
         {
             foreach (Control c in parent.Controls)
             {
-                var s = c as ModernSlider;
+                var s = c as ScrubSlider;
                 if (s != null) sliders.Add(s);
                 if (c is TrackBar || c is NumericUpDown) legacy.Add(c);
                 CollectSliders(c, sliders, legacy);
@@ -815,7 +824,7 @@ namespace PresetUiSandbox
                 Check("14b4. Eğri sekmesi 'bounce' → GetValues ve grafik aynı", (string)panel.GetValues()["envelope"]["curve"] == "bounce" && panel.Graph.Curve == "bounce");
             }
 
-            // c. ModernSlider: sürükleme sayı kutusunu, çift tık @default'u getirir
+            // c. G38 ScrubSlider: her sayı parametresi TEK satır (kutu + kaydırıcı aynı nesne); sağ tık "Varsayılana dön" @default'u getirir
             using (var panel = new ParamPanel())
             {
                 panel.Bind(shake, null);
@@ -823,13 +832,37 @@ namespace PresetUiSandbox
                 panel.ValuesChanged += (s, e) => fired++;
                 var slider = panel.GetSlider("amplitude");
                 slider.Value = 40;
-                bool followed = (double)panel.GetNumeric("amplitude").Value == 40 && fired > 0;
-                panel.GetNumeric("amplitude").Value = 25;
-                bool back = Math.Abs(slider.Value - 25) < 1e-6;
-                var mouseDown = typeof(Control).GetMethod("OnMouseDown", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                mouseDown.Invoke(slider, new object[] { new MouseEventArgs(MouseButtons.Left, 2, 10, 10, 0) });   // çift tık
-                Check("14c. Kaydırıcı → sayı kutusu (40), kutu → kaydırıcı (25); çift tık → @default 12 (kutu " + panel.GetNumeric("amplitude").Value + ", kaydırıcı " + slider.Value + ")",
-                    followed && back && panel.GetNumeric("amplitude").Value == 12 && Math.Abs(slider.Value - 12) < 1e-6);
+                bool followed = ReferenceEquals(slider, panel.GetNumeric("amplitude")) && panel.GetNumeric("amplitude").Value == 40 && fired > 0
+                    && (double)panel.GetValues()["params"]["amplitude"] == 40;
+                ToolStripItem reset = slider.ScrubMenu.Items[0];
+                reset.PerformClick();
+                Check("14c. Satır = tek ScrubSlider (40 → ValuesChanged, GetValues 40); sağ tık '" + reset.Text + "' → @default 12 (" + slider.Value + ")",
+                    followed && reset.Text == "Varsayılana dön" && slider.Value == 12);
+                Check("14c2. Preset ekranında Göster düğmesi yok (önizleme oynatıcısı yok), satır yüksekliği 32 px",
+                    panel.GetSweepButton("amplitude") == null && slider.Height == UiTheme.ScrubHeight);
+            }
+
+            // d. G38 zarf: tutamak sürükleme → satırlar ve GetValues izler, bırakınca tek ValueCommitted
+            using (var f = new Form { ShowInTaskbar = false, Opacity = 0, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), Width = 500, Height = 600 })
+            using (var panel = new ParamPanel { Dock = DockStyle.Fill })
+            {
+                f.Controls.Add(panel);
+                f.Show();
+                panel.Bind(shake, null);
+                Pump(() => false, 100);
+                EnvelopeGraph graph = panel.Graph;
+                int commits = 0, changes = 0;
+                graph.ValueCommitted += (s, e) => commits++;
+                panel.ValuesChanged += (s, e) => changes++;
+                PointF h = graph.HandleCenter(EnvelopeGraph.DecayHandle);
+                SendMouse(graph, 0x0201, 1, (int)h.X, (int)h.Y);          // sol bas (sönüm sonu tutamağı)
+                for (int i = 1; i <= 5; i++) SendMouse(graph, 0x0200, 1, (int)h.X + i * 10, (int)h.Y);
+                SendMouse(graph, 0x0202, 0, (int)h.X + 50, (int)h.Y);     // bırak
+                int decay = (int)panel.GetValues()["envelope"]["decayMs"];
+                Check("14d. zarf tutamağı +50 px sürüklendi → sönüm 300'den büyüdü (" + decay + "), sönüm satırı aynı (" + panel.DecayBox.Value + "), "
+                    + changes + " canlı değişim, TAM 1 ValueCommitted (" + commits + ")",
+                    decay > 300 && panel.DecayBox.Value == decay && changes >= 1 && commits == 1);
+                f.Close();
             }
         }
 

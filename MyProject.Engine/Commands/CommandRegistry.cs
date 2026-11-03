@@ -10,7 +10,7 @@ namespace MyProject.Engine
     /// Tüm komutların listesi. Her komut: ad + açıklama + argüman şeması + uygulama.
     /// Argüman doğrulaması şemadan genel olarak yapılır (ArgsValidator); komut gövdeleri yalnız anlamsal kuralları (efekt var mı, aralık, medya süresi) denetler.
     /// </summary>
-    public static class CommandRegistry
+    public static partial class CommandRegistry
     {
         private static readonly List<CommandDef> Defs;
         private static readonly List<CommandInfo> Infos;
@@ -56,8 +56,8 @@ namespace MyProject.Engine
                 EffectCommands.AddEffect, null);
 
             Add("removeItem",
-                "Efekt öğesini siler. Kimliği bir daha kullanılmaz.",
-                S.Obj(new JObject { ["id"] = S.Str("Efekt öğesinin kimliği, ör. \"fx_3\".") }, new[] { "id" }, null),
+                "Efekt öğesini, klibi, yazıyı ya da grubu siler (grup silinince içindeki öğeler de silinir; yalnız grubu çözmek için ungroup). Kimliği bir daha kullanılmaz.",
+                S.Obj(new JObject { ["id"] = S.Str("Öğenin kimliği, ör. \"fx_3\", \"cl_2\", \"tx_1\", \"gr_1\".") }, new[] { "id" }, null),
                 EffectCommands.RemoveItem, null);
 
             Add("setParam",
@@ -87,11 +87,12 @@ namespace MyProject.Engine
                 EffectCommands.MoveItem, null);
 
             Add("placePack",
-                "Bir efekt paketini zamana yerleştirir: her öğe atMs + offsetMs anına eklenir. Hepsi ya da hiçbiri eklenir; kimlikler sırayla döner.",
+                "Bir efekt paketini zamana yerleştirir: her öğe atMs + offsetMs anına eklenir. Hepsi ya da hiçbiri eklenir; kimlikler sırayla döner. Yerleşen öğeler bir grup (gr_N, kombo) olarak da kaydedilir.",
                 S.Obj(new JObject
                 {
                     ["atMs"] = S.Int("Paketin yerleştirildiği an, milisaniye.", 0),
                     ["sourcePackId"] = S.Int("Paketin kitaplıktaki numarası (bilgi amaçlı, isteğe bağlı).", 0),
+                    ["label"] = S.Str("İsteğe bağlı: oluşan grubun adı (ör. paketin adı)."),
                     ["items"] = S.Arr(S.Obj(EffectCommands.PackItemProps(), new[] { "effect", "offsetMs" }, null), "Paketteki efektler.", 1)
                 }, new[] { "atMs", "items" }, null),
                 EffectCommands.PlacePack, null);
@@ -110,6 +111,7 @@ namespace MyProject.Engine
                 S.Obj(new JObject { ["id"] = S.Str("İşaret kimliği, ör. \"mk_1\".") }, new[] { "id" }, null),
                 EffectCommands.RemoveMarker, null);
 
+            AddTimelineCommands();
             Infos = Defs.Select(d => d.Info).ToList();
         }
 

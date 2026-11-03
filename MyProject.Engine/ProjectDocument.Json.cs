@@ -10,56 +10,68 @@ using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
 {
-    // JSON yazma/okuma. Alan sırası ve sayı biçimi sabittir: aynı belge → bayt bayt aynı JSON.
+    // JSON yazma/okuma (şema 2). Alan sırası ve sayı biçimi sabittir: aynı belge → bayt bayt aynı JSON.
+    // Keyframe'li sayı alanı JSON'da sayı yerine {"keys":[{"tMs":..,"v":..,"ease":..}]} olarak yazılır; okurken taban değer = ilk anahtarın v'si.
     public sealed partial class ProjectDocument
     {
-        private static readonly Regex FxId = new Regex(@"^fx_(\d+)$", RegexOptions.Compiled);
-        private static readonly Regex MkId = new Regex(@"^mk_(\d+)$", RegexOptions.Compiled);
+        private static readonly Regex HexColor = new Regex(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
+        private static readonly Regex TrackId = new Regex(@"^trk_[a-z]?(\d+)$", RegexOptions.Compiled);
+        private static readonly Dictionary<string, Regex> IdPatterns = CounterPrefixes.Where(p => p != "trk")
+            .ToDictionary(p => p, p => new Regex("^" + p + @"_(\d+)$", RegexOptions.Compiled));
 
         public string ToJson()
         {
             var root = new JObject();
             root["schemaVersion"] = SchemaVersion;
             root["fps"] = Fps;
-            if (Media == null) root["media"] = JValue.CreateNull();
-            else
-                root["media"] = new JObject
+            root["canvas"] = new JObject { ["width"] = Canvas.Width, ["height"] = Canvas.Height, ["background"] = Canvas.Background };
+
+            var media = new JArray();
+            foreach (MediaRef m in MediaPool)
+            {
+                var o = new JObject { ["id"] = m.Id, ["kind"] = m.Kind, ["path"] = m.Path };
+                if (m.SourcePath != null) o["sourcePath"] = m.SourcePath;
+                if (m.HasDuration) o["durationMs"] = m.DurationMs;
+                if (m.HasSize) { o["width"] = m.Width; o["height"] = m.Height; }
+                if (m.HasAudio.HasValue) o["hasAudio"] = m.HasAudio.Value;
+                media.Add(o);
+            }
+            root["media"] = media;
+            root["camera"] = new JObject
+            {
+                ["x"] = Anim(Camera, "x", Camera.X),
+                ["y"] = Anim(Camera, "y", Camera.Y),
+                ["zoom"] = Anim(Camera, "zoom", Camera.Zoom),
+                ["rotationDeg"] = Anim(Camera, "rotationDeg", Camera.RotationDeg),
+                ["shake"] = new JObject
                 {
-                    ["path"] = Media.Path,
-                    ["sourcePath"] = Media.SourcePath == null ? JValue.CreateNull() : new JValue(Media.SourcePath),
-                    ["durationMs"] = Media.DurationMs,
-                    ["width"] = Media.Width,
-                    ["height"] = Media.Height
-                };
+                    ["amp"] = Anim(Camera, "shake.amp", Camera.Shake.Amp),
+                    ["freq"] = Anim(Camera, "shake.freq", Camera.Shake.Freq),
+                    ["seed"] = Camera.Shake.Seed
+                }
+            };
 
             var tracks = new JArray();
             foreach (Track t in Tracks)
             {
                 var items = new JArray();
-                foreach (EffectItem i in t.Items)
-                {
-                    var o = new JObject();
-                    o["id"] = i.Id;
-                    o["effect"] = i.Effect;
-                    o["label"] = i.Label == null ? JValue.CreateNull() : new JValue(i.Label);
-                    o["startMs"] = i.StartMs;
-                    o["seed"] = i.Seed;
-                    o["intensity"] = Suggest.NumToken(i.Intensity);
-                    o["mix"] = Suggest.NumToken(i.Mix);
-                    o["params"] = i.Params == null ? new JObject() : (JObject)i.Params.DeepClone();
-                    o["envelope"] = new JObject
-                    {
-                        ["attackMs"] = i.Envelope.AttackMs,
-                        ["holdMs"] = i.Envelope.HoldMs,
-                        ["decayMs"] = i.Envelope.DecayMs,
-                        ["curve"] = i.Envelope.Curve
-                    };
-                    o["sourcePackId"] = i.SourcePackId.HasValue ? new JValue(i.SourcePackId.Value) : JValue.CreateNull();
-                    items.Add(o);
-                }
+                foreach (EffectItem i in t.Items) items.Add(EffectJson(i));
+                foreach (ClipItem c in t.Clips) items.Add(ClipJson(c));
+                foreach (TextItem x in t.Texts) items.Add(TextJson(x));
                 tracks.Add(new JObject { ["id"] = t.Id, ["kind"] = t.Kind, ["items"] = items });
             }
             root["tracks"] = tracks;
+
+            var groups = new JArray();
+            foreach (ItemGroup g in Groups)
+                groups.Add(new JObject
+                {
+                    ["id"] = g.Id,
+                    ["label"] = g.Label == null ? JValue.CreateNull() : new JValue(g.Label),
+                    ["items"] = new JArray(g.Items),
+                    ["sourcePackId"] = g.SourcePackId.HasValue ? new JValue(g.SourcePackId.Value) : JValue.CreateNull()
+                });
+            root["groups"] = groups;
 
             var markers = new JArray();
             foreach (Marker m in Markers)
@@ -71,19 +83,139 @@ namespace MyProject.Engine
                 });
             root["markers"] = markers;
 
-            // Sayaçlar: önce fx, mk; diğerleri (ileride) sıralı
+            // Sayaçlar: önce bilinen önekler sabit sırayla, diğerleri (ileride) sıralı
             var counters = new JObject();
-            foreach (string key in new[] { "fx", "mk" })
+            foreach (string key in CounterPrefixes)
             {
                 int n;
                 IdCounters.TryGetValue(key, out n);
                 counters[key] = n;
             }
-            foreach (var kv in IdCounters.Where(k => k.Key != "fx" && k.Key != "mk").OrderBy(k => k.Key, StringComparer.Ordinal))
+            foreach (var kv in IdCounters.Where(k => !CounterPrefixes.Contains(k.Key)).OrderBy(k => k.Key, StringComparer.Ordinal))
                 counters[kv.Key] = kv.Value;
             root["idCounters"] = counters;
 
             return root.ToString(Formatting.Indented);
+        }
+
+        private static JObject EffectJson(EffectItem i)
+        {
+            var o = new JObject();
+            o["id"] = i.Id;
+            o["effect"] = i.Effect;
+            o["label"] = i.Label == null ? JValue.CreateNull() : new JValue(i.Label);
+            o["startMs"] = i.StartMs;
+            o["seed"] = i.Seed;
+            o["intensity"] = Anim(i, "intensity", i.Intensity);
+            o["mix"] = Anim(i, "mix", i.Mix);
+            var prms = new JObject();
+            if (i.Params != null)
+                foreach (JProperty p in i.Params.Properties())
+                    prms[p.Name] = i.Animations.ContainsKey("params." + p.Name) ? KeysJson(i.Animations["params." + p.Name]) : p.Value.DeepClone();
+            o["params"] = prms;
+            o["envelope"] = new JObject
+            {
+                ["attackMs"] = i.Envelope.AttackMs,
+                ["holdMs"] = i.Envelope.HoldMs,
+                ["decayMs"] = i.Envelope.DecayMs,
+                ["curve"] = i.Envelope.Curve
+            };
+            o["sourcePackId"] = i.SourcePackId.HasValue ? new JValue(i.SourcePackId.Value) : JValue.CreateNull();
+            if (i.Mask != null) o["mask"] = MaskJson(i, i.Mask);   // isteğe bağlı: yalnız varsa yazılır (v1 öğeleri aynen kalsın)
+            return o;
+        }
+
+        private static JObject ClipJson(ClipItem c)
+        {
+            var o = new JObject { ["id"] = c.Id, ["media"] = c.Media, ["startMs"] = c.StartMs };
+            if (c.IsImage) o["durationMs"] = c.DurationMs.Value;
+            else
+            {
+                o["inMs"] = c.InMs;
+                o["outMs"] = c.OutMs;
+                o["speed"] = Anim(c, "speed", c.Speed);
+            }
+            if (c.Transform != null) o["transform"] = TransformJson(c, c.Transform);
+            o["volume"] = Anim(c, "volume", c.Volume);
+            o["fadeInMs"] = c.FadeInMs;
+            o["fadeOutMs"] = c.FadeOutMs;
+            if (c.Transform != null)
+            {
+                var fx = new JArray();
+                foreach (EffectItem e in c.Effects ?? new List<EffectItem>()) fx.Add(EffectJson(e));
+                o["effects"] = fx;
+                o["mask"] = c.Mask == null ? (JToken)JValue.CreateNull() : MaskJson(c, c.Mask);
+            }
+            return o;
+        }
+
+        private static JObject TextJson(TextItem x)
+        {
+            return new JObject
+            {
+                ["id"] = x.Id,
+                ["text"] = x.Text,
+                ["startMs"] = x.StartMs,
+                ["durationMs"] = x.DurationMs,
+                ["transform"] = TransformJson(x, x.Transform),
+                ["style"] = x.Style == null ? new JObject() : (JObject)x.Style.DeepClone()
+            };
+        }
+
+        private static JObject TransformJson(IAnimatable owner, TransformData t)
+        {
+            var o = new JObject
+            {
+                ["x"] = Anim(owner, "transform.x", t.X),
+                ["y"] = Anim(owner, "transform.y", t.Y),
+                ["scale"] = Anim(owner, "transform.scale", t.Scale),
+                ["rotationDeg"] = Anim(owner, "transform.rotationDeg", t.RotationDeg)
+            };
+            if (t.Crop != null) { o["flipH"] = t.FlipH; o["flipV"] = t.FlipV; }
+            o["opacity"] = Anim(owner, "transform.opacity", t.Opacity);
+            if (t.Crop != null)
+                o["crop"] = new JObject
+                {
+                    ["l"] = Anim(owner, "transform.crop.l", t.Crop.L),
+                    ["t"] = Anim(owner, "transform.crop.t", t.Crop.T),
+                    ["r"] = Anim(owner, "transform.crop.r", t.Crop.R),
+                    ["b"] = Anim(owner, "transform.crop.b", t.Crop.B)
+                };
+            return o;
+        }
+
+        private static JObject MaskJson(IAnimatable owner, MaskData m)
+        {
+            return new JObject
+            {
+                ["shape"] = m.Shape,
+                ["x"] = Anim(owner, "mask.x", m.X),
+                ["y"] = Anim(owner, "mask.y", m.Y),
+                ["w"] = Anim(owner, "mask.w", m.W),
+                ["h"] = Anim(owner, "mask.h", m.H),
+                ["feather"] = Anim(owner, "mask.feather", m.Feather),
+                ["invert"] = m.Invert
+            };
+        }
+
+        /// <summary>Yolda anahtar varsa {"keys":[…]}, yoksa sayı.</summary>
+        private static JToken Anim(IAnimatable owner, string path, double baseValue)
+        {
+            List<Keyframe> keys;
+            if (owner.Animations.TryGetValue(path, out keys) && keys.Count > 0) return KeysJson(keys);
+            return Suggest.NumToken(baseValue);
+        }
+
+        private static JObject KeysJson(List<Keyframe> keys)
+        {
+            var arr = new JArray();
+            foreach (Keyframe k in keys)
+            {
+                var o = new JObject { ["tMs"] = k.TMs, ["v"] = Suggest.NumToken(k.V) };
+                if (k.Ease != Animatable.DefaultEase) o["ease"] = k.Ease;
+                arr.Add(o);
+            }
+            return new JObject { ["keys"] = arr };
         }
 
         // ------------------------------------------------------------------ Okuma
@@ -109,206 +241,585 @@ namespace MyProject.Engine
             root = ProjectMigrations.Upgrade(root, result.Errors);
             if (root == null) return result;
 
-            var doc = new ProjectDocument { SchemaVersion = ProjectDocument.CurrentSchemaVersion };
-            var errs = result.Errors;
+            var r = new Reader(result);
+            ProjectDocument doc = r.Read(root);
+            if (result.Errors.Count == 0) result.Document = doc;
+            return result;
+        }
 
-            var known = new HashSet<string> { "schemaVersion", "fps", "media", "tracks", "markers", "idCounters" };
-            foreach (var p in root.Properties())
-                if (!known.Contains(p.Name)) result.Warnings.Add("Bilinmeyen alan yok sayıldı: '" + p.Name + "'.");
+        /// <summary>Okuma durumu: hatalar, uyarılar, görülen kimlikler ve önek başına en büyük numara.</summary>
+        private sealed class Reader
+        {
+            private readonly ProjectLoadResult _result;
+            private readonly List<EngineError> _errs;
+            private readonly HashSet<string> _ids = new HashSet<string>(StringComparer.Ordinal);
+            private readonly Dictionary<string, int> _max = CounterPrefixes.ToDictionary(p => p, p => 0);
 
-            // fps
-            string fpsText;
-            if (ReadString(root, "fps", "fps", errs, true, out fpsText) && fpsText != null)
+            public Reader(ProjectLoadResult result)
             {
-                FrameRate rate;
-                if (!FrameRate.TryParse(fpsText, out rate) || !rate.IsValid)
-                    errs.Add(new EngineError(ErrorCodes.InvalidValue, "fps anlaşılamadı: \"" + fpsText + "\".", "örn. \"30/1\" ya da \"30000/1001\"", "fps"));
-                else doc.Fps = rate.ToString();
+                _result = result;
+                _errs = result.Errors;
             }
 
-            // media
-            JToken mediaToken = root["media"];
-            if (mediaToken != null && mediaToken.Type != JTokenType.Null)
+            public ProjectDocument Read(JObject root)
             {
-                var mo = mediaToken as JObject;
-                if (mo == null) errs.Add(new EngineError(ErrorCodes.BadType, "'media' nesne ya da null olmalı.", null, "media"));
-                else
+                var doc = new ProjectDocument { SchemaVersion = CurrentSchemaVersion };
+                var known = new HashSet<string> { "schemaVersion", "fps", "canvas", "media", "camera", "tracks", "groups", "markers", "idCounters" };
+                foreach (var p in root.Properties())
+                    if (!known.Contains(p.Name)) _result.Warnings.Add("Bilinmeyen alan yok sayıldı: '" + p.Name + "'.");
+
+                // fps
+                string fpsText;
+                if (ReadString(root, "fps", "fps", _errs, true, out fpsText) && fpsText != null)
                 {
-                    var m = new MediaRef();
-                    string path, sourcePath;
-                    long dur, w, h;
-                    if (ReadString(mo, "path", "media.path", errs, true, out path)) m.Path = path;
-                    // İsteğe bağlı: eski dosyalarda yok → null (şema sürümü değişmez)
-                    if (ReadString(mo, "sourcePath", "media.sourcePath", errs, false, out sourcePath)) m.SourcePath = string.IsNullOrEmpty(sourcePath) ? null : sourcePath;
-                    if (ReadLong(mo, "durationMs", "media.durationMs", errs, true, 1, out dur)) m.DurationMs = dur;
-                    if (ReadLong(mo, "width", "media.width", errs, true, 2, out w)) m.Width = (int)w;
-                    if (ReadLong(mo, "height", "media.height", errs, true, 2, out h)) m.Height = (int)h;
-                    doc.Media = m;
+                    FrameRate rate;
+                    if (!FrameRate.TryParse(fpsText, out rate) || !rate.IsValid)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "fps anlaşılamadı: \"" + fpsText + "\".", "örn. \"30/1\" ya da \"30000/1001\"", "fps"));
+                    else doc.Fps = rate.ToString();
+                }
+
+                ReadCanvas(root, doc);
+                ReadMedia(root, doc);
+                ReadCamera(root, doc);
+                ReadTracks(root, doc);
+                ReadGroups(root, doc);
+                ReadMarkers(root, doc);
+                ReadCounters(root, doc);
+                return doc;
+            }
+
+            private void ReadCanvas(JObject root, ProjectDocument doc)
+            {
+                JToken ct = root["canvas"];
+                if (ct == null || ct.Type == JTokenType.Null) return;   // yoksa varsayılan 1920x1080
+                var co = ct as JObject;
+                if (co == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'canvas' nesne olmalı.", "{\"width\":1080,\"height\":1920,\"background\":\"#000000\"}", "canvas")); return; }
+                long w, h;
+                string bg;
+                if (ReadLong(co, "width", "canvas.width", _errs, true, 2, out w)) doc.Canvas.Width = (int)w;
+                if (ReadLong(co, "height", "canvas.height", _errs, true, 2, out h)) doc.Canvas.Height = (int)h;
+                if (ReadString(co, "background", "canvas.background", _errs, false, out bg) && bg != null)
+                {
+                    if (!HexColor.IsMatch(bg)) _errs.Add(new EngineError(ErrorCodes.InvalidColor, "'canvas.background' geçerli bir renk değil: '" + bg + "'.", "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#000000\"", "canvas.background"));
+                    else doc.Canvas.Background = bg.ToUpperInvariant();
                 }
             }
 
-            // tracks
-            var allIds = new HashSet<string>(StringComparer.Ordinal);
-            var maxNumber = new Dictionary<string, int> { { "fx", 0 }, { "mk", 0 } };
-            var tracksArr = root["tracks"] as JArray;
-            if (tracksArr == null)
-                errs.Add(new EngineError(root["tracks"] == null ? ErrorCodes.MissingArg : ErrorCodes.BadType, "'tracks' dizisi eksik ya da dizi değil.", "en az bir \"effects\" izi gerekir", "tracks"));
-            else
+            private void ReadMedia(JObject root, ProjectDocument doc)
             {
+                JToken mt = root["media"];
+                if (mt == null || mt.Type == JTokenType.Null) return;
+                var arr = mt as JArray;
+                if (arr == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'media' dizi olmalı (şema 2: medya havuzu).", "[{\"id\":\"md_1\",\"kind\":\"video\",\"path\":...}]", "media")); return; }
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    string p = "media[" + i + "]";
+                    var mo = arr[i] as JObject;
+                    if (mo == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' nesne olmalı.", null, p)); continue; }
+                    var m = new MediaRef();
+                    string id, kind, path, sourcePath;
+                    long dur, w, h;
+                    if (ReadString(mo, "id", p + ".id", _errs, true, out id)) { m.Id = id; CheckId(id, "md", p + ".id"); }
+                    if (ReadString(mo, "kind", p + ".kind", _errs, true, out kind))
+                    {
+                        if (Array.IndexOf(MediaRef.Kinds, kind) < 0)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen medya türü: '" + kind + "'.", Suggest.Hint(kind, MediaRef.Kinds, "geçerli türler"), p + ".kind"));
+                        else m.Kind = kind;
+                    }
+                    if (ReadString(mo, "path", p + ".path", _errs, true, out path)) m.Path = path;
+                    // İsteğe bağlı: eski dosyalarda yok → null
+                    if (ReadString(mo, "sourcePath", p + ".sourcePath", _errs, false, out sourcePath)) m.SourcePath = string.IsNullOrEmpty(sourcePath) ? null : sourcePath;
+                    if (m.HasDuration && ReadLong(mo, "durationMs", p + ".durationMs", _errs, true, 1, out dur)) m.DurationMs = dur;
+                    if (m.HasSize && ReadLong(mo, "width", p + ".width", _errs, true, 2, out w)) m.Width = (int)w;
+                    if (m.HasSize && ReadLong(mo, "height", p + ".height", _errs, true, 2, out h)) m.Height = (int)h;
+                    JToken ha = mo["hasAudio"];
+                    if (ha != null && ha.Type != JTokenType.Null)
+                    {
+                        if (ha.Type != JTokenType.Boolean) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + ".hasAudio' true/false olmalı.", "bilinmiyorsa alanı yazmayın", p + ".hasAudio"));
+                        else m.HasAudio = (bool)ha;
+                    }
+                    doc.MediaPool.Add(m);
+                }
+            }
+
+            private void ReadCamera(JObject root, ProjectDocument doc)
+            {
+                JToken ct = root["camera"];
+                if (ct == null || ct.Type == JTokenType.Null) return;
+                var co = ct as JObject;
+                if (co == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'camera' nesne olmalı.", null, "camera")); return; }
+                CameraData cam = doc.Camera;
+                double v;
+                if (ReadAnim(co, "x", "camera.x", cam, "x", 0.5, out v)) cam.X = v;
+                if (ReadAnim(co, "y", "camera.y", cam, "y", 0.5, out v)) cam.Y = v;
+                if (ReadAnim(co, "zoom", "camera.zoom", cam, "zoom", 1.0, out v)) cam.Zoom = v;
+                if (ReadAnim(co, "rotationDeg", "camera.rotationDeg", cam, "rotationDeg", 0, out v)) cam.RotationDeg = v;
+                JToken st = co["shake"];
+                if (st != null && st.Type != JTokenType.Null)
+                {
+                    var so = st as JObject;
+                    if (so == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'camera.shake' nesne olmalı.", "{\"amp\":0,\"freq\":8,\"seed\":1}", "camera.shake")); return; }
+                    long seed;
+                    if (ReadAnim(so, "amp", "camera.shake.amp", cam, "shake.amp", 0, out v)) cam.Shake.Amp = v;
+                    if (ReadAnim(so, "freq", "camera.shake.freq", cam, "shake.freq", 8, out v)) cam.Shake.Freq = v;
+                    if (ReadLong(so, "seed", "camera.shake.seed", _errs, false, 0, out seed) && so["seed"] != null) cam.Shake.Seed = (int)seed;
+                }
+            }
+
+            private void ReadTracks(JObject root, ProjectDocument doc)
+            {
+                var tracksArr = root["tracks"] as JArray;
+                if (tracksArr == null)
+                {
+                    _errs.Add(new EngineError(root["tracks"] == null ? ErrorCodes.MissingArg : ErrorCodes.BadType, "'tracks' dizisi eksik ya da dizi değil.", "en az bir \"effects\" izi gerekir", "tracks"));
+                    return;
+                }
                 for (int ti = 0; ti < tracksArr.Count; ti++)
                 {
                     string tp = "tracks[" + ti + "]";
                     var to = tracksArr[ti] as JObject;
-                    if (to == null) { errs.Add(new EngineError(ErrorCodes.BadType, "'" + tp + "' nesne olmalı.", null, tp)); continue; }
+                    if (to == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + tp + "' nesne olmalı.", null, tp)); continue; }
                     var track = new Track();
                     string tid, kind;
-                    if (ReadString(to, "id", tp + ".id", errs, true, out tid)) { track.Id = tid; CheckUnique(allIds, tid, tp + ".id", errs); }
-                    if (ReadString(to, "kind", tp + ".kind", errs, true, out kind))
+                    if (ReadString(to, "id", tp + ".id", _errs, true, out tid))
+                    {
+                        track.Id = tid;
+                        CheckUnique(tid, tp + ".id");
+                        Match m = TrackId.Match(tid);
+                        int n;
+                        if (m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n > _max["trk"]) _max["trk"] = n;
+                    }
+                    bool kindOk = false;
+                    if (ReadString(to, "kind", tp + ".kind", _errs, true, out kind))
                     {
                         track.Kind = kind;
-                        if (kind != EffectsKind)
-                            errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen iz türü: '" + kind + "'.", "geçerli türler: " + EffectsKind, tp + ".kind"));
+                        kindOk = Array.IndexOf(TrackKinds, kind) >= 0;
+                        if (!kindOk)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen iz türü: '" + kind + "'.", Suggest.Hint(kind, TrackKinds, "geçerli türler"), tp + ".kind"));
                     }
                     var itemsArr = to["items"] as JArray;
                     if (itemsArr == null)
-                        errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + tp + ".items' dizisi eksik.", null, tp + ".items"));
-                    else
+                        _errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + tp + ".items' dizisi eksik.", null, tp + ".items"));
+                    else if (kindOk)
                         for (int ii = 0; ii < itemsArr.Count; ii++)
                         {
-                            var item = ReadItem(itemsArr[ii], tp + ".items[" + ii + "]", errs, allIds, maxNumber);
-                            if (item != null) track.Items.Add(item);
+                            string ip = tp + ".items[" + ii + "]";
+                            if (kind == EffectsKind) { EffectItem e = ReadEffect(itemsArr[ii], ip); if (e != null) track.Items.Add(e); }
+                            else if (kind == TextKind) { TextItem x = ReadText(itemsArr[ii], ip); if (x != null) track.Texts.Add(x); }
+                            else { ClipItem c = ReadClip(itemsArr[ii], ip, kind, doc); if (c != null) track.Clips.Add(c); }
                         }
+                    if (kindOk) CheckOverlaps(track, tp);
                     doc.Tracks.Add(track);
                 }
-                if (doc.Tracks.Count(t => t.Kind == EffectsKind) == 0 && errs.Count == 0)
-                    errs.Add(new EngineError(ErrorCodes.InvalidValue, "Belgede \"effects\" türünde iz yok.", "tracks içine {\"id\":\"trk_1\",\"kind\":\"effects\",\"items\":[]} ekleyin", "tracks"));
+                if (doc.Tracks.Count(t => t.Kind == EffectsKind) == 0 && _errs.Count == 0)
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Belgede \"effects\" türünde iz yok.", "tracks içine {\"id\":\"trk_1\",\"kind\":\"effects\",\"items\":[]} ekleyin", "tracks"));
             }
 
-            // markers
-            var markersArr = root["markers"] as JArray;
-            if (root["markers"] != null && markersArr == null)
-                errs.Add(new EngineError(ErrorCodes.BadType, "'markers' dizi olmalı.", null, "markers"));
-            else if (markersArr != null)
-                for (int mi = 0; mi < markersArr.Count; mi++)
+            /// <summary>Aynı izde klipler (ve yazılar) üst üste binemez.</summary>
+            private void CheckOverlaps(Track track, string tp)
+            {
+                var spans = track.Clips.Select((c, i) => new { Id = c.Id, Start = c.StartMs, End = Timeline.ClipEndMs(c), Index = i })
+                    .Concat(track.Texts.Select((x, i) => new { Id = x.Id, Start = x.StartMs, End = x.StartMs + x.DurationMs, Index = i }))
+                    .OrderBy(s => s.Start).ToList();
+                for (int i = 1; i < spans.Count; i++)
+                    if (spans[i].Start < spans[i - 1].End)
+                        _errs.Add(new EngineError(ErrorCodes.Overlap,
+                            "'" + spans[i].Id + "' (" + spans[i].Start + " ms'de başlıyor) aynı izdeki '" + spans[i - 1].Id + "' ile üst üste biniyor (o " + spans[i - 1].End + " ms'de bitiyor).",
+                            "'" + spans[i].Id + "' en erken " + spans[i - 1].End + " ms'de başlayabilir ya da başka bir ize taşınmalı", tp + ".items[" + spans[i].Index + "].startMs"));
+            }
+
+            private EffectItem ReadEffect(JToken token, string path)
+            {
+                var o = token as JObject;
+                if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", null, path)); return null; }
+                int before = _errs.Count;
+                var item = new EffectItem();
+                string id, effect, label;
+                long start, seed, pack;
+                double v;
+
+                if (ReadString(o, "id", path + ".id", _errs, true, out id)) { item.Id = id; CheckId(id, "fx", path + ".id"); }
+                if (ReadString(o, "effect", path + ".effect", _errs, true, out effect)) item.Effect = effect;
+                if (ReadString(o, "label", path + ".label", _errs, false, out label)) item.Label = label;
+                if (ReadLong(o, "startMs", path + ".startMs", _errs, true, 0, out start)) item.StartMs = start;
+                if (ReadLong(o, "seed", path + ".seed", _errs, false, 0, out seed)) item.Seed = (int)seed;
+                if (ReadAnim(o, "intensity", path + ".intensity", item, "intensity", 1.0, out v, 0, 1e6)) item.Intensity = v;
+                if (ReadAnim(o, "mix", path + ".mix", item, "mix", 1.0, out v)) item.Mix = v;
+
+                JToken pt = o["params"];
+                if (pt == null || pt.Type == JTokenType.Null) item.Params = new JObject();
+                else if (!(pt is JObject)) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params' nesne olmalı.", null, path + ".params"));
+                else
                 {
-                    string mp = "markers[" + mi + "]";
-                    var mo = markersArr[mi] as JObject;
-                    if (mo == null) { errs.Add(new EngineError(ErrorCodes.BadType, "'" + mp + "' nesne olmalı.", null, mp)); continue; }
-                    var marker = new Marker();
-                    string id, label;
-                    long at;
-                    if (ReadString(mo, "id", mp + ".id", errs, true, out id))
+                    var np = new JObject();
+                    foreach (var prop in ((JObject)pt).Properties())
                     {
-                        marker.Id = id;
-                        CheckId(id, MkId, "mk", mp + ".id", errs, allIds, maxNumber);
+                        JToken pv = prop.Value;
+                        string pp = path + ".params." + prop.Name;
+                        // Sayıları normalle: 20 ve 20.0 aynı biçimde saklansın
+                        if (pv.Type == JTokenType.Integer || pv.Type == JTokenType.Float) np[prop.Name] = Suggest.NumToken(Suggest.ToDouble(pv));
+                        else if (pv.Type == JTokenType.String) np[prop.Name] = new JValue((string)pv);
+                        else if (pv.Type == JTokenType.Object)
+                        {
+                            List<Keyframe> keys = ReadKeys((JObject)pv, pp, double.MinValue, double.MaxValue);
+                            if (keys != null) { item.Animations["params." + prop.Name] = keys; np[prop.Name] = Suggest.NumToken(keys[0].V); }
+                        }
+                        else _errs.Add(new EngineError(ErrorCodes.BadType, "'" + pp + "' sayı, metin ya da {\"keys\":[…]} olmalı.", null, pp));
                     }
-                    if (ReadLong(mo, "atMs", mp + ".atMs", errs, true, 0, out at)) marker.AtMs = at;
-                    if (ReadString(mo, "label", mp + ".label", errs, false, out label)) marker.Label = label;
-                    doc.Markers.Add(marker);
+                    item.Params = np;
                 }
 
-            // idCounters: elle düzenlenmiş dosyada belgedeki en büyük numaradan küçükse yükselt
-            var countersObj = root["idCounters"] as JObject;
-            if (root["idCounters"] != null && countersObj == null)
-                errs.Add(new EngineError(ErrorCodes.BadType, "'idCounters' nesne olmalı.", null, "idCounters"));
-            foreach (string prefix in new[] { "fx", "mk" })
-            {
-                long n = 0;
-                if (countersObj != null && countersObj[prefix] != null)
-                    ReadLong(countersObj, prefix, "idCounters." + prefix, errs, false, 0, out n);
-                doc.IdCounters[prefix] = (int)Math.Max(n, maxNumber[prefix]);
-            }
-            if (countersObj != null)
-                foreach (var p in countersObj.Properties().Where(p => p.Name != "fx" && p.Name != "mk"))
+                var eo = o["envelope"] as JObject;
+                if (eo == null)
+                    _errs.Add(new EngineError(o["envelope"] == null ? ErrorCodes.MissingArg : ErrorCodes.BadType, "'" + path + ".envelope' eksik ya da nesne değil.",
+                        "envelope her efekt öğesinde bulunmalı: {\"attackMs\":..,\"holdMs\":..,\"decayMs\":..,\"curve\":..}", path + ".envelope"));
+                else
                 {
-                    long n;
-                    if (ReadLong(countersObj, p.Name, "idCounters." + p.Name, errs, false, 0, out n)) doc.IdCounters[p.Name] = (int)n;
+                    var env = new EnvelopeData();
+                    long a, h, d;
+                    string curve;
+                    if (ReadLong(eo, "attackMs", path + ".envelope.attackMs", _errs, true, 0, out a)) env.AttackMs = (int)a;
+                    if (ReadLong(eo, "holdMs", path + ".envelope.holdMs", _errs, true, 0, out h)) env.HoldMs = (int)h;
+                    if (ReadLong(eo, "decayMs", path + ".envelope.decayMs", _errs, true, 0, out d)) env.DecayMs = (int)d;
+                    if (ReadString(eo, "curve", path + ".envelope.curve", _errs, true, out curve)) env.Curve = curve;
+                    item.Envelope = env;
                 }
 
-            if (errs.Count == 0) result.Document = doc;
-            return result;
-        }
-
-        private static EffectItem ReadItem(JToken token, string path, List<EngineError> errs, HashSet<string> allIds, Dictionary<string, int> maxNumber)
-        {
-            var o = token as JObject;
-            if (o == null) { errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", null, path)); return null; }
-            int before = errs.Count;
-            var item = new EffectItem();
-            string id, effect, label;
-            long start, seed, pack;
-            double intensity, mix;
-
-            if (ReadString(o, "id", path + ".id", errs, true, out id))
-            {
-                item.Id = id;
-                CheckId(id, FxId, "fx", path + ".id", errs, allIds, maxNumber);
-            }
-            if (ReadString(o, "effect", path + ".effect", errs, true, out effect)) item.Effect = effect;
-            if (ReadString(o, "label", path + ".label", errs, false, out label)) item.Label = label;
-            if (ReadLong(o, "startMs", path + ".startMs", errs, true, 0, out start)) item.StartMs = start;
-            if (ReadLong(o, "seed", path + ".seed", errs, false, 0, out seed)) item.Seed = (int)seed;
-            if (ReadDouble(o, "intensity", path + ".intensity", errs, 0, 1e6, 1.0, out intensity)) item.Intensity = intensity;
-            if (ReadDouble(o, "mix", path + ".mix", errs, 0, 1, 1.0, out mix)) item.Mix = mix;
-
-            JToken pt = o["params"];
-            if (pt == null || pt.Type == JTokenType.Null) item.Params = new JObject();
-            else if (!(pt is JObject)) errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params' nesne olmalı.", null, path + ".params"));
-            else
-            {
-                var np = new JObject();
-                foreach (var prop in ((JObject)pt).Properties())
+                JToken sp = o["sourcePackId"];
+                if (sp != null && sp.Type != JTokenType.Null)
                 {
-                    JToken v = prop.Value;
-                    // Sayıları normalle: 20 ve 20.0 aynı biçimde saklansın
-                    if (v.Type == JTokenType.Integer || v.Type == JTokenType.Float) np[prop.Name] = Suggest.NumToken(Suggest.ToDouble(v));
-                    else if (v.Type == JTokenType.String) np[prop.Name] = new JValue((string)v);
-                    else errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params." + prop.Name + "' sayı ya da metin olmalı.", null, path + ".params." + prop.Name));
+                    if (ReadLong(o, "sourcePackId", path + ".sourcePackId", _errs, false, 0, out pack)) item.SourcePackId = (int)pack;
                 }
-                item.Params = np;
+                item.Mask = ReadMask(o, path, item);
+                return _errs.Count == before ? item : null;
             }
 
-            var eo = o["envelope"] as JObject;
-            if (eo == null)
-                errs.Add(new EngineError(o["envelope"] == null ? ErrorCodes.MissingArg : ErrorCodes.BadType, "'" + path + ".envelope' eksik ya da nesne değil.",
-                    "envelope her efekt öğesinde bulunmalı: {\"attackMs\":..,\"holdMs\":..,\"decayMs\":..,\"curve\":..}", path + ".envelope"));
-            else
+            private ClipItem ReadClip(JToken token, string path, string trackKind, ProjectDocument doc)
             {
-                var env = new EnvelopeData();
-                long a, h, d;
-                string curve;
-                if (ReadLong(eo, "attackMs", path + ".envelope.attackMs", errs, true, 0, out a)) env.AttackMs = (int)a;
-                if (ReadLong(eo, "holdMs", path + ".envelope.holdMs", errs, true, 0, out h)) env.HoldMs = (int)h;
-                if (ReadLong(eo, "decayMs", path + ".envelope.decayMs", errs, true, 0, out d)) env.DecayMs = (int)d;
-                if (ReadString(eo, "curve", path + ".envelope.curve", errs, true, out curve)) env.Curve = curve;
-                item.Envelope = env;
+                var o = token as JObject;
+                if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", null, path)); return null; }
+                int before = _errs.Count;
+                var c = new ClipItem();
+                string id, mediaId;
+                long start, n;
+                double v;
+                if (ReadString(o, "id", path + ".id", _errs, true, out id)) { c.Id = id; CheckId(id, "cl", path + ".id"); }
+                if (ReadLong(o, "startMs", path + ".startMs", _errs, true, 0, out start)) c.StartMs = start;
+
+                MediaRef media = null;
+                if (ReadString(o, "media", path + ".media", _errs, true, out mediaId))
+                {
+                    c.Media = mediaId;
+                    media = doc.FindMedia(mediaId);
+                    if (media == null)
+                        _errs.Add(new EngineError(ErrorCodes.NotFound, "'" + path + ".media' medya havuzunda olmayan '" + mediaId + "' kimliğine başvuruyor.",
+                            Suggest.Hint(mediaId, doc.MediaPool.Select(m => m.Id), "havuzdaki medyalar"), path + ".media"));
+                    else if (trackKind == VideoKind && media.Kind == MediaRef.AudioKind)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Video izine ses medyası ('" + mediaId + "') konmuş.", "ses medyası \"audio\" türünde bir ize konur", path + ".media"));
+                    else if (trackKind == AudioKind && media.Kind == MediaRef.ImageKind)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Ses izine görüntü medyası ('" + mediaId + "') konmuş.", "görüntü \"video\" türünde bir ize konur", path + ".media"));
+                }
+                if (_errs.Count > before) return null;
+
+                if (media.Kind == MediaRef.ImageKind)
+                {
+                    if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, 1, out n)) c.DurationMs = n;
+                }
+                else
+                {
+                    long inMs, outMs;
+                    if (ReadLong(o, "inMs", path + ".inMs", _errs, true, 0, out inMs)) c.InMs = inMs;
+                    if (ReadLong(o, "outMs", path + ".outMs", _errs, true, 1, out outMs)) c.OutMs = outMs;
+                    if (_errs.Count == before && (c.OutMs <= c.InMs || c.OutMs > media.DurationMs))
+                        _errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + path + "' kaynak aralığı geçersiz: inMs " + c.InMs + ", outMs " + c.OutMs + " (medya " + media.DurationMs + " ms).",
+                            "0 ≤ inMs < outMs ≤ " + media.DurationMs + " olmalı", path + ".outMs"));
+                    if (ReadAnim(o, "speed", path + ".speed", c, "speed", 1.0, out v)) c.Speed = v;
+                }
+
+                if (trackKind == VideoKind)
+                {
+                    c.Transform = ReadTransform(o, path, c, false);
+                    c.Effects = new List<EffectItem>();
+                    JToken ft = o["effects"];
+                    if (ft != null && ft.Type != JTokenType.Null)
+                    {
+                        var fa = ft as JArray;
+                        if (fa == null) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".effects' dizi olmalı.", null, path + ".effects"));
+                        else
+                            for (int i = 0; i < fa.Count; i++)
+                            {
+                                EffectItem e = ReadEffect(fa[i], path + ".effects[" + i + "]");
+                                if (e != null) c.Effects.Add(e);
+                            }
+                    }
+                    c.Mask = ReadMask(o, path, c);
+                }
+                if (ReadAnim(o, "volume", path + ".volume", c, "volume", 1.0, out v)) c.Volume = v;
+                if (ReadLong(o, "fadeInMs", path + ".fadeInMs", _errs, false, 0, out n)) c.FadeInMs = n;
+                if (ReadLong(o, "fadeOutMs", path + ".fadeOutMs", _errs, false, 0, out n)) c.FadeOutMs = n;
+                return _errs.Count == before ? c : null;
             }
 
-            JToken sp = o["sourcePackId"];
-            if (sp != null && sp.Type != JTokenType.Null)
+            private TextItem ReadText(JToken token, string path)
             {
-                if (ReadLong(o, "sourcePackId", path + ".sourcePackId", errs, false, 0, out pack)) item.SourcePackId = (int)pack;
+                var o = token as JObject;
+                if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", null, path)); return null; }
+                int before = _errs.Count;
+                var x = new TextItem();
+                string id, text;
+                long start, dur;
+                if (ReadString(o, "id", path + ".id", _errs, true, out id)) { x.Id = id; CheckId(id, "tx", path + ".id"); }
+                if (ReadString(o, "text", path + ".text", _errs, true, out text)) x.Text = text;
+                if (ReadLong(o, "startMs", path + ".startMs", _errs, true, 0, out start)) x.StartMs = start;
+                if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, 1, out dur)) x.DurationMs = dur;
+                x.Transform = ReadTransform(o, path, x, true);
+                JToken st = o["style"];
+                if (st != null && st.Type != JTokenType.Null)
+                {
+                    // Biçim sonraki görevde tanımlanacak: şimdi olduğu gibi saklanır, doğrulanmaz
+                    if (st.Type != JTokenType.Object) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".style' nesne olmalı.", "{} ya da {\"font\":...}", path + ".style"));
+                    else x.Style = (JObject)st.DeepClone();
+                }
+                return _errs.Count == before ? x : null;
             }
-            return errs.Count == before ? item : null;
-        }
 
-        private static void CheckId(string id, Regex pattern, string prefix, string path, List<EngineError> errs, HashSet<string> allIds, Dictionary<string, int> maxNumber)
-        {
-            Match m = pattern.Match(id);
-            if (!m.Success)
+            private TransformData ReadTransform(JObject owner, string path, IAnimatable anim, bool text)
             {
-                errs.Add(new EngineError(ErrorCodes.InvalidValue, "Kimlik '" + prefix + "_<sayı>' biçiminde olmalı, verilen '" + id + "'.", "örn. " + prefix + "_1", path));
-                return;
+                var t = text ? TransformData.ForText(0.5, 0.85) : new TransformData();
+                JToken tt = owner["transform"];
+                if (tt == null || tt.Type == JTokenType.Null) return t;
+                var o = tt as JObject;
+                string p = path + ".transform";
+                if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' nesne olmalı.", null, p)); return t; }
+                double v;
+                bool b;
+                if (ReadAnim(o, "x", p + ".x", anim, "transform.x", t.X, out v)) t.X = v;
+                if (ReadAnim(o, "y", p + ".y", anim, "transform.y", t.Y, out v)) t.Y = v;
+                if (ReadAnim(o, "scale", p + ".scale", anim, "transform.scale", 1.0, out v)) t.Scale = v;
+                if (ReadAnim(o, "rotationDeg", p + ".rotationDeg", anim, "transform.rotationDeg", 0, out v)) t.RotationDeg = v;
+                if (ReadAnim(o, "opacity", p + ".opacity", anim, "transform.opacity", 1.0, out v)) t.Opacity = v;
+                if (text) return t;
+                if (ReadBool(o, "flipH", p + ".flipH", out b)) t.FlipH = b;
+                if (ReadBool(o, "flipV", p + ".flipV", out b)) t.FlipV = b;
+                JToken ct = o["crop"];
+                if (ct != null && ct.Type != JTokenType.Null)
+                {
+                    var co = ct as JObject;
+                    if (co == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + ".crop' nesne olmalı.", "{\"l\":0,\"t\":0,\"r\":0,\"b\":0}", p + ".crop")); return t; }
+                    if (ReadAnim(co, "l", p + ".crop.l", anim, "transform.crop.l", 0, out v)) t.Crop.L = v;
+                    if (ReadAnim(co, "t", p + ".crop.t", anim, "transform.crop.t", 0, out v)) t.Crop.T = v;
+                    if (ReadAnim(co, "r", p + ".crop.r", anim, "transform.crop.r", 0, out v)) t.Crop.R = v;
+                    if (ReadAnim(co, "b", p + ".crop.b", anim, "transform.crop.b", 0, out v)) t.Crop.B = v;
+                    if (t.Crop.L + t.Crop.R >= 1 || t.Crop.T + t.Crop.B >= 1)
+                        _errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + p + ".crop' görüntünün tamamını kesiyor (l+r ve t+b 1'den küçük olmalı).", "örn. {\"l\":0.1,\"r\":0.1}", p + ".crop"));
+                }
+                return t;
             }
-            CheckUnique(allIds, id, path, errs);
-            int n;
-            if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n > maxNumber[prefix]) maxNumber[prefix] = n;
-        }
 
-        private static void CheckUnique(HashSet<string> ids, string id, string path, List<EngineError> errs)
-        {
-            if (!ids.Add(id))
-                errs.Add(new EngineError(ErrorCodes.InvalidValue, "Kimlik '" + id + "' birden fazla yerde kullanılmış.", "her öğenin kimliği benzersiz olmalı", path));
+            private MaskData ReadMask(JObject owner, string path, IAnimatable anim)
+            {
+                JToken mt = owner["mask"];
+                if (mt == null || mt.Type == JTokenType.Null) return null;
+                string p = path + ".mask";
+                var o = mt as JObject;
+                if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' nesne ya da null olmalı.", "{\"shape\":\"rect\",\"x\":0.5,\"y\":0.5,\"w\":0.5,\"h\":0.5,\"feather\":0.1,\"invert\":false}", p)); return null; }
+                var m = new MaskData();
+                string shape;
+                double v;
+                bool b;
+                if (ReadString(o, "shape", p + ".shape", _errs, true, out shape))
+                {
+                    if (Array.IndexOf(MaskData.Shapes, shape) < 0)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen maske şekli: '" + shape + "'.",
+                            Suggest.Hint(shape, MaskData.Shapes, "geçerli şekiller") + " (\"path\" ve \"fourier\" henüz yok)", p + ".shape"));
+                    else m.Shape = shape;
+                }
+                if (ReadAnim(o, "x", p + ".x", anim, "mask.x", 0.5, out v)) m.X = v;
+                if (ReadAnim(o, "y", p + ".y", anim, "mask.y", 0.5, out v)) m.Y = v;
+                if (ReadAnim(o, "w", p + ".w", anim, "mask.w", 1.0, out v)) m.W = v;
+                if (ReadAnim(o, "h", p + ".h", anim, "mask.h", 1.0, out v)) m.H = v;
+                if (ReadAnim(o, "feather", p + ".feather", anim, "mask.feather", 0, out v)) m.Feather = v;
+                if (ReadBool(o, "invert", p + ".invert", out b)) m.Invert = b;
+                return m;
+            }
+
+            private void ReadGroups(JObject root, ProjectDocument doc)
+            {
+                JToken gt = root["groups"];
+                if (gt == null || gt.Type == JTokenType.Null) return;
+                var arr = gt as JArray;
+                if (arr == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'groups' dizi olmalı.", null, "groups")); return; }
+                var member = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    string p = "groups[" + i + "]";
+                    var o = arr[i] as JObject;
+                    if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' nesne olmalı.", null, p)); continue; }
+                    var g = new ItemGroup();
+                    string id, label;
+                    long pack;
+                    if (ReadString(o, "id", p + ".id", _errs, true, out id)) { g.Id = id; CheckId(id, "gr", p + ".id"); }
+                    if (ReadString(o, "label", p + ".label", _errs, false, out label)) g.Label = label;
+                    JToken sp = o["sourcePackId"];
+                    if (sp != null && sp.Type != JTokenType.Null && ReadLong(o, "sourcePackId", p + ".sourcePackId", _errs, false, 0, out pack)) g.SourcePackId = (int)pack;
+                    var items = o["items"] as JArray;
+                    if (items == null) { _errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + p + ".items' dizisi eksik.", "[\"fx_1\",\"fx_2\"]", p + ".items")); continue; }
+                    if (items.Count == 0) _errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + p + ".items' boş: grup en az bir öğe içermeli.", "boş grubu silin", p + ".items"));
+                    for (int k = 0; k < items.Count; k++)
+                    {
+                        string ip = p + ".items[" + k + "]";
+                        if (items[k].Type != JTokenType.String) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + ip + "' kimlik metni olmalı.", null, ip)); continue; }
+                        string itemId = (string)items[k];
+                        if (doc.FindItem(itemId) == null && doc.FindClip(itemId) == null && doc.FindText(itemId) == null)
+                            _errs.Add(new EngineError(ErrorCodes.NotFound, "Grup '" + g.Id + "' belgede olmayan '" + itemId + "' öğesini içeriyor.", "grup yalnız var olan efekt/klip/yazı kimliklerini içerir", ip));
+                        else if (member.ContainsKey(itemId))
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + itemId + "' iki grupta birden: '" + member[itemId] + "' ve '" + g.Id + "'.", "bir öğe en fazla bir grupta olabilir", ip));
+                        else member[itemId] = g.Id;
+                        g.Items.Add(itemId);
+                    }
+                    doc.Groups.Add(g);
+                }
+            }
+
+            private void ReadMarkers(JObject root, ProjectDocument doc)
+            {
+                var markersArr = root["markers"] as JArray;
+                if (root["markers"] != null && root["markers"].Type != JTokenType.Null && markersArr == null)
+                    _errs.Add(new EngineError(ErrorCodes.BadType, "'markers' dizi olmalı.", null, "markers"));
+                else if (markersArr != null)
+                    for (int mi = 0; mi < markersArr.Count; mi++)
+                    {
+                        string mp = "markers[" + mi + "]";
+                        var mo = markersArr[mi] as JObject;
+                        if (mo == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + mp + "' nesne olmalı.", null, mp)); continue; }
+                        var marker = new Marker();
+                        string id, label;
+                        long at;
+                        if (ReadString(mo, "id", mp + ".id", _errs, true, out id)) { marker.Id = id; CheckId(id, "mk", mp + ".id"); }
+                        if (ReadLong(mo, "atMs", mp + ".atMs", _errs, true, 0, out at)) marker.AtMs = at;
+                        if (ReadString(mo, "label", mp + ".label", _errs, false, out label)) marker.Label = label;
+                        doc.Markers.Add(marker);
+                    }
+            }
+
+            private void ReadCounters(JObject root, ProjectDocument doc)
+            {
+                // Elle düzenlenmiş dosyada sayaç belgedeki en büyük numaradan küçükse yükselt
+                var countersObj = root["idCounters"] as JObject;
+                if (root["idCounters"] != null && countersObj == null)
+                    _errs.Add(new EngineError(ErrorCodes.BadType, "'idCounters' nesne olmalı.", null, "idCounters"));
+                foreach (string prefix in CounterPrefixes)
+                {
+                    long n = 0;
+                    if (countersObj != null && countersObj[prefix] != null)
+                        ReadLong(countersObj, prefix, "idCounters." + prefix, _errs, false, 0, out n);
+                    doc.IdCounters[prefix] = (int)Math.Max(n, _max[prefix]);
+                }
+                if (countersObj != null)
+                    foreach (var p in countersObj.Properties().Where(p => !CounterPrefixes.Contains(p.Name)))
+                    {
+                        long n;
+                        if (ReadLong(countersObj, p.Name, "idCounters." + p.Name, _errs, false, 0, out n)) doc.IdCounters[p.Name] = (int)n;
+                    }
+            }
+
+            // ---- Ortak denetimler
+
+            private void CheckId(string id, string prefix, string path)
+            {
+                Match m = IdPatterns[prefix].Match(id);
+                if (!m.Success)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Kimlik '" + prefix + "_<sayı>' biçiminde olmalı, verilen '" + id + "'.", "örn. " + prefix + "_1", path));
+                    return;
+                }
+                CheckUnique(id, path);
+                int n;
+                if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n > _max[prefix]) _max[prefix] = n;
+            }
+
+            private void CheckUnique(string id, string path)
+            {
+                if (!_ids.Add(id))
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Kimlik '" + id + "' birden fazla yerde kullanılmış.", "her öğenin kimliği benzersiz olmalı", path));
+            }
+
+            /// <summary>Sayı ya da {"keys":[…]}: başarılıysa değer (keyframe'liyse ilk anahtarın v'si) ve anahtarlar owner.Animations'a.</summary>
+            private bool ReadAnim(JObject o, string name, string path, IAnimatable owner, string animPath, double fallback, out double value, double? minOverride = null, double? maxOverride = null)
+            {
+                double min, max;
+                AnimPaths.TryRange(animPath, out min, out max);
+                if (minOverride.HasValue) min = minOverride.Value;
+                if (maxOverride.HasValue) max = maxOverride.Value;
+                JToken t = o[name];
+                if (t != null && t.Type == JTokenType.Object)
+                {
+                    value = fallback;
+                    List<Keyframe> keys = ReadKeys((JObject)t, path, min, max);
+                    if (keys == null) return false;
+                    owner.Animations[animPath] = keys;
+                    value = keys[0].V;
+                    return true;
+                }
+                return ReadDouble(o, name, path, _errs, min, max, fallback, out value);
+            }
+
+            private List<Keyframe> ReadKeys(JObject o, string path, double min, double max)
+            {
+                int before = _errs.Count;
+                var arr = o["keys"] as JArray;
+                foreach (JProperty extra in o.Properties().Where(p => p.Name != "keys"))
+                    _errs.Add(new EngineError(ErrorCodes.UnknownArg, "'" + path + "' içinde bilinmeyen alan: '" + extra.Name + "'.", "keyframe nesnesi yalnız \"keys\" içerir", path + "." + extra.Name));
+                if (arr == null)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' sayı ya da {\"keys\":[…]} olmalı.", "örn. {\"keys\":[{\"tMs\":0,\"v\":0,\"ease\":\"smooth\"},{\"tMs\":500,\"v\":40}]}", path));
+                    return null;
+                }
+                var keys = new List<Keyframe>();
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    string kp = path + ".keys[" + i + "]";
+                    var ko = arr[i] as JObject;
+                    if (ko == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + kp + "' nesne olmalı: {\"tMs\":..,\"v\":..}.", null, kp)); continue; }
+                    long tMs;
+                    double v;
+                    string ease;
+                    var k = new Keyframe();
+                    if (ReadLong(ko, "tMs", kp + ".tMs", _errs, true, 0, out tMs)) k.TMs = tMs;
+                    if (ko["v"] == null) _errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + kp + ".v' alanı eksik.", null, kp + ".v"));
+                    else if (ReadDouble(ko, "v", kp + ".v", _errs, min, max, 0, out v)) k.V = v;
+                    if (ReadString(ko, "ease", kp + ".ease", _errs, false, out ease) && ease != null)
+                    {
+                        if (Array.IndexOf(Animatable.Eases, ease) < 0)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen eğri: '" + ease + "'.", Suggest.Hint(ease, Animatable.Eases, "geçerli eğriler"), kp + ".ease"));
+                        else k.Ease = ease;
+                    }
+                    keys.Add(k);
+                }
+                if (_errs.Count > before) return null;
+                string problem = Animatable.Validate(keys);
+                if (problem != null)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".keys' kurallı değil: " + problem + ".",
+                        "anahtarlar tMs'e göre artan sırada ve her tMs bir kez olmalı; şu anki tMs'ler: " + Animatable.KeysText(keys), path + ".keys"));
+                    return null;
+                }
+                return keys;
+            }
+
+            private bool ReadBool(JObject o, string name, string path, out bool value)
+            {
+                value = false;
+                JToken t = o[name];
+                if (t == null || t.Type == JTokenType.Null) return false;
+                if (t.Type != JTokenType.Boolean)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' true/false olmalı, verilen " + t.ToString(Formatting.None) + ".", null, path));
+                    return false;
+                }
+                value = (bool)t;
+                return true;
+            }
         }
 
         // ---- Alan okuyucular: hatayı errs'e yazar, başarıyla okuduysa true ----

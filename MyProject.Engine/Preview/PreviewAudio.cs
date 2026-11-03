@@ -34,6 +34,17 @@ namespace MyProject.Engine
         /// <summary>Aygıt yoksa bir kez insanın okuyacağı mesajla tetiklenir (hata değil).</summary>
         public event Action<string> Unavailable;
 
+        /// <summary>
+        /// Ses akışı kendiliğinden bitti ama ffmpeg hata bildirdi (G39; ör. kesik dosyada ses erken biter). BESLEYİCİ iş parçacığında
+        /// tetiklenir: dinleyen kendi iş parçacığına taşımalı. Görüntü etkilenmez.
+        /// </summary>
+        public event Action<string> Problem;
+
+        private volatile string _lastProblem;
+
+        /// <summary>Son çalmada okuyucunun bildirdiği sorun; yoksa null (her Start'ta sıfırlanır).</summary>
+        public string LastProblem { get { return _lastProblem; } }
+
         public bool IsRunning { get { return _feeder != null; } }
         public int Starts { get { return Volatile.Read(ref _starts); } }
 
@@ -72,6 +83,7 @@ namespace MyProject.Engine
 
             _cancel = false;
             _ended = false;
+            _lastProblem = null;
             _feeder = new Thread(Feed) { IsBackground = true, Name = "PreviewAudio" };
             _feeder.Start();
             Interlocked.Increment(ref _starts);
@@ -119,6 +131,18 @@ namespace MyProject.Engine
                     if (!_output.Write(_chunk, whole, () => _cancel)) break;
                     if (have > whole) Buffer.BlockCopy(_chunk, whole, _chunk, 0, have - whole);
                     have -= whole;
+                }
+
+                // G39: akış kendiliğinden bittiyse ffmpeg'in nasıl bittiğine bak (kesik/bozuk dosyada ses sessizce erken biter)
+                if (!_cancel)
+                {
+                    string problem = _reader.FinishProblem();
+                    if (problem != null)
+                    {
+                        _lastProblem = problem;
+                        var handler = Problem;
+                        if (handler != null) handler(problem);
+                    }
                 }
             }
             catch (Exception) { /* ses hatası görüntüyü durdurmaz: saat Stopwatch'a döner */ }

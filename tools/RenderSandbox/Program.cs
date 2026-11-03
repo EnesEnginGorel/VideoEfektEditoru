@@ -19,10 +19,11 @@ namespace RenderSandbox
     /// Render katmanının (Renderer, RenderService, vfxcli) konsol testi. Argümansız çalışır, çıktıyı %TEMP%\RenderSandbox'a yazar.
     /// Her kontrol GEÇTİ/KALDI yazar; sonda "TÜM KONTROLLER GEÇTİ", çıkış kodu 0/1.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         private static int _passed;
+        private static int _sabotageChecks;   // G39: adı "bilerek-boz:" ile başlayan kontroller
         private static string _dir;
         private static readonly IEffectSource Effects = new BuiltInEffectSource();
 
@@ -73,6 +74,7 @@ namespace RenderSandbox
                 T16_Scrub();
                 T17_ThumbnailSource(m);
                 T18_CliScenesGif();
+                T19_ReadFailures(m);
             }
             catch (Exception ex)
             {
@@ -80,6 +82,7 @@ namespace RenderSandbox
             }
 
             Console.WriteLine();
+            Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }
             Console.WriteLine(_failed + " KONTROL KALDI (" + _passed + " geçti)");
             return 1;
@@ -89,6 +92,7 @@ namespace RenderSandbox
 
         private static void Check(string name, bool ok, string detail = null)
         {
+            if (name.StartsWith("bilerek-boz:", StringComparison.Ordinal)) _sabotageChecks++;
             if (ok) _passed++; else _failed++;
             Console.WriteLine((ok ? "GEÇTİ  " : "KALDI  ") + name + (!ok && detail != null ? "  -> " + detail : ""));
         }
@@ -339,7 +343,8 @@ namespace RenderSandbox
             Section("8) Hatalar: bilinmeyen efekt, derleme hatası");
             ProjectDocument good = MakeDoc(m, Add("shake", 1000), Add("flash", 1000));
             JObject json = JObject.Parse(good.ToJson());
-            json["tracks"][0]["items"][0]["effect"] = "shak";   // elle düzenleme gibi
+            int fxTrack = json["tracks"].Select((t, i) => new { t, i }).First(x => (string)x.t["kind"] == "effects").i;   // v2: video izi 0, effects izi 1
+            json["tracks"][fxTrack]["items"][0]["effect"] = "shak";   // elle düzenleme gibi
             ProjectLoadResult loaded = ProjectDocument.Parse(json.ToString());
             Check("elle düzenlenmiş belge ayrıştırılır", loaded.Success, string.Join("; ", loaded.Errors));
             using (var r = new Renderer(Effects))
@@ -347,7 +352,7 @@ namespace RenderSandbox
                 RenderPrepareResult p = r.Prepare(loaded.Document);
                 EngineError e = p.Errors.FirstOrDefault();
                 Check("UNKNOWN_EFFECT raporlandı, hint 'shake' içeriyor, path items[0].effect",
-                    e != null && e.Code == "UNKNOWN_EFFECT" && e.Hint != null && e.Hint.Contains("shake") && e.Path == "tracks[0].items[0].effect",
+                    e != null && e.Code == "UNKNOWN_EFFECT" && e.Hint != null && e.Hint.Contains("shake") && e.Path == "tracks[" + fxTrack + "].items[0].effect",
                     e == null ? "hata yok" : e.ToString());
                 Check("diğer öğe (flash) yine zincirde: ActiveItemCount=1", p.ActiveItemCount == 1 && !p.Ok);
                 byte[] input = ReadFrame(m.Path, m.Width, m.Height, m.Fps, 31);
@@ -600,7 +605,7 @@ namespace RenderSandbox
             CliResult n = Cli("new " + Q(proj) + " " + Q(srcVideo) + " --cache-dir " + Q(cache));
             Check("new → çıkış 0, proje dosyası var", n.Code == 0 && File.Exists(proj), n.Out + n.Err);
             JObject projJson = File.Exists(proj) ? SafeParse(File.ReadAllText(proj, Encoding.UTF8)) : null;
-            string sourcePath = projJson == null ? null : (string)projJson.SelectToken("media.sourcePath");
+            string sourcePath = projJson == null ? null : (string)projJson.SelectToken("media[0].sourcePath");
             Check("new → .vfxproj'da media.sourcePath = girdi videonun tam yolu", sourcePath == System.IO.Path.GetFullPath(srcVideo), sourcePath ?? "(yok)");
             CliResult n2 = Cli("new " + Q(proj) + " " + Q(srcVideo) + " --cache-dir " + Q(cache));
             Check("new (dosya var, --force yok) → çıkış 1", n2.Code == 1 && n2.Out.Contains("--force"));
@@ -639,7 +644,7 @@ namespace RenderSandbox
 
             CliResult c = Cli("commands");
             JArray ca = SafeParseArray(c.Out);
-            Check("commands → geçerli JSON dizi, 9 komut", c.Code == 0 && ca != null && ca.Count == 9, ca == null ? c.Out : ca.Count.ToString());
+            Check("commands → geçerli JSON dizi, 28 komut", c.Code == 0 && ca != null && ca.Count == 28, ca == null ? c.Out : ca.Count.ToString());
 
             string fxDir = System.IO.Path.Combine(_dir, "cli_fx");
             Directory.CreateDirectory(fxDir);

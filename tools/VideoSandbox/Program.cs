@@ -16,6 +16,7 @@ namespace VideoSandbox
     {
         private static string _work;
         private static int _passed;
+        private static int _sabotageChecks;   // G39: adı "bilerek-boz:" ile başlayan kontroller
         private static readonly System.Collections.Generic.List<string> Failed = new System.Collections.Generic.List<string>();
 
         // Adımlar arası paylaşılan veri
@@ -66,10 +67,12 @@ namespace VideoSandbox
             Step("27. Güç kısmasından çıkma (EcoQoS)", Step27PowerThrottling);
             Step("G34. Zaman çizgisi şeritleri (küçük resim + dalga formu)", Step28MediaStrips);
             Step("G32. Sahne kesmesi + GIF", StepG32ScenesGif);
+            Step("G39. ffmpeg okuma hatası denetimi (bilerek-boz)", StepG39);
             total.Stop();
 
             Console.WriteLine();
             Console.WriteLine("Toplam süre: " + total.Elapsed.TotalSeconds.ToString("F1", CultureInfo.InvariantCulture) + " sn, geçen kontrol: " + _passed);
+            Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             if (Failed.Count == 0)
             {
                 Console.WriteLine("TÜM KONTROLLER GEÇTİ");
@@ -593,6 +596,7 @@ namespace VideoSandbox
 
         private static void Check(string name, bool ok, string detail = null)
         {
+            if (name.StartsWith("bilerek-boz:", StringComparison.Ordinal)) _sabotageChecks++;
             if (ok)
             {
                 _passed++;

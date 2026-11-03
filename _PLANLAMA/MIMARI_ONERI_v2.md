@@ -1,4 +1,4 @@
-# Mimari önerisi v2 — "efekt editörü"nden gerçek video editörüne (2026-10-28, BM taslağı, öğrenci onayı bekliyor)
+# Mimari önerisi v2 — "efekt editörü"nden gerçek video editörüne (2026-10-28 taslak; **2026-10-30 öğrenci onayladı → K-033, sıra §8**)
 
 > Kaynaklar: öğrencinin istekleri (EKSIKLER_2026-10-28.md + 28 Ekim mesajı), mevcut kod (ProjectDocument v1, ItemInspector, ana menü),
 > yaygın editörlerin modeli (CapCut, Premiere, DaVinci Resolve, After Effects, Kdenlive/MLT, OpenTimelineIO). Dış kaynak kodu/kopyası yok; yalnız kavramlar.
@@ -145,3 +145,23 @@ VFX Factory'den gelecek bilgi/kod geldiğinde: BM önce lisans/köken kontrolü 
 | **D — özellikler** | Fourier efekti + Fourier ses · yazı/zamanlayıcı · Kütüphanem + Projelerim ana ekranı · PIN/roller · GLSL (G33'ü bitir) | konuya göre |
 
 Her dalganın sonunda BM strict check + **gerçek fareyle** elle deneme (G35 dersi) + commit.
+
+## 8. Onaylanan sıra ve ekler (2026-10-30, K-033) — §7'nin yerine geçer
+
+Öğrencinin ek değerlendirmesi (anlama katmanı, yapay zekâ katmanları, mimari riskler, kurgu, VFX Factory yöntemleri) işlendi. **Aralık sunumuna kadar:** v2 + kes/kırp +
+keyframe + ışık efektleri düzeltmesi (lineer uzay, sıcaklık rampası) + yazı/ses + MCP ile canlı yapay zekâ demosu ("her vuruşa flaş + sarsıntı, 9:16"). Gerisi sonra.
+
+| Dalga | Görevler (en fazla 3 worker) |
+|---|---|
+| **A — model + sağlamlık** | **G37** ProjectDocument v2 (medya havuzu, klip, tuval, ses/yazı izi, grup, maske, kamera alanları, Animatable + değerlendirici, Timeline sorguları, yeni komutlar, v1→v2; render YOK) ‖ **G38** kit (IconButton, ScrubSlider, "Göster" süpürmesi, sürüklenebilir zarf; Oynat/ses/tam ekran simge) ‖ **G39** A2 ffmpeg çıkış kodu (P0) + sandbox'lara bilerek-boz |
+| **B — motor** | **G40** Compositor (çok klip, dönüşüm, tuval, keyframe, klip efekti, maske, kamera matrisi, **ışık lineer uzayda toplanır**) ‖ **G41** ışık efektleri v2 + prelude (VFX Factory: sıcaklık rampası, yumuşak tavan, kıvılcım çizgisi, iki genişlikli hale, fbm/palet/blackbody/glow/SDF/ease) → **G42** AudioMixer (ses izi, seviye/fade, dışa aktarma miksajı). Yanında **G49** Projelerim + CapCut tarzı kaydetme (K-035) |
+| **C — kurgu** | **G43** TimelineView v2 (kes S, kırp, taşı, keyframe elmasları + denetçide ◆, aralık seç → Kombo, grup) ‖ **G44** yazı izi + kelime kelime altyazı çizimi ‖ **G45** analiz katmanı v1 (`analysis.json`: vuruş/onset, ses tepeleri, sessizlik, LUFS, sahne kesmesi) → **G48** önizlemede dönüşüm tutamakları (ikinci videoyu sürükle/ölçekle/döndür) + kamera kontrolü + maske arayüzü (G43'ten sonra; K-035) |
+| **D — sunum** | **G46** niyet komutları (vuruşa yapıştır, sessizliği kes, altyazı stili, şablon doldur) + MCP doğrulama (kare şeridi, dalga görüntüsü, `checkProject`: saniyede >3 flaş, −14 LUFS) + platform hazır ayarları + güvenli alan ‖ **G47** Kütüphanem (K-032) → demo provası |
+| **Sonra** | Whisper kelime zamanlı döküm (whisper.cpp + çok dilli model; indirme öğrencinin kararı), yüz/önemli bölge takibi, şablonlar, hız rampası arayüzü, PNG/sticker, Synth + Fourier şekil/ses (öğrenci: "bakarız, dursun"; K-035), PIN/roller, GPU önizleme, scrub proxy (tüm-kare 480p), LUT/chroma, uygulama içi asistan, G33 (29 MIT/CC0 shader test seti) |
+
+**Ekler:**
+- **Anlama katmanı:** içe aktarmada bir kez, çalışma kopyasının yanında `analysis.json` (schemaVersion, ms). Yapay zekâ videoyu bununla "anlar"; niyet komutları buradan okur.
+- **Yapay zekâ katmanları:** temel komutlar (var) → niyet komutları (temel komutlardan tek `Batch` = tek geri al) → doğrulama (MCP görüntü araçları + `checkProject`). Uygulama içi asistan ileride aynı komut katmanını kullanır.
+- **Mimari kararlar (K-033):** (1) dışa aktarma CPU'da ve kanonik (altın kareler); GPU yalnız önizleme, ölçülürse, sunumdan sonra. (2) netstandard2.0: Dalga B öncesi BM denemesi, sonra karar. (3) DAL soyutlanmaz; kural: SQL Server'a özgü özellik (stored procedure, T-SQL'e özgü sözdizimi) eklenmez → ileride SQLite yolu açık. (4) Işık efektleri (add/screen) lineer uzayda toplanır + yumuşak tavan `c/(1+k·c)`.
+- **VFX Factory yöntemleri:** efekt varsayılanları referans videoyla ölçülür (tahminle konanlar denetlenir); her sandbox'ta en az bir bilerek-boz kontrolü; efekt fabrikası (parametrik aile → tohumla çeşit → insan seçer); yeni tuzak aynı gün CLAUDE.md'ye.
+- **Açık:** "zamanlayıcı"nın anlamı (geri sayım yazısı mı, efektin her N ms'de/vuruşta tekrarı mı) — öğrenciye sorulacak; v2 şeması ikisine de yer bırakır (yazı öğesi + grup tekrarı).

@@ -468,8 +468,11 @@ namespace VfxMcp
             JObject full = JObject.Parse(doc.ToJson());
             var items = new JArray();
             foreach (JToken t in (JArray)full["tracks"] ?? new JArray())
+            {
+                if ((string)t["kind"] != "effects") continue;   // klipler/yazılar karışmasın: yalnız efekt öğeleri
                 foreach (JToken i in (JArray)t["items"] ?? new JArray())
                     items.Add(i);
+            }
             return new JObject
             {
                 ["fps"] = full["fps"],

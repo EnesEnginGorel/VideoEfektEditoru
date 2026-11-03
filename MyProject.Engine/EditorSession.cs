@@ -216,6 +216,12 @@ namespace MyProject.Engine
                 Created = result.CreatedIds
             };
             def.Apply(ctx, args, argsPath);
+            if (result.Errors.Count > before) return false;
+
+            // Güvenlik ağı: komut belgeyi okunamaz bırakmasın (ör. üst üste binme, kural dışı anahtar). Bırakırsa komut hata sayılır, belge değişmez.
+            ProjectLoadResult check = ProjectDocument.Parse(working.ToJson());
+            foreach (EngineError e in check.Errors)
+                result.Errors.Add(new EngineError(e.Code, "'" + def.Info.Name + "' belgeyi geçersiz bırakırdı: " + e.Message, e.Hint, argsPath + " → " + e.Path));
             return result.Errors.Count == before;
         }
 

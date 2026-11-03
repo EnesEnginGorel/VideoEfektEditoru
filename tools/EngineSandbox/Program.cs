@@ -13,7 +13,7 @@ namespace EngineSandbox
     /// MyProject.Engine'in konsol testi. Argümansız çalışır, çıktıyı %TEMP%\EngineSandbox'a yazar.
     /// Her kontrol GEÇTİ/KALDI yazar; sonda "TÜM KONTROLLER GEÇTİ", çıkış kodu 0/1.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         private static int _passed;
@@ -50,6 +50,14 @@ namespace EngineSandbox
                 T18_ResultJson();
                 T19_Performance();
                 T20_SourcePathAndReplace();
+                T21_MigrationV1();
+                T22_Animatable();
+                T23_SpeedIntegral();
+                T24_ClipCommands();
+                T25_KeyframeAndMisc();
+                T26_Determinism();
+                T27_ActiveAt();
+                T28_BreakOnPurpose();
             }
             catch (Exception ex)
             {
@@ -108,7 +116,11 @@ namespace EngineSandbox
 
         // Test 12'nin beklenen metni (biçim bağlayıcı; birebir)
         private const string ExpectedDescribe =
-            "Proje · v1 · 30/1 fps · medya: klip.mp4 (12.400 sn, 1920x1080)\n" +
+            "Proje · v2 · 30/1 fps · tuval 1920x1080 #000000 · medya: klip.mp4 (12.400 sn, 1920x1080)\n" +
+            "İzler (alttan üste, 2):\n" +
+            "  1. trk_v2 video\n" +
+            "     cl_1 md_1 0.000–12.400 sn  kaynak 0.000–12.400 hız=1\n" +
+            "  2. trk_1 effects (2 efekt)\n" +
             "Efekt zinciri (2):\n" +
             "  1. fx_1 shake      3.200–3.540 sn  amplitude=20 frequency=14  int=1 mix=1 seed=48211\n" +
             "  2. fx_2 flash      3.200–3.483 sn  strength=0.85 color=#FFE0A0  int=0.6 mix=1 seed=7\n" +
@@ -149,20 +161,20 @@ namespace EngineSandbox
             ProjectLoadResult r = ProjectDocument.Parse(j1);
             Check("boş belge Parse başarılı", r.Success, string.Join("; ", r.Errors.Select(e => e.ToString())));
             Check("ToJson → Parse → ToJson bayt bayt aynı", r.Success && r.Document.ToJson() == j1);
-            Check("boş belgede schemaVersion 1 ve tek trk_1", j1.Contains("\"schemaVersion\": 1") && j1.Contains("\"trk_1\""));
+            Check("boş belgede schemaVersion 2 ve tek trk_1", j1.Contains("\"schemaVersion\": 2") && j1.Contains("\"trk_1\""));
             Console.WriteLine(j1);
 
             ProjectLoadResult noVer = ProjectDocument.Parse("{\"fps\":\"30/1\"}");
             Check("schemaVersion yok → SCHEMA_VERSION", !noVer.Success && noVer.Errors[0].Code == "SCHEMA_VERSION" && noVer.Errors[0].Message.Contains("eksik"));
-            string v2 = j1.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2");
-            ProjectLoadResult newer = ProjectDocument.Parse(v2);
-            Check("schemaVersion 2 → SCHEMA_VERSION (v2 / v1 mesajı)", !newer.Success && newer.Errors[0].Code == "SCHEMA_VERSION"
-                  && newer.Errors[0].Message.Contains("v2") && newer.Errors[0].Message.Contains("v1"), newer.Errors.FirstOrDefault()?.Message);
+            string v3 = j1.Replace("\"schemaVersion\": 2", "\"schemaVersion\": 3");
+            ProjectLoadResult newer = ProjectDocument.Parse(v3);
+            Check("schemaVersion 3 → SCHEMA_VERSION (v3 / v2 mesajı)", !newer.Success && newer.Errors[0].Code == "SCHEMA_VERSION"
+                  && newer.Errors[0].Message.Contains("v3") && newer.Errors[0].Message.Contains("v2"), newer.Errors.FirstOrDefault()?.Message);
             ProjectLoadResult broken = ProjectDocument.Parse("{ \"schemaVersion\": 1, ");
             Check("bozuk JSON → INVALID_JSON (konumlu)", !broken.Success && broken.Errors[0].Code == "INVALID_JSON" && broken.Errors[0].Message.Contains("satır"), broken.Errors.FirstOrDefault()?.Message);
 
             // Anlaşılır doğrulama hataları
-            string badKind = j1.Replace("\"kind\": \"effects\"", "\"kind\": \"audio\"");
+            string badKind = j1.Replace("\"kind\": \"effects\"", "\"kind\": \"ses\"");
             ProjectLoadResult bk = ProjectDocument.Parse(badKind);
             Check("bilinmeyen iz türü → INVALID_VALUE", !bk.Success && bk.Errors.Any(e => e.Code == "INVALID_VALUE" && e.Path == "tracks[0].kind"));
             string dupe = ("{\"schemaVersion\":1,\"fps\":\"30/1\",\"media\":null,\"tracks\":[{\"id\":\"trk_1\",\"kind\":\"effects\",\"items\":["
@@ -172,7 +184,7 @@ namespace EngineSandbox
             string neg = dupe.Replace(Item("fx_1", 200), Item("fx_2", -5));
             ProjectLoadResult ng = ProjectDocument.Parse(neg);
             Check("negatif zaman → OUT_OF_RANGE", !ng.Success && ng.Errors.Any(e => e.Code == "OUT_OF_RANGE" && e.Path.EndsWith("startMs")), string.Join("; ", ng.Errors));
-            Check("Migrations adımı listesi boş (şimdilik)", ProjectMigrations.Steps.Length == 0);
+            Check("Migrations: Steps[1] (v1→v2) tanımlı", ProjectMigrations.Steps.Length == 2 && ProjectMigrations.Steps[1] != null);
         }
 
         private static string Item(string id, long start)
@@ -186,15 +198,17 @@ namespace EngineSandbox
             Section("3) Komut listesi");
             Console.WriteLine(CommandRegistry.ToJson());
             JArray arr = JArray.Parse(CommandRegistry.ToJson());
-            Check("9 komut", arr.Count == 9 && CommandRegistry.All.Count == 9, "sayı " + arr.Count);
+            Check("28 komut (9 v1 + 19 şema 2)", arr.Count == 28 && CommandRegistry.All.Count == 28, "sayı " + arr.Count);
             bool filled = arr.All(c => !string.IsNullOrWhiteSpace((string)c["description"]) && c["argsSchema"] is JObject && ((JObject)c["argsSchema"]).Count > 0);
             Check("her birinin description ve argsSchema'sı dolu", filled);
             JToken add = arr.First(c => (string)c["name"] == "addEffect");
             var req = ((JArray)add["argsSchema"]["required"]).Select(t => (string)t).ToArray();
             Check("addEffect required = [effect, startMs]", req.Length == 2 && req[0] == "effect" && req[1] == "startMs");
             Check("addEffect additionalProperties=false", (bool)add["argsSchema"]["additionalProperties"] == false);
-            string[] expected = { "setMedia", "addEffect", "removeItem", "setParam", "setItem", "moveItem", "placePack", "addMarker", "removeMarker" };
-            Check("beklenen 9 ad", expected.All(n => arr.Any(c => (string)c["name"] == n)));
+            string[] expected = { "setMedia", "addEffect", "removeItem", "setParam", "setItem", "moveItem", "placePack", "addMarker", "removeMarker",
+                "addMedia", "addClip", "moveClip", "trimClip", "splitAt", "setClip", "setTransform", "setCanvas", "setCamera", "setMask",
+                "setKeyframe", "removeKeyframe", "clearKeyframes", "addText", "setText", "groupItems", "ungroup", "addTrack", "moveTrack" };
+            Check("beklenen 28 ad", expected.All(n => arr.Any(c => (string)c["name"] == n)), string.Join(",", expected.Where(n => !arr.Any(c => (string)c["name"] == n))));
         }
 
         private static void T04_AddEffectDefaults()
@@ -401,7 +415,7 @@ namespace EngineSandbox
             Check("çıktı beklenen metinle BİREBİR aynı", text == ExpectedDescribe);
             EditorSession empty = NewSession();
             Check("boş proje: medya yok / Efekt zinciri (0): —",
-                empty.DescribeProject() == "Proje · v1 · 30/1 fps · medya: yok\nEfekt zinciri (0): —\nİşaretler (0): —", empty.DescribeProject());
+                empty.DescribeProject() == "Proje · v2 · 30/1 fps · tuval 1920x1080 #000000 · medya: yok\nİzler (alttan üste, 1):\n  1. trk_1 effects (0 efekt)\nEfekt zinciri (0): —\nİşaretler (0): —", empty.DescribeProject());
         }
 
         private static void T13_Ids()
@@ -476,7 +490,7 @@ namespace EngineSandbox
             Run(s, "removeItem", "{\"id\":\"fx_2\"}");
             Check("session değişti", s.Document.ToJson() != snapJson);
             Check("snapshot DEĞİŞMEDİ", snap.ToJson() == snapJson);
-            Check("snapshot ayrı nesne", !ReferenceEquals(snap, s.Document) && !ReferenceEquals(snap.Tracks[0].Items[0].Params, s.Document.Tracks[0].Items[0].Params));
+            Check("snapshot ayrı nesne", !ReferenceEquals(snap, s.Document) && !ReferenceEquals(snap.EffectsTrack.Items[0].Params, s.Document.EffectsTrack.Items[0].Params));
         }
 
         private static void T16_LlmScenario()
@@ -491,10 +505,16 @@ namespace EngineSandbox
             Check("Execute(string) Ok", r.Ok, r.ToJson());
             Check("CreatedIds mk_1, fx_1, fx_2", string.Join(",", r.CreatedIds) == "mk_1,fx_1,fx_2", string.Join(",", r.CreatedIds));
             string expected =
-                "Proje · v1 · 30/1 fps · medya: demo.mp4 (10.000 sn, 1280x720)\n" +
+                "Proje · v2 · 30/1 fps · tuval 1280x720 #000000 · medya: demo.mp4 (10.000 sn, 1280x720)\n" +
+                "İzler (alttan üste, 2):\n" +
+                "  1. trk_v2 video\n" +
+                "     cl_1 md_1 0.000–10.000 sn  kaynak 0.000–10.000 hız=1\n" +
+                "  2. trk_1 effects (2 efekt)\n" +
                 "Efekt zinciri (2):\n" +
                 "  1. fx_1 shake      2.000–2.340 sn  amplitude=24 frequency=14  int=1 mix=1 seed=11\n" +
                 "  2. fx_2 flash      2.000–2.283 sn  strength=0.85 color=#FFF2C0  int=1 mix=1 seed=12\n" +
+                "Gruplar (1):\n" +
+                "  gr_1: fx_1, fx_2\n" +
                 "İşaretler (1):\n" +
                 "  mk_1 2.000 sn \"vuruş\"";
             Console.WriteLine(s.DescribeProject());
@@ -540,7 +560,7 @@ namespace EngineSandbox
             Check("setMedia sourcePath kabul edildi", sm.Ok, string.Join("; ", sm.Errors));
             Check("belgede Media.SourcePath = orijinal", s.Document.Media != null && s.Document.Media.SourcePath == @"C:\videolar\klip.mp4");
             string json = s.Document.ToJson();
-            Check("JSON'da media.sourcePath yazılı", JObject.Parse(json)["media"]["sourcePath"].ToString() == @"C:\videolar\klip.mp4");
+            Check("JSON'da media[0].sourcePath yazılı", JObject.Parse(json)["media"][0]["sourcePath"].ToString() == @"C:\videolar\klip.mp4");
             ProjectLoadResult back = ProjectDocument.Parse(json);
             Check("sourcePath gidiş-dönüş: Parse → ToJson bayt bayt aynı", back.Success && back.Document.ToJson() == json && back.Document.Media.SourcePath == @"C:\videolar\klip.mp4");
             string file = Path.Combine(_outDir, "kaynakli.vfxproj");
@@ -554,7 +574,7 @@ namespace EngineSandbox
             ProjectLoadResult o = ProjectDocument.Parse(old);
             Check("sourcePath'siz eski JSON açılıyor, SourcePath = null, uyarı yok", o.Success && o.Document.Media.SourcePath == null && o.Warnings.Count == 0,
                 string.Join("; ", o.Errors) + " | " + string.Join("; ", o.Warnings));
-            Check("eski JSON yeniden yazılınca \"sourcePath\": null, schemaVersion 1", o.Success && o.Document.ToJson().Contains("\"sourcePath\": null") && o.Document.SchemaVersion == 1);
+            Check("eski JSON yükseltilip yazılınca sourcePath alanı yok, schemaVersion 2", o.Success && !o.Document.ToJson().Contains("\"sourcePath\"") && o.Document.SchemaVersion == 2);
             CommandResult noSrc = Run(NewSession(), "setMedia", "{\"path\":\"a.mp4\",\"fps\":\"30/1\",\"durationMs\":1000,\"width\":2,\"height\":2}");
             Check("setMedia sourcePath'siz de geçerli (isteğe bağlı)", noSrc.Ok);
             ExpectError(NewSession(), "setMedia sourcePath sayı → BAD_TYPE", "setMedia",

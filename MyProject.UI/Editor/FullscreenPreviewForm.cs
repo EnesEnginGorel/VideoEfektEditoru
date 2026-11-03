@@ -35,7 +35,7 @@ namespace MyProject.UI.Editor
             Bounds = (screen ?? Screen.PrimaryScreen).Bounds;
 
             _view.Dock = DockStyle.Fill;
-            _bar.FullscreenButtonText = "Çık (Esc)";
+            _bar.FullscreenExitMode = true;   // tam ekran simgesi yerine "Pencereye dön (Esc)"
             Controls.Add(_view);
             Controls.Add(_bar);
             _bar.BringToFront();   // şerit görüntünün ÜSTÜNDE yüzer: gizlenip görününce görüntü kıpırdamaz

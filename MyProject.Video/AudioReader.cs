@@ -18,6 +18,8 @@ namespace MyProject.Video
         private readonly FfmpegProcess _ffmpeg;
         private readonly Stream _stdout;
         private bool _disposed;
+        private long _bytesRead;
+        private readonly string _path;
 
         public double StartSeconds { get; private set; }
 
@@ -34,6 +36,7 @@ namespace MyProject.Video
             if (startSeconds < 0 || double.IsNaN(startSeconds) || double.IsInfinity(startSeconds))
                 throw new ArgumentOutOfRangeException("startSeconds", "Başlangıç saniyesi 0 ya da daha büyük olmalı (verilen: " + startSeconds.ToString(CultureInfo.InvariantCulture) + ").");
             StartSeconds = startSeconds;
+            _path = path;
 
             // -ss girişten ÖNCE: hızlı arama; ses paketlerinin hepsi anahtar olduğundan ffmpeg tam o örneğe kırpar.
             string seek = startSeconds > 0 ? "-ss " + startSeconds.ToString("0.######", CultureInfo.InvariantCulture) + " " : "";
@@ -57,9 +60,43 @@ namespace MyProject.Video
         public int Read(byte[] buffer, int offset, int count)
         {
             if (_disposed) return 0;
-            try { return _stdout.Read(buffer, offset, count); }
+            try
+            {
+                int n = _stdout.Read(buffer, offset, count);
+                if (n > 0) _bytesRead += n;
+                return n;
+            }
             catch (IOException) { return 0; }             // süreç öldürüldü (iptal)
             catch (ObjectDisposedException) { return 0; }
+        }
+
+        /// <summary>
+        /// Read 0 döndükten (akış bittikten) SONRA, iptal edilmediyse çağrılır: ffmpeg'in nasıl bittiğine bakar (G39).
+        /// Sorun yoksa null; ffmpeg hata koduyla çıktıysa ya da kod çözme hatası yazdıysa Türkçe açıklama.
+        /// ffmpeg timeoutMs içinde çıkmazsa karar verilemez: null.
+        /// </summary>
+        public string FinishProblem(int timeoutMs = 2000)
+        {
+            if (_disposed) return null;
+            if (!_ffmpeg.Process.WaitForExit(timeoutMs)) return null;
+            _ffmpeg.Process.WaitForExit(); // parametresiz: asenkron stderr'in bitmesini de bekler
+            int code = _ffmpeg.Process.ExitCode;
+            string tail = FrameReadOutcome.TailLines(_ffmpeg.Stderr, 3);
+            if (code != 0)
+                return "Ses okunurken ffmpeg yarıda kesildi (çıkış kodu " + code + ")." + (tail.Length > 0 ? " ffmpeg: " + tail : "");
+            if (tail.Length > 0)
+                return "Ses okunurken ffmpeg kod çözme hatası yazdı; ses erken bitmiş ya da bozuk olabilir. ffmpeg: " + tail;
+
+            // ÖLÇÜM (G39): kesik dosyada ffmpeg sesi 0 ile ve stderr'e yazmadan erken bitirir: okunan süreyi dosyada yazan ses süresiyle kıyasla
+            double? total;
+            try { total = VideoInfo.ProbeAudioDuration(_path); }
+            catch (InvalidDataException) { return null; }
+            double read = _bytesRead / (double)(BytesPerFrame * SampleRate);
+            double expected = total.HasValue ? total.Value - StartSeconds : 0;
+            if (expected > 0 && read < expected - Math.Max(0.5, expected * 0.05))
+                return "Ses erken bitti: " + read.ToString("0.0", CultureInfo.InvariantCulture) + " sn okundu, beklenen "
+                    + expected.ToString("0.0", CultureInfo.InvariantCulture) + " sn (ffmpeg 0 koduyla çıktı); video dosyası kesik olabilir.";
+            return null;
         }
 
         /// <summary>Başka iş parçacığından iptal: ffmpeg'i öldürür, bekleyen Read 0 döner. Kaynakları okuyan iş parçacığı Dispose eder.</summary>

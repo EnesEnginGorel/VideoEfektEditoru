@@ -643,8 +643,8 @@ namespace EditorUiSandbox
             form.Transport.VolumeSlider.Value = 40;
             form.Transport.MuteButton.PerformClick();
             Application.DoEvents();
-            Check("ses düğmesi → 'Sessiz', oynatıcı sessiz %40", form.Transport.IsMuted && form.Player.Muted && Math.Abs(form.Player.Volume - 0.4) < 1e-6
-                && form.Transport.MuteButton.Text == "Sessiz");
+            Check("ses düğmesi → Sessiz simgesi (etkin), oynatıcı sessiz %40", form.Transport.IsMuted && form.Player.Muted && Math.Abs(form.Player.Volume - 0.4) < 1e-6
+                && form.Transport.MuteButton.Glyph == IconGlyphs.Mute && form.Transport.MuteButton.Checked);
             form.ToggleFullscreen();
             fs = form.Fullscreen;
             Check("tam ekran çubuğu aynı ses ayarını gösteriyor", fs != null && fs.Transport.IsMuted && (int)fs.Transport.VolumeSlider.Value == 40);

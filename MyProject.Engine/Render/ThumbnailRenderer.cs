@@ -353,7 +353,13 @@ namespace MyProject.Engine.Render
                 using (var reader = new FrameReader(src.VideoPath, readW, readH, src.Fps, src.AtMs / 1000.0, "bt709"))
                 {
                     if (!reader.ReadFrame(_readBuffer))
-                    { error = "Videodan " + src.AtMs + " ms'deki kare okunamadı. " + OneLine(reader.LastError); return null; }
+                    {
+                        // Akış bitti: çıkış kodu + stderr ile nedenini söyle (bozuk/kesik dosya mı, an sonun ötesinde mi)
+                        FrameReadOutcome read = reader.Finish();
+                        error = "Videodan " + src.AtMs + " ms'deki kare okunamadı. " + OneLine(read.Describe())
+                            + (read.Failed || read.HasDecodeErrors ? " İpucu: " + FrameReadOutcome.Hint + "." : "");
+                        return null;
+                    }
                 }
 
                 // Ortadan kırp + k x k ortalama

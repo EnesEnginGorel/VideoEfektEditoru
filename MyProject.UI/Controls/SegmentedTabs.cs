@@ -55,6 +55,39 @@ namespace MyProject.UI.Controls
 
         public void ApplyTheme() { Invalidate(); }
 
+        private Action<Graphics, int, Rectangle, Color> _itemPainter;
+
+        /// <summary>
+        /// G38: hapın içine metnin solunda CurveIconWidth × CurveIconHeight minik çizim yapan fonksiyon (g, dizin, alan, renk).
+        /// Null = yalnız metin. Tüm haplar metinle sığmazsa (dar panel) yalnız çizim gösterilir; ad AccessibleName/ipucunda kalır.
+        /// </summary>
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Action<Graphics, int, Rectangle, Color> ItemPainter
+        {
+            get { return _itemPainter; }
+            set { _itemPainter = value; Invalidate(); }
+        }
+
+        /// <summary>Şu an yalnız çizim mi gösteriliyor (metin sığmadı)?</summary>
+        [Browsable(false)]
+        public bool IconOnly { get { return _itemPainter != null && FullWidth(false) > Width; } }
+
+        private int FullWidth(bool iconOnly)
+        {
+            int inset = UiTheme.FocusRingWidth + UiTheme.FocusRingGap;
+            int w = 2 * inset;
+            for (int i = 0; i < Items.Count; i++) w += PillWidthFor(i, iconOnly) + (i > 0 ? UiTheme.Space1 : 0);
+            return w;
+        }
+
+        private int PillWidthFor(int i, bool iconOnly)
+        {
+            if (_itemPainter == null) return TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.Space3;
+            if (iconOnly) return UiTheme.CurveIconWidth + 2 * UiTheme.Space3;
+            return UiTheme.CurveIconWidth + UiTheme.Space1 + TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.Space2;
+        }
+
         private void OnItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
         {
             if (_selected >= Items.Count) SelectedIndex = Items.Count - 1;
@@ -66,7 +99,7 @@ namespace MyProject.UI.Controls
 
         private int PillWidth(int i)
         {
-            return TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.Space3;
+            return PillWidthFor(i, IconOnly);
         }
 
         private const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
@@ -154,8 +187,23 @@ namespace MyProject.UI.Controls
                 else if (i == _hover && Enabled) RoundRect.Fill(g, r, r.Height / 2f, UiTheme.SurfaceHover);
                 if (!Enabled) text = UiTheme.WithOpacity(text, UiTheme.DisabledOpacity);
 
-                TextRenderer.DrawText(g, Items[i], selected ? UiTheme.BoldFont : Font, r, text,
-                    Flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                if (_itemPainter != null)
+                {
+                    bool iconOnly = IconOnly;
+                    int contentW = iconOnly ? UiTheme.CurveIconWidth : r.Width - 2 * UiTheme.Space2;
+                    int left = iconOnly ? r.Left + (r.Width - UiTheme.CurveIconWidth) / 2 : r.Left + UiTheme.Space2;
+                    var icon = new Rectangle(left, r.Top + (r.Height - UiTheme.CurveIconHeight) / 2, UiTheme.CurveIconWidth, UiTheme.CurveIconHeight);
+                    _itemPainter(g, i, icon, text);
+                    if (!iconOnly)
+                    {
+                        int tx = icon.Right + UiTheme.Space1;
+                        TextRenderer.DrawText(g, Items[i], selected ? UiTheme.BoldFont : Font, new Rectangle(tx, r.Top, Math.Max(0, left + contentW - tx), r.Height), text,
+                            Flags | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    }
+                }
+                else
+                    TextRenderer.DrawText(g, Items[i], selected ? UiTheme.BoldFont : Font, r, text,
+                        Flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 if (selected && Focused && Enabled && ShowFocusCues) RoundRect.FocusRing(g, r, r.Height / 2f);
             }
         }

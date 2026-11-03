@@ -50,6 +50,11 @@ namespace MyProject.Engine
             };
             AddCommonFields(p);
             p["index"] = S.Int("Zincirdeki yer, 0 tabanlı (verilmezse sona eklenir).", 0);
+            if (forAdd)
+            {
+                p["track"] = S.Str("İsteğe bağlı: hangi effects izine (verilmezse ilk effects izi).");
+                p["clip"] = S.Str("İsteğe bağlı: efekt yalnız bu klibe uygulanır (\"cl_1\"); startMs o zaman KLİBİN başına göredir.");
+            }
             return p;
         }
 
@@ -113,36 +118,100 @@ namespace MyProject.Engine
 
         public static void AddEffect(CommandContext c, JObject a, string p)
         {
-            Track track = c.Doc.EffectsTrack;
-            int index = track.Items.Count;
+            List<EffectItem> chain;
+            ClipItem clip = null;
+            if (a["clip"] != null)
+            {
+                if (a["track"] != null) { c.Err(ErrorCodes.InvalidValue, "'clip' ile 'track' birlikte verilmez.", "klip efekti için yalnız 'clip', iz efekti için yalnız 'track'", p + ".track"); return; }
+                string clipId = (string)a["clip"];
+                clip = c.Doc.FindClip(clipId);
+                if (clip == null || clip.Effects == null)
+                {
+                    c.Err(ErrorCodes.NotFound, "'" + clipId + "' kimlikli video/görüntü klibi bulunamadı.",
+                        Suggest.Hint(clipId, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Effects != null).Select(x => x.Id), "efekt alabilen klipler"), p + ".clip");
+                    return;
+                }
+                chain = clip.Effects;
+            }
+            else if (a["track"] != null)
+            {
+                string trackId = (string)a["track"];
+                Track t = c.Doc.FindTrack(trackId);
+                if (t == null || t.Kind != ProjectDocument.EffectsKind)
+                {
+                    c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli effects izi bulunamadı.",
+                        Suggest.Hint(trackId, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.EffectsKind).Select(x => x.Id), "effects izleri"), p + ".track");
+                    return;
+                }
+                chain = t.Items;
+            }
+            else chain = c.Doc.EffectsTrack.Items;
+
+            int index = chain.Count;
             if (a["index"] != null)
             {
                 index = (int)CommandContext.Long(a, "index");
-                if (index > track.Items.Count)
+                if (index > chain.Count)
                 {
-                    c.Err(ErrorCodes.OutOfRange, "'index' 0.." + track.Items.Count + " aralığında olmalı, verilen " + index + ".",
-                        "geçerli aralık 0.." + track.Items.Count + " (zincirde " + track.Items.Count + " efekt var)", p + ".index");
+                    c.Err(ErrorCodes.OutOfRange, "'index' 0.." + chain.Count + " aralığında olmalı, verilen " + index + ".",
+                        "geçerli aralık 0.." + chain.Count + " (zincirde " + chain.Count + " efekt var)", p + ".index");
                     return;
                 }
             }
-            EffectItem item = BuildItem(c, a, p, CommandContext.Long(a, "startMs"), p + ".startMs");
+            long start = CommandContext.Long(a, "startMs");
+            if (clip != null)
+            {
+                long len = Timeline.ClipLengthMs(clip);
+                if (start >= len)
+                {
+                    c.Err(ErrorCodes.OutOfRange, "Klip efektinde 'startMs' klibin başına göredir ve klip süresinden (" + len + " ms) küçük olmalı, verilen " + start + ".",
+                        "geçerli aralık 0.." + (len - 1), p + ".startMs");
+                    return;
+                }
+            }
+            EffectItem item = BuildItem(c, a, p, start, p + ".startMs", clip == null);
             if (item == null) return;
             item.Id = c.Doc.NextId("fx");
-            track.Items.Insert(index, item);
+            chain.Insert(index, item);
             c.Created.Add(item.Id);
         }
 
+        /// <summary>Efekt öğesini, klibi, yazıyı ya da grubu siler. Grup silinince İÇİNDEKİ öğeler de silinir (yalnız grubu çözmek için ungroup).</summary>
         public static void RemoveItem(CommandContext c, JObject a, string p)
         {
             string id = (string)a["id"];
-            foreach (Track t in c.Doc.Tracks)
+            ItemGroup group = c.Doc.FindGroup(id);
+            if (group != null)
             {
-                EffectItem item = t.Items.FirstOrDefault(i => i.Id == id);
-                if (item == null) continue;
-                t.Items.Remove(item);
+                foreach (string member in group.Items.ToList()) RemoveOne(c.Doc, member);
+                c.Doc.Groups.Remove(group);
                 return;
             }
-            ItemNotFound(c, id, p + ".id");
+            if (!RemoveOne(c.Doc, id))
+                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli öğe bulunamadı.",
+                    Suggest.Hint(id, c.Doc.AllEffectItems().Select(i => i.Id).Concat(c.Doc.Tracks.SelectMany(t => t.Clips).Select(x => x.Id))
+                        .Concat(c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id)).Concat(c.Doc.Groups.Select(g => g.Id)), "mevcut efekt öğeleri"), p + ".id");
+        }
+
+        private static bool RemoveOne(ProjectDocument doc, string id)
+        {
+            List<EffectItem> chain = doc.ListOf(id);
+            bool removed = false;
+            if (chain != null) removed = chain.RemoveAll(i => i.Id == id) > 0;
+            foreach (Track t in doc.Tracks)
+            {
+                ClipItem clip = t.Clips.FirstOrDefault(x => x.Id == id);
+                if (clip != null)
+                {
+                    t.Clips.Remove(clip);
+                    // Klibin kendi efektleri de gider; gruplardan da düşsünler
+                    foreach (EffectItem e in clip.Effects ?? new List<EffectItem>()) doc.RemoveFromGroups(e.Id);
+                    removed = true;
+                }
+                removed |= t.Texts.RemoveAll(x => x.Id == id) > 0;
+            }
+            if (removed) doc.RemoveFromGroups(id);
+            return removed;
         }
 
         public static void SetParam(CommandContext c, JObject a, string p)
@@ -163,6 +232,7 @@ namespace MyProject.Engine
             }
             JToken value = CoerceParam(c, param, a["value"], p + ".value");
             if (value == null) return;
+            if (!TimelineCommands.NotAnimated(c, item, "params." + name, p + ".value")) return;
             item.Params[name] = value;
         }
 
@@ -183,8 +253,16 @@ namespace MyProject.Engine
                 if (!CheckInsideMedia(c, start, p + ".startMs", "startMs")) return;
                 item.StartMs = start;
             }
-            if (a["intensity"] != null) item.Intensity = CommandContext.Double(a, "intensity");
-            if (a["mix"] != null) item.Mix = CommandContext.Double(a, "mix");
+            if (a["intensity"] != null)
+            {
+                if (!TimelineCommands.NotAnimated(c, item, "intensity", p + ".intensity")) return;
+                item.Intensity = CommandContext.Double(a, "intensity");
+            }
+            if (a["mix"] != null)
+            {
+                if (!TimelineCommands.NotAnimated(c, item, "mix", p + ".mix")) return;
+                item.Mix = CommandContext.Double(a, "mix");
+            }
             if (a["seed"] != null) item.Seed = (int)CommandContext.Long(a, "seed");
             if (a["label"] != null) item.Label = LabelOrNull((string)a["label"]);
             if (a["envelope"] != null)
@@ -198,22 +276,18 @@ namespace MyProject.Engine
         public static void MoveItem(CommandContext c, JObject a, string p)
         {
             string id = (string)a["id"];
-            foreach (Track t in c.Doc.Tracks)
+            List<EffectItem> chain = c.Doc.ListOf(id);   // effects izi ya da klibin kendi zinciri
+            if (chain == null) { ItemNotFound(c, id, p + ".id"); return; }
+            EffectItem item = chain.First(i => i.Id == id);
+            int to = (int)CommandContext.Long(a, "toIndex");
+            if (to >= chain.Count)
             {
-                EffectItem item = t.Items.FirstOrDefault(i => i.Id == id);
-                if (item == null) continue;
-                int to = (int)CommandContext.Long(a, "toIndex");
-                if (to >= t.Items.Count)
-                {
-                    c.Err(ErrorCodes.OutOfRange, "'toIndex' 0.." + (t.Items.Count - 1) + " aralığında olmalı, verilen " + to + ".",
-                        "geçerli aralık 0.." + (t.Items.Count - 1) + " (zincirde " + t.Items.Count + " efekt var)", p + ".toIndex");
-                    return;
-                }
-                t.Items.Remove(item);
-                t.Items.Insert(to, item);
+                c.Err(ErrorCodes.OutOfRange, "'toIndex' 0.." + (chain.Count - 1) + " aralığında olmalı, verilen " + to + ".",
+                    "geçerli aralık 0.." + (chain.Count - 1) + " (zincirde " + chain.Count + " efekt var)", p + ".toIndex");
                 return;
             }
-            ItemNotFound(c, id, p + ".id");
+            chain.Remove(item);
+            chain.Insert(to, item);
         }
 
         public static void PlacePack(CommandContext c, JObject a, string p)
@@ -223,6 +297,7 @@ namespace MyProject.Engine
             int? packId = a["sourcePackId"] != null ? (int?)CommandContext.Long(a, "sourcePackId") : null;
             Track track = c.Doc.EffectsTrack;
             var items = (JArray)a["items"];
+            var placed = new List<string>();
             for (int i = 0; i < items.Count; i++)
             {
                 var ia = (JObject)items[i];
@@ -234,7 +309,11 @@ namespace MyProject.Engine
                 item.Id = c.Doc.NextId("fx");
                 track.Items.Add(item);
                 c.Created.Add(item.Id);
+                placed.Add(item.Id);
             }
+            // Kombo birlikte tutulsun: yerleştirilen öğeler bir grup olur (grup kimliği createdIds'e girmez: eski çağıranlar yalnız fx bekler)
+            string label = a["label"] != null && ((string)a["label"]).Length > 0 ? (string)a["label"] : null;
+            c.Doc.Groups.Add(new ItemGroup { Id = c.Doc.NextId("gr"), Label = label, Items = placed, SourcePackId = packId });
         }
 
         public static void AddMarker(CommandContext c, JObject a, string p)
@@ -261,12 +340,12 @@ namespace MyProject.Engine
         // ---------------------------------------------------------------- Ortak parçalar
 
         /// <summary>addEffect/placePack öğesini doğrulayıp kurar (kimlik atamaz). Hata varsa null.</summary>
-        private static EffectItem BuildItem(CommandContext c, JObject a, string p, long startMs, string startPath)
+        private static EffectItem BuildItem(CommandContext c, JObject a, string p, long startMs, string startPath, bool checkMedia = true)
         {
             int errorsBefore = c.Errors.Count;
             EffectDescriptor desc = ResolveEffect(c, (string)a["effect"], p + ".effect");
             if (desc == null) return null;
-            if (!CheckInsideMedia(c, startMs, startPath, "startMs")) return null;
+            if (checkMedia && !CheckInsideMedia(c, startMs, startPath, "startMs")) return null;
 
             JObject given = a["params"] as JObject;
             JObject prms = ResolveParams(c, desc, given, null, p + ".params");
@@ -402,7 +481,7 @@ namespace MyProject.Engine
         private static void ItemNotFound(CommandContext c, string id, string path)
         {
             c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli efekt öğesi bulunamadı.",
-                Suggest.Hint(id, c.Doc.AllItems().Select(i => i.Id), "mevcut efekt öğeleri"), path);
+                Suggest.Hint(id, c.Doc.AllEffectItems().Select(i => i.Id), "mevcut efekt öğeleri"), path);
         }
 
         private static string LabelOrNull(string s)

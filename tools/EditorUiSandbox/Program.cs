@@ -117,6 +117,7 @@ namespace EditorUiSandbox
                 RunPlayerTests(landscape, portrait);
                 RunFormTests(landscape);
                 RunG35Tests(landscape, portrait, silent);
+                RunG38Tests(landscape);
                 RunInspectorTests(landscape);
                 RunLayoutTests();
                 RunShellTests(landscape);
@@ -703,18 +704,18 @@ namespace EditorUiSandbox
                 form.Inspector.ParamPanel.FloatRowCount == 1 && form.Inspector.ParamPanel.ColorRowCount == 1 && form.Inspector.ParamPanel.GetNumeric("strength") != null);
 
             Section("16) 20 tiklik sürükleme = tek Geri Al, panel yeniden kurulmadı");
-            MyProject.UI.Controls.NumberBox num = form.Inspector.ParamPanel.GetNumeric("strength");
+            MyProject.UI.Controls.ScrubSlider num = form.Inspector.ParamPanel.GetNumeric("strength");
             int rebinds = form.Inspector.RebindCount;
             long revBefore = form.Session.Revision;
             for (int i = 0; i <= 20; i++)
             {
-                num.Value = 0.50m + 0.01m * i;
+                num.Value = 0.50 + 0.01 * i;
                 Application.DoEvents();
                 Thread.Sleep(50);
             }
             Application.DoEvents();
             Check("belgede strength 0.70 (" + Inv(Strength(form, "fx_2")) + ")", Math.Abs(Strength(form, "fx_2") - 0.70) < 0.001);
-            Check("sürükleme boyunca panel yeniden kurulmadı (sayaç " + rebinds + " → " + form.Inspector.RebindCount + ", aynı NumberBox nesnesi)",
+            Check("sürükleme boyunca panel yeniden kurulmadı (sayaç " + rebinds + " → " + form.Inspector.RebindCount + ", aynı ScrubSlider nesnesi)",
                 form.Inspector.RebindCount == rebinds && ReferenceEquals(num, form.Inspector.ParamPanel.GetNumeric("strength")));
             Console.WriteLine("   (bilgi) 21 değişim, " + (form.Session.Revision - revBefore) + " belge sürümü");
             form.UndoButton.PerformClick();
@@ -726,10 +727,10 @@ namespace EditorUiSandbox
             Section("17) Önizleme canlı: strength 0.2 ↔ 0.9, kare 31");
             form.Player.Seek(31);
             Pump(() => form.Preview.ShownFrame == 31, 3000);
-            form.Inspector.ParamPanel.GetNumeric("strength").Value = 0.2m;
+            form.Inspector.ParamPanel.GetNumeric("strength").Value = 0.2;
             byte[] low = RenderedFrame(form, 31);
             double lumaLow = low == null ? 0 : MeanLuma(low, low.Length);
-            form.Inspector.ParamPanel.GetNumeric("strength").Value = 0.9m;
+            form.Inspector.ParamPanel.GetNumeric("strength").Value = 0.9;
             byte[] high = RenderedFrame(form, 31);
             double lumaHigh = high == null ? 0 : MeanLuma(high, high.Length);
             Console.WriteLine("   (ölçüm) ort. parlaklık: strength 0.2 → " + Inv(lumaLow) + ", 0.9 → " + Inv(lumaHigh));
@@ -744,7 +745,7 @@ namespace EditorUiSandbox
             form.Player.Seek(46);
             Pump(() => form.Preview.ShownFrame == 46, 3000);
             byte[] withFx = RenderedFrame(form, 46);
-            form.Inspector.MixBox.Value = 0m;
+            form.Inspector.MixBox.Value = 0;   // Görünürlük % (0–100)
             byte[] noMix = RenderedFrame(form, 46);
             byte[] plain46 = ReadRaw(m, 854, 480, 46);
             double dFx = withFx == null ? 0 : MeanAbsDiff(withFx, plain46);
@@ -759,13 +760,13 @@ namespace EditorUiSandbox
             form.UndoButton.PerformClick();
             Application.DoEvents();
             bool undoOk = form.EffectList.SelectedItemId == "fx_2"
-                && Math.Abs((double)form.Inspector.MixBox.Value - Item(form, "fx_2").Mix) < 0.001
+                && Math.Abs(form.Inspector.MixBox.Value / 100.0 - Item(form, "fx_2").Mix) < 0.006
                 && (long)form.Inspector.StartBox.Value == Item(form, "fx_2").StartMs;
             Check("Geri Al → hâlâ fx_2, kutular belgeyle aynı (mix " + Inv(mixNow) + " → " + Inv(Item(form, "fx_2").Mix) + ")", undoOk);
             form.RedoButton.PerformClick();
             Application.DoEvents();
             bool redoOk = form.EffectList.SelectedItemId == "fx_2"
-                && Math.Abs((double)form.Inspector.MixBox.Value - Item(form, "fx_2").Mix) < 0.001
+                && Math.Abs(form.Inspector.MixBox.Value / 100.0 - Item(form, "fx_2").Mix) < 0.006
                 && Math.Abs((double)form.Inspector.ParamPanel.GetNumeric("strength").Value - Strength(form, "fx_2")) < 0.001;
             Check("Yinele → hâlâ fx_2, panel belgeyle aynı", redoOk);
 
@@ -805,17 +806,26 @@ namespace EditorUiSandbox
             Section("25) Dar panelde kullanılabilir boyutlar");
             form.Inspector.PerformLayout();
             Application.DoEvents();
-            var tracks = new List<MyProject.UI.Controls.ModernSlider>();
+            // G38: sayı kutusu + kaydırıcı yerine tek satır ScrubSlider; denetçi genişliğinde etiket + değer kesilmeden sığar
+            var tracks = new List<MyProject.UI.Controls.ScrubSlider>();
             var nums = new List<MyProject.UI.Controls.NumberBox>();
             var legacy = new List<Control>();
             CollectControls(form.Inspector, tracks);
             CollectControls(form.Inspector, nums);
             CollectControls(form.Inspector, legacy);
-            int minTrack = int.MaxValue, minNum = int.MaxValue;
-            foreach (var t in tracks) minTrack = Math.Min(minTrack, t.Width);
-            foreach (var n in nums) minNum = Math.Min(minNum, n.Width);
-            Check("her ModernSlider ≥ 150 px (" + tracks.Count + " adet, en dar " + minTrack + ")", tracks.Count > 0 && minTrack >= 150);
-            Check("her NumberBox ≥ 70 px (" + nums.Count + " adet, en dar " + minNum + ")", nums.Count > 0 && minNum >= 70);
+            int minTrack = int.MaxValue, truncated = 0;
+            string truncatedNames = "";
+            foreach (var t in tracks)
+            {
+                if (!t.Visible) continue;
+                minTrack = Math.Min(minTrack, t.Width);
+                using (var bmp = new Bitmap(Math.Max(1, t.Width), Math.Max(1, t.Height))) t.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                if (t.LabelTruncated) { truncated++; truncatedNames += " " + t.Label; }
+            }
+            Check("her görünür ScrubSlider ≥ 200 px ve 32 px yüksek (" + tracks.Count + " adet, en dar " + minTrack + ", denetçi " + form.Inspector.Width + " px)",
+                tracks.Count > 0 && minTrack >= 200 && tracks.All(t => t.Height == MyProject.UI.UiTheme.ScrubHeight));
+            Check("denetçide etiket + değer kesilmeden sığıyor (kesik:" + (truncated == 0 ? " yok" : truncatedNames) + ")", truncated == 0);
+            Check("denetçide NumberBox kalmadı (" + nums.Count + ")", nums.Count == 0);
             Check("Etiket kutusu ≥ 150 px (" + form.Inspector.LabelBox.Width + ")", form.Inspector.LabelBox.Width >= 150);
             int squares = 0;
             foreach (Control c in legacy) if (c is TrackBar || c is NumericUpDown) squares++;
@@ -1063,12 +1073,12 @@ namespace EditorUiSandbox
             Pump(() => false, 200);
 
             Section("(ek) Karışım 0 ipucu");
-            form.Inspector.MixBox.Value = 0m;
+            form.Inspector.MixBox.Value = 0;
             Application.DoEvents();
-            Check("Karışım 0 → 'Karışım 0 = efekt görünmez' ipucu görünür", form.Inspector.MixHintVisible);
-            form.Inspector.MixBox.Value = 1m;
+            Check("Görünürlük 0 → 'Görünürlük 0 = efekt görünmez' ipucu görünür", form.Inspector.MixHintVisible);
+            form.Inspector.MixBox.Value = 100;
             Application.DoEvents();
-            Check("Karışım 1 → ipucu gizli", !form.Inspector.MixHintVisible);
+            Check("Görünürlük 100 → ipucu gizli", !form.Inspector.MixHintVisible);
 
             form.Close();
             Application.DoEvents();

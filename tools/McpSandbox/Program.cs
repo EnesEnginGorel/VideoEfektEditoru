@@ -104,7 +104,7 @@ namespace McpSandbox
             Check("boyut 320x180, süre ≈ 2000 ms", np.Json != null && (int)np.Json["width"] == 320 && (int)np.Json["height"] == 180
                 && Math.Abs((long)np.Json["durationMs"] - 2000) <= 50, np.Raw);
             JObject projJson = File.Exists(proj) ? JObject.Parse(File.ReadAllText(proj, Utf8NoBom)) : new JObject();
-            Check("media.sourcePath = kaynak video (tam yol)", string.Equals((string)projJson.SelectToken("media.sourcePath"), src, StringComparison.OrdinalIgnoreCase),
+            Check("media.sourcePath = kaynak video (tam yol)", string.Equals((string)projJson.SelectToken("media[0].sourcePath"), src, StringComparison.OrdinalIgnoreCase),
                 projJson.SelectToken("media") == null ? "(media yok)" : projJson["media"].ToString(Formatting.None));
             Check("bir satır insan özeti var", np.Summary != null && np.Summary.Length > 5 && !np.Summary.Contains("\n"), np.Summary);
             ToolCall again = c.Call("new_project", new JObject { ["project"] = proj, ["video"] = src });

@@ -18,10 +18,11 @@ namespace EffectsSandbox
     /// sonda "TÜM KONTROLLER GEÇTİ" (çıkış kodu 0) ya da kalanları listeler (çıkış kodu 1).
     /// İsteğe bağlı ilk argüman: test görüntüsü olarak kullanılacak bir PNG yolu.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static string _work;
         private static int _passed;
+        private static int _sabotageChecks;   // G39: adı "bilerek-boz:" ile başlayan kontroller
         private static readonly List<string> Failed = new List<string>();
         private static string _customImage;
         private static bool _updateGolden;
@@ -62,9 +63,11 @@ namespace EffectsSandbox
             Step("15. G28 ışık overlay'leri: blend add/screen/multiply, uEnv=0 kimliği, görünürlük", Step15LightOverlays);
             Step("G29. Hareket/bozulma/bulanıklık: uEnv=0 → girdi, tepe ≠ girdi, kontak sayfası", StepG29Motion);
             Step("G30. Renk/doku/retro: uEnv=0 → girdi, tepe ≠ girdi, posterize/threshold/strobe, kontak sayfası", StepG30ColorTexture);
+            Step("G39. Bilerek-boz: altın kare karşılaştırıcısı ve derleyici hata satırı kontrolün kendisini sınar", StepG39Sabotage);
             total.Stop();
 
             Console.WriteLine();
+            Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             Console.WriteLine("Geçen: " + _passed + ", kalan: " + Failed.Count + " (" + total.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " sn)");
             if (Failed.Count == 0)
             {
@@ -88,6 +91,7 @@ namespace EffectsSandbox
 
         private static void Check(string name, bool ok, string detail = null)
         {
+            if (name.StartsWith("bilerek-boz:", StringComparison.Ordinal)) _sabotageChecks++;
             if (ok) _passed++; else Failed.Add(name);
             Console.WriteLine((ok ? "  GEÇTİ  " : "  KALDI  ") + name + (string.IsNullOrEmpty(detail) ? "" : "  [" + detail + "]"));
         }
@@ -869,17 +873,29 @@ namespace EffectsSandbox
                     byte[] want = LoadPngBytes(gp);
                     byte[] got = RenderGolden(code, src, GoldenFrame);
                     if (want.Length != got.Length) { Check(code + ": altın kare boyutu uyuşmuyor", false); continue; }
-                    long ok = 0, n = (long)GW * GH;
-                    for (int i = 0; i < got.Length; i += 4)
-                    {
-                        bool same = true;
-                        for (int c = 0; c < 4; c++) if (Math.Abs(got[i + c] - want[i + c]) > 2) { same = false; break; }
-                        if (same) ok++;
-                    }
-                    double ratio = (double)ok / n;
-                    Check(code + ": altın kareyle uyum " + F(ratio * 100, "0.00") + "% (≥ 99.9%)", ratio >= 0.999);
+                    double ratio = GoldenMatchRatio(want, got);
+                    Check(code + ": altın kareyle uyum " + F(ratio * 100, "0.00") + "% (≥ 99.9%)", ratio >= GoldenMinRatio);
                 }
             }
+        }
+
+        /// <summary>Altın kare karşılaştırıcısının eşiği: piksellerin en az %99,9'u uymalı.</summary>
+        private const double GoldenMinRatio = 0.999;
+
+        /// <summary>
+        /// Altın kare karşılaştırıcısı: dört kanalının hepsi ±2 içinde kalan piksellerin oranı (0–1).
+        /// ±2: GPU/CPU yuvarlama farkı sayılmasın; oran: tek tük piksel değil, görünür bir değişiklik yakalansın.
+        /// </summary>
+        private static double GoldenMatchRatio(byte[] want, byte[] got)
+        {
+            long ok = 0, n = want.Length / 4;
+            for (int i = 0; i < got.Length; i += 4)
+            {
+                bool same = true;
+                for (int c = 0; c < 4; c++) if (Math.Abs(got[i + c] - want[i + c]) > 2) { same = false; break; }
+                if (same) ok++;
+            }
+            return (double)ok / n;
         }
 
         private static void Step12Extras()

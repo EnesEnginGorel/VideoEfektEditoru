@@ -5,6 +5,34 @@
 
 ---
 
+## 2026-10-30 · BM · Oturum 11 — devir alındı, mimari v2 onaylandı, Dalga A
+
+- Yeni BM. Ağaç: yalnız G33'ün commit dışı iki yolu; son commit 6b93827. VFX Factory incelendi (DOKU_DERSLERI, KOPYA_SINAVI_ACHREF, engine/blocks, shader manifest:
+  18 MIT + 11 CC0 = 29). Işık cilası, prelude adayları, ön-üretilmiş dokular → G41 (Dalga B). "3 GB" kapandı (öğrencinin başka projesi).
+- Öğrenci ek değerlendirmesi (anlama katmanı, niyet komutları + MCP doğrulama, lineer ışık, kurgu, VFX Factory yöntemleri, sunum sırası) → MIMARI_ONERI_v2 §8 + **K-033**.
+  Açık: "zamanlayıcı"nın anlamı.
+- G37 (ProjectDocument v2) ‖ G38 (kit: IconButton, ScrubSlider, Göster, zarf) ‖ G39 (A2 + bilerek-boz) yazıldı (ortak blok GOREVLER\_DALGA_A_ORTAK.txt) ve başlatıldı.
+
+- Üç worker da (Opus 5.5, medium) oturum sınırına takıldı ("resets 6am"); hiçbiri raporunu yazamadı, iş ağaçta YARIM, commit yok. Öğrenci: **o oturumlara devam etme; bundan sonra
+  Sonnet (K-034); ama öğrenci "ver" demeden BAŞLATMA.** Kalınan yer her görev dosyasının "WORKER RAPORU → DEVAM NOTU"nda. BM derleme denemesi: çözümde tek hata G37'nin EngineSandbox'ı (T21…T28, 8 CS0103).
+  Özet: G39 kod bitti, temiz check + rapor kaldı; G37 model/komut var, testler + 4 sahiplik dışı düzeltme + docs\PROJE_BICIMI.md kaldı; G38 kontroller var, EditorUiSandbox testleri + TASARIM.md + png + rapor kaldı.
+  Eski oturumlar (bağlam onlarda, kullanılmayacak): G37 local_a5304157…, G38 local_ddbc08fc…, G39 local_ccc2fee8….
+
+- Öğrenci: boşluklar C'ye (G48); Fourier + matematik ses şimdilik bekler; "kaydet video aktarıyor, CapCut gibi kaldığım yerden devam edemiyorum" → kod: G26 altyapısı var ama gizli → G49, Dalga A commit'inden hemen sonra (K-035).
+
+- 2026-10-31: öğrenci "başlat" dedi. G37 (local_bec2dc33…) ‖ G38 (local_e4f2dd24…) Sonnet ile başlatıldı. G39'un yalnız check + raporu kaldığı ve derleme G37'ye bağlı olduğu için G37 bitince başlatılacak.
+
+- 2026-11-03: Sonnet worker'lar da bir kez sınıra takıldı, mesajla sürdürüldü. G37 ✅, G38 ✅, G39 ✅ (G39 local_46370c1c…). BM strict check.ps1 tek başına: çıkış 0, 13 sandbox, 362 sn.
+  screen_g38 iki temada bakıldı. İnceleme notları görev dosyalarında; CLAUDE.md'ye 2 tuzak (ffmpeg 0 çıkış kodu, bayat s.Document). Commit öğrencinin gerçek fare denemesi + onayını bekliyor.
+
+- Öğrenci: "commit at, bilgisayarı kapatıyorum, açınca bakarım" → Dalga A commit'lendi (Glsl\ + GlslSamples.cs hariç). Çalışan worker YOK. Gerçek fare denemesi YAPILMADI.
+
+**Devam:** öğrenci G38'i gerçek fareyle denesin (Oynat/ses/tam ekran simgeleri, ScrubSlider sürükle/Shift/çift tık/sağ tık, ▷ Göster, zarf tutamakları; telefon klibiyle dışa aktarma) — sorun çıkarsa G38-b/G39-b → G49 (Projelerim + Kaydet) promptu + G39-b küçükleri → Dalga B.
+**Devam (eski):** G37 bitince G39'u Sonnet ile başlat (öğrenci onayı var; `claude-sonnet-5-5`, klasör C:\Proje, worktree yok; get_session ile doğrula; başlatma metnine "DEVAM NOTU'nu oku, ağaçtaki işin üstüne devam et" ekle). → Raporları incele (git diff, tek başına strict check.ps1, screen png, GERÇEK fareyle G38) → commit (öğrenci onayı) →
+netstandard2.0 BM denemesi → Dalga B (G40 Compositor ‖ G41 ışık v2 → G42 AudioMixer). Öğrenciye sor: "zamanlayıcı" ne.
+
+---
+
 ## 2026-10-28 · BM · Oturum 10 (devam) — öğrencinin ilk elle denemesi, eksik listesi, G35 ‖ G36
 
 - Öğrenci: telefon 9:16 klip açıldı; **Oynat düğmesi hiç tepki vermiyor** (her videoda); keyframe/kes/döndür/ikinci video/ses ayarı/tam ekran yok; GLSL denedi

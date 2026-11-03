@@ -23,7 +23,7 @@ namespace ExportUiSandbox
     /// <summary>
     /// Dışa aktarma diyaloğunun (ExportDialog, ExportEta) konsol testi. DB yok. Argümansız çalışır, çıktıyı %TEMP%\ExportUiSandbox'a yazar.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         private static int _passed;
@@ -80,6 +80,7 @@ namespace ExportUiSandbox
                 T06_Cancel(doc);
                 T07_Silent();
                 T08_BadEffect(m);
+                T13_CorruptSource(m);
                 T12_Controls(doc);
             }
             catch (Exception ex)
@@ -88,6 +89,7 @@ namespace ExportUiSandbox
             }
 
             Console.WriteLine();
+            Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }
             Console.WriteLine(_failed + " KONTROL KALDI (" + _passed + " geçti)");
             return 1;
@@ -95,8 +97,11 @@ namespace ExportUiSandbox
 
         // ---------------------------------------------------------------- Yardımcılar
 
+        private static int _sabotageChecks;   // G39: adı "bilerek-boz:" ile başlayan kontroller
+
         private static void Check(string name, bool ok, string detail = null)
         {
+            if (name.StartsWith("bilerek-boz:", StringComparison.Ordinal)) _sabotageChecks++;
             if (ok) _passed++; else _failed++;
             Console.WriteLine((ok ? "GEÇTİ  " : "KALDI  ") + name + (!ok && detail != null ? "  -> " + detail : ""));
         }
@@ -507,7 +512,8 @@ namespace ExportUiSandbox
             Section("8) Bozuk efekt (yok_boyle)");
             ProjectDocument good = MakeDoc(m, Add("flash", 1000));
             var json = Newtonsoft.Json.Linq.JObject.Parse(good.ToJson());
-            json["tracks"][0]["items"][0]["effect"] = "yok_boyle";
+            int fxTrack = json["tracks"].Select((t, i) => new { t, i }).First(x => (string)x.t["kind"] == "effects").i;   // v2: video izi 0, effects izi 1
+            json["tracks"][fxTrack]["items"][0]["effect"] = "yok_boyle";
             ProjectLoadResult loaded = ProjectDocument.Parse(json.ToString());
             Check("belge ayrıştırıldı", loaded.Success, string.Join("; ", loaded.Errors));
 
