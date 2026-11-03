@@ -5,6 +5,26 @@
 
 ---
 
+## 2026-11-03 · BM · Oturum 12 — devir alındı, Dalga B2 promptları
+
+- Yeni BM. Ağaç: yalnız G33'ün commit dışı iki yolu; son commit e382591 (fbedd6f'nin üstüne devir commit'i). Çalışan worker YOK.
+- B2 yazıldı: GOREVLER\_DALGA_B2_ORTAK.txt + G54_gpu_cizim.md + G50_egri_kutuphanesi_zarf_v2.md. BM kararları: kütüphane varsayılanı CPU (GPU'yu yalnız arayüz
+  ister; testler/vfxcli/MCP belirlenimli); "doğrudan ekrana" (paylaşımlı GL bağlamı) ölçüme bağlandı (K-025); zarf: `curve` = sönüm kalır, + `attackCurve`,
+  `holdPulse`; uEnv [0, 1,25] kırpma. Ortak: EngineError, UiTheme, IconButton, PROJE_BICIMI (bölüm), EditorUiSandbox (yeni dosya), EffectInstanceFactory zarf satırları.
+- Öğrenci "başlat" dedi: G54 (local_9d4b2e2e…) ‖ G50 (local_463aef3b…) başlatıldı; get_session: ikisi de claude-sonnet-5-5, medium, C:\Proje, worktree yok.
+- Öğrenci: "zamanlayıcı" = keyframe ve mantığı → açık soru KAPANDI (MIMARI_ONERI_v2 §8). Sunum hazırlığı soruldu: "efektler nerede / farkı ne" cevabı konuşuldu.
+
+- G54 ve G50 BİTTİ (raporlar görev dosyalarında; commit YOK). BM strict check.ps1 tek başına: **13 sandbox GEÇTİ, çıkış 0, 453 sn.** G54: Intel UHD 1080p 5 efekt GPU 16,9 ms
+  (CPU 185,8), ecore 19,6 ms; önizleme 29,9 kare/sn; 480p indirme+çizim ~3,3 ms → doğrudan-ekran gereksiz. Parite kapısı iki yerde gevşetildi (BM kararı bekliyor).
+  G50: 35 eğri + cubic-bezier, bit eşit geri uyum. DB'de preset/kullanıcı efekti 0 satır.
+- Öğrenci limit bitti, yeni BM'e geçiyor → inceleme YARIM; kalanlar her iki görev dosyasının "BAŞMÜHENDİS İNCELEMESİ"nde. Çalışan worker YOK (ikisi de boşta).
+  Oturumlar (düzeltme Gxx-b buraya): G54 local_9d4b2e2e-0321-4513-811d-5bfcb8359cc1, G50 local_463aef3b-4354-4b96-a582-3909bcfe6dc4.
+
+**Devam (yeni BM):** G54/G50 incelemesini bitir (PNG'ler, GpuBench boş makinede, parite kararı öğrenciye, CLAUDE.md GL tuzağı, LISANSLAR doğrula, listCurves bağlantısı küçük G50-b)
+→ öğrenci gerçek fare → commit (Glsl\ + GlslSamples.cs hariç) → B3 G41 ‖ G33 promptları ("başlat" deyince).
+
+---
+
 ## 2026-10-30 → 11-03 · BM · Oturum 11 — devir alındı, mimari v2 onaylandı, Dalga A + B1 bitti, GPU ölçümü, devir
 
 - Yeni BM. Ağaç: yalnız G33'ün commit dışı iki yolu; son commit 6b93827. VFX Factory incelendi (DOKU_DERSLERI, KOPYA_SINAVI_ACHREF, engine/blocks, shader manifest:

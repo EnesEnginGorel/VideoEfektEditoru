@@ -1,0 +1,31 @@
+(BM notu: bu blok Dalga B2 promptlarının (G54, G50) ikisine birebir kopyalandı; değiştirirsen ikisinde değiştir.)
+
+## Ortak kurallar (C:\Proje\_PLANLAMA klasörünü OKUMA; yalnız kendi görev dosyanın en altındaki "WORKER RAPORU"nu yazacaksın)
+- Önce C:\Proje\CLAUDE.md'yi baştan sona oku (kod kuralları, katmanlar, tuzaklar, test düzeni). Bu promptla çelişirse bu prompt geçerlidir.
+- AYNI ANDA 1 worker daha aynı klasörde çalışıyor (Dalga B2: G54 GPU çizim, G50 eğri kütüphanesi + zarf v2). Dosya sahipliği aşağıdaki tabloda.
+  Başkasının dosyasına DOKUNMA. "Ortak" dosyalarda yalnız EKLE (başkasının satırını değiştirme/silme) ve her düzenlemeden HEMEN ÖNCE dosyayı yeniden oku.
+- Derleme öteki worker'ın yarım değişikliği yüzünden kırılırsa (hata senin dosyanda değilse): 2–3 dk bekle, yeniden dene; onu düzeltmeye kalkma, raporda yaz.
+  Kendi projeni ayrı derleyebilirsin: `dotnet build <proje.csproj>`.
+- check.ps1'i yalnız işin sonunda çalıştır. Paralel koşular ortak %TEMP% klasörleri ve aynı anda ffmpeg yüzünden sahte KALDI verebilir: KALDI görürsen
+  ilgili sandbox'ı tek başına yeniden çalıştır (`dotnet run --project tools\<Ad>Sandbox --no-build`) ve raporda belirt. Hız uyarıları (strict değil) kapı değildir.
+  Hız ÖLÇÜMLERİN öteki worker çalışırken alınır: raporda "paralel yükte" diye işaretle (BM boş makinede yeniden ölçer).
+- MyProject.UI.exe açıksa KAPATMA (öğrencinin olabilir); derleme kilitlenirse `-p:OutDir=<scratch>` ile derle ve raporda yaz.
+- git commit ATMA. git stash / checkout / reset / clean / restore YAPMA. Ağaçta commit dışı `MyProject.Effects\Glsl\` ve
+  `tools\ShaderUiSandbox\GlslSamples.cs` var (rafta bir görev): dokunma, silme.
+- Bilerek-boz kuralı: yazdığın her yeni kontrol grubunda en az bir "bilerek-boz" kontrolü olsun (bilinen KÖTÜ girdi kontrolden DÜŞMELİ, bilinen İYİ
+  GEÇMELİ). Çıktıda adı "bilerek-boz:" ile başlasın.
+- Eski davranış korunur: bugünkü bütün altın kareler (EffectsSandbox, RenderSandbox) ve eski proje/preset JSON'ları DEĞİŞMEDEN geçer/açılır.
+  Bir altın kareyi güncellemen gerekiyorsa DUR, nedenini raporda "BM'den istek" olarak yaz; kendin güncelleme.
+- Oturum sınırına takılırsan yarım iş ağaçta kalır; BM aynı oturuma "kaldığın yerden devam" der. Bu yüzden büyük adımlar arasında derlenebilir durumda kal.
+- Arayüz işinde onayı PNG ile ver: `tools\Shared\ScreenCapture` (PrintWindow) ile koyu + açık temada `screen_*.png` (DrawToBitmap gerçek ekranı göstermeyebilir).
+
+## Dosya sahipliği (Dalga B2)
+| Görev | Yalnız o yazar |
+|---|---|
+| G54 GPU çizim | MyProject.Engine\Render\ (yeni Gpu\ alt klasörü dahil; EffectInstanceFactory.cs'in zarf satırları HARİÇ, aşağıya bak), MyProject.Engine\Preview\, MyProject.Engine\MyProject.Engine.csproj (yalnız paket başvurusu), MyProject.Effects\EffectChain.cs, MyProject.Effects\LinearBlend.cs, MyProject.Effects\CompiledEffect.cs (gerekirse), MyProject.UI\Editor\PreviewView.cs, MyProject.UI\Editor\FullscreenPreviewForm.cs, MyProject.UI\Export\ExportDialog.cs (yalnız "Tam doğru (CPU)" seçeneği + arka uç bilgisi), MyProject.UI\Editor\EditorForm.cs (yalnız PreviewPlayer'ı GPU tercihli oluşturan satır), tools\RenderSandbox, tools\vfxcli\ (yalnız `--gpu` bayrağı), YENİ tools\GpuBench\ (ölçüm konsolu; Sandbox DEĞİL, check.ps1'e girmez) |
+| G50 eğriler + zarf v2 | MyProject.Effects\EnvelopeSpec.cs, YENİ MyProject.Effects\Easing.cs + CubicBezier.cs, MyProject.Effects\PresetValues.cs (zarf kısmı), MyProject.Effects\EffectDescriptor.cs (zarf kısmı), MyProject.Engine\Model\Animatable.cs (yalnız eğri: Eases/Progress/Validate), MyProject.Engine\ProjectDocument.cs (yalnız EnvelopeData), MyProject.Engine\ProjectDocument.Json.cs (yalnız zarf okuma/yazma), MyProject.Engine\ProjectDescriber.cs, MyProject.Engine\Commands\ (EffectCommands, TimelineCommands, CommandRegistry.Timeline: yalnız zarf/eğri şeması + yeni `listCurves` sorgusu), MyProject.UI\Presets\ParamPanel.cs (zarf kartı), MyProject.UI\Controls\EnvelopeGraph.cs, YENİ MyProject.UI\Controls\EasingGallery.cs + BezierEditor.cs, MyProject.UI\Editor\ItemInspector.cs (yalnız zarf JSON'u), MyProject.UI\Editor\Timeline\TimelineView.cs (yalnız EnvelopeJson + zarf alanlarının taşınması), MyProject.UI\Editor\EditorLibraryBridge.cs (zarf), docs\EFEKT_YAZMA.md (zarf bölümü), YENİ docs\LISANSLAR.md, tools\EffectsSandbox, tools\EngineSandbox, tools\PresetUiSandbox, tools\McpSandbox, tools\LibrarySandbox, tools\TimelineSandbox, tools\PackUiSandbox (bu dördü yalnız geri uyum düzeltmesi gerekirse) |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | MyProject.Engine\EngineError.cs (yeni hata kodu sabitleri), MyProject.UI\UiTheme.cs (yeni belirteç), MyProject.UI\Controls\IconButton.cs (yalnız yeni glif sabiti), docs\PROJE_BICIMI.md (G50: §4 "Eğriler" + zarf; G54: §8 "Çizim" altına yeni "GPU" alt bölümü — başkasının bölümüne dokunma), tools\EditorUiSandbox (her görev YENİ dosya ekler: G54Tests.cs / G50Tests.cs + Program.cs'e tek çağrı satırı; mevcut testleri değiştirme), MyProject.Engine\Render\EffectInstanceFactory.cs (yalnız G50, yalnız zarf JSON'unu kuran satırlar ~30–37; G54 bu satırlara dokunmaz) |
+- Burada adı geçmeyen dosyaya (README.md, CLAUDE.md, check.ps1, Effects\BuiltIn\, Effects\_prelude, Engine\Model\Timeline.cs, hocanın/öğrencinin giriş formları,
+  PasswordHasher/AuthService/CurrentSession, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek" olarak yaz.
+- Public imzalar korunur: `RenderService.RenderFrameToPng(...)`, `RenderService.Export(...)`, `PreviewPlayer(IEffectSource)`, `EnvelopeSpec.Evaluate(double)`,
+  `Animatable.Progress(string,double)`, `Animatable.Evaluate(...)`. Yeni seçenekler aşırı yükleme (overload) ya da özellik olarak eklenir.
