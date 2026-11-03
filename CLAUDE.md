@@ -75,6 +75,8 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 - **Türkçe Windows:** sayıları `CultureInfo.InvariantCulture` ile ayrıştır/yaz (ondalık virgül); küçük harfe çevirirken
   `ToLowerInvariant()` (tr-TR'de `"I".ToLower()` = `"ı"`).
 - **SQL harmanlaması `Turkish_CI_AS`:** büyük/küçük harf duyarsız; `LIKE '[a-z]%'` desenleri `COLLATE Latin1_General_BIN` ister.
+  Dosya yolu karşılaştırmasında da dikkat: Türkçe harmanlamada `i` ile `I` eşleşmez (`ı`/`İ` ayrı harf); yolları karşılaştırmadan önce
+  C#'ta `ToUpperInvariant()` ile normalleştir ya da `COLLATE Latin1_General_CI_AS` kullan.
 - PowerShell 5.1 `Get-Content` BOM'suz UTF-8'i bozuk gösterir; dosya okumak için editör araçlarını kullan.
 - **Telefon videosu rotasyonu:** ffprobe kodlanmış boyutu (1280×720) verir, ffmpeg kareyi döndürüp 720×1280 verir.
   Kare boyutunu hep `VideoInfo.DisplayWidth/Height`'ten al.

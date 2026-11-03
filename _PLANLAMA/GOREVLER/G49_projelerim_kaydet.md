@@ -132,9 +132,46 @@ BM'den istekler; öğrenciye 3–6 cümle "Ne öğrendik?" (proje dosyası ile v
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Durum: ✅ bitti (tek açık madde: EditorUiSandbox'taki G40 kaynaklı 1 kontrol, aşağıda). git commit atılmadı.**
+Kapsam eki (BM mesajı: "Yeni proje" artık küçük pencere; ad/klasör/tuval) dahil.
+
+### Değişen / eklenen dosyalar
+- Veri: `Database\CreateProjectTables.sql` (yeni), `MyProject.Entities\UserProject.cs` (yeni; `Project` adı `MyProject.UI.Editor.Project` ad alanıyla çakıştığı için `UserProject`), `MyProject.DAL\ProjectRepository.cs` (yeni), `MyProject.BLL\ProjectService.cs` (yeni), `MyProject.BLL.csproj` (Microsoft.VisualBasic başvurusu: Geri Dönüşüm Kutusu).
+- UI yeni: `MyProject.UI\Projects\` → `ProjectsForm`, `ProjectCard`, `ProjectCreator`, `ProjectPrompts` (ad sorusu + silme sorusu), `NewProjectDialog`.
+- UI değişen: `Editor\EditorForm.cs`, `Editor\Project\ProjectController.cs`, `Settings\UserSettings.cs`, `MainMenuExtras.cs`. Ortak (yalnız ekleme): `Controls\IconButton.cs` (`IconGlyphs.Save`), `UiTheme.cs` (ProjectCardWidth, ProjectThumbHeight, ProjectCardTextLines, ProjectMenuButtonSize, ProjectNameMaxWidth). `EngineError.cs`'e dokunmadım (G40 değiştirmişti).
+- Test: `tools\LibrarySandbox\ProjectTests.cs` (+ Program.cs'e 2 satır), `tools\EditorUiSandbox\G49Tests.cs` (+ Program.cs: çağrı, `G49_ONLY=1` hızlı yineleme anahtarı, eski testlerde `SilentSaveEnabled=false` ve düğme metni), `tools\ThemeUiSandbox\ClassicFormTests.cs` (+Projelerim düğmesi testi).
+
+### SQL
+`sqlcmd -S localhost -E -C -i Database\CreateProjectTables.sql` iki kez çalıştı: ilkinde "Projects tablosu olusturuldu." + "UX_Projects_User_FilePath indeksi olusturuldu.", ikincisinde sessiz (idempotent).
+
+### Ne yapıldı
+- **Projelerim**: ana ekranda (kullanıcı + admin) "Projelerim" düğmesi — hocanın formlarına dokunmadan `MainMenuExtras.AddThemeToggle` içinden eklenir (UserMainForm/AdminMainForm sahibim değildi). Kartlar 220 px, küçük resim (arka planda yüklenir), ad, "az önce düzenlendi", "00:12 · 9:16"; tıkla = aç; sağ tık/⋯ menüsü: Aç, Yeniden adlandır, Kopyasını oluştur, Klasörde göster, Sil… (onay + "dosyayı da Geri Dönüşüm Kutusu'na gönder"); dosyası olmayan kart "dosya bulunamadı" (Yerini göster / Listeden kaldır); arama; boş durum; ilk açılışta son projelerden tek seferlik sessiz içe alma.
+- **Yeni proje penceresi (kapsam eki)**: ad hazır dolu ("Proje 3 Kasım 14.05", çakışırsa "(2)"), kayıt klasörü + "Değiştir…" (FolderBrowserDialog), tuval sekmeleri (Videoya göre | 16:9 | 9:16 | 1:1; seçim `setCanvas` ile belgeye yazılır, "Videoya göre" belgeye dokunmaz), "Oluştur" tek birincil (Enter), "Vazgeç" (Esc), hata satır içi ve pencere kapanmaz. Doğrulama BLL'de (`ProjectService.ValidateNewProject`: ad + klasör yazılabilirliği), dosya/kayıt üretimi `ProjectCreator`'da. Varsayılan klasör `Belgeler\VideoEfektEditoru\Projeler\<kullanıcı adı>\`; son seçilen klasör `UserSettings.lastProjectDirectory`'de hatırlanır. Projelerim'deki "Yeni proje" ve editör menüsündeki "Yeni" pencereyi açar. Ana menüdeki "Video Editörü" düğmesi (parametresiz `new EditorForm()`) pencere AÇMAZ: otomatik ad + varsayılan klasörle hemen yeni proje oluşturur (BM isterse pencereye çevrilir).
+- **Editör**: araç şeridinde görünür Kaydet (E74E, ipucu "Kaydet (Ctrl+S) — projeyi kaydeder, video oluşturmaz"), tıklanabilir proje adı (yeniden adlandır), "Video olarak dışa aktar…" (tek birincil). Dosyalı projede son değişiklikten 3 sn sonra sessiz kayıt (en geç 60 sn), kapanışta/Yeni/Aç'ta sormadan kayıt (kayıt başarısızsa eski soru); her kayıtta `UpdateInfo` + arka planda `<proje>.thumb.png` (en çok 10 sn'de bir, ≤240 px); açılışta Touch; "Son projeler" DB'den.
+- **Kaldığın yer (ek)**: model oynatma kafasını tutmuyor (Model dosyalarına dokunmam yasak) → `<proje>.view.json` yan dosyası (belge dışı, yıldız yakmaz); kayıt/kapanışta yazılır, açılışta `Seek`. Silme/Geri Dönüşüm bunu da kapsar.
+
+### Testler
+- LibrarySandbox: 154 kontrol geçti (G49: CRUD, sahiplik, ad önerisi, audit, silme). `bilerek-boz:` sahiplik koşulunu atlayan sahte depo DÜŞTÜ.
+- EditorUiSandbox G49 bölümü: 87 kontrol geçti (G49_ONLY=1 ile). Yeni proje penceresi (varsayılanlar, Enter, Esc, 9:16 → 1080x1920, yazılamayan klasör hatası, `bilerek-boz:` boş adı kabul eden sahte doğrulayıcı DÜŞTÜ), Yeni proje tıkı 263 ms, 3 sn kayıt (≈3050 ms), Kaydet gerçek fare 1 tık = 1 kayıt, kapanışta soru yok, kapat→aç aynı belge/ad/oynatma kafası, 50 proje açılışı ≪ 1 sn. Not: Enter/Esc testi `Form.ProcessDialogKey` ile (mesaj döngüsünün çağırdığı yol), gerçek klavye mesajı değil.
+- ThemeUiSandbox: 258 geçti (Projelerim düğmesi, iki ana ekran × iki tema; hocanın formlarında yerleşim değişmedi).
+- check.ps1 (son koşu): çıkış 1; yalnız EditorUiSandbox'ta **1 KALDI**: `G35 dikey: yükseklik ekranı doldurur… (1707 ≈ 600.19)` — HEAD'in temiz kopyasında (git worktree) EditorUiSandbox 334/334 GEÇTİ, yani bu çalışma ağacındaki değişiklikten; tam ekranda dikey video yatay tuvalde çiziliyor → G40 (Compositor/PreviewPlayer/Renderer) kaynaklı; benim dosyalarım tam ekran/oynatıcıya dokunmuyor. Öteki 12 sandbox GEÇTİ (EffectsSandbox önceki koşuda G40 altın kare KALDI'ları veriyordu, son koşuda geçti). Bir koşuda G35 SendInput gerçek-fare kontrolü 1 kez "2 Click" verdi, tek başına yeniden koşunca geçti (gerçek masaüstü girişi; paralel oturum etkisi sanılıyor).
+
+### PNG'ler (`%TEMP%\EditorUiSandbox\`)
+`screen_g49_projelerim_dark|light.png`, `screen_g49_editor_dark|light.png` (960 px'te araç şeridi sığıyor), `screen_g49_yeni_proje_dark|light.png`; `%TEMP%\ThemeUiSandbox\screen_g49_user_main_*`, `screen_g49_admin_main_*`. Hepsine bakıldı.
+
+### Sorunlar / tahminler / BM'den istekler
+- Spec'teki "Belgeler\VideoEfektEditoru\Projeler" yerine ilk sürümde `DefaultProjectDirectory` kullanmıştım; kapsam ekiyle varsayılan artık spec'teki yol + kullanıcı adı.
+- BM isteği: `ItemInspector` "Preset olarak kaydet…" düğmesi birincil mi — editör araç şeridinde tek birincil doğrulandı; denetçi içi bilgi satırında birincil olarak yalnız "Video Aç…" (boş-durum) ve Oynat çıktı, preset düğmesi birincil görünmedi; yine de G38 cilasında kontrol edilsin.
+- BM isteği: `CLAUDE.md` tuzaklarına ekle — SQL harmanlaması `Turkish_CI_AS`'ta yol karşılaştırması i/I eşleştirmez (GetByPath büyük/küçük harf duyarsız ama i↔I farklı).
+- BM isteği: `ProjectDocument` oynatma kafası/görünüm durumunu tutmuyor; şimdilik yan dosya (`.view.json`). Şemaya alınacaksa karar BM'nin.
+- Otomatik kayıt dosyalı projede doğrudan asıl dosyaya yazıyor, `.bak` birikmiyor (kayıt sonrası siliniyor; testte doğrulandı); öğrencinin "Farklı Kaydet" yaptığı yere de yazar (yeni yol Projelerim'e yeni kayıt olarak eklenir). Eski kurtarma kopyası yalnız dosyasız projede ya da `SilentSaveEnabled=false` iken.
+
+### Ne öğrendik?
+Proje dosyası (.vfxproj) videoyu oluşturmaz, yalnız "hangi video, hangi efektler, hangi sırada" tarifini JSON olarak tutar; "Video olarak dışa aktar" ise bu tarifi kare kare işleyip MP4 üretir — CapCut'ta "projelerim"in kaldığın yerden devam etmesinin sırrı budur. Kayıt atomik yapılır: önce `.tmp`'ye yaz, doğrula, sonra yerine taşı; böylece elektrik kesilse bile eski sağlam dosya kalır. Sahiplik kontrolü hem serviste hem SQL'de (`WHERE UserId=...`) yapılır: arayüz ya da başka bir çağıran hata yapsa bile başkasının projesine erişim iki kilitte de durur; kuralı formlara değil serviste tutmak her kapıdan aynı kuralı sağlar.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G49-b)
+
+✅ onay (BM, 2026-11-03; commit G40-b ile birlikte, ÖĞRENCİ GERÇEK FAREYLE DENEYECEK). Strict check tek başına: G49'un sandbox'ları (Library 154, ThemeUi, EditorUi G49 bölümü) GEÇTİ; tek EditorUi KALDI'sı G40'ın (raporda doğru teşhis). screen_g49_projelerim_dark + yeni_proje_light bakıldı: kartlar, dosyası silinmiş/boş proje durumları, tek birincil düğme, satır içi hata doğru. Cila (EKSIKLER §D): koyu temada Projelerim penceresinin başlık çubuğu açık renk kalıyor (G25'teki koyu başlık uygulanmamış); klasör hatası .NET'in ham mesajını parantez içinde gösteriyor (kısalt). BM kararı bekleyen: oynatma kafası şimdilik `.view.json` yan dosyasında — şemaya alınmaz (görünüm durumu belge değil), böyle kalsın. CLAUDE.md'ye Turkish_CI_AS yol karşılaştırma tuzağı eklendi.

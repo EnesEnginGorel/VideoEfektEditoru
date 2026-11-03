@@ -39,6 +39,9 @@
   (CPU 19–299, E-core 21–469). Not: ölçüm sırasında G40/G49 çalışıyordu → CPU sayıları strict koşudan yüksek (zoomblur 297 vs 194). RTX 5060 ölçülmedi
   (GL bağlamı tümleşik kartı seçti; NVIDIA için Windows Grafik ayarında gpuspike.exe "Yüksek performans" yapılmalı — öğrencinin işi).
 
+- B1 incelemesi: BM strict tek başına 11/13; 2 gerçek KALDI G40'ın (dikey tam ekran, sparks 103,8 ms) → G40-b aynı oturuma; G49 ✅. Öğrenci K-038'i (GPU) onayladı → G54, B2'de G50 ile.
+
+**Devam:** G40-b bitince BM strict tek başına → geçerse G40+G49 commit (öğrenci gerçek fare: Projelerim → Yeni proje → düzenle → kapat → aç) → B2 promptları G54 ‖ G50 (öğrenci "başlat" deyince) → B3 G41 ‖ G33 → B4 G42 → C.
 **Devam (2026-11-03 kapanış, kısmen yapıldı):**
 1. G40 ve G49'a aynı oturumlarına "kaldığın yerden devam et, önce git status" mesajı (bağlam onlarda). G49'un "Yeni proje penceresi" ekini aldığını doğrula (list_events).
 2. **GPU hız denemesi (BM spike, öğrenci onayladı):** SkiaSharp GPU yüzeyi (OpenGL/ANGLE) ile aynı efektler 1080p: CPU vs GPU ms/kare + piksel farkı + kare yükleme/indirme maliyeti.
