@@ -324,6 +324,12 @@ namespace MyProject.Engine
             {
                 m.Id = existing.Id;
                 MediaPool[MediaPool.IndexOf(existing)] = m;
+                // G40-b: tuval eski medyanın boyutundaysa (kullanıcı tuvale dokunmadıysa) yeni medyayı izler; yoksa dikey video yatay tuvalde kalır
+                if (Canvas.Width == existing.Width && Canvas.Height == existing.Height)
+                {
+                    Canvas.Width = m.Width;
+                    Canvas.Height = m.Height;
+                }
             }
             else
             {

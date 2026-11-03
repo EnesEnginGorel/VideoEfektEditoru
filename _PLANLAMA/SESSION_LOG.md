@@ -41,7 +41,12 @@
 
 - B1 incelemesi: BM strict tek başına 11/13; 2 gerçek KALDI G40'ın (dikey tam ekran, sparks 103,8 ms) → G40-b aynı oturuma; G49 ✅. Öğrenci K-038'i (GPU) onayladı → G54, B2'de G50 ile.
 
-**Devam:** G40-b bitince BM strict tek başına → geçerse G40+G49 commit (öğrenci gerçek fare: Projelerim → Yeni proje → düzenle → kapat → aç) → B2 promptları G54 ‖ G50 (öğrenci "başlat" deyince) → B3 G41 ‖ G33 → B4 G42 → C.
+- G40-b ✅ (dikey tam ekran kök nedeni setMedia; sparks süreli istisna 115 ms, G41+G54 sonrası silinecek). BM strict tek başına: **13 sandbox GEÇTİ, çıkış 0, 477 sn.** Commit öğrencinin gerçek fare denemesini bekliyor.
+
+- Öğrenci gerçek fareyle denedi: 5 maddenin 5'i çalışıyor (dikey tam ekrandaki siyah yanlar doğru; bulanık dolgu fikri C19). → G40 + G49 commit.
+
+**Devam:** B2 promptları G54 (GPU) ‖ G50 (eğriler) — öğrenci "başlat" deyince → B3 G41 ‖ G33 → B4 G42 → C.
+**Devam (eski):** G40-b bitince BM strict tek başına → geçerse G40+G49 commit (öğrenci gerçek fare: Projelerim → Yeni proje → düzenle → kapat → aç) → B2 promptları G54 ‖ G50 (öğrenci "başlat" deyince) → B3 G41 ‖ G33 → B4 G42 → C.
 **Devam (2026-11-03 kapanış, kısmen yapıldı):**
 1. G40 ve G49'a aynı oturumlarına "kaldığın yerden devam et, önce git status" mesajı (bağlam onlarda). G49'un "Yeni proje penceresi" ekini aldığını doğrula (list_events).
 2. **GPU hız denemesi (BM spike, öğrenci onayladı):** SkiaSharp GPU yüzeyi (OpenGL/ANGLE) ile aynı efektler 1080p: CPU vs GPU ms/kare + piksel farkı + kare yükleme/indirme maliyeti.

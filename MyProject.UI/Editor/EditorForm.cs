@@ -6,11 +6,14 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
+using MyProject.BLL;
 using MyProject.Engine;
 using MyProject.Entities;
+using MyProject.Helpers;
 using MyProject.UI.Controls;
 using MyProject.UI.Editor.Project;
 using MyProject.UI.Effects;
+using MyProject.UI.Projects;
 using MyProject.UI.Theme;
 using MyProject.Engine.Render;
 using MyProject.Video;
@@ -27,18 +30,21 @@ namespace MyProject.UI.Editor
     {
         private const string TitleBase = "Video Efekt Editörü";
         private const int MaxStatusLength = 300;
+        private const int ThumbnailMaxHeight = 240;   // Projelerim kartının küçük resmi (en çok bu yükseklik)
         private const int ThumbTickMs = 250;   // oynatma kafasının durup durmadığını yoklama aralığı
 
         private readonly IEffectSource _effects;
         private readonly Panel _toolbar = new Panel();
         private readonly RoundButton _projectButton = new RoundButton { Text = "Proje ▾", Kind = ButtonKind.Secondary };
         private readonly ContextMenuStrip _projectMenu = new ContextMenuStrip();
+        private readonly RoundButton _nameButton = new RoundButton { Kind = ButtonKind.Ghost };   // proje adı: tıkla = yeniden adlandır
         private readonly RoundButton _openButton = new RoundButton { Text = "Video Aç…", Kind = ButtonKind.Secondary };
+        private readonly IconButton _saveButton = new IconButton { Glyph = IconGlyphs.Save, ToolTipText = "Kaydet (Ctrl+S) — projeyi kaydeder, video oluşturmaz" };
         private readonly IconButton _undoButton = new IconButton { Glyph = IconGlyphs.Undo, ToolTipText = "Geri al (Ctrl+Z)" };
         private readonly IconButton _redoButton = new IconButton { Glyph = IconGlyphs.Redo, ToolTipText = "Yinele (Ctrl+Y)" };
         private readonly RoundButton _pngButton = new RoundButton { Text = "Kareyi PNG Kaydet…", Kind = ButtonKind.Ghost };
         private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
-        private readonly RoundButton _exportButton = new RoundButton { Text = "Dışa Aktar…", Kind = ButtonKind.Primary };
+        private readonly RoundButton _exportButton = new RoundButton { Text = "Video olarak dışa aktar…", Kind = ButtonKind.Primary };
         private readonly ToolTip _toolTip = new ToolTip();
         private readonly List<Splitter> _splitters = new List<Splitter>();
         private readonly StatusStrip _statusStrip = new StatusStrip();
@@ -74,6 +80,7 @@ namespace MyProject.UI.Editor
         private string _openedMediaPath;        // oynatıcıda açık çalışma kopyası (belgedeki media.path değişince yeniden açılır)
         private bool _userCloseRequested;       // pencere kullanıcı tarafından kapatılıyor (X / Alt+F4): kaydedilmemiş değişiklik sorulur
         private RecoveryCandidate _recoveryOffer;
+        private bool _autoNewProject;           // ana menüdeki "Video Editörü": açılınca ad sormadan yeni proje oluştur (CapCut gibi)
 
         // Küçük resimler: tek ThumbnailRenderer'ın sahibi form; kaynak = açık videonun bir karesi (LibraryPanel'e verilir)
         private readonly ThumbnailRenderer _thumbs;
@@ -85,7 +92,23 @@ namespace MyProject.UI.Editor
         /// <summary>Üretim: yerleşik + kullanıcı efektleri (BLL'den).</summary>
         public EditorForm() : this(EditorEffectSource.Create(), new BllEditorLibrary())
         {
+            _autoNewProject = true;   // oturum açıksa pencere görününce yeni proje oluşturulur ("Video aç…" boş durumuyla)
         }
+
+        /// <summary>Projelerim'den açılış: aynı editör, ama kendiliğinden yeni proje AÇMAZ (proje dosyası hemen ardından yüklenir).</summary>
+        public static EditorForm CreateForProject()
+        {
+            return new EditorForm(EditorEffectSource.Create(), new BllEditorLibrary());
+        }
+
+        /// <summary>Projelerim servisi açık mı: oturum var ve kütüphane (veritabanı) bağlı.</summary>
+        private bool CatalogUsable { get { return _library != null && CurrentSession.UserId.HasValue; } }
+
+        /// <summary>"Yeni proje" penceresi (menüdeki Yeni); iptal → null. Testte değiştirilir.</summary>
+        public Func<NewProjectChoice> AskNewProject { get; set; }
+
+        /// <summary>Ad sorusu (başlık, etiket, ilk metin → yeni metin ya da iptal=null). Testte değiştirilir.</summary>
+        public Func<string, string, string, string> AskName { get; set; }
 
         /// <summary>Test/sandbox: efekt kaynağı dışarıdan verilir. library null ise preset özellikleri gizlenir (veritabanı gerekmez).</summary>
         public EditorForm(IEffectSource effects, IEditorLibrary library = null)
@@ -96,6 +119,12 @@ namespace MyProject.UI.Editor
             Session = new EditorSession(ProjectDocument.CreateEmpty(new FrameRate(30, 1)), effects);
             Project = new ProjectController(Session, this, ImportWithProgressAsync, ShowStatus, null);
             Project.StateChanged += (s, e) => UpdateTitle();
+            if (library != null) Project.Catalog = new ProjectService();   // oturum yoksa kullanılmaz (ProjectController.CatalogUsable)
+            Project.ThumbnailRenderer = (doc, ms, png) => RenderService.RenderFrameToPng(doc, _effects, ms, png, ThumbnailMaxHeight).Ok;
+            Project.PlayheadMs = () => _transport.PlayheadMs;
+            Project.RestorePlayhead = ms => { if (Session.Document.Media != null && ms > 0) SeekToMs(Math.Min(ms, Session.Document.Media.DurationMs - 1)); };
+            AskNewProject = () => NewProjectDialog.Ask(this, Project.Catalog);
+            AskName = (title, label, initial) => ProjectPrompts.AskText(this, title, label, initial, ProjectService.MaxNameLength);
             Player = new PreviewPlayer(effects);
             _thumbs = new ThumbnailRenderer(effects);   // kütüphane kartlarının küçük resimleri; form kapanınca bırakılır
 
@@ -143,6 +172,8 @@ namespace MyProject.UI.Editor
             _redoButton.Click += (s, e) => { if (!Session.Redo()) ShowStatus("Yinelenecek bir şey yok.", false); };
             _pngButton.Click += async (s, e) => await PickAndSavePngAsync();
             _exportButton.Click += (s, e) => OpenExportDialog();
+            _saveButton.Click += (s, e) => Project.Save();
+            _nameButton.Click += (s, e) => RenameProjectFromUi();
             _themeButton.Click += (s, e) => UiTheme.SetTheme(UiTheme.Current == ThemeKind.Dark ? ThemeKind.Light : ThemeKind.Dark);
             _cancelLabel.Click += (s, e) => { if (_importCts != null) _importCts.Cancel(); };
             _thumbTimer.Tick += (s, e) => UpdateThumbnailSource();
@@ -190,6 +221,10 @@ namespace MyProject.UI.Editor
         /// <summary>Üst araç şeridi ve düğmeleri (test/tanı için).</summary>
         public Control Toolbar { get { return _toolbar; } }
         public Button OpenButton { get { return _openButton; } }
+        /// <summary>Araç şeridindeki görünür Kaydet düğmesi (projeyi kaydeder, video oluşturmaz).</summary>
+        public IconButton SaveButton { get { return _saveButton; } }
+        /// <summary>Araç şeridindeki proje adı (tıkla = yeniden adlandır).</summary>
+        public Button NameButton { get { return _nameButton; } }
         public Button ExportButton { get { return _exportButton; } }
         /// <summary>Küçük resim çizicisi (tek örnek; form kapanınca bırakılır). Test/tanı için.</summary>
         public ThumbnailRenderer Thumbnails { get { return _thumbs; } }
@@ -296,13 +331,16 @@ namespace MyProject.UI.Editor
             _openButton.AccessibleName = "Video aç";
             _pngButton.AccessibleName = "Kareyi PNG kaydet";
             _themeButton.AccessibleName = "Temayı değiştir";
-            _exportButton.AccessibleName = "Dışa aktar";
+            _exportButton.AccessibleName = "Video olarak dışa aktar";
+            _nameButton.AccessibleName = "Proje adı";
+            _toolTip.SetToolTip(_nameButton, "Projeyi yeniden adlandır");
             _toolTip.SetToolTip(_projectButton, "Yeni, Aç (Ctrl+O), Kaydet (Ctrl+S), Farklı Kaydet (Ctrl+Shift+S), Son projeler");
-            _toolTip.SetToolTip(_exportButton, "Ctrl+E");
+            _toolTip.SetToolTip(_exportButton, "MP4 video dosyası oluşturur; projeyi kaydetmez (Ctrl+E)");
             _themeButton.Text = ThemeButtonText(ThemeKind.Dark);   // en uzun metne göre genişlik; ApplyShellTheme gerçeğini yazar
             int themeW = ButtonWidthFor(ThemeButtonText(ThemeKind.Dark));
             themeW = Math.Max(themeW, ButtonWidthFor(ThemeButtonText(ThemeKind.Light)));
 
+            UpdateNameButton();
             foreach (RoundButton b in new[] { _projectButton, _openButton, _pngButton, _exportButton })
                 b.Size = new System.Drawing.Size(ButtonWidthFor(b.Text), UiTheme.ControlHeight);   // Geri al / Yinele: kare simge (IconButton)
             _themeButton.Size = new System.Drawing.Size(themeW, UiTheme.ControlHeight);
@@ -313,12 +351,13 @@ namespace MyProject.UI.Editor
                 Dock = DockStyle.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
-            foreach (RoundButton b in new[] { _projectButton, _openButton, _undoButton, _redoButton, _pngButton })
+            foreach (RoundButton b in new[] { _projectButton, _nameButton, _openButton, _saveButton, _undoButton, _redoButton, _pngButton })
             {
                 b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
                 left.Controls.Add(b);
             }
             _projectButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
+            _saveButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
             _openButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);   // "Video Aç…" ile düzenleme düğmeleri arasında ayrım
             _undoButton.Margin = new Padding(0, 0, 0, 0);
             _redoButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);
@@ -480,6 +519,7 @@ namespace MyProject.UI.Editor
             bool idle = !_importing;
             _projectButton.Enabled = idle;
             _openButton.Enabled = idle;
+            _saveButton.Enabled = idle;
             _undoButton.Enabled = idle && Session.CanUndo;
             _redoButton.Enabled = idle && Session.CanRedo;
             _pngButton.Enabled = idle && Session.Document.Media != null;
@@ -700,6 +740,48 @@ namespace MyProject.UI.Editor
         private void UpdateTitle()
         {
             Text = Project.Title;   // "<proje adı>* — Video Efekt Editörü"
+            UpdateNameButton();
+        }
+
+        /// <summary>Araç şeridindeki ad düğmesi: proje adı, en çok UiTheme.ProjectNameMaxWidth genişliğinde (uzunsa ... ile kısalır).</summary>
+        private void UpdateNameButton()
+        {
+            string name = Project.ProjectName;
+            _nameButton.Text = name;
+            _nameButton.Size = new System.Drawing.Size(
+                Math.Min(UiTheme.ProjectNameMaxWidth, ButtonWidthFor(name)), UiTheme.ControlHeight);
+        }
+
+        private void RenameProjectFromUi()
+        {
+            if (Project.Record == null)
+            {
+                ShowStatus("Bu proje Projelerim'de değil; Kaydet ile proje dosyası oluşturunca adı değiştirilebilir.", false);
+                return;
+            }
+            string name = AskName("Yeniden adlandır", "Proje adı", Project.ProjectName);
+            if (name == null) return;
+            Result r = Project.Rename(name);
+            ShowStatus(r.Message, !r.Success);
+        }
+
+        /// <summary>Ana menüdeki "Video Editörü": pencere sormadan, otomatik ad + varsayılan klasörle yeni proje.</summary>
+        private async Task<bool> AutoNewProjectAsync()
+        {
+            DataResult<UserProject> created = ProjectCreator.CreateNew(Project.Catalog, DateTime.Now);
+            if (!created.Success) { ShowStatus(created.Message, true); return false; }
+            return await Project.OpenPathAsync(created.Data.FilePath);
+        }
+
+        /// <summary>Yeni projeyi Projelerim'e ekleyip açar (ad sorulmaz). Katalog kapalıysa eski "Yeni" davranışı.</summary>
+        public async Task<bool> NewProjectAsync()
+        {
+            if (!CatalogUsable) return Project.New();
+            NewProjectChoice choice = AskNewProject();
+            if (choice == null) return false;
+            DataResult<UserProject> created = ProjectCreator.CreateNew(Project.Catalog, choice.Name, choice.Directory, choice.CanvasIndex);
+            if (!created.Success) { ShowStatus(created.Message, true); return false; }
+            return await Project.OpenPathAsync(created.Data.FilePath);
         }
 
         private void ShowStatus(string text, bool isError)
@@ -836,7 +918,7 @@ namespace MyProject.UI.Editor
         private void RebuildProjectMenu()
         {
             _projectMenu.Items.Clear();
-            _projectMenu.Items.Add(MenuItem("Yeni", null, () => Project.New()));
+            _projectMenu.Items.Add(MenuItem("Yeni", null, async () => await RunProjectActionAsync(() => NewProjectAsync())));
             _projectMenu.Items.Add(MenuItem("Aç…", "Ctrl+O", OpenProjectFromUi));
             _projectMenu.Items.Add(MenuItem("Kaydet", "Ctrl+S", () => Project.Save()));
             _projectMenu.Items.Add(MenuItem("Farklı Kaydet…", "Ctrl+Shift+S", () => Project.SaveAs()));
@@ -1004,6 +1086,11 @@ namespace MyProject.UI.Editor
             base.OnShown(e);
             // Kalmış otomatik kayıt varsa öner (sormadan açma): pencere çizildikten sonra
             BeginInvoke(new Action(ShowRecoveryOffer));
+            if (_autoNewProject && CatalogUsable && Project.FilePath == null && Session.Document.Media == null)
+            {
+                _autoNewProject = false;
+                BeginInvoke(new Action(async () => await RunProjectActionAsync(() => AutoNewProjectAsync())));
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -1027,6 +1114,8 @@ namespace MyProject.UI.Editor
             // Kullanıcı kapatıyorsa (ya da uygulama/sahip pencere kapanıyorsa) kaydedilmemiş değişikliği sor; İptal → açık kalır
             bool ask = _userCloseRequested || e.CloseReason == CloseReason.ApplicationExitCall || e.CloseReason == CloseReason.FormOwnerClosing;
             bool clean = true;
+            // Dosyalı proje: CapCut gibi sormadan kaydedilir (başarısız olursa eski soruya düşer)
+            if (!e.Cancel && Project.IsDirty && !_importing && Project.CanSaveSilently) Project.SaveSilently();
             if (ask && !e.Cancel && Project.IsDirty)
             {
                 if (_importing || !Project.ConfirmDiscard()) { e.Cancel = true; return; }

@@ -44,6 +44,7 @@ namespace ThemeUiSandbox
 
             foreach (var entry in forms) TestClassicForm(entry.Key, entry.Value);
             TestMainMenuThemeToggle();
+            TestMainMenuProjectsButton();   // G49
             UiTheme.SetTheme(ThemeKind.Dark);
         }
 
@@ -267,6 +268,44 @@ namespace ThemeUiSandbox
                 main.Dispose();
                 other.Dispose();
             }
+        }
+
+        /// <summary>G49: kullanıcı ve admin ana ekranında "Projelerim" düğmesi (MainMenuExtras ile): kit düğmesi, öteki satırlarla hizalı, tema düğmesinden önce.</summary>
+        private static void TestMainMenuProjectsButton()
+        {
+            foreach (var entry in new[] { new KeyValuePair<string, Func<Form>>("kullanıcı", () => new UserMainForm()), new KeyValuePair<string, Func<Form>>("admin", () => new AdminMainForm()) })
+            {
+                foreach (ThemeKind kind in new[] { ThemeKind.Dark, ThemeKind.Light })
+                {
+                    UiTheme.SetTheme(kind);
+                    Form f = entry.Value();
+                    try
+                    {
+                        f.ShowInTaskbar = false;
+                        f.Show();
+                        Application.DoEvents();
+                        List<RoundButton> buttons = All(f).OfType<RoundButton>().OrderBy(b => b.Top).ToList();
+                        RoundButton projects = buttons.FirstOrDefault(b => b.Text == "Projelerim");
+                        RoundButton presets = buttons.FirstOrDefault(b => b.Text == "Presetlerim");
+                        RoundButton theme = buttons.FirstOrDefault(b => b.Text.StartsWith("Görünüm", StringComparison.Ordinal));
+                        string label = entry.Key + " ana ekranı (" + (kind == ThemeKind.Dark ? "koyu" : "açık") + ")";
+                        Check(label + ": \"Projelerim\" düğmesi kit RoundButton, görünür", projects != null && projects.Visible);
+                        if (projects == null || presets == null || theme == null) continue;
+                        Check(label + ": Projelerim, Presetlerim ile aynı sol kenar/genişlik; Görünüm düğmesinin üstünde",
+                              projects.Left == presets.Left && projects.Width == presets.Width && projects.Bottom <= theme.Top && projects.Top > presets.Top);
+                        Check(label + ": ana ekranda birincil düğme yok (Projelerim ikincil)", projects.Kind == ButtonKind.Secondary && !buttons.Any(b => b.Kind == ButtonKind.Primary));
+                        Check(label + ": düğme formun içinde (form " + f.ClientSize.Height + " px, düğme alt " + theme.Bottom + ")", theme.Bottom < f.ClientSize.Height);
+                        Check("bilerek-boz: 5 px kaymış düğme hizalama kontrolünden DÜŞER", !(projects.Left + 5 == presets.Left && projects.Width == presets.Width));
+                        if (kind == ThemeKind.Dark) Shot(f, "screen_g49_" + (entry.Key == "admin" ? "admin" : "user") + "_main_dark.png");
+                        else Shot(f, "screen_g49_" + (entry.Key == "admin" ? "admin" : "user") + "_main_light.png");
+                    }
+                    finally
+                    {
+                        f.Dispose();
+                    }
+                }
+            }
+            UiTheme.SetTheme(ThemeKind.Dark);
         }
 
         // ================================================================ 9) Şifremi hatırla

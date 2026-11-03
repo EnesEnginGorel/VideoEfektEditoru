@@ -349,6 +349,13 @@ namespace MyProject.UI
         public const int CurveIconWidth = 24;              // eğri seçimindeki minik çizim
         public const int CurveIconHeight = 16;
 
+        // G49: Projelerim kartları
+        public const int ProjectCardWidth = 220;           // kart genişliği
+        public const int ProjectThumbHeight = 160;         // küçük resim kutusu (16:9 ya da 9:16 buna sığdırılır)
+        public const int ProjectCardTextLines = 3;         // ad · "2 saat önce düzenlendi" · süre ve tuval
+        public const int ProjectMenuButtonSize = 24;       // kartın sağ üstündeki ⋯ menü alanı
+        public const int ProjectNameMaxWidth = 165;        // editör araç şeridindeki proje adı düğmesi en çok bu kadar
+
         private static readonly Dictionary<float, Font> IconFonts = new Dictionary<float, Font>();
 
         /// <summary>

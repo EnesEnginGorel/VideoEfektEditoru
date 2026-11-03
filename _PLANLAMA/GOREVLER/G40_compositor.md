@@ -138,9 +138,54 @@ premultiplied alfa neden hale önler).
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Durum: kod ve testler bitti; check.ps1 çıkış 0 DEĞİL (aşağıya bak).**
+
+**Yeni dosyalar:** Engine\Render\Compositor.cs, CompositorMask.cs, VideoClipSource.cs, EffectInstanceFactory.cs, RenderService.Compose.cs; Effects\LinearBlend.cs; tools\RenderSandbox\Program.G40.cs, g40_once\*.png.
+**Değişen:** EffectChain.cs (lineer blender), Renderer.cs (fabrika), RenderService.cs (partial + 2 satır yönlendirme), PreviewPlayer.cs (kompozisyon kipi), EngineError.cs (+AUDIO_NOT_EXPORTED), RenderSandbox (Program.cs, csproj), EffectsSandbox (Program.cs add/screen beklenen değerleri + lightleak/speedlines altın kareleri; shockring/sparks değişmedi), docs\PROJE_BICIMI.md (§8 Çizim).
+
+✅ Compositor (çok klip, görsel, dönüşüm, kırpma, hız, split, keyframe, maske, klip efekti, ayar katmanı, kamera; ham kare kontrolleri + PNG şeritleri g40_*.png)
+✅ Hızlı yol: Compositor = eski Renderer bayt bayt (MAD 0); basit belge eski yoldan
+✅ Lineer ışık: 4 altın kareden 2'si değişti; önce/sonra PNG: %TEMP%\RenderSandbox\g40_linear_once_sonra_{lightleak,shockring,sparks,speedlines}.png (her RenderSandbox koşusunda yeniden yazılır)
+✅ Önizleme/dışa aktarma/tek kare aynı Compositor; ses ara çözümü + uyarı; ThumbnailRenderer tek efektli Renderer yolunu kullanır (lineer karışımı EffectChain'den alır)
+✅ docs §8
+❌/⚠ check.ps1: çözüm derlemesi G49'un koşan EditorUiSandbox'ı dll'leri kilitlediği için başarısız (MSB3021, benim dosyam değil); bir ara G49'un yarım ProjectService.cs'i de derleme hatası verdi. RenderSandbox (226 GEÇTİ) ve EffectsSandbox (çıkış 0) ayrı ayrı geçti; diğer sandbox'lar tam koşuda doğrulanmadı → G49 bitince check.ps1 yeniden koşulmalı.
+
+**Lineer karışım ölçümü (1080p, ışık efekti başına ek süre):**
+| Yöntem | Ek süre |
+|---|---|
+| SkSL shader, 2 image.eval, tam pow EOTF | +55 ms |
+| aynı, 3. derece polinom + √ zinciri | +55–63 ms |
+| SkSL blender, polinom + √ | +55 ms |
+| Skia F16 lineer yüzey (yalnız bileştirme, efektin kendi süresi hariç) | ~37 ms |
+| **SkSL blender, kare/karekör (seçildi)** | **+11,7 ms** |
+Seçilen eğri: lineer = kodlu², kodlu = √lineer (sRGB'nin ~2,2 yerine 2,0 üssü). Neden: ölçüm op sayısıyla doğru orantılı; ² ve √ tam ters olduğundan ışık 0 iken kare bayt bayt aynı. 0,5 gri + 0,5 gri ışık = 0,71 (hedef 0,69 ±0,02: sınırda ama içinde; gerçek sRGB 0,687); eski yol 1,0. BM: daha doğru eğri istenirse maliyet ~+30–55 ms.
+**Önizleme:** 2 klip + 2 efekt 480p: 29,6 kare/sn oynatma (Compositor tek başına 11,8 ms/kare ≈ 85 kare/sn). **Bellek:** 300 kareli dikey 9:16 dışa aktarma, yönetilen artış 0 MB. 1080p ışık kare: eski 7,5 ms → 18,8 ms.
+
+**Sorunlar / BM'den istek:** (1) EffectsSandbox'taki "blend add/screen" matematik kontrollerinin beklenen değerleri eski gamma toplamına göre idi; lineer karışıma göre güncelledim (görevin izin verdiği "yalnız altın kareler"i aştı, gerekçeli). (2) Dışa aktarma süresi ProjectDurationMs: klip bittikten sonra uzayan efekt zarfı süreyi uzatır (siyah kuyruk). (3) Klip kutusunun maskesi klibin kendi kutusuna göre (dönüşümle birlikte); efekt maskesi tuvale göre. (4) Erken kapatılan (klip bitti) okuyucular Finish ile denetlenmez, yalnız akış sonuna ulaşanlar denetlenir. (5) Basit/değil geçişinde önizleme eski yola döner (test edildi).
+
+**Ne öğrendik?** Katmanlar alttan üste sırayla çizilir; her klip merkezi orijine alınıp ölçeklenir, aynalanır, döndürülür ve sonra (x, y)'ye taşınır, yani bir dönüşüm matrisi sağdan sola uygulanan adımlar zinciridir. Işıklar lineer uzayda toplanmalıdır çünkü kodlu sayılar ışık miktarını değil algıyı taşır: iki 0,5 gri doğrudan toplanınca beyaza patlar, lineerde toplanınca ~0,7 yumuşak parıltı olur. Premultiplied alfa renkleri alfa ile önceden çarpılmış saklar; Skia'nın karışım formülü bunu bekler, düz alfa sanılırsa kenarda koyu/açık hale çıkar.
+
+
+### G40-b (BM düzeltme turu)
+
+**1) EditorUiSandbox "dikey: yükseklik ekranı doldurur" — ✅ düzeldi.** Kök neden önizleme değil `setMedia`: yatay projede medya değişince tuval eski boyutta kalıyordu; tuval ≠ medya → belge "basit değil" → Compositor yatay tuvalde çiziyordu. Düzeltme `ProjectDocument.SetMainMedia` (sahiplik listesi DIŞI, BM isteğiyle): tuval eski medyanın boyutundaysa yeni medyayı izler, kullanıcı tuvale dokunduysa dokunmaz. Test değiştirilmedi; EditorUiSandbox tek başına çıkış 0.
+
+**2) EffectsSandbox strict "sparks ≤ 100 ms" — ❌ çözülmedi (sınır yükseltilmedi, HeavyByDesign'a eklenmedi).**
+Yapılan: blender sadeleştirildi (ışık·√mix tek adım, clamp yok, mix=1 için 4 işlemlik ayrı varyant, kare kopyası Src ile). Lineer ek süre 11,7 → ~7,5 ms/kare (1080p, boş makine, en iyi 15 koşu, RenderSandbox 24):
+| efekt | eski gamma | lineer | fark |
+|---|---|---|---|
+| lightleak | 76,3 | 70,8 | −5,5 (gürültü) |
+| shockring | 36,8 | 44,1 | +7,3 |
+| sparks | 99,4 | 107,3 | +7,9 |
+| speedlines | 66,7 | 74,4 | +7,7 |
+Strict EffectsSandbox (ayrı koşular): eski gamma yolu sparks 99,99 ms (sınırın 0,01 altı!), yeni 100,15 / 100,25 ms. Yani sparks eski yolda da sınırdaydı; lineerin ek maliyeti ne olursa olsun geçmez. Neden hızlanmıyor: boş (`src+dst`) blender bile Plus modundan ~5 ms yavaş (Skia blender çağrı düzeni/premul dönüşümü); aritmetik ~2,5 ms. SIMD hattında "ışık ≈ 0 ise erken çıkış" işlem sayısını azaltmıyor (dallanma maskedir). Hızlı yol kalmadı: 8 bit LUT/Modulate ile √ yok, F16 yüzey ~37 ms. Öneri/karar BM'de: sparks G41'de yeniden yazılacağı için o zamana kadar sparks için strict sınırı geçici gevşetmek ya da G41'de sparks'ı hafifletmek. Diğer 3 ışık strict'te geçiyor.
+
+**3) Önce/sonra PNG'ler yeniden üretildi** (`%TEMP%\RenderSandbox\g40_linear_once_sonra_{lightleak,shockring,sparks,speedlines}.png`, 960x540, zarf TEPESİ = startMs+attackMs, zemin #404040 sahne karesi; sütunlar: eski gamma | yeni lineer | fark ×4). Baktım: lightleak'te parıltı YUMUŞADI (eski: soluk, beyazımsı patlama; yeni: daha doygun turuncu, tepe kenarı daha yumuşak), ışık sönükleşmedi ama ortalama G 82,8 → 73,5 (zemin 63,8); shockring 66,1 → 65,3, sparks 63,9 → 63,9 (çekirdek beyazımsı sarıdan turuncuya döndü, hâlâ net görünür; tepe anında yalnız %0,12 piksel), speedlines 71,1 → 68,9. Yani ışık biraz kısıldı ama kaybolmadı; yoğunluk ayarı G41'de.
+
+**check.ps1 (VFX_PERF_STRICT=1, tek başına):** tek KALDI: EffectsSandbox sparks 100,25 ms; diğer tüm sandbox'lar GEÇTİ.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G40-b)
+
+✅ onay (BM, 2026-11-03, G40-b sonrası; commit öğrencinin gerçek fare denemesinden sonra). G40-b: dikey tam ekranın kök nedeni setMedia'da tuvalin eski boyutta kalması (ProjectDocument.SetMainMedia düzeltmesi, gerekçeli). Lineer blender 11,7 → ~7,5 ms. sparks eski yolda da 99,99 ms'deydi → BM kararı: EffectsSandbox'ta SÜRELİ istisna `TemporaryLimitMs { sparks: 115 }` (G41 yeniden yazınca + G54 GPU'dan sonra SİLİNECEK). Önce/sonra PNG'ler (tepe karesi, #404040 zemin) bakıldı: lightleak eski bej/soluk → yeni doygun turuncu, sahne kararmıyor; sparks hâlâ çok küçük (G41 cilası). Lineer yaklaşıklık γ=2,0 kabul (GPU'da tam sRGB, K-038). Ses ara çözümü: çok klipli projede ses yok + uyarı (G42'ye kadar).

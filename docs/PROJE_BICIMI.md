@@ -145,6 +145,24 @@ Klip `atMs`'te ikiye bölünür (kesim zaman çizgisi anıdır; kaynakta kesim =
 - Sol parçanın `fadeOutMs`'i sağa geçer, sağın `fadeInMs`'i 0 olur; maske, dönüşüm, ses düzeyi kopyalanır; klip bir gruptaysa sağ parça da gruba girer.
 - Toplam süre korunur.
 
-## 8. Render notu
-Bu görevde (model) render değişmedi: `Renderer` ana videoyu ve effects izlerini bugünkü gibi çizer. Çok klipli birleştirme, yazı, kamera, maske, klip hızı sonraki görevin (Compositor) işidir;
-bu belgedeki alanlar şimdiden saklanır ve komutlarla düzenlenir.
+## 8. Çizim (render)
+Önizleme, dışa aktarma ve tek kare PNG **aynı** `Compositor`'ı kullanır (`MyProject.Engine\Render`). Boyut = `canvas` (önizlemede 480p'ye ölçekli; oranlar korunur, `@unit px` değerleri tuval yüksekliğine göre).
+
+**Katman sırası** (bir kare, ms anında):
+1. Tuval `canvas.background` ile doldurulur.
+2. `tracks` **alttan üste** gezilir: video izi → o an etkin klip: kaynak kare (hız dahil `SourceMs`) → klibin kendi `effects`'i → `crop` → `transform` → `opacity` ile SrcOver; `mask` varsa alfa × maske.
+   Görüntü klibi bir kez çözülür (premultiplied alfa; kenarda hale yok). Effects izi → o ana kadar oluşan tuvale efekt zinciri (ayar katmanı); öğenin maskesi varsa sonuç = `mix(girdi, efektli, maske)`. Ses ve yazı izleri atlanır.
+3. **Kamera** en son, tüm tuvale.
+Keyframe'li her sayı öğenin yerel zamanında okunur; efekt parametresi = keyframe değeri, zarf (`uEnv`) yine çarpandır.
+
+**Dönüşüm:** `M = T(x·W, y·H) · R(rotationDeg, saat yönü) · S(flip) · S(scale · sığdır) · T(−klip merkezi)`. Önce klibin merkezi orijine alınır, ölçeklenir (`scale 1` = tuvale sığacak boy), aynalanır, döner, sonra merkezi (x, y)'ye taşınır. `crop` klibin kutusundan kenar keser (kalan pikseller yerinde kalır).
+
+**Maske:** kapsama = `1 − smoothstep(−f, +f, sd)`; `sd` işaretli uzaklık (negatif = içeri), `f = max(feather, 1 piksel)`; `invert` → `1 − kapsama`. Efekt maskesi tuvale, klip maskesi klibin kendi kutusuna (klibin dönüşümüyle birlikte) göredir; `w,h` kutu genişliği/yüksekliğine oran.
+
+**Kamera:** `x,y` bakılan nokta ekranın ortasına gelir; `zoom` ve `rotationDeg` (sahne saat yönünde döner) o nokta etrafındadır. Sarsıntı: kare zamanından tohumlu yumuşak gürültü (`System.Random` yok); kenarlar görünmesin diye `1 + 2·amp` kadar yakınlaşılır. Kameranın dışında kalan yer arka plan rengidir.
+
+**Işık efektleri (blend add/screen) lineer uzayda karışır:** kare ve ışık lineere açılır (kodlu², yani sRGB'nin kare yaklaşımı), toplanır/screen yapılır, geri kodlanır (√). 0,5 gri + 0,5 gri ışık ≈ 0,71 (eski gamma toplamı 1,0). normal/multiply değişmedi.
+
+**Hızlı yol:** tek video klibi (0'dan medya sonuna, hız 1, varsayılan dönüşüm, tuval = medya boyutu, kamera varsayılan, keyframe/maske/klip efekti yok, videonun üstünde tek effects izi) eski yolla çizilir (bayt bayt aynı) ve kaynağın sesi kopyalanır.
+
+**Ses (ara çözüm, G42'ye kadar):** basit olmayan projede dışa aktarmada ses yazılmaz ve `Warnings`'e `AUDIO_NOT_EXPORTED` ("Kesilmiş/çok klipli projede ses henüz dışa aktarılmıyor…") eklenir; önizleme sessizdir. Dışa aktarma süresi `Timeline.ProjectDurationMs`.

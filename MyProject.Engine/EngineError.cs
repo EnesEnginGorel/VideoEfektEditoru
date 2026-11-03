@@ -30,6 +30,8 @@ namespace MyProject.Engine
         public const string Overlap = "OVERLAP";
         /// <summary>G37: keyframe yolu bu öğede yok (ipucunda geçerli yollar).</summary>
         public const string UnknownPath = "UNKNOWN_PATH";
+        /// <summary>G40: çok klipli/kesilmiş projede ses henüz dışa aktarılmıyor (uyarı; görüntü çıktısı üretildi).</summary>
+        public const string AudioNotExported = "AUDIO_NOT_EXPORTED";
     }
 
     /// <summary>Makinece okunur hata: ne yanlış (Message) + nasıl düzelir (Hint) + nerede (Path).</summary>

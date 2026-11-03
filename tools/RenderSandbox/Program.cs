@@ -75,6 +75,14 @@ namespace RenderSandbox
                 T17_ThumbnailSource(m);
                 T18_CliScenesGif();
                 T19_ReadFailures(m);
+                T20_Compose();
+                T21_Determinism();
+                T22_ImageAlpha();
+                T23_LinearLight();
+                T24_LinearMeasure();
+                T25_ComposedExport();
+                T26_FastPathAndPreview(m);
+                T27_LinearBeforeAfter();
             }
             catch (Exception ex)
             {

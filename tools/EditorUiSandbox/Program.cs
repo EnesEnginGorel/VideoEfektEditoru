@@ -114,15 +114,23 @@ namespace EditorUiSandbox
                 Media landscape = MakeMedia("yatay", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 Media portrait = MakeMedia("dikey", "testsrc2=size=720x1280:rate=30:duration=2", true);
                 Media silent = MakeMedia("sessiz", "testsrc2=size=640x360:rate=30:duration=2", false);
-                RunPlayerTests(landscape, portrait);
-                RunFormTests(landscape);
-                RunG35Tests(landscape, portrait, silent);
-                RunG38Tests(landscape);
-                RunInspectorTests(landscape);
-                RunLayoutTests();
-                RunShellTests(landscape);
-                RunProjectTests();
-                RunLibraryTests();
+                if (Environment.GetEnvironmentVariable("G49_ONLY") == "1")
+                {
+                    RunG49Tests(landscape);   // hızlı yineleme (yalnız G49); check.ps1 bu değişkeni kurmaz
+                }
+                else
+                {
+                    RunPlayerTests(landscape, portrait);
+                    RunFormTests(landscape);
+                    RunG35Tests(landscape, portrait, silent);
+                    RunG38Tests(landscape);
+                    RunInspectorTests(landscape);
+                    RunLayoutTests();
+                    RunShellTests(landscape);
+                    RunProjectTests();
+                    RunG49Tests(landscape);
+                    RunLibraryTests();
+                }
             }
             catch (Exception ex)
             {
@@ -1413,6 +1421,7 @@ namespace EditorUiSandbox
             Section("35) Otomatik kayıt asıl dosyaya yazmaz; kurtarma önerisi");
             string projHash = Sha(projPath);
             f2.Project.AutosaveIntervalMs = 200;
+            f2.Project.SilentSaveEnabled = false;   // G49: dosyalı projede varsayılan sessiz kayıt asıl dosyaya yazar; bu bölüm kurtarma kopyasını (eski yol) sınar
             Execute(f2, "addMarker", new JObject { ["atMs"] = 1990, ["label"] = "kurtar" });
             string autosave = f2.Project.AutosavePath;
             Check("otomatik kayıt dosyası oluştu: " + Path.GetFileName(autosave), Pump(() => File.Exists(autosave), 3000)
@@ -1496,6 +1505,7 @@ namespace EditorUiSandbox
                 Done(open7) && !open7.Result && d5.ErrorCount == 1 && d5.LastError.Contains("Bilinmeyen iz türü") && d5.LastError.Contains("İpucu") && f5.Session.Document.ToJson() == keep);
 
             Section("37) Kapatma / Yeni sorusu, sürükle-bırak, son projeler");
+            f5.Project.SilentSaveEnabled = false;   // G49: dosyalı projede varsayılan sessiz kayıt sormaz (G49 bölümünde sınanır); burada eski "sor" yolu
             Execute(f5, "addMarker", new JObject { ["atMs"] = 10 });
             d5.SaveAnswer = SaveChangesAnswer.Cancel;
             int asked = d5.AskSaveCount;
@@ -1525,7 +1535,7 @@ namespace EditorUiSandbox
                 && recentMenu.DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "demo" && i.ForeColor != UiTheme.MutedText));
             Check("son projeler en çok 8", recentMenu != null && recentMenu.DropDownItems.Count <= 8);
             List<string> primaries = PrimaryButtons(f6.Toolbar);   // araç şeridinde: Proje menüsü eklenince de birincil yalnız Dışa Aktar (Oynat oynatma çubuğunun kendi birincili)
-            Check("araç şeridinde tek birincil düğme (" + string.Join(", ", primaries) + ")", primaries.Count == 1 && primaries[0] == "Dışa Aktar…");
+            Check("araç şeridinde tek birincil düğme (" + string.Join(", ", primaries) + ")", primaries.Count == 1 && primaries[0] == "Video olarak dışa aktar…");
 
             // Menü ekran görüntüleri: koyu ve açık tema
             foreach (ThemeKind kind in new[] { ThemeKind.Dark, ThemeKind.Light })

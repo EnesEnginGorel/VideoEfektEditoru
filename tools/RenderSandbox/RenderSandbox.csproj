@@ -9,6 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- G40: eski (gamma) altın kareler; önce/sonra karşılaştırma PNG'si için -->
+    <None Update="g40_once\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\MyProject.Engine\MyProject.Engine.csproj" />
     <!-- vfxcli.exe sandbox'ın bin klasörüne kopyalanır; test 14 onu süreç olarak çalıştırır -->
     <ProjectReference Include="..\vfxcli\vfxcli.csproj" />

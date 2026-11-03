@@ -80,54 +80,7 @@ namespace MyProject.Engine.Render
 
         private EffectInstance BuildInstance(EffectItem item, string path, List<EngineError> errors)
         {
-            EffectDescriptor descriptor = _effects.Resolve(item.Effect);
-            if (descriptor == null)
-            {
-                errors.Add(new EngineError(ErrorCodes.UnknownEffect, item.Id + ": bilinmeyen efekt '" + item.Effect + "'.",
-                    Suggest.Hint(item.Effect, _effects.Codes, "geçerli efektler"), path + ".effect"));
-                return null;
-            }
-
-            // Belgedeki parametreler + zarf, efektin kendi doğrulayıcısından (aralık, tür) geçirilir
-            var preset = new JObject
-            {
-                ["schemaVersion"] = PresetValues.SupportedSchemaVersion,
-                ["params"] = item.Params != null ? item.Params.DeepClone() : new JObject()
-            };
-            if (item.Envelope != null)
-                preset["envelope"] = new JObject
-                {
-                    ["attackMs"] = item.Envelope.AttackMs,
-                    ["holdMs"] = item.Envelope.HoldMs,
-                    ["decayMs"] = item.Envelope.DecayMs,
-                    ["curve"] = item.Envelope.Curve
-                };
-            PresetParseResult parsed = PresetValues.TryParse(preset.ToString(Formatting.None), descriptor);
-            if (!parsed.Success)
-            {
-                errors.Add(new EngineError(ErrorCodes.InvalidValue, item.Id + ": parametreler geçersiz: " + string.Join("; ", parsed.Errors),
-                    "efektin parametre aralıklarına bakın (vfxcli catalog)", path + ".params"));
-                return null;
-            }
-
-            CachedEffect cached = _cache.Get(item.Effect, descriptor);
-            if (cached.Effect == null)
-            {
-                errors.Add(new EngineError(ErrorCodes.CompileError, item.Id + ": '" + item.Effect + "' efekti derlenemedi: " + cached.ErrorText,
-                    "efekt dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md)", path + ".effect"));
-                return null;
-            }
-
-            return new EffectInstance
-            {
-                Effect = cached.Effect,
-                Descriptor = descriptor,
-                Values = parsed.Values,
-                StartSeconds = item.StartMs / 1000.0,
-                Intensity = (float)item.Intensity,
-                Mix = (float)item.Mix,
-                Seed = item.Seed
-            };
+            return EffectInstanceFactory.Build(_effects, _cache, item, path, errors);
         }
 
         /// <summary>

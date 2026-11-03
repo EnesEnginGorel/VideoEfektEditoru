@@ -998,6 +998,10 @@ namespace EffectsSandbox
         // Kabul (BM kararı, G29-b): kısa darbe efektleri, 480p önizlemede ~40 ms; örnek azaltmak izde "hayalet" kopyalar bırakır. Sınır 250 ms.
         private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur" };
 
+        // GEÇİCİ sınır (BM, 2026-11-03, G40-b): sparks eski gamma yolunda da 99,99 ms'deydi; lineer karışım +~7 ms ekledi.
+        // G41 sparks'ı yeniden yazar, G54 çizimi GPU'ya taşır: ikisinden sonra bu satır SİLİNİR ve sparks yine 100 ms kapısına girer.
+        private static readonly Dictionary<string, double> TemporaryLimitMs = new Dictionary<string, double> { { "sparks", 115 } };
+
         private static void Step14Speed1080()
         {
             using (var big = GoldenImage(1920, 1080))
@@ -1022,6 +1026,8 @@ namespace EffectsSandbox
                             ms = Math.Min(ms, sw.Elapsed.TotalMilliseconds / 15);
                         }
                         double limit = HeavyByDesign.Contains(code) ? 250 : 100;
+                        double tempLimit;
+                        if (TemporaryLimitMs.TryGetValue(code, out tempLimit)) limit = tempLimit;
                         if (ms > 50 && ms <= limit)
                             Console.WriteLine("    UYARI (yavaş): " + code + " 1080p " + F(ms, "0.00") + " ms/kare (50–" + F(limit) + " ms arası; KALDI sayılmaz)");
                         // Hız yalnız VFX_PERF_STRICT=1 iken kapı; yoksa aşım uyarı olarak yazılır (makine yüklü olabilir)
@@ -1235,7 +1241,7 @@ namespace EffectsSandbox
         private static void Step15LightOverlays()
         {
             // (a) Blend matematiği: düz 0.25 gri kare (64/255) + düz 0.5 gri "ışık" (sabit shader).
-            //     add 0.25+0.5 = 0.75, screen 1−0.75·0.5 = 0.625, multiply 0.25·0.5 = 0.125 (±1/255, girdi 64/255 yuvarlaması için +0.5)
+            //     multiply 0.25·0.5 = 0.125 (±1/255); add/screen LİNEER uzayda (G40): add √(0.251² + 0.25) = 0.56, screen √(1 − (1−0.063)·0.75) = 0.55
             var expected = new[] { new { Blend = "add", Want = 0.75 }, new { Blend = "screen", Want = 0.625 }, new { Blend = "multiply", Want = 0.125 } };
             using (var flat = FlatImage(64, 36, 64))
             {
@@ -1255,7 +1261,12 @@ namespace EffectsSandbox
                             chain.Render(flat, dst, 0.04);
                             byte[] o = ToBytes(dst);
                             // Mix = m → kare ile tam sonucun m karışımı (add için de aynı: k + m·ı)
-                            double want = 0.25 + (e.Want - 0.25) * mix;
+                            // G40: add/screen artık LİNEER ışık uzayında karışır (kodlu c → lineer c², ışık da 0,5² = 0,25·mix, toplam → √ ile geri kodlanır).
+                            // Eski gamma toplamı 0,75 / 0,625 verirdi; multiply değişmedi.
+                            double c = 64 / 255.0;
+                            double want = e.Blend == "add" ? Math.Sqrt(c * c + 0.25 * mix)
+                                : e.Blend == "screen" ? Math.Sqrt(1 - (1 - c * c) * (1 - 0.25 * mix))
+                                : 0.25 + (e.Want - 0.25) * mix;
                             bool allSame = true;
                             for (int i = 0; i < o.Length; i += 4)
                                 if (o[i] != o[0] || o[i + 1] != o[0] || o[i + 2] != o[0] || o[i + 3] != 255) { allSame = false; break; }

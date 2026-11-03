@@ -21,6 +21,13 @@ namespace MyProject.Effects
         private SKBitmap _pingB;
         private SKBitmap _byteIn;
         private SKBitmap _byteOut;
+        private LinearBlend _linear;
+
+        /// <summary>
+        /// true (varsayılan): add/screen ışık efektleri lineer ışık uzayında karışır (G40). false = eski davranış (gamma kodlu sayılar
+        /// doğrudan toplanır); yalnız karşılaştırma ve "bilerek-boz" testi için.
+        /// </summary>
+        public static bool LinearLightBlend = true;
 
         /// <summary>Ham BGRA8888 (Premul, kareler opak) bayt dizisiyle çalışan sürüm. Diziler en az w*h*4 bayt olmalı.</summary>
         public void Render(byte[] bgraIn, byte[] bgraOut, int width, int height, double timeSeconds)
@@ -119,7 +126,19 @@ namespace MyProject.Effects
                     paint.Shader = shader;
                     var rect = new SKRect(0, 0, w, h);
                     string blend = inst.Descriptor != null ? inst.Descriptor.Meta.Blend : "normal";
-                    if (blend != null && blend != "normal")
+                    if ((blend == "add" || blend == "screen") && LinearLightBlend)
+                    {
+                        // Işık efekti (add/screen): kare olduğu gibi konur, ışık üstüne LİNEER uzayda karışır (LinearBlend: ışığı lineere aç, topla/screen, geri kodla).
+                        // Gamma kodlu sayıları doğrudan toplamak orta tonları patlatır; yumuşak parıltı için lineer.
+                        using (var copy = new SKPaint { BlendMode = SKBlendMode.Src }) canvas.DrawImage(image, 0, 0, copy);   // Src: düz kopya (SrcOver karışım hesabı yok, ~1 ms kazanç)
+                        if (_linear == null) _linear = new LinearBlend();
+                        using (SKBlender blender = _linear.Build(blend == "screen", inst.Mix))
+                        {
+                            paint.Blender = blender;
+                            canvas.DrawRect(rect, paint);
+                        }
+                    }
+                    else if (blend != null && blend != "normal")
                     {
                         // Overlay efekti: shader SİYAH zeminde ışık (ya da renk) üretir; motor onu girdinin ÜSTÜNE karışım moduyla bindirir.
                         // Kareler opak → Premul = düz renk, aşağıdaki formüller doğrudan 0–1 renk değerleri üzerinde geçerli (k = kare, ı = ışık):
@@ -200,6 +219,7 @@ namespace MyProject.Effects
             if (_pingB != null) { _pingB.Dispose(); _pingB = null; }
             if (_byteIn != null) { _byteIn.Dispose(); _byteIn = null; }
             if (_byteOut != null) { _byteOut.Dispose(); _byteOut = null; }
+            if (_linear != null) { _linear.Dispose(); _linear = null; }
         }
     }
 }

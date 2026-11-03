@@ -57,6 +57,7 @@ namespace LibrarySandbox
                 int b = EnsureUser(EmailB);
                 Run(a, b);
                 RunExchange(a, b);
+                ProjectTests.Run(a, b, EmailA, EmailB, (n, ok, d) => Check(n, ok, d));   // G49: Projelerim
                 RunPasswordFixes();   // G36-b: token yarışı, rol kimliği (kendi test kullanıcılarını kurar ve siler)
             }
             catch (Exception ex)
@@ -107,6 +108,7 @@ namespace LibrarySandbox
             string users = "(SELECT UserId FROM Users WHERE Email IN (@A, @B))";
             string[] sql =
             {
+                "DELETE FROM Projects WHERE UserId IN " + users + ";",
                 "DELETE FROM PackItems WHERE PackId IN (SELECT PackId FROM Packs WHERE UserId IN " + users + ");",
                 "DELETE FROM Packs WHERE UserId IN " + users + ";",
                 "DELETE FROM EffectPresets WHERE UserId IN " + users + ";",

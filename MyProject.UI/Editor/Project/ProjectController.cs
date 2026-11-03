@@ -8,7 +8,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using MyProject.BLL;
 using MyProject.Engine;
+using MyProject.Entities;
+using MyProject.Helpers;
 using MyProject.UI.Settings;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -39,7 +42,9 @@ namespace MyProject.UI.Editor.Project
         public const string Extension = ".vfxproj";
         public const string AppTitle = "Video Efekt Editörü";
         private const string UntitledName = "Adsız proje";
-        private const int DefaultAutosaveIntervalMs = 60000;   // otomatik kayıt aralığı: 60 sn
+        private const int DefaultAutosaveIntervalMs = 60000;   // otomatik kayıt aralığı: 60 sn (en geç bu kadar sürede dosya güncel)
+        private const int DefaultQuietSaveDelayMs = 3000;      // son değişiklikten bu kadar sonra dosyaya sessiz kayıt
+        private const int ThumbnailMinIntervalMs = 10000;      // küçük resim en sık 10 sn'de bir
         private const int RecoveryDays = 7;                    // bundan eski otomatik kayıtlar önerilmez
         private const int ExternalDebounceMs = 300;            // art arda gelen dosya olaylarını tek yüklemeye indirir
         private const int LockedRetryCount = 3;                // dosya kilitliyse kaç kez denenir
@@ -52,6 +57,7 @@ namespace MyProject.UI.Editor.Project
         private readonly Action<string, bool> _status;
         private readonly Timer _autosaveTimer = new Timer();
         private readonly Timer _debounceTimer = new Timer { Interval = ExternalDebounceMs };
+        private readonly Timer _quietTimer = new Timer { Interval = DefaultQuietSaveDelayMs };
         private readonly string _autosaveId = Guid.NewGuid().ToString("N").Substring(0, 8);
 
         private string _filePath;
@@ -66,6 +72,9 @@ namespace MyProject.UI.Editor.Project
         private long _autosavedRevision = -1;
         private string _autosaveFile;          // en son yazılan otomatik kayıt dosyası (ad değişince eskisi silinir)
         private bool _disposed;
+        private UserProject _record;           // Projelerim kaydı (yoksa null: katalog kapalı ya da dosya listede değil)
+        private DateTime _lastThumbUtc = DateTime.MinValue;
+        private bool _thumbBusy;
 
         public ProjectController(EditorSession session, Control owner, Func<string, Task<ImportResult>> importVideo,
             Action<string, bool> status, IProjectDialogs dialogs)
@@ -83,6 +92,11 @@ namespace MyProject.UI.Editor.Project
             _autosaveTimer.Interval = DefaultAutosaveIntervalMs;
             _autosaveTimer.Tick += (s, e) => AutosaveNow();
             _autosaveTimer.Start();
+            _quietTimer.Tick += (s, e) =>
+            {
+                _quietTimer.Stop();
+                if (!_disposed && _dirty && CanSaveSilently) SaveSilently();
+            };
             _debounceTimer.Tick += async (s, e) =>
             {
                 _debounceTimer.Stop();
@@ -121,6 +135,7 @@ namespace MyProject.UI.Editor.Project
         {
             get
             {
+                if (_record != null) return _record.Name;   // Projelerim'deki ad (dosya adından bağımsız)
                 if (_filePath != null) return Path.GetFileNameWithoutExtension(_filePath);
                 if (_untitledName != null) return _untitledName;
                 MediaRef m = _session.Document.Media;
@@ -137,6 +152,176 @@ namespace MyProject.UI.Editor.Project
         {
             get { return _autosaveTimer.Interval; }
             set { _autosaveTimer.Interval = Math.Max(1, value); }
+        }
+
+        // ---------------------------------------------------------------- Projelerim bağlantısı ve sessiz kayıt
+
+        /// <summary>Projelerim servisi (null = katalog kapalı: testlerde / oturumsuz). Oturum yoksa da kullanılmaz.</summary>
+        public ProjectService Catalog { get; set; }
+
+        /// <summary>Bu proje Projelerim'deki hangi kayıt (yoksa null).</summary>
+        public UserProject Record { get { return _record; } }
+
+        /// <summary>Kaydet'ten sonra küçük resim çizen işlev: (belge anlık görüntüsü, ms, png yolu) → başarılı mı. Arka plan iş parçacığında çağrılır.</summary>
+        public Func<ProjectDocument, long, string, bool> ThumbnailRenderer { get; set; }
+
+        /// <summary>Küçük resmin çizileceği an için oynatma kafası (ms); verilmezse 1. sn.</summary>
+        public Func<long> PlayheadMs { get; set; }
+
+        /// <summary>Proje açılınca editörün bıraktığı yeri (oynatma kafası, ms) geri koyar. Video hazırsa çağrılır.</summary>
+        public Action<long> RestorePlayhead { get; set; }
+
+        /// <summary>Başarılı kayıt sayısı (test: 1 tık = 1 kayıt).</summary>
+        public int SaveCount { get; private set; }
+
+        /// <summary>Son küçük resim işi (test beklesin diye).</summary>
+        public Task LastThumbnailTask { get; private set; }
+
+        /// <summary>Son değişiklikten bu kadar ms sonra dosyaya sessiz kayıt (varsayılan 3000; testte kısaltılır).</summary>
+        public int QuietSaveDelayMs
+        {
+            get { return _quietTimer.Interval; }
+            set { _quietTimer.Interval = Math.Max(1, value); }
+        }
+
+        /// <summary>false ise dosyalı projeler de eski gibi davranır (kapanışta sorar, 3 sn kaydı yok).</summary>
+        public bool SilentSaveEnabled { get; set; } = true;
+
+        /// <summary>Proje dosyası var ve sessiz kayıt açık: değişiklikler sormadan dosyaya yazılır.</summary>
+        public bool CanSaveSilently { get { return SilentSaveEnabled && _filePath != null; } }
+
+        /// <summary>Sormadan, hata penceresi açmadan dosyaya kaydeder (durum çubuğuna yazar). Dönüş: başarılı mı.</summary>
+        public bool SaveSilently()
+        {
+            if (!CanSaveSilently) return false;
+            return SaveCore(_filePath, true);
+        }
+
+        /// <summary>Oynatma kafasını &lt;proje&gt;.view.json dosyasına yazar (belgenin parçası değil: yıldız yakmaz). Dosyalı proje değilse yapmaz.</summary>
+        public void SaveViewState()
+        {
+            if (_filePath == null || PlayheadMs == null) return;
+            try
+            {
+                var obj = new JObject { ["schemaVersion"] = 1, ["playheadMs"] = PlayheadMs() };
+                File.WriteAllText(ProjectService.ViewStatePathFor(_filePath), obj.ToString(Newtonsoft.Json.Formatting.Indented), Utf8NoBom);
+            }
+            catch (Exception) { }   // kaldığın yer en iyi çaba: yazılamazsa proje yine açılır
+        }
+
+        private long? ReadViewState(string fullPath)
+        {
+            try
+            {
+                string p = ProjectService.ViewStatePathFor(fullPath);
+                if (!File.Exists(p)) return null;
+                JToken t = JObject.Parse(File.ReadAllText(p, Utf8NoBom))["playheadMs"];
+                return t != null && t.Type == JTokenType.Integer ? (long?)t : null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private bool CatalogUsable { get { return Catalog != null && CurrentSession.UserId.HasValue; } }
+
+        /// <summary>Projeyi yeniden adlandırır (Projelerim kaydı varsa). Başlık ve araç şeridi yeni adı gösterir.</summary>
+        public Result Rename(string newName)
+        {
+            if (_record == null || !CatalogUsable)
+                return Result.Fail("Bu proje Projelerim'de değil; önce Kaydet ile bir proje dosyası oluşturun.");
+            Result r = Catalog.Rename(_record.ProjectId, newName);
+            if (!r.Success) return r;
+            _record.Name = (newName ?? string.Empty).Trim();
+            RaiseState();
+            return r;
+        }
+
+        /// <summary>Bu dosya Projelerim'de yoksa ekler (aynı kullanıcıda ad çakışırsa "Ad (2)"), varsa onu alır; açıldı diye işaretler.</summary>
+        private void AttachRecord(string fullPath)
+        {
+            _record = null;
+            if (!CatalogUsable) return;
+            try
+            {
+                DataResult<UserProject> found = Catalog.GetByPath(fullPath);
+                UserProject rec = found.Success ? found.Data : null;
+                if (rec == null)
+                {
+                    string name = Catalog.SuggestFreeName(Path.GetFileNameWithoutExtension(fullPath));
+                    DataResult<UserProject> created = Catalog.Create(name, fullPath);
+                    rec = created.Success ? created.Data : null;
+                }
+                _record = rec;
+                if (rec != null) Catalog.Touch(rec.ProjectId);
+            }
+            catch (Exception ex)
+            {
+                _status("Projelerim kaydı güncellenemedi: " + ex.Message, true);
+            }
+        }
+
+        /// <summary>Kaydedilince: süre/tuval Projelerim'e yazılır, küçük resim (en çok 10 sn'de bir) arka planda yenilenir.</summary>
+        private void AfterSaved(string fullPath, ProjectDocument doc)
+        {
+            if (!CatalogUsable) return;
+            try
+            {
+                if (_record == null || !string.Equals(_record.FilePath, fullPath, StringComparison.OrdinalIgnoreCase)) AttachRecord(fullPath);
+                if (_record == null) return;
+                int? duration = doc.Media == null ? (int?)null : (int)Math.Min(int.MaxValue, doc.Media.DurationMs);
+                Catalog.UpdateInfo(_record.ProjectId, duration, doc.Canvas.Width, doc.Canvas.Height, null);
+                _record.DurationMs = duration;
+                _record.CanvasWidth = doc.Canvas.Width;
+                _record.CanvasHeight = doc.Canvas.Height;
+                RequestThumbnail(fullPath, doc, duration);
+            }
+            catch (Exception ex)
+            {
+                _status("Projelerim kaydı güncellenemedi: " + ex.Message, true);
+            }
+        }
+
+        private void RequestThumbnail(string fullPath, ProjectDocument doc, int? duration)
+        {
+            Func<ProjectDocument, long, string, bool> render = ThumbnailRenderer;
+            if (render == null || _record == null || doc.Media == null || _thumbBusy) return;
+            string thumb = ProjectService.ThumbnailPathFor(fullPath);
+            bool fresh = (DateTime.UtcNow - _lastThumbUtc).TotalMilliseconds < ThumbnailMinIntervalMs && File.Exists(thumb);
+            if (fresh) return;
+
+            long at = PlayheadMs != null ? PlayheadMs() : 1000;
+            long last = Math.Max(0, doc.Media.DurationMs - 1);
+            at = Math.Max(0, Math.Min(at, last));
+            int id = _record.ProjectId;
+            int width = doc.Canvas.Width, height = doc.Canvas.Height;
+            _thumbBusy = true;
+            LastThumbnailTask = Task.Run(() =>
+            {
+                string tmp = thumb + ".part.png";
+                try
+                {
+                    if (!render(doc, at, tmp) || !File.Exists(tmp)) return false;
+                    if (File.Exists(thumb)) File.Delete(thumb);
+                    File.Move(tmp, thumb);
+                    return true;
+                }
+                catch (Exception) { return false; }
+                finally { TryDelete(tmp); }
+            }).ContinueWith(t =>
+            {
+                bool ok = !t.IsFaulted && t.Result;
+                ToUi(() =>
+                {
+                    _thumbBusy = false;
+                    _lastThumbUtc = DateTime.UtcNow;
+                    if (!ok || !CatalogUsable) return;
+                    try
+                    {
+                        Catalog.UpdateInfo(id, duration, width, height, thumb);
+                        if (_record != null && _record.ProjectId == id) _record.ThumbnailPath = thumb;
+                    }
+                    catch (Exception) { }
+                });
+            });
         }
 
         /// <summary>Bu editörün otomatik kayıt dosyası (henüz yazılmadıysa da yolu).</summary>
@@ -161,6 +346,11 @@ namespace MyProject.UI.Editor.Project
         private void OnSessionChanged(object sender, DocumentChangedEventArgs e)
         {
             UpdateDirty();
+            if (_dirty && CanSaveSilently)
+            {
+                _quietTimer.Stop();   // 3 sn sessizlik sayacı her değişiklikte baştan
+                _quietTimer.Start();
+            }
         }
 
         private void UpdateDirty()
@@ -192,6 +382,7 @@ namespace MyProject.UI.Editor.Project
         public bool ConfirmDiscard()
         {
             if (!_dirty) return true;
+            if (CanSaveSilently && SaveSilently()) return true;   // dosyalı proje: CapCut gibi sormadan kaydet
             switch (Dialogs.AskSaveChanges(ProjectName))
             {
                 case SaveChangesAnswer.Save: return Save();
@@ -208,6 +399,7 @@ namespace MyProject.UI.Editor.Project
             if (!ConfirmDiscard()) return false;
             DeleteAutosave();
             ProjectDocument empty = ProjectDocument.CreateEmpty(new FrameRate(30, 1));
+            _record = null;
             SetFile(null);
             _untitledName = null;
             _savedJson = empty.ToJson();
@@ -238,6 +430,12 @@ namespace MyProject.UI.Editor.Project
         /// <summary>Belgeyi verilen yola atomik yazar (ProjectFile.Save). Başarılıysa true; hata kullanıcıya gösterilir.</summary>
         public bool SaveTo(string path)
         {
+            return SaveCore(path, false);
+        }
+
+        /// <summary>silent=true: hata penceresi açılmaz (durum çubuğu yeter), başarıda "Otomatik kaydedildi".</summary>
+        private bool SaveCore(string path, bool silent)
+        {
             var sw = Stopwatch.StartNew();
             string full = Path.GetFullPath(path);
             ProjectDocument doc = _session.Snapshot();
@@ -254,6 +452,7 @@ namespace MyProject.UI.Editor.Project
                 _ownWriteHash = previousHash;
                 string detail = ex is ProjectFileException ? ex.Message : ex.Message + " (klasöre yazma izniniz olduğundan ve dosyanın başka bir programda kilitli olmadığından emin olun)";
                 _status("Proje kaydedilemedi: " + detail, true);
+                if (silent) return false;
                 Dialogs.ShowError("Proje kaydedilemedi", "Proje kaydedilemedi:\n" + detail + "\n\nÇalışmanız editörde duruyor; başka bir klasöre 'Farklı Kaydet' deneyin.");
                 return false;
             }
@@ -265,7 +464,10 @@ namespace MyProject.UI.Editor.Project
             MarkSaved(json);
             UserSettings.AddRecentProject(full);
             LastSaveMs = sw.ElapsedMilliseconds;
-            _status("Proje kaydedildi: " + full, false);
+            SaveCount++;
+            SaveViewState();
+            AfterSaved(full, doc);
+            _status(silent ? "Otomatik kaydedildi " + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) : "Proje kaydedildi: " + full, false);
             return true;
         }
 
@@ -302,12 +504,15 @@ namespace MyProject.UI.Editor.Project
             _untitledName = null;
             _lastExternalHash = HashOfFile(full);
             _savedJson = json;
+            AttachRecord(full);
             _session.ResetDocument(r.Document, "open");
             MarkSaved(json);
             UserSettings.AddRecentProject(full);
             string warn = r.Warnings.Count > 0 ? " Uyarı: " + r.Warnings[0] : "";
             _status("Proje açıldı: " + full + "." + warn, r.Warnings.Count > 0);
             await EnsureMediaAsync(Path.GetDirectoryName(full), true);
+            long? at = ReadViewState(full);
+            if (at.HasValue && RestorePlayhead != null && !_disposed) RestorePlayhead(at.Value);   // kaldığın yerden devam
             return true;
         }
 
@@ -324,7 +529,18 @@ namespace MyProject.UI.Editor.Project
         }
 
         /// <summary>Son projeler (en yenisi başta, en çok 8).</summary>
-        public IList<string> RecentProjects { get { return UserSettings.LoadRecentProjects(); } }
+        public IList<string> RecentProjects
+        {
+            get
+            {
+                if (CatalogUsable)
+                {
+                    try { return Catalog.ListMine().Take(UserSettings.MaxRecentProjects).Select(p => p.FilePath).ToList(); }
+                    catch (Exception) { }   // veritabanı yoksa bilgisayardaki listeye düş
+                }
+                return UserSettings.LoadRecentProjects();
+            }
+        }
 
         /// <summary>
         /// Belgenin videosu (çalışma kopyası) diskte yoksa bağlar: 1) media.sourcePath'ten yeniden içe aktar, 2) proje klasöründe
@@ -581,7 +797,9 @@ namespace MyProject.UI.Editor.Project
         /// </summary>
         public bool AutosaveNow()
         {
-            if (_disposed || !_dirty || _session.Revision == _autosavedRevision) return false;
+            if (_disposed || !_dirty) return false;
+            if (CanSaveSilently) return SaveSilently();   // dosyalı proje: kurtarma kopyası değil, asıl dosyaya
+            if (_session.Revision == _autosavedRevision) return false;
             string path = AutosavePath;
             try
             {
@@ -665,6 +883,7 @@ namespace MyProject.UI.Editor.Project
         /// <summary>Kapanış: belge temizse (ya da kullanıcı kaydet/kaydetme dediyse) otomatik kayıt silinir; kirliyse kalır (kurtarma için).</summary>
         public void OnClosing(bool clean)
         {
+            SaveViewState();
             if (clean || !_dirty) DeleteAutosave();
         }
 
@@ -698,6 +917,7 @@ namespace MyProject.UI.Editor.Project
             _session.Changed -= OnSessionChanged;
             StopWatcher();
             _autosaveTimer.Dispose();
+            _quietTimer.Dispose();
             _debounceTimer.Dispose();
         }
     }

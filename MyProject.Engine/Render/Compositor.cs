@@ -1,0 +1,684 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using MyProject.Effects;
+using MyProject.Video;
+using SkiaSharp;
+
+namespace MyProject.Engine.Render
+{
+    /// <summary>
+    /// Proje belgesinden (şema 2) bir kare çizer: önizleme, dışa aktarma ve tek kare PNG AYNI kodu kullanır.
+    ///
+    /// Çizim sırası (bir kare, ms anında):
+    ///   1) tuval = arka plan rengi
+    ///   2) izler ALTTAN ÜSTE (belgedeki sıra):
+    ///        video izi   → o anda etkin klip: kaynak kare → klibin kendi efektleri → kırpma → dönüşüm → opaklıkla SrcOver bindirme (maske varsa × maske)
+    ///        effects izi → o ana kadar oluşan TUVALE efekt zinciri (ayar katmanı); öğenin maskesi varsa sonuç = mix(girdi, efektli, maske)
+    ///        ses / yazı  → atlanır (ses: G42, yazı: G44)
+    ///   3) kamera en son, tüm tuvale tek matris (kaydırma, yakınlaştırma, döndürme, tohumlu sarsıntı)
+    /// Keyframe'li her sayı o anki yerel zamana göre Animatable ile okunur.
+    ///
+    /// Dönüşüm matrisi (klibin kutusu = kaynak bitmap; bir piksel noktası p için, SAĞDAN SOLA uygulanır):
+    ///   M = T(x·W, y·H) · R(rotasyon) · S(flipH?−1:1, flipV?−1:1) · S(scale · sığdır) · T(−genişlik/2, −yükseklik/2)
+    ///   yani önce klibin MERKEZİ orijine alınır, ölçeklenir (sığdır: scale 1 = tuvale sığacak boy), aynalanır, döner, sonra merkezi tuvaldeki (x, y)'ye taşınır.
+    ///
+    /// YALNIZ oluşturulduğu iş parçacığında kullanılır (K-025): Skia nesneleri, derlenmiş efektler ve FrameReader başka iş parçacığına geçmez.
+    /// Kare tamponları (kaynak karesi, tuvaller) yeniden kullanılır: kare başına kare boyutlu new byte[] yok.
+    /// </summary>
+    public sealed class Compositor : IDisposable
+    {
+        private const int PoolSlotsPerSize = 8;
+
+        private readonly IEffectSource _effects;
+        private readonly EffectCache _cache = new EffectCache();
+        private readonly Dictionary<EffectItem, PreparedEffect> _prepared = new Dictionary<EffectItem, PreparedEffect>();
+        private readonly Dictionary<string, EffectChain> _chains = new Dictionary<string, EffectChain>(StringComparer.Ordinal);
+        private readonly Dictionary<string, VideoClipSource> _sources = new Dictionary<string, VideoClipSource>(StringComparer.Ordinal);
+        private readonly Dictionary<string, SKBitmap> _images = new Dictionary<string, SKBitmap>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _imageStamps = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _imageErrors = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<long, List<SKBitmap>> _pool = new Dictionary<long, List<SKBitmap>>();
+        private readonly List<PreparedEffect> _activeScratch = new List<PreparedEffect>();
+        private readonly SKSamplingOptions _linear = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
+        private readonly SKSamplingOptions _linearMip = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+
+        private MaskShaders _masks;
+        private ProjectDocument _doc;
+        private FrameRate _fps;
+        private int _w, _h;
+        private SKColor _background = SKColors.Black;
+        private bool _isPrepared;
+        private long _frameCounter;
+        private SKBitmap _cv;      // o anki tuval (havuzdan)
+        private SKBitmap _layer;   // maskeli klip katmanı (havuzdan)
+
+        public Compositor(IEffectSource effects)
+        {
+            if (effects == null) throw new ArgumentNullException("effects");
+            _effects = effects;
+        }
+
+        public int Width { get { return _w; } }
+        public int Height { get { return _h; } }
+
+        /// <summary>Tanı: şimdiye kadarki gerçek shader derleme sayısı.</summary>
+        public int CompileCount { get { return _cache.CompileCount; } }
+
+        /// <summary>Çizim sırasında görülen kaynak okuma hataları (kesik/bozuk video, açılamayan görsel). Dolu ise çıktı güvenilmez.</summary>
+        public List<EngineError> ReadErrors { get; } = new List<EngineError>();
+
+        /// <summary>Okuma bitti ve kareler tam ama ffmpeg kod çözme hatası bildirdi.</summary>
+        public List<EngineError> ReadWarnings { get; } = new List<EngineError>();
+
+        /// <summary>Tanı: tüm klip okuyucularının toplam yeniden başlatma sayısı.</summary>
+        public int ReaderRestarts
+        {
+            get
+            {
+                int n = 0;
+                foreach (VideoClipSource s in _sources.Values) n += s.Restarts;
+                return n;
+            }
+        }
+
+        /// <summary>Şu an açık ffmpeg okuyucusu sayısı (tanı).</summary>
+        public int OpenReaders
+        {
+            get
+            {
+                int n = 0;
+                foreach (VideoClipSource s in _sources.Values) if (s.HasReader) n++;
+                return n;
+            }
+        }
+
+        // ---------------------------------------------------------------- Hızlı yol tespiti
+
+        /// <summary>
+        /// "Basit" belge: tek video klibi, 0'dan medya süresinin sonuna, hız 1, varsayılan dönüşüm, tuval = medya boyutu, kamera varsayılan,
+        /// keyframe/maske/klip efekti yok, tek (videonun ÜSTÜNDEKİ) effects izi. Bu durumda çıktı eski Renderer yoluyla bayt bayt aynıdır
+        /// (RenderService o yolu kullanır) ve kaynağın sesi kopyalanır.
+        /// </summary>
+        public static bool IsSimple(ProjectDocument doc)
+        {
+            MediaRef media = doc.Media;
+            if (media == null) return false;
+            if (doc.Canvas.Width != media.Width || doc.Canvas.Height != media.Height) return false;
+            if (!doc.Camera.IsDefault) return false;
+
+            ClipItem main = null;
+            int videoTrackIndex = -1, effectsTrackCount = 0, firstEffectsIndex = -1;
+            for (int ti = 0; ti < doc.Tracks.Count; ti++)
+            {
+                Track t = doc.Tracks[ti];
+                foreach (ClipItem c in t.Clips)
+                {
+                    if (t.Kind != ProjectDocument.VideoKind || main != null) return false;   // ses klibi ya da ikinci klip
+                    main = c;
+                    videoTrackIndex = ti;
+                }
+                if (t.Kind == ProjectDocument.EffectsKind)
+                {
+                    if (t.Items.Count > 0)
+                    {
+                        effectsTrackCount++;
+                        if (firstEffectsIndex < 0) firstEffectsIndex = ti;
+                    }
+                    foreach (EffectItem e in t.Items)
+                        if (e.Mask != null || e.Animations.Count > 0) return false;
+                }
+            }
+            if (main == null || main.Media != media.Id || main.IsImage) return false;
+            if (main.StartMs != 0 || main.InMs != 0 || main.OutMs != media.DurationMs || main.Speed != 1.0) return false;
+            if (main.Mask != null || main.Animations.Count > 0) return false;
+            if (main.Effects != null && main.Effects.Count > 0) return false;
+            TransformData tr = main.Transform;
+            if (tr == null) return false;
+            if (tr.X != 0.5 || tr.Y != 0.5 || tr.Scale != 1.0 || tr.RotationDeg != 0 || tr.FlipH || tr.FlipV || tr.Opacity != 1.0) return false;
+            if (tr.Crop != null && (tr.Crop.L != 0 || tr.Crop.T != 0 || tr.Crop.R != 0 || tr.Crop.B != 0)) return false;
+            if (effectsTrackCount > 1) return false;
+            if (effectsTrackCount == 1 && firstEffectsIndex < videoTrackIndex) return false;   // video efektleri örter: farklı sonuç
+            return true;
+        }
+
+        // ---------------------------------------------------------------- Hazırlık
+
+        /// <summary>
+        /// Belgeyi çizime hazırlar. Çağıran DEĞİŞMEZ kopya verir (EditorSession.Snapshot()). Hatalı efekt çizime EKLENMEZ ama diğerleri çizilir;
+        /// hatalar sonuçta listelenir. Eksik medya dosyası da hata sayılır. Klip okuyucuları ve son kareler korunur: yalnız belge değişince
+        /// (ör. duraklatılmış önizlemede parametre oynatınca) kaynak yeniden kod çözülmez.
+        /// </summary>
+        public RenderPrepareResult Prepare(ProjectDocument snapshot, int canvasWidth, int canvasHeight)
+        {
+            if (snapshot == null) throw new ArgumentNullException("snapshot");
+            var result = new RenderPrepareResult();
+            _isPrepared = false;
+            _prepared.Clear();
+            ReadErrors.Clear();
+            ReadWarnings.Clear();
+            _imageErrors.Clear();
+
+            FrameRate fps;
+            if (!FrameRate.TryParse(snapshot.Fps, out fps) || !fps.IsValid)
+            {
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + snapshot.Fps + "\".",
+                    "kesir olarak verin: \"30/1\", \"30000/1001\"", "fps"));
+                return result;
+            }
+            if (canvasWidth < 2 || canvasHeight < 2)
+            {
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Tuval boyutu geçersiz: " + canvasWidth + "x" + canvasHeight + ".",
+                    "setCanvas ile en az 2x2 verin", "canvas"));
+                return result;
+            }
+            _doc = snapshot;
+            _fps = fps;
+            _w = canvasWidth;
+            _h = canvasHeight;
+            result.Fps = fps;
+
+            SKColor bg;
+            _background = SKColor.TryParse(snapshot.Canvas.Background ?? "#000000", out bg) ? new SKColor(bg.Red, bg.Green, bg.Blue, 255) : SKColors.Black;
+
+            var liveClips = new HashSet<string>(StringComparer.Ordinal);
+            for (int ti = 0; ti < snapshot.Tracks.Count; ti++)
+            {
+                Track track = snapshot.Tracks[ti];
+                for (int i = 0; i < track.Items.Count; i++)
+                    Build(track.Items[i], "tracks[" + ti + "].items[" + i + "]", result);
+
+                if (track.Kind != ProjectDocument.VideoKind) continue;
+                for (int ci = 0; ci < track.Clips.Count; ci++)
+                {
+                    ClipItem clip = track.Clips[ci];
+                    liveClips.Add(clip.Id);
+                    string cpath = "tracks[" + ti + "].items[" + ci + "]";
+                    MediaRef media = snapshot.FindMedia(clip.Media);
+                    if (media == null)
+                        result.Errors.Add(new EngineError(ErrorCodes.NotFound, clip.Id + ": medya '" + clip.Media + "' havuzda yok.",
+                            "addMedia ile ekleyin ya da klibin media alanını havuzdaki bir kimliğe çevirin", cpath + ".media"));
+                    else if (media.Kind == MediaRef.AudioKind)
+                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, clip.Id + ": ses medyası video izinde çizilemez.", "ses klibini ses iziyle kullanın", cpath + ".media"));
+                    else if (!File.Exists(media.Path))
+                        result.Errors.Add(new EngineError(ErrorCodes.NotFound, clip.Id + ": medya dosyası bulunamadı: " + media.Path,
+                            "dosya taşınmış ya da silinmiş olabilir; yeniden içe aktarıp yolunu güncelleyin", cpath + ".media"));
+                    if (clip.Effects != null)
+                        for (int ei = 0; ei < clip.Effects.Count; ei++)
+                            Build(clip.Effects[ei], cpath + ".effects[" + ei + "]", result);
+                }
+            }
+            result.ActiveItemCount = _prepared.Count;
+
+            // Belgeden kalkan klibin okuyucusu bırakılır
+            var gone = new List<string>();
+            foreach (string id in _sources.Keys) if (!liveClips.Contains(id)) gone.Add(id);
+            foreach (string id in gone) { _sources[id].Dispose(); _sources.Remove(id); }
+
+            _isPrepared = true;
+            return result;
+        }
+
+        private void Build(EffectItem item, string path, RenderPrepareResult result)
+        {
+            EffectInstance inst = EffectInstanceFactory.Build(_effects, _cache, item, path, result.Errors);
+            if (inst == null) return;
+            _prepared[item] = new PreparedEffect(item, inst);
+        }
+
+        /// <summary>Bir efekt öğesinin çizime hazır hâli. Instance yeniden kullanılır; keyframe'li değerler her karede Update ile yazılır.</summary>
+        private sealed class PreparedEffect
+        {
+            public readonly EffectItem Item;
+            public readonly EffectInstance Inst;
+            private readonly List<KeyValuePair<string, EffectParam>> _animatedParams = new List<KeyValuePair<string, EffectParam>>();
+
+            public PreparedEffect(EffectItem item, EffectInstance inst)
+            {
+                Item = item;
+                Inst = inst;
+                foreach (KeyValuePair<string, List<Keyframe>> kv in item.Animations)
+                {
+                    if (kv.Value.Count == 0 || !kv.Key.StartsWith("params.", StringComparison.Ordinal)) continue;
+                    string name = kv.Key.Substring(7);
+                    foreach (EffectParam p in inst.Descriptor.Params)
+                        if (p.Name == name && p.Type != "color") _animatedParams.Add(new KeyValuePair<string, EffectParam>(kv.Key, p));
+                }
+            }
+
+            /// <summary>Efektin kendi başlangıcına göre localMs anındaki keyframe değerlerini yazar (zarf uEnv shader'da yine çarpandır).</summary>
+            public void Update(double localMs)
+            {
+                Inst.Intensity = (float)Val(Item, "intensity", Item.Intensity, localMs);
+                Inst.Mix = (float)Val(Item, "mix", Item.Mix, localMs);
+                foreach (KeyValuePair<string, EffectParam> kv in _animatedParams)
+                {
+                    double baseValue;
+                    float current;
+                    baseValue = Inst.Values.Floats.TryGetValue(kv.Value.Name, out current) ? current : kv.Value.Default;
+                    double v = Val(Item, kv.Key, baseValue, localMs);
+                    // parametre aralığına sıkıştır (anahtar değeri aralık dışıysa shader'a taşmasın)
+                    Inst.Values.Floats[kv.Value.Name] = (float)Math.Max(kv.Value.Min, Math.Min(kv.Value.Max, v));
+                }
+            }
+        }
+
+        private static double Val(IAnimatable owner, string path, double baseValue, double localMs)
+        {
+            List<Keyframe> keys;
+            if (owner.Animations.TryGetValue(path, out keys) && keys.Count > 0) return Animatable.Evaluate(baseValue, keys, localMs);
+            return baseValue;
+        }
+
+        // ---------------------------------------------------------------- Kare çizimi
+
+        /// <summary>
+        /// frame numaralı kareyi çizip output'a (tuval boyutu × 4 bayt, BGRA, opak) yazar. Zaman kare dizininden hesaplanır (TimeMap).
+        /// Okuma hataları ReadErrors'a yazılır; çizim yine de yapılır (hatalı klip eksik kalır).
+        /// </summary>
+        public void RenderFrame(byte[] output, long frame)
+        {
+            if (!_isPrepared)
+                throw new InvalidOperationException("Compositor hazır değil: önce Prepare(belge, genişlik, yükseklik) çağırın ve sonucunda hata olmadığından emin olun.");
+            if (output == null) throw new ArgumentNullException("output");
+            long need = (long)_w * _h * 4;
+            if (output.Length < need)
+                throw new ArgumentException("output çok kısa: " + _w + "x" + _h + " için en az " + need + " bayt gerekir, verilen " + output.Length + ".", "output");
+
+            _frameCounter++;
+            double tMs = TimeMap.MsOfFrame(_fps, frame);
+            long ms = (long)Math.Floor(tMs + 1e-6);
+            ActiveSet active = Timeline.ActiveAt(_doc, ms);
+
+            _layer = null;
+            _cv = null;
+            _cv = Free(_w, _h);
+            _cv.Erase(_background);
+
+            for (int ti = 0; ti < _doc.Tracks.Count; ti++)
+            {
+                Track track = _doc.Tracks[ti];
+                if (track.Kind == ProjectDocument.VideoKind)
+                {
+                    foreach (ActiveClip ac in active.Clips)
+                        if (ac.TrackIndex == ti) DrawClip(ac, tMs);
+                }
+                else if (track.Kind == ProjectDocument.EffectsKind && track.Items.Count > 0)
+                {
+                    // Ayar katmanı: efektler zamanın MUTLAK saniyesiyle çalışır (eski Renderer ile aynı)
+                    _cv = RunEffects(track.Items, tMs, _cv, "track:" + track.Id, _w, _h, true);
+                }
+            }
+
+            ApplyCamera(tMs);
+            CopyToArray(_cv, output);
+            CloseIdleReaders();
+        }
+
+        private void DrawClip(ActiveClip ac, double tMs)
+        {
+            ClipItem clip = ac.Clip;
+            TransformData tr = clip.Transform;
+            if (tr == null) return;
+            MediaRef media = _doc.FindMedia(clip.Media);
+            if (media == null || media.Kind == MediaRef.AudioKind) return;
+
+            double local = Math.Max(0.0, tMs - clip.StartMs);
+            double opacity = Math.Max(0.0, Math.Min(1.0, Val(clip, "transform.opacity", tr.Opacity, local)));
+            double scale = Val(clip, "transform.scale", tr.Scale, local);
+            if (opacity <= 0.0 || scale <= 0.0) return;
+
+            // Kaynak kare ve "tuvale sığdır" boyutu (scale 1'de klibin tuvaldeki piksel boyutu)
+            SKBitmap src;
+            double fitW, fitH;
+            if (media.Kind == MediaRef.ImageKind)
+            {
+                src = GetImage(media);
+                if (src == null) return;
+                double fit = Math.Min((double)_w / src.Width, (double)_h / src.Height);
+                fitW = src.Width * fit;
+                fitH = src.Height * fit;
+            }
+            else
+            {
+                if (media.Width < 1 || media.Height < 1 || !File.Exists(media.Path)) return;
+                double fit = Math.Min((double)_w / media.Width, (double)_h / media.Height);
+                fitW = media.Width * fit;
+                fitH = media.Height * fit;
+                // Kaynak, sığdır boyutunda okunur; medyanın kendi çözünürlüğünden büyük okumanın anlamı yok (büyütmeyi Skia yapar)
+                int rw = (int)Math.Max(2, Math.Min(Math.Round(fitW), media.Width));
+                int rh = (int)Math.Max(2, Math.Min(Math.Round(fitH), media.Height));
+                VideoClipSource source;
+                if (!_sources.TryGetValue(clip.Id, out source)) { source = new VideoClipSource(_fps); _sources[clip.Id] = source; }
+                source.Configure(media.Path, rw, rh);
+                source.LastUsed = _frameCounter;
+                long k = TimeMap.FrameAtMs(_fps, (long)Math.Round(ac.SourceMs));
+                bool ok = source.Advance(k, media.DurationMs);
+                if (source.Error != null && !ReadErrors.Contains(source.Error)) ReadErrors.Add(source.Error);
+                if (source.Warning != null && !ReadWarnings.Contains(source.Warning)) ReadWarnings.Add(source.Warning);
+                if (!ok) return;
+                src = source.Bitmap;
+            }
+
+            // Klibin kendi efektleri (yalnız bu klibin pikselleri; zaman klibin başına göre)
+            if (clip.Effects != null && clip.Effects.Count > 0)
+                src = RunEffects(clip.Effects, local, src, "clip:" + clip.Id, src.Width, src.Height, false);
+
+            float sw = src.Width, sh = src.Height;
+            double x = Val(clip, "transform.x", tr.X, local);
+            double y = Val(clip, "transform.y", tr.Y, local);
+            double rot = Val(clip, "transform.rotationDeg", tr.RotationDeg, local);
+            float sx = (float)(scale * fitW / sw), sy = (float)(scale * fitH / sh);
+
+            bool masked = clip.Mask != null;
+            SKBitmap target = _cv;
+            if (masked)
+            {
+                _layer = Free(_w, _h, src);   // klip efekti çıktısı tuval boyundaysa onunla çakışmasın
+                _layer.Erase(SKColors.Transparent);
+                target = _layer;
+            }
+
+            SKMatrix total;
+            using (var canvas = new SKCanvas(target))
+            using (SKImage image = SKImage.FromPixels(src.PeekPixels()))
+            using (var paint = new SKPaint())
+            {
+                canvas.Translate((float)(x * _w), (float)(y * _h));
+                canvas.RotateDegrees((float)rot);
+                canvas.Scale(tr.FlipH ? -1f : 1f, tr.FlipV ? -1f : 1f);
+                canvas.Scale(sx, sy);
+                canvas.Translate(-sw / 2f, -sh / 2f);
+                total = canvas.TotalMatrix;
+
+                if (tr.Crop != null)
+                {
+                    double cl = Val(clip, "transform.crop.l", tr.Crop.L, local), ct = Val(clip, "transform.crop.t", tr.Crop.T, local);
+                    double cr = Val(clip, "transform.crop.r", tr.Crop.R, local), cb = Val(clip, "transform.crop.b", tr.Crop.B, local);
+                    if (cl > 0 || ct > 0 || cr > 0 || cb > 0)
+                        canvas.ClipRect(new SKRect((float)(cl * sw), (float)(ct * sh), (float)((1 - cr) * sw), (float)((1 - cb) * sh)), SKClipOperation.Intersect, true);
+                }
+                if (!masked) paint.Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255.0));
+                bool minify = Math.Abs(sx) < 0.6f || Math.Abs(sy) < 0.6f;
+                canvas.DrawImage(image, 0, 0, minify ? _linearMip : _linear, paint);
+            }
+
+            if (!masked) return;
+
+            // Maske: katmanın alfası maske kapsamıyla çarpılır, sonra katman opaklıkla tuvale bindirilir
+            SKMatrix inverse;
+            if (!total.TryInvert(out inverse)) return;
+            if (_masks == null) _masks = new MaskShaders();
+            _masks.ApplyCoverage(_layer, MakeMask(clip, clip.Mask, local, inverse, sw, sh));
+            using (var canvas = new SKCanvas(_cv))
+            using (SKImage layerImage = SKImage.FromPixels(_layer.PeekPixels()))
+            using (var paint = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255.0)) })
+            {
+                canvas.DrawImage(layerImage, 0, 0, paint);
+            }
+            _layer = null;
+        }
+
+        private static MaskShaders.Params MakeMask(IAnimatable owner, MaskData m, double local, SKMatrix inverse, float boxW, float boxH)
+        {
+            return new MaskShaders.Params
+            {
+                Inverse = inverse,
+                BoxW = boxW,
+                BoxH = boxH,
+                X = (float)Val(owner, "mask.x", m.X, local),
+                Y = (float)Val(owner, "mask.y", m.Y, local),
+                W = (float)Val(owner, "mask.w", m.W, local),
+                H = (float)Val(owner, "mask.h", m.H, local),
+                Feather = (float)Val(owner, "mask.feather", m.Feather, local),
+                Ellipse = m.Shape == "ellipse",
+                Invert = m.Invert
+            };
+        }
+
+        // ---------------------------------------------------------------- Efektler
+
+        /// <summary>
+        /// Efekt listesini input'a uygular; sonucu tutan bitmap'i döner (etkin efekt yoksa input'un kendisi).
+        /// baseMs: öğelerin startMs'inin göreli olduğu zamanın "şimdi"si (efekt izinde proje zamanı, klip efektinde klip yerel zamanı).
+        /// Ardışık maskesiz efektler tek zincir olur; maskeli efekt tek başına çalışır ve sonuç mix(girdi, efektli, maske) olur.
+        /// </summary>
+        private SKBitmap RunEffects(List<EffectItem> items, double baseMs, SKBitmap input, string chainKey, int w, int h, bool canvasSpace)
+        {
+            _activeScratch.Clear();
+            foreach (EffectItem item in items)
+            {
+                PreparedEffect p;
+                if (!_prepared.TryGetValue(item, out p)) continue;   // hatalı efekt çizime eklenmedi
+                double local = baseMs - item.StartMs;
+                if (local < 0 || local >= item.Envelope.TotalMs) continue;
+                p.Update(local);
+                if (p.Inst.Mix <= 0f) continue;
+                _activeScratch.Add(p);
+            }
+            if (_activeScratch.Count == 0) return input;
+
+            EffectChain chain;
+            if (!_chains.TryGetValue(chainKey, out chain)) { chain = new EffectChain { Fps = _fps.Value }; _chains[chainKey] = chain; }
+            double seconds = baseMs / 1000.0;
+
+            SKBitmap current = input;
+            int i = 0;
+            while (i < _activeScratch.Count)
+            {
+                if (_activeScratch[i].Item.Mask == null)
+                {
+                    chain.Items.Clear();
+                    int j = i;
+                    while (j < _activeScratch.Count && _activeScratch[j].Item.Mask == null) chain.Items.Add(_activeScratch[j++].Inst);
+                    SKBitmap dst = Free(w, h, current);
+                    chain.Render(current, dst, seconds);
+                    current = dst;
+                    i = j;
+                }
+                else
+                {
+                    PreparedEffect p = _activeScratch[i];
+                    chain.Items.Clear();
+                    chain.Items.Add(p.Inst);
+                    SKBitmap fx = Free(w, h, current);
+                    chain.Render(current, fx, seconds);
+                    SKBitmap dst = Free(w, h, current, fx);
+                    if (_masks == null) _masks = new MaskShaders();
+                    // Efekt maskesi tuvale (ya da klibin kendi kutusuna) göre; ek dönüşüm yok → ters matris birim
+                    _masks.Mix(current, fx, dst, MakeMask(p.Item, p.Item.Mask, baseMs - p.Item.StartMs, SKMatrix.CreateIdentity(), w, h));
+                    current = dst;
+                    i++;
+                }
+            }
+            chain.Items.Clear();
+            return current;
+        }
+
+        // ---------------------------------------------------------------- Kamera
+
+        private void ApplyCamera(double tMs)
+        {
+            CameraData cam = _doc.Camera;
+            double x = Val(cam, "x", cam.X, tMs), y = Val(cam, "y", cam.Y, tMs);
+            double zoom = Val(cam, "zoom", cam.Zoom, tMs), rot = Val(cam, "rotationDeg", cam.RotationDeg, tMs);
+            double amp = Val(cam, "shake.amp", cam.Shake.Amp, tMs), freq = Val(cam, "shake.freq", cam.Shake.Freq, tMs);
+            if (x == 0.5 && y == 0.5 && zoom == 1.0 && rot == 0.0 && amp <= 0.0) return;
+
+            // Sarsıntı: tohumlu, kare zamanına bağlı yumuşak gürültü (System.Random yok). amp = kısa kenarın oranı olarak en büyük kayma.
+            double shakeX = 0, shakeY = 0;
+            if (amp > 0.0)
+            {
+                double shortSide = Math.Min(_w, _h);
+                shakeX = amp * shortSide * ShakeNoise(cam.Shake.Seed, 0, tMs / 1000.0, freq);
+                shakeY = amp * shortSide * ShakeNoise(cam.Shake.Seed, 1, tMs / 1000.0, freq);
+                zoom *= 1.0 + 2.0 * amp;   // kayma kenarlardan boşluk göstermesin diye hafifçe yakınlaş
+            }
+
+            SKBitmap dst = Free(_w, _h, _cv);
+            dst.Erase(_background);
+            using (var canvas = new SKCanvas(dst))
+            using (SKImage image = SKImage.FromPixels(_cv.PeekPixels()))
+            using (var paint = new SKPaint())
+            {
+                // Kamera sahneyi hareket ettirir: bakılan nokta (x·W, y·H) ekranın ortasına gelir; zoom ve döndürme o noktanın etrafında.
+                canvas.Translate((float)(_w / 2.0 + shakeX), (float)(_h / 2.0 + shakeY));
+                canvas.RotateDegrees((float)rot);
+                canvas.Scale((float)zoom, (float)zoom);
+                canvas.Translate((float)(-x * _w), (float)(-y * _h));
+                canvas.DrawImage(image, 0, 0, Math.Abs(zoom) < 0.6 ? _linearMip : _linear, paint);
+            }
+            _cv = dst;
+        }
+
+        /// <summary>
+        /// Tohumlu, yumuşak gürültü −1..1: zaman ekseninde saniyede 'freq' hücre; her hücre köşesine tamsayı karması (tohum, kanal, hücre)
+        /// ile bir değer verilir, hücre içinde smoothstep ile iki köşe arası geçilir. Aynı tohum + zaman → aynı sayı.
+        /// </summary>
+        internal static double ShakeNoise(int seed, int channel, double seconds, double freq)
+        {
+            double u = seconds * freq;
+            long cell = (long)Math.Floor(u);
+            double f = u - cell;
+            double a = Hash(seed, channel, cell), b = Hash(seed, channel, cell + 1);
+            double s = f * f * (3.0 - 2.0 * f);
+            return a + (b - a) * s;
+        }
+
+        private static double Hash(int seed, int channel, long cell)
+        {
+            unchecked
+            {
+                uint h = (uint)seed * 0x9E3779B1u ^ (uint)channel * 0x85EBCA77u ^ (uint)cell * 0xC2B2AE3Du ^ (uint)(cell >> 32) * 0x27D4EB2Fu;
+                h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+                return h / (double)uint.MaxValue * 2.0 - 1.0;
+            }
+        }
+
+        // ---------------------------------------------------------------- Görseller
+
+        private SKBitmap GetImage(MediaRef media)
+        {
+            string path = media.Path;
+            string stamp = null;
+            try
+            {
+                var fi = new FileInfo(path);
+                if (fi.Exists) stamp = fi.Length.ToString(CultureInfo.InvariantCulture) + ":" + fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            if (stamp == null) { ImageError(media, "dosya bulunamadı"); return null; }
+
+            SKBitmap bmp;
+            string oldStamp;
+            if (_images.TryGetValue(path, out bmp) && _imageStamps.TryGetValue(path, out oldStamp) && oldStamp == stamp) return bmp;
+            if (bmp != null) { bmp.Dispose(); _images.Remove(path); }
+
+            string error;
+            bmp = LoadPremul(path, out error);
+            if (bmp == null) { ImageError(media, error); return null; }
+            _images[path] = bmp;
+            _imageStamps[path] = stamp;
+            return bmp;
+        }
+
+        private void ImageError(MediaRef media, string why)
+        {
+            if (!_imageErrors.Add(media.Id)) return;
+            ReadErrors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Görsel okunamadı (" + media.Id + ", " + media.Path + "): " + why,
+                "dosyanın var ve geçerli bir PNG/JPG olduğundan emin olun", "media"));
+        }
+
+        /// <summary>
+        /// Görseli PREMULTIPLIED alfa ile çözer. Premultiplied: renk kanalları alfa ile ÇARPILMIŞ saklanır (yarı saydam kırmızı = (0,5·255, 0, 0, 0,5·255)).
+        /// Skia'nın birleştirme formülleri bunu bekler; düz (straight) alfa sanılırsa kenarda koyu/açık hale çıkar. Dönüşümü codec yapar
+        /// (hedef bilgisini açıkça Premul veririz), biz bayt işlemeyiz.
+        /// </summary>
+        internal static SKBitmap LoadPremul(string path, out string error)
+        {
+            error = null;
+            try
+            {
+                using (SKCodec codec = SKCodec.Create(path))
+                {
+                    if (codec == null) { error = "dosya tanınan bir görsel biçimi değil"; return null; }
+                    SKImageInfo src = codec.Info;
+                    var info = new SKImageInfo(src.Width, src.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+                    var bmp = new SKBitmap(info);
+                    SKCodecResult r = codec.GetPixels(info, bmp.GetPixels());
+                    if (r != SKCodecResult.Success && r != SKCodecResult.IncompleteInput)
+                    {
+                        bmp.Dispose();
+                        error = "çözülemedi (" + r + ")";
+                        return null;
+                    }
+                    return bmp;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        // ---------------------------------------------------------------- Bitmap havuzu ve yardımcılar
+
+        /// <summary>
+        /// w×h boyutlu havuz bitmap'i verir; busy listesindekiler ile o anki tuval/katman verilmez. Havuz ömür boyu yaşar (kare başına yeni yüzey yok).
+        /// </summary>
+        private SKBitmap Free(int w, int h, SKBitmap busyA = null, SKBitmap busyB = null)
+        {
+            long key = ((long)w << 32) | (uint)h;
+            List<SKBitmap> list;
+            if (!_pool.TryGetValue(key, out list)) { list = new List<SKBitmap>(); _pool[key] = list; }
+            foreach (SKBitmap b in list)
+                if (!ReferenceEquals(b, busyA) && !ReferenceEquals(b, busyB) && !ReferenceEquals(b, _cv) && !ReferenceEquals(b, _layer)) return b;
+            if (list.Count >= PoolSlotsPerSize)
+                throw new InvalidOperationException("Yüzey havuzu doldu (" + w + "x" + h + "): iç hata, çok fazla eşzamanlı ara yüzey.");
+            var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            list.Add(bmp);
+            return bmp;
+        }
+
+        private void CloseIdleReaders()
+        {
+            foreach (VideoClipSource s in _sources.Values)
+                if (s.HasReader && s.LastUsed != _frameCounter) s.CloseReader();
+        }
+
+        private static void CopyToArray(SKBitmap bmp, byte[] dst)
+        {
+            int rowBytes = bmp.Width * 4;
+            IntPtr src = bmp.GetPixels();
+            if (bmp.RowBytes == rowBytes)
+            {
+                Marshal.Copy(src, dst, 0, rowBytes * bmp.Height);
+                return;
+            }
+            for (int y = 0; y < bmp.Height; y++)
+                Marshal.Copy(src + y * bmp.RowBytes, dst, y * rowBytes, rowBytes);
+        }
+
+        public void Dispose()
+        {
+            foreach (VideoClipSource s in _sources.Values) s.Dispose();
+            _sources.Clear();
+            foreach (EffectChain c in _chains.Values) c.Dispose();
+            _chains.Clear();
+            foreach (SKBitmap b in _images.Values) b.Dispose();
+            _images.Clear();
+            foreach (List<SKBitmap> list in _pool.Values) foreach (SKBitmap b in list) b.Dispose();
+            _pool.Clear();
+            _cv = null;
+            _layer = null;
+            if (_masks != null) { _masks.Dispose(); _masks = null; }
+            _prepared.Clear();
+            _cache.Dispose();
+            _isPrepared = false;
+        }
+    }
+}

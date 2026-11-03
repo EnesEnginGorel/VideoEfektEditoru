@@ -85,6 +85,37 @@ namespace MyProject.UI.Settings
             return SaveRecentProjects(list);
         }
 
+        /// <summary>Bu kullanıcının "son projeler"i Projelerim'e daha önce alındı mı? (tek seferlik içe alma)</summary>
+        public static bool HasImportedRecent(int userId)
+        {
+            var arr = ReadObject()["projectsImportedFor"] as JArray;
+            return arr != null && arr.Any(t => t.Type == JTokenType.Integer && (int)t == userId);
+        }
+
+        /// <summary>İçe alma yapıldı diye işaretler.</summary>
+        public static bool MarkImportedRecent(int userId)
+        {
+            JObject obj = ReadObject();
+            var arr = obj["projectsImportedFor"] as JArray ?? new JArray();
+            if (!arr.Any(t => t.Type == JTokenType.Integer && (int)t == userId)) arr.Add(userId);
+            obj["projectsImportedFor"] = arr;
+            return WriteObject(obj);
+        }
+
+        /// <summary>"Yeni proje" penceresinde en son seçilen kayıt klasörü (yoksa null).</summary>
+        public static string LoadLastProjectDirectory()
+        {
+            JToken t = ReadObject()["lastProjectDirectory"];
+            return t != null && t.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)t) ? (string)t : null;
+        }
+
+        public static bool SaveLastProjectDirectory(string directory)
+        {
+            JObject obj = ReadObject();
+            obj["lastProjectDirectory"] = directory;
+            return WriteObject(obj);
+        }
+
         private static bool SaveRecentProjects(List<string> list)
         {
             JObject obj = ReadObject();

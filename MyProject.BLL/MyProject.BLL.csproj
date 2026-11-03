@@ -15,5 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- Geri Dönüşüm Kutusu (FileSystem.DeleteFile + RecycleOption) -->
+    <Reference Include="Microsoft.VisualBasic" />
   </ItemGroup>
 </Project>

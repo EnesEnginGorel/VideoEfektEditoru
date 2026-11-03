@@ -44,7 +44,7 @@ namespace MyProject.Engine.Render
     }
 
     /// <summary>Belgeden tek kare (PNG) ya da tam video (mp4) üreten üst düzey yardımcılar. Her çağrı kendi Renderer'ını kurar ve bırakır.</summary>
-    public static class RenderService
+    public static partial class RenderService
     {
         /// <summary>Medya boyutunu maxHeight'a sığdırır: oran korunur, büyütmez, sonuç çift sayıdır (VideoInfo.FitWithin ile aynı kural).</summary>
         public static FrameSize FitHeight(int width, int height, int? maxHeight)
@@ -84,6 +84,9 @@ namespace MyProject.Engine.Render
         /// <summary>Belgenin atMs anındaki karesini efektlerle işleyip PNG yazar (önizleme ile çıktı aynı Renderer'dan geçer).</summary>
         public static RenderFrameResult RenderFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight = null)
         {
+            // Basit olmayan belge (çok klip, görsel, dönüşüm, kamera…) Compositor ile çizilir; basit belge eski yoldan (bayt bayt aynı çıktı)
+            if (UsesCompositor(doc)) return RenderComposedFrameToPng(doc, effects, atMs, pngPath, maxHeight);
+
             var result = new RenderFrameResult();
             if (!CheckMedia(doc, result.Errors)) return result;
             if (atMs < 0 || atMs >= doc.Media.DurationMs)
@@ -178,6 +181,7 @@ namespace MyProject.Engine.Render
                 result.Errors.Add(new EngineError(ErrorCodes.MissingArg, "Çıktı yolu verilmedi.", "ExportOptions.OutputPath (ör. C:\\video\\cikti.mp4)", "outputPath"));
                 return result;
             }
+            if (UsesCompositor(doc)) return ExportComposed(doc, effects, opt, progress, ct);
             if (!CheckMedia(doc, result.Errors)) return result;
 
             FrameRate fps;

@@ -87,6 +87,17 @@ namespace MyProject.Engine
         // ---- Yalnız render iş parçacığına ait durum ----
         private Renderer _renderer;
         private bool _prepared;
+        // G40: basit olmayan belge (çok klip, görsel, dönüşüm, kamera…) Compositor ile çizilir ("kompozisyon kipi").
+        // Basit belgede eski yol (tek okuyucu + ham kare önbelleği) aynen kalır.
+        private Compositor _compositor;
+        private bool _compMode;
+        private byte[] _compOut;
+        private bool _compErrorReported;
+        private string _openPath;
+        private FrameRate _openFps;
+        private int _openW, _openH;
+        private long _openDuration;
+        private bool _hasOpenArgs;
         private ProjectDocument _doc;
         private bool _hasMedia;
         private string _mediaPath;
@@ -323,6 +334,7 @@ namespace MyProject.Engine
             try
             {
                 _renderer = new Renderer(_effects);
+                _compositor = new Compositor(_effects);
                 while (true)
                 {
                     Action cmd = null;
@@ -358,6 +370,7 @@ namespace MyProject.Engine
                 CloseReader();
                 _audio.Dispose();
                 if (_renderer != null) { _renderer.Dispose(); _renderer = null; }
+                if (_compositor != null) { _compositor.Dispose(); _compositor = null; }
             }
         }
 
@@ -373,6 +386,8 @@ namespace MyProject.Engine
 
         private void DoOpen(string path, FrameRate fps, int mediaWidth, int mediaHeight, long durationMs)
         {
+            _openPath = path; _openFps = fps; _openW = mediaWidth; _openH = mediaHeight; _openDuration = durationMs; _hasOpenArgs = true;
+            if (_compMode) return;   // kompozisyon kipinde boyut ve süre belgeden gelir; Open yalnız (ileride dönülürse) saklanır
             _playing = false;
             StopAudio();
             CloseReader();
@@ -438,6 +453,8 @@ namespace MyProject.Engine
         {
             if (snapshot == null) return;
             _doc = snapshot;
+            if (RenderService.UsesCompositor(snapshot)) { EnterComposition(snapshot); return; }
+            if (_compMode) LeaveComposition();
             RenderPrepareResult prep = _renderer.Prepare(snapshot);
             _prepared = prep.Fps.IsValid;
             if (!prep.Ok)
@@ -564,6 +581,7 @@ namespace MyProject.Engine
         private void DrawCurrent()
         {
             if (!_hasMedia || _doc == null) return;
+            if (_compMode) { DrawComposed(); return; }
             long frame = Interlocked.Read(ref _currentFrame);
             int slot = GetRaw(frame);
             if (slot < 0) return;
@@ -577,6 +595,90 @@ namespace MyProject.Engine
             lock (_latestLock)
             {
                 Buffer.BlockCopy(_out, 0, _latest, 0, _latest.Length);
+                _latestFrame = frame;
+            }
+            Interlocked.Increment(ref _framesRendered);
+            var handler = FrameReady;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        // ---------------------------------------------------------------- Kompozisyon kipi (Compositor)
+
+        /// <summary>
+        /// Belge basit değil: tuval boyutu ve süre belgeden gelir, kareyi Compositor çizer (önizleme 480p tuval; dışa aktarma ile aynı kod).
+        /// Ses bu kipte yoktur (ses karıştırıcı G42); oynatma saati Stopwatch'tur.
+        /// </summary>
+        private void EnterComposition(ProjectDocument snapshot)
+        {
+            FrameRate fps;
+            if (!FrameRate.TryParse(snapshot.Fps, out fps) || !fps.IsValid)
+            {
+                RaiseError("Belgedeki kare hızı anlaşılamadı: \"" + snapshot.Fps + "\".", null);
+                return;
+            }
+            int w, h;
+            FitPreview(snapshot.Canvas.Width, snapshot.Canvas.Height, out w, out h);
+            RenderPrepareResult prep = _compositor.Prepare(snapshot, w, h);
+            if (!prep.Fps.IsValid) { RaiseError("Önizleme hazırlanamadı: " + prep.Errors[0].Message, prep.Errors); return; }
+            if (!prep.Ok) RaiseError(prep.Errors.Count + " hata: " + prep.Errors[0].Message, prep.Errors);
+
+            if (!_compMode)
+            {
+                _playing = false;
+                StopAudio();
+                CloseReader();
+                _slotOf.Clear();
+                _compMode = true;
+            }
+            _compErrorReported = false;
+            _fps = fps;
+            _mediaHasAudio = false;
+            int bytes = w * h * 4;
+            if (_compOut == null || _compOut.Length != bytes) _compOut = new byte[bytes];
+            lock (_latestLock)
+            {
+                if (_latest == null || _latest.Length != bytes) _latest = new byte[bytes];
+                _latestFrame = -1;
+                _width = w;
+                _height = h;
+            }
+            long count = Math.Max(1, TimeMap.FrameAtMs(fps, Timeline.ProjectDurationMs(snapshot)));
+            Interlocked.Exchange(ref _frameCount, count);
+            if (Interlocked.Read(ref _currentFrame) >= count) Interlocked.Exchange(ref _currentFrame, count - 1);
+            _hasMedia = true;
+            SyncTargetToCurrent();
+            if (!_playing) DrawCurrent();
+        }
+
+        /// <summary>Belge yeniden basit oldu: eski yola (Open'daki medya) dön.</summary>
+        private void LeaveComposition()
+        {
+            _compMode = false;
+            _hasMedia = false;
+            ProjectDocument keep = _doc;
+            _doc = null;   // DoOpen eski belgeyle erken çizmesin
+            if (_hasOpenArgs) DoOpen(_openPath, _openFps, _openW, _openH, _openDuration);
+            _doc = keep;
+        }
+
+        private void DrawComposed()
+        {
+            long frame = Interlocked.Read(ref _currentFrame);
+            long t0 = Stopwatch.GetTimestamp();
+            _compositor.RenderFrame(_compOut, frame);
+            Interlocked.Exchange(ref _lastRenderTicks, Stopwatch.GetTimestamp() - t0);
+            Interlocked.Increment(ref _framesDecoded);
+
+            if (_compositor.ReadErrors.Count > 0 && !_compErrorReported)
+            {
+                _compErrorReported = true;
+                _playing = false;
+                RaiseError("Kare okunamadı (kare " + frame + "): " + _compositor.ReadErrors[0].Message, _compositor.ReadErrors);
+            }
+
+            lock (_latestLock)
+            {
+                Buffer.BlockCopy(_compOut, 0, _latest, 0, _latest.Length);
                 _latestFrame = frame;
             }
             Interlocked.Increment(ref _framesRendered);

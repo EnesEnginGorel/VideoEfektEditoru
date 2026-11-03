@@ -26,6 +26,7 @@ namespace MyProject.UI.Controls
         public const string Sweep = "";     // Göster (küçük oynat üçgeni)
         public const string Stop = "";      // Göster sürerken
         public const string Dice = "";      // Rastgele (yeni tohum)
+        public const string Save = "\uE74E";      // Kaydet (disket) — projeyi kaydeder, video oluşturmaz
         public const string Reset = "";     // Varsayılana dön
 
         /// <summary>Tüm glifler (ad, kod) — "yazı tipinde var mı" testi için.</summary>
@@ -34,7 +35,7 @@ namespace MyProject.UI.Controls
             new[] { "Play", Play }, new[] { "Pause", Pause }, new[] { "Volume", Volume }, new[] { "Mute", Mute },
             new[] { "FullScreen", FullScreen }, new[] { "BackToWindow", BackToWindow }, new[] { "PreviousFrame", PreviousFrame },
             new[] { "NextFrame", NextFrame }, new[] { "Undo", Undo }, new[] { "Redo", Redo }, new[] { "Stop", Stop },
-            new[] { "Dice", Dice }, new[] { "Reset", Reset }
+            new[] { "Dice", Dice }, new[] { "Reset", Reset }, new[] { "Save", Save }
         };
 
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]

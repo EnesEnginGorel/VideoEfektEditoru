@@ -38,12 +38,25 @@ namespace MyProject.UI
             return button;
         }
 
+        /// <summary>"Projelerim": kullanıcının projeleri (küçük resimli kartlar); tıkla = editör kaldığın yerden açılır. Pencere tek örnektir.</summary>
+        public static Button AddProjectsButton(Form form)
+        {
+            MyProject.UI.Projects.ProjectsForm window = null;
+            return AddButton(form, "Projelerim", (s, e) =>
+            {
+                if (window != null && !window.IsDisposed) { window.Activate(); return; }
+                window = new MyProject.UI.Projects.ProjectsForm();
+                window.Show();
+            });
+        }
+
         /// <summary>
         /// "Görünüm: Koyu / Açık" düğmesi: tıklayınca diğer temaya geçer (kaydedilir, açık formlar yeniden boyanır).
         /// Metin geçerli temayı söyler; tema başka yoldan değişirse de güncellenir.
         /// </summary>
         public static Button AddThemeToggle(Form form)
         {
+            AddProjectsButton(form);   // hocanın formlarına dokunmadan: tema düğmesinden hemen önce "Projelerim" satırı
             var button = AddButton(form, string.Empty, null);
             EventHandler refresh = (s, e) => button.Text = UiTheme.Current == ThemeKind.Dark ? "Görünüm: Koyu  (Açığa geç)" : "Görünüm: Açık  (Koyuya geç)";
             refresh(null, EventArgs.Empty);
