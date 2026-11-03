@@ -32,7 +32,17 @@
 
 - C14 cevabı: zarf düzenleniyor ama yükseliş şekli sabit, eğri az → G50 (K-037). GLSL: öğrenci "mantığı öğrenip kendimizinkini yap" iznini verdi → G51 (K-037).
 
-**Devam:** öğrenci "başlat" deyince G40 + G49 promptları (B1) → B2 G41 ‖ G50 → B3 G33 ‖ G42 → C (G43, G44, G45, G48, G51). (G39-b küçükleri ve G38 cilası araya.)
+- 2026-11-03 (sonra): G40 (local_79bbf114…) ‖ G49 (local_807055bf…) Sonnet ile başlatıldı; G49'a "Yeni proje penceresi" kapsam eki mesajla gitti. Açık kaynak taraması → ACIK_KAYNAKLAR.md (G52 C, G53 D).
+  Öğrenci laptopu kapattı → **G40 ve G49 DURDURULDU, yarım işleri ağaçta (commit YOK).**
+
+**Devam (2026-11-03 kapanış):**
+1. G40 ve G49'a aynı oturumlarına "kaldığın yerden devam et, önce git status" mesajı (bağlam onlarda). G49'un "Yeni proje penceresi" ekini aldığını doğrula (list_events).
+2. **GPU hız denemesi (BM spike, öğrenci onayladı):** SkiaSharp GPU yüzeyi (OpenGL/ANGLE) ile aynı efektler 1080p: CPU vs GPU ms/kare + piksel farkı + kare yükleme/indirme maliyeti.
+   Öğrenci uyarısı: "benim bilgisayar iyi (RTX 5060 + i7-14650HX), başka bilgisayarda sonuç düşük olur — iyi optimize et". → Ölçümü ZAYIF donanımda da yap: Intel UHD (tümleşik) ile,
+   CPU'yu 4 çekirdeğe sınırlayarak (affinity) ve GPU yokken CPU'ya düşüşü dene. Karar tablosu → öğrenciye → gerekirse "GPU önizleme" görevi Dalga C'den önce.
+3. Sonra B2 (G41 ‖ G50) → B3 (G33 ‖ G42) → C.
+
+**Devam (eski):** öğrenci "başlat" deyince G40 + G49 promptları (B1) → B2 G41 ‖ G50 → B3 G33 ‖ G42 → C (G43, G44, G45, G48, G51). (G39-b küçükleri ve G38 cilası araya.)
 **Devam (eski):** öğrenci G38'i gerçek fareyle denesin (Oynat/ses/tam ekran simgeleri, ScrubSlider sürükle/Shift/çift tık/sağ tık, ▷ Göster, zarf tutamakları; telefon klibiyle dışa aktarma) — sorun çıkarsa G38-b/G39-b → G49 (Projelerim + Kaydet) promptu + G39-b küçükleri → Dalga B.
 **Devam (eski):** G37 bitince G39'u Sonnet ile başlat (öğrenci onayı var; `claude-sonnet-5-5`, klasör C:\Proje, worktree yok; get_session ile doğrula; başlatma metnine "DEVAM NOTU'nu oku, ağaçtaki işin üstüne devam et" ekle). → Raporları incele (git diff, tek başına strict check.ps1, screen png, GERÇEK fareyle G38) → commit (öğrenci onayı) →
 netstandard2.0 BM denemesi → Dalga B (G40 Compositor ‖ G41 ışık v2 → G42 AudioMixer). Öğrenciye sor: "zamanlayıcı" ne.
