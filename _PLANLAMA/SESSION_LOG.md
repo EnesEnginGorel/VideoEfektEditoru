@@ -35,7 +35,11 @@
 - 2026-11-03 (sonra): G40 (local_79bbf114…) ‖ G49 (local_807055bf…) Sonnet ile başlatıldı; G49'a "Yeni proje penceresi" kapsam eki mesajla gitti. Açık kaynak taraması → ACIK_KAYNAKLAR.md (G52 C, G53 D).
   Öğrenci laptopu kapattı → **G40 ve G49 DURDURULDU, yarım işleri ağaçta (commit YOK).**
 
-**Devam (2026-11-03 kapanış):**
+- 2026-11-03 (devam): G40 ve G49'a "kaldığın yerden devam" gönderildi. **GPU hız denemesi yapıldı** (K-038 önerisi; sonuç deneme_kodu\gpu_hiz_20261103): Intel UHD bile 11–16 ms/kare
+  (CPU 19–299, E-core 21–469). Not: ölçüm sırasında G40/G49 çalışıyordu → CPU sayıları strict koşudan yüksek (zoomblur 297 vs 194). RTX 5060 ölçülmedi
+  (GL bağlamı tümleşik kartı seçti; NVIDIA için Windows Grafik ayarında gpuspike.exe "Yüksek performans" yapılmalı — öğrencinin işi).
+
+**Devam (2026-11-03 kapanış, kısmen yapıldı):**
 1. G40 ve G49'a aynı oturumlarına "kaldığın yerden devam et, önce git status" mesajı (bağlam onlarda). G49'un "Yeni proje penceresi" ekini aldığını doğrula (list_events).
 2. **GPU hız denemesi (BM spike, öğrenci onayladı):** SkiaSharp GPU yüzeyi (OpenGL/ANGLE) ile aynı efektler 1080p: CPU vs GPU ms/kare + piksel farkı + kare yükleme/indirme maliyeti.
    Öğrenci uyarısı: "benim bilgisayar iyi (RTX 5060 + i7-14650HX), başka bilgisayarda sonuç düşük olur — iyi optimize et". → Ölçümü ZAYIF donanımda da yap: Intel UHD (tümleşik) ile,

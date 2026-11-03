@@ -1,0 +1,45 @@
+mod=all  mantıksal işlemci=24  affinity=0xFFFFFF
+
+== CPU (Skia raster, tek iş parçacığı) 1920x1080, ms/kare ortanca ==
+flash           19.1
+vignette        35.7
+shake           24.2
+rgbsplit        24.7
+filmgrain       44.8
+crt             63.9
+vhs            105.5
+lightleak       90.5
+sketch         152.7
+heathaze       143.4
+zoomblur       297.2
+motionblur     298.7
+
+== GPU (Skia OpenGL) renderer: Intel(R) RaptorLake-S Mobile Graphics Controller | GL 4.6.0 - Build 32.0.101.6647 ==
+efekt        yükle  çiz+bekle  indir   TOPLAM | CPU'ya göre fark: en büyük / ortalama / >2 olan %
+flash          9.2       1.6     7.5     18.3 |   1 / 0.03 / 0.00%
+vignette       2.4       1.6     7.4     11.5 |   1 / 0.00 / 0.00%
+shake          2.2       1.7     7.2     11.1 |   0 / 0.00 / 0.00%
+rgbsplit       2.3       1.9     7.5     13.3 |   0 / 0.00 / 0.00%
+filmgrain      2.8       1.8     7.6     12.1 |  40 / 0.50 / 3.97%
+crt            2.6       2.5     7.8     12.9 | 215 / 0.00 / 0.01%
+vhs            2.6       3.1     7.2     13.0 | 248 / 0.03 / 0.06%
+lightleak      2.3       2.2     7.1     11.6 |   1 / 0.00 / 0.00%
+sketch         2.7       4.1     7.2     14.5 |   1 / 0.02 / 0.00%
+heathaze       2.3       2.9     7.1     12.2 | 248 / 0.11 / 0.44%
+zoomblur       2.5       6.2     7.4     15.9 |  14 / 0.09 / 0.02%
+motionblur     3.0       5.3     7.4     15.3 |   1 / 0.07 / 0.00%
+mod=ecore  mantıksal işlemci=24  affinity=0x800000
+
+== CPU (Skia raster, tek iş parçacığı) 1920x1080, ms/kare ortanca ==
+flash           20.5
+vignette        68.8
+shake           48.1
+rgbsplit        51.1
+filmgrain       69.6
+crt            127.6
+vhs            157.9
+lightleak      128.4
+sketch         195.3
+heathaze       182.5
+zoomblur       468.7
+motionblur     373.5
