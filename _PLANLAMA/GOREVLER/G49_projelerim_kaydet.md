@@ -122,6 +122,8 @@ BM'den istekler; öğrenciye 3–6 cümle "Ne öğrendik?" (proje dosyası ile v
 ---
 
 ## BAŞMÜHENDİS NOTLARI (worker'a gitmez)
+- 2026-11-03 KAPSAM EKİ (öğrenci onayı, worker'a mesajla gitti): "Yeni proje" küçük pencere açar: hazır ad, kayıt yeri + Değiştir… (son klasör hatırlanır, varsayılan Belgeler\VideoEfektEditoru\Projeler\<kullanıcı>\), tuval seçimi (Videoya göre / 16:9 / 9:16 / 1:1), tek birincil "Oluştur" (Enter), Esc vazgeç.
+- G49-b adayı (öğrenciyle konuşuldu): her proje bir klasör + "Videoları projeye kopyala" + eksik medyayı yeniden bağla; sürüm geçmişi (son 10 kayıt). Cila: önbellek boyutu/temizle, dışa aktarma ayarı proje başına, .vfxproj çift tık (sonra).
 - GERÇEK FAREYLE: Projelerim → Yeni proje → efekt ekle → kapat → aç. Kapanışta soru çıkmamalı, iş kaybolmamalı.
 - Otomatik kayıt dosyayı öğrencinin elle "Farklı Kaydet" ettiği yere de yazıyor mu, .bak birikiyor mu?
 - MainMenuExtras: hocanın formlarının yerleşimi değişmedi mi (ThemeUiSandbox png).
