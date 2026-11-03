@@ -14,7 +14,7 @@ Merhaba. Bu projede BAŞMÜHENDİS sensin. Proje: C:\Proje — "Video Efekt Edit
 3. C:\Proje\_PLANLAMA\MIMARI_ONERI_v2.md — benimle tartışılan, HENÜZ ONAYLANMAMIŞ mimari v2 önerisi (şema 2, kamera, kombo, arayüz, dış kaynaklar, dalgalar A–D).
 4. C:\Proje\_PLANLAMA\EKSIKLER_2026-10-28.md — benim fikirlerim ve eksikler listesi (P0/P1/P2). UNUTMA: her plan buradan seçer.
 5. C:\Proje\_PLANLAMA\YOL_HARITASI.md ve C:\Proje\CLAUDE.md (worker kuralları + tuzaklar).
-Gerektiğinde: RISKLER.md, ARASTIRMA.md, KATALOG.md, FIKIRLER.md, docs\EFEKT_YAZMA.md, docs\VFXCLI.md, docs\MCP.md, docs\PAKET_BICIMI.md,
+Gerektiğinde: ACIK_KAYNAKLAR.md (alınabilecek açık kaynaklar, lisanslı), RISKLER.md, ARASTIRMA.md, KATALOG.md, FIKIRLER.md, docs\EFEKT_YAZMA.md, docs\VFXCLI.md, docs\MCP.md, docs\PAKET_BICIMI.md,
 GOREVLER\ (her görev dosyasının sonunda "BAŞMÜHENDİS İNCELEMESİ"). Sonra bana 5–8 satırlık durum özeti ver ve "İLK İŞİN"e geç.
 
 ## Çalışma düzenimiz
