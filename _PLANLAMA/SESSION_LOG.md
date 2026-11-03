@@ -27,7 +27,13 @@
 
 - Öğrenci: "commit at, bilgisayarı kapatıyorum, açınca bakarım" → Dalga A commit'lendi (Glsl\ + GlslSamples.cs hariç). Çalışan worker YOK. Gerçek fare denemesi YAPILMADI.
 
-**Devam:** öğrenci G38'i gerçek fareyle denesin (Oynat/ses/tam ekran simgeleri, ScrubSlider sürükle/Shift/çift tık/sağ tık, ▷ Göster, zarf tutamakları; telefon klibiyle dışa aktarma) — sorun çıkarsa G38-b/G39-b → G49 (Projelerim + Kaydet) promptu + G39-b küçükleri → Dalga B.
+- 2026-11-03 (sonra): öğrenci G38'i denedi: "sorun yok", tek şikâyet zarf/eğri/başlangıç değiştirilemiyor (C14, hangi ekran soruldu; exe yeni derleme, kod düzenlenebilir).
+  GLSL ve görsel öne alındı (K-036); kes/kırp/ikinci video/görsel tekrar istendi (C13 → G40 + G43).
+
+- C14 cevabı: zarf düzenleniyor ama yükseliş şekli sabit, eğri az → G50 (K-037). GLSL: öğrenci "mantığı öğrenip kendimizinkini yap" iznini verdi → G51 (K-037).
+
+**Devam:** öğrenci "başlat" deyince G40 + G49 promptları (B1) → B2 G41 ‖ G50 → B3 G33 ‖ G42 → C (G43, G44, G45, G48, G51). (G39-b küçükleri ve G38 cilası araya.)
+**Devam (eski):** öğrenci G38'i gerçek fareyle denesin (Oynat/ses/tam ekran simgeleri, ScrubSlider sürükle/Shift/çift tık/sağ tık, ▷ Göster, zarf tutamakları; telefon klibiyle dışa aktarma) — sorun çıkarsa G38-b/G39-b → G49 (Projelerim + Kaydet) promptu + G39-b küçükleri → Dalga B.
 **Devam (eski):** G37 bitince G39'u Sonnet ile başlat (öğrenci onayı var; `claude-sonnet-5-5`, klasör C:\Proje, worktree yok; get_session ile doğrula; başlatma metnine "DEVAM NOTU'nu oku, ağaçtaki işin üstüne devam et" ekle). → Raporları incele (git diff, tek başına strict check.ps1, screen png, GERÇEK fareyle G38) → commit (öğrenci onayı) →
 netstandard2.0 BM denemesi → Dalga B (G40 Compositor ‖ G41 ışık v2 → G42 AudioMixer). Öğrenciye sor: "zamanlayıcı" ne.
 
