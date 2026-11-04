@@ -10,6 +10,9 @@ namespace MyProject.Effects
     /// Sıra önemlidir (önce bükme sonra renk ≠ önce renk sonra bükme).
     /// Ara sonuçlar iki yüzey arasında gidip gelir ("ping-pong"): bir efekt A'dan okuyup B'ye yazar, sonraki B'den okuyup A'ya.
     /// Aynı yüzeyden okuyup aynı yüzeye yazmak yarım güncellenmiş piksellere yol açardı.
+    ///
+    /// CPU ve GPU AYNI koddur: yüzeyler RenderTarget'tır (CPU bitmap'i ya da GPU yüzeyi); uniform atama, karışım kararları ve
+    /// LinearBlend tek yerde (ApplyOne) durur, yalnız "hedefe nasıl çizilir" RenderTarget'ın içindedir.
     /// </summary>
     public sealed class EffectChain : IDisposable
     {
@@ -17,17 +20,47 @@ namespace MyProject.Effects
         /// <summary>Kare hızı; yalnız uFrame = floor(zaman * Fps + 0.5) için kullanılır.</summary>
         public double Fps { get; set; } = 30;
 
-        private SKBitmap _pingA;
-        private SKBitmap _pingB;
+        private RenderTarget _pingA;
+        private RenderTarget _pingB;
         private SKBitmap _byteIn;
         private SKBitmap _byteOut;
+        private RenderTarget _gpuIn;    // GPU bayt yolu: kare buraya yüklenir
+        private RenderTarget _gpuOut;   // ... ve sonuç buradan indirilir
         private LinearBlend _linear;
+        // GPU'da bir shader/blender ilk kullanımda sınanır (derlenmediyse Skia çizimi SESSİZCE atlar → sessiz bozuk kare olmasın)
+        private readonly HashSet<CompiledEffect> _gpuVerified = new HashSet<CompiledEffect>();
+        private readonly HashSet<string> _gpuBlendersVerified = new HashSet<string>();
+        private static readonly SKColor Sentinel = new SKColor(255, 0, 255, 255);
 
         /// <summary>
         /// true (varsayılan): add/screen ışık efektleri lineer ışık uzayında karışır (G40). false = eski davranış (gamma kodlu sayılar
         /// doğrudan toplanır); yalnız karşılaştırma ve "bilerek-boz" testi için.
         /// </summary>
         public static bool LinearLightBlend = true;
+
+        /// <summary>
+        /// null (varsayılan): bayt yolu (Render(byte[], byte[]…)) CPU'da çizer. Verilirse GPU'da çizer; hata olursa GpuException fırlar,
+        /// çağıran UseGpu(null) ile CPU'ya döner.
+        /// </summary>
+        public IGpuTargets Gpu { get; private set; }
+
+        /// <summary>GPU kaynağını değiştirir (null = CPU). GPU'ya ait yüzeyler bırakılır; CPU yüzeylerine dokunulmaz.</summary>
+        public void UseGpu(IGpuTargets gpu)
+        {
+            ReleaseGpuSurfaces();
+            Gpu = gpu;
+        }
+
+        /// <summary>GPU'ya ait ara yüzeyleri bırakır (CPU'ya düşmeden önce çağrılır).</summary>
+        public void ReleaseGpuSurfaces()
+        {
+            if (_pingA != null && _pingA.IsGpu) { _pingA.Dispose(); _pingA = null; }
+            if (_pingB != null && _pingB.IsGpu) { _pingB.Dispose(); _pingB = null; }
+            if (_gpuIn != null) { _gpuIn.Dispose(); _gpuIn = null; }
+            if (_gpuOut != null) { _gpuOut.Dispose(); _gpuOut = null; }
+            _gpuVerified.Clear();
+            _gpuBlendersVerified.Clear();
+        }
 
         /// <summary>Ham BGRA8888 (Premul, kareler opak) bayt dizisiyle çalışan sürüm. Diziler en az w*h*4 bayt olmalı.</summary>
         public void Render(byte[] bgraIn, byte[] bgraOut, int width, int height, double timeSeconds)
@@ -40,6 +73,18 @@ namespace MyProject.Effects
             if (bgraOut.Length < need) throw new ArgumentException("bgraOut çok kısa: " + width + "x" + height + " için en az " + need + " bayt gerekir, verilen " + bgraOut.Length + ".");
             if (ReferenceEquals(bgraIn, bgraOut)) throw new ArgumentException("bgraIn ve bgraOut aynı dizi olamaz.");
 
+            if (Gpu != null)
+            {
+                // GPU: kare bir kez yüklenir, bütün zincir GPU'da döner, sonuç bir kez indirilir
+                if (!Gpu.IsUsable) throw new GpuException("GPU artık kullanılamıyor (bağlam kapatıldı ya da hata sonrası bırakıldı).");
+                EnsureGpu(ref _gpuIn, width, height);
+                EnsureGpu(ref _gpuOut, width, height);
+                _gpuIn.WriteBytes(bgraIn);
+                Render(_gpuIn, _gpuOut, timeSeconds);
+                _gpuOut.ReadBytes(bgraOut);
+                return;
+            }
+
             Ensure(ref _byteIn, width, height);
             Ensure(ref _byteOut, width, height);
             CopyToBitmap(bgraIn, _byteIn);
@@ -47,11 +92,31 @@ namespace MyProject.Effects
             CopyFromBitmap(_byteOut, bgraOut);
         }
 
+        private void EnsureGpu(ref RenderTarget t, int w, int h)
+        {
+            if (t != null && t.Width == w && t.Height == h) return;
+            if (t != null) t.Dispose();
+            t = Gpu.CreateTarget(w, h);
+        }
+
         public void Render(SKBitmap source, SKBitmap destination, double timeSeconds)
         {
             if (source == null) throw new ArgumentNullException("source");
             if (destination == null) throw new ArgumentNullException("destination");
             if (ReferenceEquals(source, destination)) throw new ArgumentException("source ve destination aynı bitmap olamaz.");
+            if (source.Width != destination.Width || source.Height != destination.Height)
+                throw new ArgumentException("source (" + source.Width + "x" + source.Height + ") ve destination (" + destination.Width + "x" + destination.Height + ") aynı boyutta olmalı.");
+            using (RenderTarget s = RenderTarget.Wrap(source))
+            using (RenderTarget d = RenderTarget.Wrap(destination))
+                Render(s, d, timeSeconds);
+        }
+
+        /// <summary>Hedef türüne göre (CPU bitmap / GPU yüzeyi) çizer; efekt ve karışım mantığı iki türde de AYNI koddur.</summary>
+        public void Render(RenderTarget source, RenderTarget destination, double timeSeconds)
+        {
+            if (source == null) throw new ArgumentNullException("source");
+            if (destination == null) throw new ArgumentNullException("destination");
+            if (ReferenceEquals(source, destination)) throw new ArgumentException("source ve destination aynı hedef olamaz.");
             if (source.Width != destination.Width || source.Height != destination.Height)
                 throw new ArgumentException("source (" + source.Width + "x" + source.Height + ") ve destination (" + destination.Width + "x" + destination.Height + ") aynı boyutta olmalı.");
 
@@ -66,20 +131,27 @@ namespace MyProject.Effects
             }
 
             int w = source.Width, h = source.Height;
-            if (active.Count >= 2) Ensure(ref _pingA, w, h);
-            if (active.Count >= 3) Ensure(ref _pingB, w, h);
+            if (active.Count >= 2) EnsurePing(ref _pingA, destination, w, h);
+            if (active.Count >= 3) EnsurePing(ref _pingB, destination, w, h);
 
-            SKBitmap current = source;
+            RenderTarget current = source;
             for (int k = 0; k < active.Count; k++)
             {
                 bool last = k == active.Count - 1;
-                SKBitmap target = last ? destination : (k % 2 == 0 ? _pingA : _pingB);
+                RenderTarget target = last ? destination : (k % 2 == 0 ? _pingA : _pingB);
                 ApplyOne(active[k], current, target, timeSeconds);
                 current = target;
             }
         }
 
-        private void ApplyOne(EffectInstance inst, SKBitmap input, SKBitmap output, double timeSeconds)
+        private static void EnsurePing(ref RenderTarget ping, RenderTarget like, int w, int h)
+        {
+            if (ping != null && ping.Width == w && ping.Height == h && ping.IsGpu == like.IsGpu) return;
+            if (ping != null) ping.Dispose();
+            ping = like.CreateSibling(w, h);
+        }
+
+        private void ApplyOne(EffectInstance inst, RenderTarget input, RenderTarget output, double timeSeconds)
         {
             int w = input.Width, h = input.Height;
             CompiledEffect fx = inst.Effect;
@@ -116,13 +188,15 @@ namespace MyProject.Effects
                 }
             }
 
-            using (SKImage image = SKImage.FromPixels(input.PeekPixels()))
+            using (SKImage image = input.Snapshot())
             {
                 fx.SetImage(image);
+                if (output.IsGpu && _gpuVerified.Add(fx)) ProbeShader(fx, output);
                 using (SKShader shader = fx.Build())
-                using (var canvas = new SKCanvas(output))
+                using (var scope = output.Draw())
                 using (var paint = new SKPaint())
                 {
+                    SKCanvas canvas = scope.Canvas;
                     paint.Shader = shader;
                     var rect = new SKRect(0, 0, w, h);
                     string blend = inst.Descriptor != null ? inst.Descriptor.Meta.Blend : "normal";
@@ -132,6 +206,7 @@ namespace MyProject.Effects
                         // Gamma kodlu sayıları doğrudan toplamak orta tonları patlatır; yumuşak parıltı için lineer.
                         using (var copy = new SKPaint { BlendMode = SKBlendMode.Src }) canvas.DrawImage(image, 0, 0, copy);   // Src: düz kopya (SrcOver karışım hesabı yok, ~1 ms kazanç)
                         if (_linear == null) _linear = new LinearBlend();
+                        if (output.IsGpu && _gpuBlendersVerified.Add(blend + (inst.Mix >= 1f ? "1" : "m"))) ProbeBlender(blend == "screen", inst.Mix, output);
                         using (SKBlender blender = _linear.Build(blend == "screen", inst.Mix))
                         {
                             paint.Blender = blender;
@@ -169,14 +244,53 @@ namespace MyProject.Effects
             }
         }
 
-        private static void Copy(SKBitmap source, SKBitmap destination)
+        private static void Copy(RenderTarget source, RenderTarget destination)
         {
-            using (var canvas = new SKCanvas(destination))
+            using (var scope = destination.Draw())
             using (var paint = new SKPaint { BlendMode = SKBlendMode.Src })
-            using (var image = SKImage.FromPixels(source.PeekPixels()))
+            using (SKImage image = source.Snapshot())
             {
-                canvas.DrawImage(image, 0, 0, paint);
+                scope.Canvas.DrawImage(image, 0, 0, paint);
             }
+        }
+
+        /// <summary>
+        /// GPU'da shader derlenmezse Skia çizimi sessizce atlar (hedef değişmez). İlk kullanımda 4x4'lük sentinel renkli bir yüzeye çizip bakarız:
+        /// sentinel aynen duruyorsa shader GPU'da çalışmıyor demektir → GpuException (çağıran CPU'ya düşer; siyah/bozuk kare üretilmez).
+        /// </summary>
+        private static void ProbeShader(CompiledEffect fx, RenderTarget like)
+        {
+            using (RenderTarget probe = like.CreateSibling(4, 4))
+            {
+                probe.Clear(Sentinel);
+                using (SKShader shader = fx.Build())
+                using (var scope = probe.Draw())
+                using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src })
+                    scope.Canvas.DrawRect(0, 0, 4, 4, paint);
+                if (IsUntouched(probe)) throw new GpuException("Efekt GPU'da çizilemedi (shader GPU'da derlenmemiş olabilir).");
+            }
+        }
+
+        private void ProbeBlender(bool screen, float mix, RenderTarget like)
+        {
+            using (RenderTarget probe = like.CreateSibling(4, 4))
+            {
+                probe.Clear(Sentinel);
+                using (SKBlender blender = _linear.Build(screen, mix))
+                using (var scope = probe.Draw())
+                using (var paint = new SKPaint { Color = SKColors.White, Blender = blender })
+                    scope.Canvas.DrawRect(0, 0, 4, 4, paint);
+                if (IsUntouched(probe)) throw new GpuException("Lineer karışım blender'ı GPU'da çizilemedi.");
+            }
+        }
+
+        private static bool IsUntouched(RenderTarget probe)
+        {
+            var px = new byte[4 * 4 * 4];
+            probe.ReadBytes(px);
+            for (int i = 0; i < px.Length; i += 4)
+                if (px[i] != Sentinel.Blue || px[i + 1] != Sentinel.Green || px[i + 2] != Sentinel.Red || px[i + 3] != 255) return false;
+            return true;
         }
 
         private static void Ensure(ref SKBitmap bmp, int w, int h)
@@ -217,6 +331,8 @@ namespace MyProject.Effects
         {
             if (_pingA != null) { _pingA.Dispose(); _pingA = null; }
             if (_pingB != null) { _pingB.Dispose(); _pingB = null; }
+            if (_gpuIn != null) { _gpuIn.Dispose(); _gpuIn = null; }
+            if (_gpuOut != null) { _gpuOut.Dispose(); _gpuOut = null; }
             if (_byteIn != null) { _byteIn.Dispose(); _byteIn = null; }
             if (_byteOut != null) { _byteOut.Dispose(); _byteOut = null; }
             if (_linear != null) { _linear.Dispose(); _linear = null; }

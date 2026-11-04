@@ -148,13 +148,7 @@ namespace MyProject.UI.Editor
             {
                 ["schemaVersion"] = 1,
                 ["params"] = (JObject)item.Params.DeepClone(),
-                ["envelope"] = new JObject
-                {
-                    ["attackMs"] = item.Envelope.AttackMs,
-                    ["holdMs"] = item.Envelope.HoldMs,
-                    ["decayMs"] = item.Envelope.DecayMs,
-                    ["curve"] = item.Envelope.Curve
-                }
+                ["envelope"] = item.Envelope.ToJson()   // attackCurve / holdPulse yalnız varsayılandan farklıysa
             };
             return _presets.SavePreset(new EffectPreset
             {

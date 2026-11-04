@@ -24,7 +24,7 @@ namespace McpSandbox
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string[] ExpectedTools =
-            { "list_commands", "list_effects", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video" };
+            { "list_commands", "list_effects", "list_curves", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video" };
 
         private static int _failed;
         private static int _passed;
@@ -74,11 +74,11 @@ namespace McpSandbox
             Check("tools yeteneği bildirildi", init.SelectToken("result.capabilities.tools") != null);
             c.Notify("notifications/initialized", null);
 
-            Section("2) tools/list: 8 araç, şemalar geçerli");
+            Section("2) tools/list: 9 araç, şemalar geçerli");
             JObject list = c.Request("tools/list", new JObject());
             var tools = (JArray)list.SelectToken("result.tools") ?? new JArray();
             var names = tools.Select(t => (string)t["name"]).ToList();
-            Check("8 araç", tools.Count == 8, tools.Count + ": " + string.Join(", ", names));
+            Check("9 araç", tools.Count == 9, tools.Count + ": " + string.Join(", ", names));
             Check("araç adları beklenen", ExpectedTools.All(names.Contains), string.Join(", ", ExpectedTools.Except(names)));
             foreach (JToken t in tools)
             {
@@ -135,6 +135,15 @@ namespace McpSandbox
             Check("öğe listesinde fx_1 (shake, 400 ms)", dp.Json != null && (string)dp.Json.SelectToken("items[0].id") == "fx_1"
                 && (string)dp.Json.SelectToken("items[0].effect") == "shake" && (long)dp.Json.SelectToken("items[0].startMs") == 400, dp.Raw);
             Check("metin özeti fx_1'i anıyor", dp.Json != null && ((string)dp.Json["summary"] ?? "").Contains("fx_1"), dp.Raw);
+
+            Section("7b) list_curves: eğri kataloğu (35 hazır ad + cubic-bezier örneği)");
+            ToolCall lc = c.Call("list_curves", new JObject());
+            JArray lcArr = lc.Json != null ? lc.Json["curves"] as JArray : null;
+            Check("list_curves başarılı, 36 satır (35 ad + özel cubic-bezier)", lc.Ok && lcArr != null && lcArr.Count == 36, lc.Raw);
+            Check("outElastic ve cubic-bezier listede, her satırın açıklaması var",
+                lcArr != null && lcArr.Any(e => (string)e["name"] == "outElastic") && lcArr.Any(e => ((string)e["name"]).StartsWith("cubic-bezier", StringComparison.Ordinal))
+                && lcArr.All(e => ((string)e["description"] ?? "").Length > 10), lc.Raw);
+            Check("bilerek-boz: listede olmayan ad ('outElasticc') katalogda YOK", lcArr != null && !lcArr.Any(e => (string)e["name"] == "outElasticc"), lc.Raw);
 
             Section("8) render_frame 500 ms: PNG görüntü içeriği");
             ToolCall rf = c.Call("render_frame", new JObject { ["project"] = proj, ["atMs"] = 500 });

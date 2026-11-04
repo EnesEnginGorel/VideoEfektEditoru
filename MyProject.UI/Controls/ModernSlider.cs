@@ -9,7 +9,7 @@ namespace MyProject.UI.Controls
     /// <summary>
     /// Yumuşak kaydırıcı (TrackBar'ın yerine): 4 px yuvarlak iz, Minimum→Value arası Accent dolgu, 14 px daire tutamak (üstünde 16 px).
     /// Fare: sürükle, iz üzerine tıklayınca oraya atla, çift tık = DefaultValue. Klavye: ← → ↑ ↓ SmallStep, PageUp/PageDown LargeStep, Home/End uçlar.
-    /// Tekerlek SmallStep. ValueChanged her değişimde, ValueCommitted fare bırakılınca / tuş / tekerlekte bir kez tetiklenir
+    /// Tekerlek SmallStep (kaydırılan panelin içindeyse yalnız Ctrl+tekerlek; çıplak tekerlek paneli kaydırır). ValueChanged her değişimde, ValueCommitted fare bırakılınca / tuş / tekerlekte bir kez tetiklenir
     /// (sürüklerken yalnız önizleme, bırakınca kayıt).
     /// </summary>
     [DefaultEvent("ValueChanged")]
@@ -159,8 +159,23 @@ namespace MyProject.UI.Controls
         {
             base.OnMouseWheel(e);
             if (!Enabled || e.Delta == 0) return;
+            // Kaydırılan bir panelin içindeyken çıplak tekerlek PANELİ kaydırır (değer yanlışlıkla bozulmasın); değer adımı için Ctrl+tekerlek.
+            // Kaydırılmayan yerde (taşıma çubuğu) eski davranış: tekerlek değeri değiştirir.
+            if ((ModifierKeys & Keys.Control) == 0 && InScrollablePanel()) return;
+            var he = e as HandledMouseEventArgs;
+            if (he != null) he.Handled = true;
             Value = _value + (e.Delta > 0 ? _smallStep : -_smallStep);
             RaiseCommitted();
+        }
+
+        private bool InScrollablePanel()
+        {
+            for (Control p = Parent; p != null; p = p.Parent)
+            {
+                var sc = p as ScrollableControl;
+                if (sc != null && sc.AutoScroll) return true;
+            }
+            return false;
         }
 
         // ---------------------------------------------------------------- Klavye

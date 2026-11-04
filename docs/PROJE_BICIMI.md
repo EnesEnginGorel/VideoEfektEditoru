@@ -84,15 +84,36 @@ Keyframe'lenebilen yollar: `intensity`, `mix`, `params.<sayı parametresi>` (ren
 `speed` (video/ses); `mask.x|y|w|h|feather` (maske varsa); kamerada `x|y|zoom|rotationDeg|shake.amp|shake.freq` (id `camera`).
 
 ### Eğriler (arada ilerleme `0 → 1`; değer = v₀ + (v₁ − v₀) · ilerleme)
+`ease` artık TEK eğri kütüphanesinden (`MyProject.Effects\Easing`, zarfla ortak) gelir: 5 klasik ad + 30 Penner eğrisi + özel `cubic-bezier(x1, y1, x2, y2)`.
+Tam ad listesi ve gözle açıklamalar: **`docs\EFEKT_YAZMA.md` "Zarf eğrileri"** tablosu; makinece: `CommandRegistry.ListCurves()` (sorgu `listCurves`) →
+`[{ "name", "family", "kind": "in|out|inOut|classic|custom", "description" }]` (LLM/MCP eğri adlarını buradan öğrenir).
+
 | ease | Gözle ne yapar |
 |---|---|
 | `linear` | Sabit hızla kayar |
 | `smooth` | Yumuşak kalkış, ortada hızlanır, yumuşak iniş; orta noktada tam 0,5 |
 | `exp` | Hızlı başlar, hedefe yaklaştıkça yavaşlar |
-| `bounce` | Hedefe varır, iki kez geri seker |
+| `bounce` | Hedefe varır, iki kez geri seker (Penner `outBounce`'tan farklı) |
 | `step` | Parça boyunca eski değerde durur, sonraki anahtarda birden atlar |
+| `inQuad` … `inOutBounce` | 30 Penner eğrisi (ad büyük/küçük harf duyarlı: `outBack`, `inOutCubic`) |
+| `cubic-bezier(0.25, 0.1, 0.25, 1)` | CSS ile aynı yazım; x1, x2 ∈ [0,1], y1, y2 ∈ [−1,2] |
 
-Eğriler zarf eğrileriyle (`EnvelopeSpec`) **aynı fonksiyonlardır** (yeniden kullanılır, kopyalanmaz); `step` zarfta yoktur.
+- Yanlış ad → `INVALID_VALUE` + "bunu mu demek istediniz: 'outQuad'?" (`setKeyframe` ve belge okuyucu).
+- **Aşma serbest:** `outBack`, `outElastic`, `y > 1` Bezier hedefi aşıp döner; keyframe değeri KIRPILMAZ (`transform.x` hedefi geçip dönebilir).
+  **Tek istisna `speed`:** hız integrali "hız ≥ 0,1" varsayar; şerit toplamında hız `Animatable.MinSpeed` (0,1) altına inmez (aşmalı eğri bunu bozmasın).
+- Eski belgeler değişmeden açılır; eski beş ad bit bit aynı sonucu verir.
+
+### Zarf (`envelope`) — yükseliş + tutma + sönüm
+```json
+"envelope": { "attackMs": 40, "holdMs": 120, "decayMs": 300, "curve": "exp",
+              "attackCurve": "outQuad", "holdEndLevel": 1, "holdCurve": "linear",
+              "holdPulse": { "hz": 6, "depth": 0.4, "shape": "sine" } }
+```
+- `curve` = SÖNÜM eğrisi (eski ad, anlamı değişmedi). `attackCurve` = YÜKSELİŞ eğrisi (yoksa `outQuad`). `holdPulse` = tutmada nabız (yoksa düz tutma).
+- `holdEndLevel` (0–1,25, yoksa 1) = tutmanın SONUNDAKİ güç; `holdCurve` (yoksa `linear`) = tutmada gücün 1'den bu seviyeye gidiş eğrisi. `holdEndLevel = 1` iken tutma düz tepedir ve eski sonuçla bit bit aynıdır; nabız bu tabanın üstüne biner, sönüm tutmanın son seviyesinden başlar.
+- Üçü de aynı biçimde: efekt üst bilgisi, preset, proje öğesi. **Yeni alanlar yalnız varsayılandan farklıysa yazılır**: eski belge aç-kaydet bayt bayt aynı kalır.
+- `uEnv` en çok **1,25**'e kırpılır (aşmalı eğri vuruşta %25 "fazla" yapabilir). Ayrıntı: `docs\EFEKT_YAZMA.md`.
+- Komutlar: `addEffect` / `setItem` `envelope` şemasında `attackCurve`, `holdEndLevel`, `holdCurve`, `holdPulse` (`depth: 0` nabzı kaldırır); `setKeyframe.ease` metindir (şemada liste + cubic-bezier örneği).
 
 ### Zarfla birlikte
 Zarf (`envelope` → `uEnv`) efektin **genel güç eğrisidir**, keyframe tek bir parametrenin eğrisi. Render ikisini **çarpar**: etkin değer = keyframe değeri × zarf.
@@ -166,3 +187,13 @@ Keyframe'li her sayı öğenin yerel zamanında okunur; efekt parametresi = keyf
 **Hızlı yol:** tek video klibi (0'dan medya sonuna, hız 1, varsayılan dönüşüm, tuval = medya boyutu, kamera varsayılan, keyframe/maske/klip efekti yok, videonun üstünde tek effects izi) eski yolla çizilir (bayt bayt aynı) ve kaynağın sesi kopyalanır.
 
 **Ses (ara çözüm, G42'ye kadar):** basit olmayan projede dışa aktarmada ses yazılmaz ve `Warnings`'e `AUDIO_NOT_EXPORTED` ("Kesilmiş/çok klipli projede ses henüz dışa aktarılmıyor…") eklenir; önizleme sessizdir. Dışa aktarma süresi `Timeline.ProjectDurationMs`.
+
+### GPU (Skia OpenGL, G54)
+- **Arka uç:** `RenderBackend = Cpu | Gpu | Auto`. **Kütüphane varsayılanı Cpu** (sandbox, `vfxcli`, MCP, küçük resim: belirlenimli). GPU'yu yalnız arayüz ister: editör önizlemesi (`Auto`), dışa aktarma (`Auto`; "Tam doğru (CPU)" işaretliyse `Cpu`), `vfxcli render --gpu`.
+- **Akış:** kare GPU dokusuna bir kez yüklenir, Compositor + bütün efekt zinciri GPU yüzeylerinde (ping-pong) çizilir, sonuç bir kez `ReadPixels` ile BGRA bayta iner. Görsel (PNG) dokusu bir kez yüklenip önbellekte kalır. Efekt/karışım/Compositor mantığı **tek kopya**dır; CPU ve GPU yalnız hedef türünde (`RenderTarget`: bitmap ya da GPU yüzeyi) ayrılır.
+- **Düşüş (hata = CPU):** GL bağlamı kurulamadı, shader GPU'da derlenmedi (ilk kullanımda sentinel sınaması), yüzey/doku oluşmadı, okuma başarısız, bağlam kapandı → o kare CPU'da yeniden çizilir, oturumun geri kalanı CPU'da sürer; neden `%LOCALAPPDATA%\VideoEfektEditoru\logs\render.log`'a (tek satır: tarih | GL_VENDOR | GL_RENDERER | GL_VERSION | arka uç | neden) ve `BackendInfo` metnine ("GPU: Intel(R) UHD …" / "CPU (neden)") yazılır. Çökme ve sessiz siyah kare yoktur.
+- **İş parçacığı:** GL bağlamını kuran, kullanan ve bırakan aynı iş parçacığıdır (önizlemede "PreviewRender"); başka iş parçacığından GPU nesnesine erişim `GpuThreadException` verir. UI'ya yalnız bitmiş kare (bayt) gider.
+- **Testler ve altın kareler CPU'dadır:** bayt bayt aynılık yalnız CPU'da vardır; GPU, CPU ile kanal başına ≤ 2/255 (yumuşak girdide) aranarak sınanır.
+- **Bilinen farklar:** GPU kayan noktası ve örnekleme sınırı CPU'dan az farklıdır; hash/gürültü kullanan efektlerde (`filmgrain`, `vhs`, `digitalnoise`…) sin-hash fark verir (G41'de tamsayı hash ile çözülecek), geometri kenarlarında ayrık piksel kayabilir. Ayrıntı: `g54_gpu_cpu_fark.txt`.
+- **Ortam değişkeni `VFX_GPU`:** `off` = `Auto` yine de CPU; `fail` = bağlam bilerek kurulmaz (düşüş testi).
+- **Optimus (dizüstü):** varsayılan GL bağlamı tümleşik kartı seçer; programdan NVIDIA zorlanmaz. NVIDIA için: Windows Ayarlar → Grafik → MyProject.UI.exe → Yüksek performans.

@@ -33,7 +33,9 @@ namespace MyProject.UI.Presets
     /// G38: her sayı parametresi TEK satırdır — ScrubSlider (etiket solda, değer + birim sağda; sürükle / tıkla-yaz) ve
     /// istenirse yanında küçük "Göster" (▷) düğmesi. Renk parametreleri ColorSwatch kalır.
     /// Altta "Zarf" kartı: sürüklenebilir zarf grafiği + yükseliş / tutma / sönüm satırları + minik çizimli eğri seçimi.
-    /// Değer biçimi: {"schemaVersion":1,"params":{ad: sayı | "#RRGGBB"},"envelope":{attackMs,holdMs,decayMs,curve}}
+    /// G50: yükseliş ve sönüm AYRI eğri düğmeleridir (tıklayınca galeri: 35 hazır eğri + özel Bezier); tutmada isteğe bağlı nabız.
+    /// Değer biçimi: {"schemaVersion":1,"params":{ad: sayı | "#RRGGBB"},"envelope":{attackMs,holdMs,decayMs,curve[,attackCurve][,holdPulse]}}
+    /// (curve = sönüm eğrisi; attackCurve ve holdPulse yalnız varsayılandan farklıysa yazılır).
     /// </summary>
     public class ParamPanel : UserControl
     {
@@ -41,7 +43,7 @@ namespace MyProject.UI.Presets
         private const int EnvelopeSoftMaxMs = 2000;   // satırı uçtan uca sürüklemek 0–2 sn'yi gezer (yazarak 60 sn'ye kadar)
         private const int EnvelopeStepMs = 10;
         private const string EnvelopeUnit = "ms";
-        /// <summary>Geçerli sönüm eğrileri (motorun EnvelopeSpec.Evaluate'i bunları tanır; sıra SegmentedTabs sırasıdır).</summary>
+        /// <summary>ESKİ API (geri uyum): ilk dört sönüm eğrisi; CurveTabs bu sırayla çalışır. Yeni arayüz eğri düğmeleri + galeridir.</summary>
         private static readonly string[] Curves = { "exp", "linear", "smooth", "bounce" };
         private const string SweepTip = "Göster: değeri en küçükten en büyüğe kendisi gezdirir (yeniden bas / Esc: dur)";
         private const string SweepStopTip = "Göstermeyi durdur (Esc)";
@@ -73,7 +75,21 @@ namespace MyProject.UI.Presets
         private readonly ScrubSlider _attack = new ScrubSlider();
         private readonly ScrubSlider _hold = new ScrubSlider();
         private readonly ScrubSlider _decay = new ScrubSlider();
-        private readonly SegmentedTabs _curve = new SegmentedTabs();
+        private readonly SegmentedTabs _curve = new SegmentedTabs();   // ESKİ API: kartta görünmez; kısa yol olarak dört klasik sönüm eğrisini ayarlar
+        private readonly CurveButton _attackBtn = new CurveButton { Caption = "Yükseliş eğrisi" };
+        private readonly CurveButton _decayBtn = new CurveButton { Caption = "Sönüm eğrisi" };
+        private readonly ScrubSlider _holdEnd = new ScrubSlider();
+        private readonly CurveButton _holdBtn = new CurveButton { Caption = "Tutma eğrisi" };
+        private readonly ToggleSwitch _pulseOn = new ToggleSwitch { AccessibleName = "Nabız" };
+        private readonly ScrubSlider _pulseHz = new ScrubSlider();
+        private readonly ScrubSlider _pulseDepth = new ScrubSlider();
+        private readonly SegmentedTabs _pulseShape = new SegmentedTabs();
+        private readonly List<Control> _pulseRows = new List<Control>();   // nabız kapalıyken gizlenen satırlar
+        private string _attackCurve = EnvelopeSpec.DefaultAttackCurve;
+        private string _decayCurve = "exp";
+        private string _holdCurve = EnvelopeSpec.DefaultHoldCurve;
+        private bool _curveSync;
+        private EasingPopup _popup;
 
         private EffectDescriptor _descriptor;
         private string _signature = string.Empty;
@@ -100,6 +116,7 @@ namespace MyProject.UI.Presets
         {
             UiTheme.Apply(this);
             AutoScroll = true;
+            HoverWheel.Register(this);   // imleç panelin üstündeyken tekerlek, odak başka yerde olsa da panele gelir
 
             BuildEnvelopeCard();
             Controls.Add(_envelopeCard);
@@ -162,7 +179,25 @@ namespace MyProject.UI.Presets
         public ScrubSlider AttackBox { get { return _attack; } }
         public ScrubSlider HoldBox { get { return _hold; } }
         public ScrubSlider DecayBox { get { return _decay; } }
+        /// <summary>ESKİ API (geri uyum): dört klasik sönüm eğrisinin sekmeleri. Kartta görünmez; SelectedIndex sönüm eğrisini ayarlar.</summary>
         public SegmentedTabs CurveTabs { get { return _curve; } }
+        public CurveButton AttackCurveButton { get { return _attackBtn; } }
+        public CurveButton DecayCurveButton { get { return _decayBtn; } }
+        /// <summary>"Tutma sonu" kaydırıcısı (0–1,25; 1 = düz tutma).</summary>
+        public ScrubSlider HoldEndBox { get { return _holdEnd; } }
+        public CurveButton HoldCurveButton { get { return _holdBtn; } }
+        /// <summary>Tutma eğrisi (1'den tutma sonu seviyesine; Easing adı ya da cubic-bezier(...)).</summary>
+        public string HoldCurve { get { return _holdCurve; } }
+        public ToggleSwitch PulseToggle { get { return _pulseOn; } }
+        public ScrubSlider PulseHzBox { get { return _pulseHz; } }
+        public ScrubSlider PulseDepthBox { get { return _pulseDepth; } }
+        public SegmentedTabs PulseShapeTabs { get { return _pulseShape; } }
+        /// <summary>Yükseliş eğrisi (Easing adı ya da cubic-bezier(...)).</summary>
+        public string AttackCurve { get { return _attackCurve; } }
+        /// <summary>Sönüm eğrisi (JSON'daki "curve").</summary>
+        public string DecayCurve { get { return _decayCurve; } }
+        /// <summary>Açık eğri galerisi penceresi (yoksa null).</summary>
+        public EasingPopup Popup { get { return _popup != null && !_popup.IsDisposed ? _popup : null; } }
         public EnvelopeGraph Graph { get { return _graph; } }
 
         /// <summary>Zarf kartı. EnvelopeExternal iken kapsayıcı (ItemInspector) onu kendi yerine koyar.</summary>
@@ -251,7 +286,8 @@ namespace MyProject.UI.Presets
             get
             {
                 int h = _envelopeCard.Padding.Vertical;
-                foreach (var r in _envelopeRows) h += r.Height;
+                foreach (var r in _envelopeRows)
+                    if (_pulseOn.Checked || !_pulseRows.Contains(r)) h += r.Height;   // nabız kapalıyken Hz/Derinlik/Dalga satırları yer tutmaz
                 return h;
             }
         }
@@ -285,8 +321,19 @@ namespace MyProject.UI.Presets
                 _attack.Value = env.AttackMs;
                 _hold.Value = env.HoldMs;
                 _decay.Value = env.DecayMs;
-                int idx = Array.IndexOf(Curves, env.Curve);
-                _curve.SelectedIndex = idx >= 0 ? idx : 0;
+                _decayCurve = env.Curve ?? "exp";
+                _holdEnd.Value = env.HoldEndLevel;
+                _holdCurve = env.HoldCurve ?? EnvelopeSpec.DefaultHoldCurve;
+                _attackCurve = env.AttackCurve ?? EnvelopeSpec.DefaultAttackCurve;
+                PulseSpec pv0 = env.HoldPulse ?? new PulseSpec();   // nabız yoksa varsayılan değerler (açılınca makul bir yerden başlasın)
+                _pulseHz.Value = pv0.Hz;
+                _pulseDepth.Value = pv0.Depth;
+                int shape = Array.IndexOf(PulseSpec.Shapes, pv0.Shape);
+                _pulseShape.SelectedIndex = shape >= 0 ? shape : 0;
+                _pulseOn.Checked = env.HoldPulse != null;
+                UpdatePulseRows();
+                SyncLegacyTabs();
+                UpdateHoldCurveEnabled();
                 UpdateGraph();
                 _envelopeCard.Visible = true;
                 _envelopeShown = true;
@@ -320,7 +367,12 @@ namespace MyProject.UI.Presets
                 env["attackMs"] = (int)_attack.Value;
                 env["holdMs"] = (int)_hold.Value;
                 env["decayMs"] = (int)_decay.Value;
-                env["curve"] = Curves[Math.Max(0, _curve.SelectedIndex)];
+                env["curve"] = _decayCurve;
+                if (_holdEnd.Value != EnvelopeSpec.DefaultHoldEndLevel) env["holdEndLevel"] = _holdEnd.Value;
+                if (_holdCurve != EnvelopeSpec.DefaultHoldCurve) env["holdCurve"] = _holdCurve;
+                if (_attackCurve != EnvelopeSpec.DefaultAttackCurve) env["attackCurve"] = _attackCurve;
+                if (_pulseOn.Checked)
+                    env["holdPulse"] = new JObject { ["hz"] = _pulseHz.Value, ["depth"] = _pulseDepth.Value, ["shape"] = PulseSpec.Shapes[Math.Max(0, _pulseShape.SelectedIndex)] };
             }
             return new JObject { ["schemaVersion"] = 1, ["params"] = ps, ["envelope"] = env };
         }
@@ -457,9 +509,9 @@ namespace MyProject.UI.Presets
         internal sealed class ScrubLine : Control, IThemeContainer
         {
             private readonly ScrubSlider _scrub;
-            private readonly IconButton _side;
+            private readonly Control _side;
 
-            public ScrubLine(ScrubSlider scrub, IconButton side)
+            public ScrubLine(ScrubSlider scrub, Control side)
             {
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                          | ControlStyles.ResizeRedraw, true);
@@ -499,38 +551,109 @@ namespace MyProject.UI.Presets
             _envelopeCard.Visible = false;
 
             const string attackTip = "Efektin sıfırdan tepeye çıkma süresi (ms).";
+            const string attackCurveTip = "Yükseliş eğrisi: tepeye nasıl çıkar? (in = yavaş başlar, out = yavaş biter; tıkla: galeri)";
+            const string decayCurveTip = "Sönüm eğrisi: tepeden nasıl iner? (exp = hızlı düşüp uzun kuyruk; tıkla: galeri)";
             const string holdTip = "Tepe değerde kalma süresi (ms).";
             const string decayTip = "Tepeden sıfıra inme süresi (ms).";
-            const string curveTip = "Sönüm eğrisi: exp = hızlı düşüp uzun kuyruk, linear = düz, smooth = yumuşak, bounce = sekme.";
+            const string holdEndTip = "Tutmanın sonundaki güç (0–1,25). 1 = tutma boyunca düz tepe; 0,5 = tutma 1'den 0,5'e iner, sönüm oradan başlar.";
+            const string holdCurveTip = "Tutma eğrisi: güç 1'den 'Tutma sonu' seviyesine nasıl gider? (Tutma sonu 1 iken etkisiz; tıkla: galeri)";
+            const string pulseTip = "Nabız: tutma sırasında efekt tepede düz durmak yerine gidip gelir (titreşir).";
             ConfigureEnvelopeBox(_attack, "Yükseliş", attackTip, 40);
             ConfigureEnvelopeBox(_hold, "Tutma", holdTip, 0);
             ConfigureEnvelopeBox(_decay, "Sönüm", decayTip, 300);
+
+            // Tutma sonu seviyesi (tutma eğrisi): 1 = eski düz tutma
+            _holdEnd.Minimum = 0;
+            _holdEnd.Maximum = EnvelopeSpec.MaxValue;
+            _holdEnd.Step = 0.05;
+            _holdEnd.Decimals = 2;
+            _holdEnd.Label = "Tutma sonu";
+            _holdEnd.Description = holdEndTip;
+            _holdEnd.DefaultValue = EnvelopeSpec.DefaultHoldEndLevel;
+            _holdEnd.Value = EnvelopeSpec.DefaultHoldEndLevel;
+            _holdBtn.Curve = _holdCurve;
+
+            // Eski API: dört klasik sönüm eğrisinin sekmesi (kartta GÖRÜNMEZ; kod ve eski testler için kısa yol)
             foreach (string c in Curves) _curve.Items.Add(c);
             _curve.AccessibleName = "Eğri";
             _curve.Height = UiTheme.ControlHeight;
             _curve.ItemPainter = DrawCurveIcon;
 
+            // Nabız satırları
+            _pulseHz.Minimum = PulseSpec.MinHz;
+            _pulseHz.Maximum = PulseSpec.MaxHz;
+            _pulseHz.Step = 0.5;
+            _pulseHz.Decimals = 1;
+            _pulseHz.Unit = "Hz";
+            _pulseHz.Label = "Hız";
+            _pulseHz.Description = "Saniyedeki nabız sayısı (0,5–15). 30 kare/sn'de 15 Hz'den hızlısı görünmez: kareler arasına düşer (Nyquist).";
+            _pulseHz.DefaultValue = PulseSpec.DefaultHz;
+            _pulseHz.Value = PulseSpec.DefaultHz;
+            _pulseDepth.Minimum = 0;
+            _pulseDepth.Maximum = 1;
+            _pulseDepth.Step = 0.05;
+            _pulseDepth.Decimals = 2;
+            _pulseDepth.Label = "Derinlik";
+            _pulseDepth.Description = "Nabzın ne kadar derine indiği: 0 = hiç, 1 = tamamen sönüp yanar.";
+            _pulseDepth.DefaultValue = PulseSpec.DefaultDepth;
+            _pulseDepth.Value = PulseSpec.DefaultDepth;
+            _pulseShape.Items.Add("Sinüs");
+            _pulseShape.Items.Add("Kare");
+            _pulseShape.AccessibleName = "Nabız dalga şekli";
+            _pulseShape.Height = UiTheme.ControlHeight;
+            _pulseShape.SelectedIndex = 0;
+            _pulseOn.Width = UiTheme.ToggleWidth + 2 * (UiTheme.FocusRingWidth + UiTheme.FocusRingGap);
+
+            _attackBtn.Curve = _attackCurve;
+            _decayBtn.Curve = _decayCurve;
+
+            var pulseRow = new ParamRow("Nabız", pulseTip, _pulseOn, _pulseOn.Width, null);
+            var shapeRow = new ParamRow("Dalga", "Sinüs = yumuşak gidip gelir; Kare = yanıp söner.", _pulseShape, UiTheme.LabelWidth * 5 / 4, null);
+            var hzLine = new ScrubLine(_pulseHz, null);
+            var depthLine = new ScrubLine(_pulseDepth, null);
+            _pulseRows.Add(hzLine);
+            _pulseRows.Add(depthLine);
+            _pulseRows.Add(shapeRow);
+
             _envelopeRows.Add(new ParamRow(string.Empty, null, null, 0, _graph));
+            // Eğri düğmesi ms satırının HEMEN ALTINDA kendi satırında (yanında olsa kaydırma alanı 200 px'in altına düşerdi: editör düzen kapısı)
             _envelopeRows.Add(new ScrubLine(_attack, null));
+            _envelopeRows.Add(new ParamRow("Yükseliş eğrisi", attackCurveTip, _attackBtn, UiTheme.CurveButtonWidth, null));
             _envelopeRows.Add(new ScrubLine(_hold, null));
+            _envelopeRows.Add(new ScrubLine(_holdEnd, null));
+            _envelopeRows.Add(new ParamRow("Tutma eğrisi", holdCurveTip, _holdBtn, UiTheme.CurveButtonWidth, null));
+            _envelopeRows.Add(pulseRow);
+            _envelopeRows.Add(hzLine);
+            _envelopeRows.Add(depthLine);
+            _envelopeRows.Add(shapeRow);
             _envelopeRows.Add(new ScrubLine(_decay, null));
-            var curveRow = new ParamRow("Eğri", curveTip, null, 0, _curve);
-            _tips.SetToolTip(curveRow, curveTip);
-            _tips.SetToolTip(_curve, curveTip);
+            _envelopeRows.Add(new ParamRow("Sönüm eğrisi", decayCurveTip, _decayBtn, UiTheme.CurveButtonWidth, null));
+            _tips.SetToolTip(pulseRow, pulseTip);
+            _tips.SetToolTip(_pulseOn, pulseTip);
             _tips.SetToolTip(_graph, "Noktaları yatay sürükle: yükseliş, tutma, sönüm (Shift: ince).");
-            _envelopeRows.Add(curveRow);
 
             // Dock = Top: görsel sıranın tersiyle ekle
             for (int i = _envelopeRows.Count - 1; i >= 0; i--) _envelopeCard.Controls.Add(_envelopeRows[i]);
-            _envelopeCard.Height = EnvelopeCardHeight;
+            UpdatePulseRows();
 
             _attack.ValueChanged += OnEnvelopeChanged;
             _hold.ValueChanged += OnEnvelopeChanged;
             _decay.ValueChanged += OnEnvelopeChanged;
-            _curve.SelectedIndexChanged += OnEnvelopeChanged;
+            _holdEnd.ValueChanged += (s, e) => { UpdateHoldCurveEnabled(); OnEnvelopeChanged(s, e); };
+            _pulseHz.ValueChanged += OnEnvelopeChanged;
+            _pulseDepth.ValueChanged += OnEnvelopeChanged;
+            _pulseShape.SelectedIndexChanged += OnEnvelopeChanged;
+            _pulseOn.CheckedChanged += (s, e) => { UpdatePulseRows(); OnEnvelopeChanged(s, e); };
+            _curve.SelectedIndexChanged += OnLegacyCurveChanged;
+            _attackBtn.Click += (s, e) => OpenCurveGallery(true);
+            _decayBtn.Click += (s, e) => OpenCurveGallery(false);
+            _holdBtn.Click += (s, e) => OpenHoldCurveGallery();
+            _holdEnd.InteractionStarted += (s, e) => OnUserInteraction();
             _attack.InteractionStarted += (s, e) => OnUserInteraction();
             _hold.InteractionStarted += (s, e) => OnUserInteraction();
             _decay.InteractionStarted += (s, e) => OnUserInteraction();
+            _pulseHz.InteractionStarted += (s, e) => OnUserInteraction();
+            _pulseDepth.InteractionStarted += (s, e) => OnUserInteraction();
 
             // Grafikteki tutamak sürüklenince satırlar ona uyar; panel tek ValuesChanged verir (üç satır ayrı ayrı değil)
             _graph.ValueChanged += (s, e) =>
@@ -547,6 +670,87 @@ namespace MyProject.UI.Presets
                 OnValuesChanged();
             };
             _graph.MouseDown += (s, e) => OnUserInteraction();
+        }
+
+        /// <summary>Tutma eğrisi düğmesi yalnız "Tutma sonu" 1'den farklıyken etkin (1 iken tutma zaten düz).</summary>
+        private void UpdateHoldCurveEnabled()
+        {
+            _holdBtn.Enabled = _holdEnd.Value != EnvelopeSpec.DefaultHoldEndLevel;
+        }
+
+        /// <summary>Nabız kapalıyken Hz / Derinlik / Dalga satırları gizlenir (kart kısalır).</summary>
+        private void UpdatePulseRows()
+        {
+            foreach (Control r in _pulseRows) r.Visible = _pulseOn.Checked;
+            _envelopeCard.Height = EnvelopeCardHeight;
+            if (_envelopeShown) UpdateContentSize();
+        }
+
+        private void OnLegacyCurveChanged(object sender, EventArgs e)
+        {
+            if (_curveSync || _curve.SelectedIndex < 0 || _curve.SelectedIndex >= Curves.Length) return;
+            _decayCurve = Curves[_curve.SelectedIndex];
+            _decayBtn.Curve = _decayCurve;
+            OnEnvelopeChanged(sender, e);
+        }
+
+        /// <summary>Eski sekmeler sönüm eğrisini yansıtır (klasik dört adsa); eğri düğmeleri güncellenir.</summary>
+        private void SyncLegacyTabs()
+        {
+            int idx = Array.IndexOf(Curves, _decayCurve);
+            _curveSync = true;
+            try { if (idx >= 0) _curve.SelectedIndex = idx; }
+            finally { _curveSync = false; }
+            _attackBtn.Curve = _attackCurve;
+            _decayBtn.Curve = _decayCurve;
+            _holdBtn.Curve = _holdCurve;
+        }
+
+        /// <summary>
+        /// Eğri galerisini düğmenin altında açar (attack: yükseliş, değilse sönüm). Seçim anında panele işlenir (OnEnvelopeChanged yolu);
+        /// Bezier tutamağı sürüklenirken her harekette canlı güncellenir.
+        /// </summary>
+        public EasingPopup OpenCurveGallery(bool attack)
+        {
+            CloseCurveGallery();
+            OnUserInteraction();
+            CurveButton anchor = attack ? _attackBtn : _decayBtn;
+            _popup = EasingPopup.Open(anchor, attack ? _attackCurve : _decayCurve, (s, e) => SetCurve(attack, e.Name));
+            return _popup;
+        }
+
+        /// <summary>Tutma eğrisi galerisini açar (yalnız "Tutma sonu" ≠ 1 iken anlamlı).</summary>
+        public EasingPopup OpenHoldCurveGallery()
+        {
+            CloseCurveGallery();
+            OnUserInteraction();
+            _popup = EasingPopup.Open(_holdBtn, _holdCurve, (s, e) => SetHoldCurve(e.Name));
+            return _popup;
+        }
+
+        /// <summary>Tutma eğrisini ayarlar; grafiği günceller ve ValuesChanged tetikler.</summary>
+        public void SetHoldCurve(string name)
+        {
+            if (string.IsNullOrEmpty(name) || _holdCurve == name) return;
+            _holdCurve = name;
+            SyncLegacyTabs();
+            OnEnvelopeChanged(this, EventArgs.Empty);
+        }
+
+        public void CloseCurveGallery()
+        {
+            if (_popup != null && !_popup.IsDisposed) _popup.Close();
+            _popup = null;
+        }
+
+        /// <summary>Yükseliş (attack) ya da sönüm eğrisini ayarlar; grafiği günceller ve ValuesChanged tetikler.</summary>
+        public void SetCurve(bool attack, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            if (attack) { if (_attackCurve == name) return; _attackCurve = name; }
+            else { if (_decayCurve == name) return; _decayCurve = name; }
+            SyncLegacyTabs();
+            OnEnvelopeChanged(this, EventArgs.Empty);
         }
 
         private static void ConfigureEnvelopeBox(ScrubSlider box, string name, string tip, int defaultMs)
@@ -571,11 +775,14 @@ namespace MyProject.UI.Presets
 
         private void UpdateGraph()
         {
-            _graph.SetEnvelope((int)_attack.Value, (int)_hold.Value, (int)_decay.Value, Curves[Math.Max(0, _curve.SelectedIndex)]);
+            PulseSpec pulse = _pulseOn.Checked
+                ? new PulseSpec { Hz = _pulseHz.Value, Depth = _pulseDepth.Value, Shape = PulseSpec.Shapes[Math.Max(0, _pulseShape.SelectedIndex)] }
+                : null;
+            _graph.SetEnvelope((int)_attack.Value, (int)_hold.Value, (int)_decay.Value, _decayCurve, _attackCurve, pulse, _holdEnd.Value, _holdCurve);
         }
 
         /// <summary>
-        /// Eğri seçeneğinin minik çizimi: o eğriyle tepeden sıfıra iniş (motorun EnvelopeSpec.Evaluate'iyle örneklenir —
+        /// ESKİ SEKMELER için eğri resmi: o eğriyle tepeden sıfıra iniş (motorun EnvelopeSpec.Evaluate'iyle örneklenir —
         /// hapın içindeki şekil, videoda efektin söneceği şekildir). exp hızlı düşüp uzar, linear düz iner, bounce seker.
         /// </summary>
         private static void DrawCurveIcon(Graphics g, int index, Rectangle r, Color color)
@@ -626,7 +833,7 @@ namespace MyProject.UI.Presets
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tips.Dispose();
+            if (disposing) { CloseCurveGallery(); _tips.Dispose(); }
             base.Dispose(disposing);
         }
     }

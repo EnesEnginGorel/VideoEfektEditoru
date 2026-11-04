@@ -58,6 +58,9 @@ namespace EngineSandbox
                 T26_Determinism();
                 T27_ActiveAt();
                 T28_BreakOnPurpose();
+                T29_G50Curves();
+                T30_G50Commands();
+                T31_G50bHold();
             }
             catch (Exception ex)
             {

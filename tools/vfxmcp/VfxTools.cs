@@ -74,6 +74,15 @@ namespace VfxMcp
             },
             new ToolDef
             {
+                Name = "list_curves",
+                Description = "Eğri adlarının kataloğu: ad ('outQuad', 'inOutCubic', 'outElastic', 'exp'...), aile, tür (in/out/inOut/classic/custom) ve Türkçe 'gözle ne yapar' "
+                    + "açıklaması; sonda özel cubic-bezier(x1, y1, x2, y2) yazımı. Zarfın attackCurve/curve/holdCurve alanlarına ve setKeyframe 'ease' alanına bu adlar yazılır.",
+                InputSchema = Schema(new JObject()),
+                ReadOnly = true,
+                Run = ListCurves
+            },
+            new ToolDef
+            {
                 Name = "new_project",
                 Description = "Videoyu içe aktarır (çalışma kopyasına çevirir, önbellekli) ve efektsiz yeni bir proje dosyası (.vfxproj) yazar. "
                     + "Sonuç videonun boyutunu, kare hızını (kesir) ve süresini (ms) verir.",
@@ -170,6 +179,12 @@ namespace VfxMcp
             var commands = JArray.Parse(CommandRegistry.ToJson());
             return Success(new JObject { ["commands"] = commands },
                 commands.Count + " komut: " + string.Join(", ", commands.Select(c => (string)c["name"])) + ".");
+        }
+
+        private static ToolOutput ListCurves(ToolArgs a, IProgress<double> progress, CancellationToken ct)
+        {
+            JArray curves = CommandRegistry.ListCurves();
+            return Success(new JObject { ["curves"] = curves }, curves.Count + " eğri (son satır: özel cubic-bezier yazımı).");
         }
 
         private static ToolOutput ListEffects(ToolArgs a, IProgress<double> progress, CancellationToken ct)

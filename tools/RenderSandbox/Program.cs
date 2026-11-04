@@ -55,6 +55,8 @@ namespace RenderSandbox
 
             try
             {
+                // Geliştirme kolaylığı: RENDERSANDBOX_ONLY=G54 yalnız G54 grubunu koşar (check.ps1 bunu ayarlamaz: hepsi koşar)
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G54") { T28_G54(); goto Summary; }
                 Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 T01_EmptyDoc(m);
                 T02_Determinism(m);
@@ -83,12 +85,14 @@ namespace RenderSandbox
                 T25_ComposedExport();
                 T26_FastPathAndPreview(m);
                 T27_LinearBeforeAfter();
+                T28_G54();
             }
             catch (Exception ex)
             {
                 Check("beklenmeyen istisna", false, ex.ToString());
             }
 
+            Summary:
             Console.WriteLine();
             Console.WriteLine("bilerek-boz kontrolü: " + _sabotageChecks + " koştu");
             if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }

@@ -75,8 +75,8 @@ namespace MyProject.UI.Editor
         private bool _dragStarted;
         private long _origStart;
         private long _origTotal;
-        private int _origAttack, _origDecay, _origLane;
-        private string _origCurve;
+        private int _origLane;
+        private EnvelopeData _origEnvelope;   // sürükleme başındaki zarf (tutma dışındaki her alan korunur)
         private long _ghostStart;
         private long _ghostTotal;
         private int _ghostLane;
@@ -296,7 +296,7 @@ namespace MyProject.UI.Editor
                 ["seed"] = item.Seed,
                 ["index"] = LaneOf(id) + 1
             };
-            if (item.Envelope != null) args["envelope"] = EnvelopeJson(item.Envelope.AttackMs, item.Envelope.HoldMs, item.Envelope.DecayMs, item.Envelope.Curve);
+            if (item.Envelope != null) args["envelope"] = EnvelopeJson(item.Envelope, item.Envelope.HoldMs);
             if (!string.IsNullOrEmpty(item.Label)) args["label"] = item.Label;
             return Send("addEffect", args, id + " çoğaltıldı.");
         }
@@ -453,11 +453,15 @@ namespace MyProject.UI.Editor
             return false;
         }
 
-        private static JObject EnvelopeJson(int attack, int hold, int decay, string curve)
+        /// <summary>
+        /// Zarf JSON'u: orijinal zarfın BÜTÜN alanları (yükseliş eğrisi + nabız dahil), yalnız tutma süresi verilen değer.
+        /// (Eskiden yalnız 4 alan taşınırdı; çoğaltmada attackCurve/holdPulse kaybolurdu.)
+        /// </summary>
+        internal static JObject EnvelopeJson(EnvelopeData original, int holdMs)
         {
-            var e = new JObject { ["attackMs"] = attack, ["holdMs"] = hold, ["decayMs"] = decay };
-            if (!string.IsNullOrEmpty(curve)) e["curve"] = curve;
-            return e;
+            EnvelopeData e = original.Clone();
+            e.HoldMs = holdMs;
+            return e.ToJson();
         }
 
         private static JObject Cmd(string name, JObject args)
@@ -554,9 +558,7 @@ namespace MyProject.UI.Editor
             _dragStarted = false;
             _origStart = item.StartMs;
             _origTotal = TotalOf(item);
-            _origAttack = item.Envelope != null ? item.Envelope.AttackMs : 0;
-            _origDecay = item.Envelope != null ? item.Envelope.DecayMs : 0;
-            _origCurve = item.Envelope != null ? item.Envelope.Curve : null;
+            _origEnvelope = item.Envelope != null ? item.Envelope.Clone() : new EnvelopeData { Curve = "exp" };
             _origLane = LaneOf(id);
             _ghostStart = _origStart;
             _ghostTotal = _origTotal;
@@ -609,7 +611,7 @@ namespace MyProject.UI.Editor
                 // bitiş kenarı yapıştıysa Snap başlangıç gibi döndürür: end = start + len
                 if (guide >= 0) end = snappedStart + _origTotal;
                 _guideMs = guide;
-                long min = Math.Max(1, _origAttack + _origDecay);
+                long min = Math.Max(1, _origEnvelope.AttackMs + _origEnvelope.DecayMs);
                 long total = Math.Max(min, Math.Min(MaxEnvelopeTotalMs, end - _origStart));
                 _ghostTotal = total;
                 _ghostStart = _origStart;
@@ -655,8 +657,8 @@ namespace MyProject.UI.Editor
             if (mode == DragMode.Resize)
             {
                 if (total == _origTotal) { Invalidate(); return; }
-                int hold = (int)(total - _origAttack - _origDecay);
-                Send("setItem", new JObject { ["id"] = id, ["envelope"] = EnvelopeJson(_origAttack, hold, _origDecay, _origCurve) },
+                int hold = (int)(total - _origEnvelope.AttackMs - _origEnvelope.DecayMs);
+                Send("setItem", new JObject { ["id"] = id, ["envelope"] = EnvelopeJson(_origEnvelope, hold) },
                     id + " süresi " + (total / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " sn oldu.");
                 return;
             }
@@ -1069,11 +1071,7 @@ namespace MyProject.UI.Editor
             // zarf eğrisi: öğrenci uEnv'in şeklini görsün (0..1 → çubuk yüksekliğinin %70'i)
             if (item.Envelope != null && item.Envelope.TotalMs > 0)
             {
-                var spec = new EnvelopeSpec
-                {
-                    AttackMs = item.Envelope.AttackMs, HoldMs = item.Envelope.HoldMs,
-                    DecayMs = item.Envelope.DecayMs, Curve = item.Envelope.Curve
-                };
+                EnvelopeSpec spec = item.Envelope.ToSpec();
                 double curveH = r.Height * 0.7;
                 int x0 = Math.Max(r.Left, 0);
                 int x1 = Math.Min(r.Right, canvasWidth);
@@ -1081,15 +1079,21 @@ namespace MyProject.UI.Editor
                 for (int x = x0; x <= x1; x += 2)
                 {
                     double tMs = (x - r.Left) * 1000.0 / _pps;
-                    float y = (float)(r.Bottom - 2 - spec.Evaluate(Math.Min(tMs, spec.TotalMs - 0.001)) * curveH);
+                    float y = (float)(r.Bottom - 2 - Math.Max(0.0, Math.Min(EnvelopeSpec.MaxValue, spec.Evaluate(Math.Min(tMs, spec.TotalMs - 0.001)))) * curveH);   // [0, 1,25] dışına çıkmaz
                     pts.Add(new PointF(x, y));
                 }
                 if (pts.Count >= 2)
                 {
-                    SmoothingMode old = g.SmoothingMode;
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var pen = new Pen(UiTheme.TimelineBarText)) g.DrawLines(pen, pts.ToArray());
-                    g.SmoothingMode = old;
+                    // Çizgi çubuğun YUVARLAK gövdesine kırpılır (köşeden dışarı taşmasın); kırpma yolu 1 px içeride:
+                    // kırpmanın kenarı yumuşatılmaz, dolgunun yumuşak kenar pikselleri çizgiyle boyanmasın.
+                    GraphicsState saved = g.Save();
+                    using (GraphicsPath body = RoundRect.Path(RoundRect.Inset(r, 1f), Math.Max(0f, UiTheme.RadiusSmall - 1f)))
+                    {
+                        g.SetClip(body, CombineMode.Intersect);
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        using (var pen = new Pen(UiTheme.TimelineBarText)) g.DrawLines(pen, pts.ToArray());
+                    }
+                    g.Restore(saved);
                 }
             }
 

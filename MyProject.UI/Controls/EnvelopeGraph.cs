@@ -30,6 +30,11 @@ namespace MyProject.UI.Controls
         private int _holdMs;
         private int _decayMs = 300;
         private string _curve = "exp";
+        private string _attackCurve = EnvelopeSpec.DefaultAttackCurve;
+        private PulseSpec _pulse;
+        private double _holdEnd = EnvelopeSpec.DefaultHoldEndLevel;
+        private string _holdCurve = EnvelopeSpec.DefaultHoldCurve;
+        private double _vMax = 1.0;      // dikey ölçeğin tepesi: 1 (taşma yok) ya da 1,25 (back/elastic gibi aşan eğriler: kırpma sınırı görünsün)
 
         /// <summary>Tutamak dizinleri.</summary>
         public const int AttackHandle = 0, HoldHandle = 1, DecayHandle = 2;
@@ -73,18 +78,73 @@ namespace MyProject.UI.Controls
         [DefaultValue(300)]
         public int DecayMs { get { return _decayMs; } set { _decayMs = Math.Max(0, value); Invalidate(); } }
 
+        /// <summary>SÖNÜM eğrisi.</summary>
         [DefaultValue("exp")]
-        public string Curve { get { return _curve; } set { _curve = value ?? "exp"; Invalidate(); } }
+        public string Curve { get { return _curve; } set { _curve = value ?? "exp"; UpdateScale(); Invalidate(); } }
 
-        /// <summary>Dört değeri tek seferde verir (tek yeniden çizim).</summary>
+        /// <summary>YÜKSELİŞ eğrisi (varsayılan outQuad).</summary>
+        [DefaultValue("outQuad")]
+        public string AttackCurve { get { return _attackCurve; } set { _attackCurve = value ?? EnvelopeSpec.DefaultAttackCurve; UpdateScale(); Invalidate(); } }
+
+        /// <summary>Tutmadaki nabız (null = düz tutma).</summary>
+        [Browsable(false)]
+        public PulseSpec HoldPulse { get { return _pulse; } set { _pulse = value; UpdateScale(); Invalidate(); } }
+
+        /// <summary>Tutma sonu seviyesi (varsayılan 1 = düz tutma).</summary>
+        [Browsable(false)]
+        public double HoldEndLevel { get { return _holdEnd; } set { _holdEnd = value; UpdateScale(); Invalidate(); } }
+
+        /// <summary>Tutma eğrisi (1'den HoldEndLevel'e; varsayılan linear).</summary>
+        [Browsable(false)]
+        public string HoldCurve { get { return _holdCurve; } set { _holdCurve = value ?? EnvelopeSpec.DefaultHoldCurve; UpdateScale(); Invalidate(); } }
+
+        /// <summary>Dört değeri tek seferde verir (tek yeniden çizim). Yükseliş eğrisi ve nabız korunur.</summary>
         public void SetEnvelope(int attackMs, int holdMs, int decayMs, string curve)
+        {
+            SetEnvelope(attackMs, holdMs, decayMs, curve, _attackCurve, _pulse);
+        }
+
+        /// <summary>Bütün zarfı tek seferde verir (iki eğri + nabız).</summary>
+        public void SetEnvelope(int attackMs, int holdMs, int decayMs, string curve, string attackCurve, PulseSpec pulse)
         {
             _attackMs = Math.Max(0, attackMs);
             _holdMs = Math.Max(0, holdMs);
             _decayMs = Math.Max(0, decayMs);
             _curve = curve ?? "exp";
+            _attackCurve = attackCurve ?? EnvelopeSpec.DefaultAttackCurve;
+            _pulse = pulse;
+            UpdateScale();
             Invalidate();
         }
+
+        /// <summary>Bütün zarfı verir (iki eğri + nabız + tutma sonu seviyesi ve eğrisi).</summary>
+        public void SetEnvelope(int attackMs, int holdMs, int decayMs, string curve, string attackCurve, PulseSpec pulse, double holdEndLevel, string holdCurve)
+        {
+            _holdEnd = holdEndLevel;
+            _holdCurve = holdCurve ?? EnvelopeSpec.DefaultHoldCurve;
+            SetEnvelope(attackMs, holdMs, decayMs, curve, attackCurve, pulse);
+        }
+
+        private EnvelopeSpec Spec()
+        {
+            return new EnvelopeSpec { AttackMs = _attackMs, HoldMs = _holdMs, DecayMs = _decayMs, Curve = _curve, AttackCurve = _attackCurve, HoldPulse = _pulse, HoldEndLevel = _holdEnd, HoldCurve = _holdCurve };
+        }
+
+        /// <summary>Eğri 1'i aşıyorsa (back/elastic) dikey ölçek 1,25'e (kırpma sınırı) uzar; aksi hâlde 0..1 kalır (eski görünüm değişmez).</summary>
+        private void UpdateScale()
+        {
+            double max = 1.0;
+            if (TotalMs > 0)
+            {
+                EnvelopeSpec spec = Spec();
+                foreach (double t in SampleTimes()) max = Math.Max(max, spec.Evaluate(t));
+            }
+            _vMax = max > 1.0 + 1e-9 ? EnvelopeSpec.MaxValue : 1.0;
+        }
+
+        /// <summary>Dikey ölçeğin tepesi: 1 ya da (aşmalı eğride) 1,25.</summary>
+        [Browsable(false)]
+        public double ValueMax { get { return _vMax; } }
 
         public void ApplyTheme() { Invalidate(); }
 
@@ -113,7 +173,7 @@ namespace MyProject.UI.Controls
             switch (handle)
             {
                 case AttackHandle: return ToPixel(_attackMs, 1);
-                case HoldHandle: return ToPixel(_attackMs + _holdMs, 1);
+                case HoldHandle: return ToPixel(_attackMs + _holdMs, _holdEnd);   // tutma sonu: tutma seviyesinin bittiği yer (varsayılan 1 = tepe)
                 default: return ToPixel(TotalMs, 0);
             }
         }
@@ -265,7 +325,7 @@ namespace MyProject.UI.Controls
             RectangleF r = PlotRect;
             double total = ScaleMs;
             float x = r.Left + (total <= 0 ? 0f : (float)(ms / total * r.Width));
-            float y = r.Bottom - (float)(value * r.Height);
+            float y = r.Bottom - (float)(value / _vMax * r.Height);
             return new PointF(x, y);
         }
 
@@ -277,7 +337,9 @@ namespace MyProject.UI.Controls
             var times = new List<double>();
             double total = TotalMs;
             if (total <= 0) { times.Add(0); return times; }
-            for (int i = 0; i < MinSamples; i++) times.Add(total * i / (MinSamples - 1));
+            int n = MinSamples;
+            if (_pulse != null) n = Math.Max(n, Math.Min(2000, (int)(total / 1000.0 * _pulse.Hz * 16) + 1));   // nabız dalgası köşelenmesin: periyot başına ≥ 16 nokta
+            for (int i = 0; i < n; i++) times.Add(total * i / (n - 1));
             times.Add(_attackMs);
             times.Add(_attackMs + _holdMs);
             times.Sort();
@@ -293,7 +355,7 @@ namespace MyProject.UI.Controls
         {
             get
             {
-                var spec = new EnvelopeSpec { AttackMs = _attackMs, HoldMs = _holdMs, DecayMs = _decayMs, Curve = _curve };
+                EnvelopeSpec spec = Spec();
                 List<double> times = SampleTimes();
                 var pts = new PointF[times.Count];
                 for (int i = 0; i < pts.Length; i++) pts[i] = ToPixel(times[i], spec.Evaluate(times[i]));
@@ -305,7 +367,7 @@ namespace MyProject.UI.Controls
         public double ValueAtPixelY(float y)
         {
             RectangleF r = PlotRect;
-            return (r.Bottom - y) / r.Height;
+            return (r.Bottom - y) / r.Height * _vMax;
         }
 
         // ---------------------------------------------------------------- Çizim
@@ -321,6 +383,14 @@ namespace MyProject.UI.Controls
                 g.DrawLine(basePen, plot.Left, plot.Bottom, plot.Right, plot.Bottom);   // taban çizgisi = efekt yok (0)
 
             if (TotalMs <= 0) return;
+
+            // Aşmalı eğride 1 seviyesi kesikli çizgi (tepe = kırpma sınırı 1,25): taşan kısım "fazla" olarak görünür
+            if (_vMax > 1.0)
+            {
+                float y1 = ToPixel(0, 1).Y;
+                using (var guide = new Pen(UiTheme.MutedText, UiTheme.InputBorderWidth) { DashStyle = DashStyle.Dot })
+                    g.DrawLine(guide, plot.Left, y1, plot.Right, y1);
+            }
 
             // Yükseliş / tutma bitişlerinde ince dikey çizgiler
             float attackX = ToPixel(_attackMs, 0).X;

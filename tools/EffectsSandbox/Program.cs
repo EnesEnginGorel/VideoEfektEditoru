@@ -63,6 +63,11 @@ namespace EffectsSandbox
             Step("15. G28 ışık overlay'leri: blend add/screen/multiply, uEnv=0 kimliği, görünürlük", Step15LightOverlays);
             Step("G29. Hareket/bozulma/bulanıklık: uEnv=0 → girdi, tepe ≠ girdi, kontak sayfası", StepG29Motion);
             Step("G30. Renk/doku/retro: uEnv=0 → girdi, tepe ≠ girdi, posterize/threshold/strobe, kontak sayfası", StepG30ColorTexture);
+            Step("G50. Eğri kütüphanesi (Easing + Bezier)", StepG50Easing);
+            Step("G50. Zarf v2: yükseliş eğrisi, nabız, kırpma, bit-aynı geri uyum", StepG50Envelope);
+            Step("G50. Zarf JSON: preset + efekt üst bilgisi, hata mesajları, bayt-aynı aç-kaydet", StepG50Json);
+            Step("G50-b. Tutma eğrisi: holdEndLevel + holdCurve (bit-aynı geri uyum, sıçramasız sönüm, JSON)", StepG50bHold);
+            Step("G50. uEnv = 1,25 taraması (aşmalı zarf hiçbir efekti bozmaz)", StepG50Overshoot);
             Step("G39. Bilerek-boz: altın kare karşılaştırıcısı ve derleyici hata satırı kontrolün kendisini sınar", StepG39Sabotage);
             total.Stop();
 

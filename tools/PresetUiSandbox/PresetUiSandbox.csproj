@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\ScreenCapture.cs" Link="ScreenCapture.cs" />
     <ProjectReference Include="..\..\MyProject.UI\MyProject.UI.csproj" />
     <ProjectReference Include="..\..\MyProject.BLL\MyProject.BLL.csproj" />
     <ProjectReference Include="..\..\MyProject.DAL\MyProject.DAL.csproj" />

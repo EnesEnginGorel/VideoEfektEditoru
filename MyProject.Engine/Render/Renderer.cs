@@ -29,12 +29,52 @@ namespace MyProject.Engine.Render
         private readonly EffectChain _chain = new EffectChain();
         private FrameRate _fps;
         private bool _prepared;
+        private readonly GpuDevice _gpu;
+        private readonly bool _ownsGpu;
+        private bool _useGpu;
+        private readonly string _cpuInfo;
 
-        public Renderer(IEffectSource effects)
+        /// <summary>CPU'da çizer (varsayılan: sandbox, vfxcli, MCP; çıktı bayt bayt belirlenimli).</summary>
+        public Renderer(IEffectSource effects) : this(effects, RenderBackend.Cpu)
+        {
+        }
+
+        /// <summary>
+        /// İstenen arka uçla çizer. GPU bağlamı BU iş parçacığında kurulur ve Renderer yalnız burada kullanılır/Dispose edilir.
+        /// GPU kurulamazsa ya da bir karede başarısız olursa CPU'ya düşer (kare CPU'da yeniden çizilir).
+        /// </summary>
+        public Renderer(IEffectSource effects, RenderBackend backend)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            string reason;
+            _gpu = GpuDevice.TryCreate(backend, out reason);
+            _ownsGpu = _gpu != null;
+            _cpuInfo = backend == RenderBackend.Cpu ? "CPU" : "CPU (" + reason + ")";
+            StartGpu();
         }
+
+        /// <summary>Hazır bir GPU cihazını paylaşır (sahibi çağırandır; null = CPU).</summary>
+        public Renderer(IEffectSource effects, GpuDevice sharedDevice)
+        {
+            if (effects == null) throw new ArgumentNullException("effects");
+            _effects = effects;
+            _gpu = sharedDevice;
+            _cpuInfo = "CPU";
+            StartGpu();
+        }
+
+        private void StartGpu()
+        {
+            _useGpu = _gpu != null;
+            if (_useGpu) _chain.UseGpu(_gpu);
+        }
+
+        /// <summary>"GPU: Intel(R) UHD Graphics" ya da "CPU" / "CPU (nedeni)". Düşüş olursa nedeni de içerir.</summary>
+        public string BackendInfo { get { return _gpu != null ? _gpu.Describe() : _cpuInfo; } }
+
+        /// <summary>Şu an GPU'da mı çiziyor (düşüş olunca false).</summary>
+        public bool IsGpu { get { return _useGpu; } }
 
         /// <summary>Tanı: şimdiye kadarki gerçek shader derleme sayısı.</summary>
         public int CompileCount { get { return _cache.CompileCount; } }
@@ -92,6 +132,22 @@ namespace MyProject.Engine.Render
             if (!_prepared)
                 throw new InvalidOperationException("Renderer hazır değil: önce Prepare(belge) çağırın (sonucunda kare hızı hatası olmadığından emin olun).");
             double seconds = TimeMap.MsOfFrame(_fps, frameIndex) / 1000.0;
+            if (_useGpu)
+            {
+                try
+                {
+                    if (!_gpu.IsUsable) throw new GpuException("GPU kullanılamıyor (bağlam kapatıldı ya da kayboldu)");
+                    _chain.Render(bgraIn, bgraOut, width, height, seconds);
+                    return;
+                }
+                catch (Exception ex) when (!(ex is GpuThreadException))
+                {
+                    // Hata = düşüş: kare CPU'da yeniden çizilir, oturumun geri kalanı CPU'da sürer
+                    _gpu.Fail(ex.Message, ex);
+                    _useGpu = false;
+                    _chain.UseGpu(null);
+                }
+            }
             _chain.Render(bgraIn, bgraOut, width, height, seconds);
         }
 
@@ -100,6 +156,7 @@ namespace MyProject.Engine.Render
         {
             _chain.Dispose();
             _cache.Dispose();
+            if (_ownsGpu && _gpu != null) _gpu.Dispose();
         }
     }
 }

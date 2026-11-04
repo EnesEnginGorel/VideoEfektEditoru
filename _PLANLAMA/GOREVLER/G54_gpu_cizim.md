@@ -276,3 +276,7 @@ GPU yüzlerce küçük çekirdeğiyle her pikseli AYNI ANDA işler; CPU'da tek i
   (4) CLAUDE.md tuzağı ekle: "GL kontrolü (SKGLControl) PrintWindow/DrawToBitmap'te SİYAH çıkar → GL'den geri oku; sandbox'larda PreviewBackend = Cpu".
   (5) Öğrenci gerçek fare: editör önizlemesi (GPU), pencere boyutlandırma, tema değiştirme, tam ekran (titreme/siyah?), ExportDialog "Tam doğru (CPU)" + "Çizim:" satırı (koyu/açık), dışa aktarma hızı.
   (6) Sonra commit (G50 ile birlikte; Glsl\ + GlslSamples.cs HARİÇ).
+- **BM Oturum 13 (2026-11-04):** (1) ✅ PNG'ler bakıldı: g54_gpu_cpu_serit gözle aynı, fark şeritleri yalnız hash'li/eşikli efektlerde; g54_comp_C/D kenar farkları ince çizgi. Not: digitalnoise yumuşak girdide de ort 9,1 / %11,7 fark (hash'li → kapı dışı) → G41'deki tamsayı hash bunu kapatmalı.
+  (2) ✅ Boş makinede GpuBench (%TEMP%\bm_gpubench_o13.txt): **all** 1080p 5 efekt CPU 172,5 / GPU 18,4 ms (yükle 2,8 + çiz 9,2 + indir 6,5); önizleme 480p CPU 13,0 / GPU 6,4 ms; indirme 2,1 ms.
+  **ecore** CPU 494,3 / GPU 20,0 ms; önizleme CPU 42,3 / GPU 21,2 ms (47 kare/sn). Worker sayılarıyla tutarlı. Doğrudan-ekran gereksiz (2,2 ms ≤ 4).
+  (4) ✅ CLAUDE.md'ye GL tuzağı eklendi. KALAN: (3) parite kararı öğrenciye soruldu; (5) gerçek fare; (6) commit.

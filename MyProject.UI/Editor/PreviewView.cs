@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -15,10 +16,17 @@ namespace MyProject.UI.Editor
     /// İş mantığı yok. Kare başına yeni tampon/bitmap ayrılmaz; yalnız kare boyutu değişince bir kez.
     /// Borderless = tam ekran: kenar boşluğu ve yuvarlak köşe yok, bütün alan siyah zemin. Aynı oynatıcıya iki görünüm bağlanabilir
     /// (editör + tam ekran): ikisi de aynı FrameReady'yi dinler, ikinci oynatıcı açılmaz.
+    ///
+    /// Çizim yüzeyi: oynatıcı CPU'daysa SKControl (eskisi AYNEN). Oynatıcı GPU'daysa (ilk kare gelince anlaşılır) SKGLControl:
+    /// gelen 480p kare dokuya yüklenir ve ekrana GPU'da ölçeklenerek çizilir (tam ekranda CPU ölçeklemesi pahalı olurdu).
+    /// SKGLControl kurulamazsa ya da hata verirse SKControl'de kalınır.
     /// </summary>
     public class PreviewView : UserControl
     {
-        private readonly SKControl _surface = new SKControl();
+        private Control _surface;                 // o an gösterilen yüzey: SKControl ya da SKGLControl
+        private readonly SKControl _cpuSurface = new SKControl();
+        private SKGLControl _glSurface;
+        private bool _glFailed;
         private PreviewPlayer _player;
         private byte[] _buffer;
         private SKBitmap _bitmap;
@@ -28,11 +36,32 @@ namespace MyProject.UI.Editor
 
         public PreviewView()
         {
-            _surface.Dock = DockStyle.Fill;
-            _surface.PaintSurface += OnPaintSurface;
-            _surface.DoubleClick += (s, e) => { var h = SurfaceDoubleClick; if (h != null) h(this, EventArgs.Empty); };
-            Controls.Add(_surface);
+            _surface = _cpuSurface;
+            _cpuSurface.Dock = DockStyle.Fill;
+            _cpuSurface.PaintSurface += OnPaintSurface;
+            _cpuSurface.DoubleClick += OnSurfaceDoubleClick;
+            Controls.Add(_cpuSurface);
         }
+
+        private void OnSurfaceDoubleClick(object s, EventArgs e)
+        {
+            var h = SurfaceDoubleClick;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        /// <summary>Yüzey GPU (SKGLControl) mu? Test/tanı için.</summary>
+        public bool IsGlSurface { get { return ReferenceEquals(_surface, _glSurface) && _glSurface != null; } }
+
+        /// <summary>Son çizimin süresi (ms): yükleme + ölçekli çizim. Tanı/ölçüm için.</summary>
+        public double LastPaintMs { get; private set; }
+
+        private Point? _probe;
+        /// <summary>Test kancası: GL yüzeyi PrintWindow/DrawToBitmap'te siyah çıkar; bir sonraki çizimde (x, y) pikseli GL'den geri okunur.</summary>
+        public void RequestProbe(int x, int y) { _probe = new Point(x, y); _surface.Invalidate(); }
+        /// <summary>RequestProbe'un sonucu (çizim olmadıysa null).</summary>
+        public SKColor? ProbeResult { get; private set; }
+        /// <summary>Önceki ProbeResult değerini siler.</summary>
+        public void ClearProbe() { ProbeResult = null; }
 
         /// <summary>Görüntüye çift tıklandı (editör: tam ekrana geç; tam ekran: çık).</summary>
         public event EventHandler SurfaceDoubleClick;
@@ -110,19 +139,82 @@ namespace MyProject.UI.Editor
             else
                 for (int y = 0; y < h; y++) Marshal.Copy(_buffer, y * rowBytes, dst + y * _bitmap.RowBytes, rowBytes);
 
+            if (_player.IsGpu && !_glFailed && _glSurface == null) TrySwitchToGl();
+            if (IsGlSurface) _bitmap.NotifyPixelsChanged();   // GPU doku önbelleği eski kareyi tutmasın
+
             Interlocked.Exchange(ref _shownFrame, frame);
             _surface.Invalidate();
+        }
+
+        /// <summary>Oynatıcı GPU'da: yüzeyi SKGLControl ile değiştirir. Herhangi bir hata olursa SKControl'de kalır (bir daha denenmez).</summary>
+        private void TrySwitchToGl()
+        {
+            SKGLControl gl = null;
+            try
+            {
+                gl = new SKGLControl { Dock = DockStyle.Fill };
+                gl.PaintSurface += OnPaintGlSurface;
+                gl.DoubleClick += OnSurfaceDoubleClick;
+                SuspendLayout();
+                Controls.Add(gl);
+                Controls.Remove(_cpuSurface);
+                ResumeLayout(true);
+                _glSurface = gl;
+                _surface = gl;
+                _cpuSurface.Dispose();
+            }
+            catch (Exception)
+            {
+                _glFailed = true;
+                if (gl != null)
+                {
+                    try { Controls.Remove(gl); gl.Dispose(); } catch (Exception) { }
+                }
+                _glSurface = null;
+                if (!Controls.Contains(_cpuSurface) && !_cpuSurface.IsDisposed) Controls.Add(_cpuSurface);
+                _surface = _cpuSurface;
+            }
         }
 
         private void OnPaintSurface(object sender, SKPaintSurfaceEventArgs e)
         {
             Interlocked.Increment(ref _paintCount);
-            SKCanvas canvas = e.Surface.Canvas;
+            var sw = Stopwatch.StartNew();
+            DrawContent(e.Surface.Canvas, e.Info.Width, e.Info.Height);
+            LastPaintMs = sw.Elapsed.TotalMilliseconds;
+        }
+
+        private void OnPaintGlSurface(object sender, SKPaintGLSurfaceEventArgs e)
+        {
+            Interlocked.Increment(ref _paintCount);
+            var sw = Stopwatch.StartNew();
+            DrawContent(e.Surface.Canvas, e.BackendRenderTarget.Width, e.BackendRenderTarget.Height);
+            Point? probe = _probe;
+            if (probe.HasValue)
+            {
+                // GL'den geri oku: PrintWindow bu yüzeyi göremez, ekrana gerçekten çizilen pikseli böyle doğrularız
+                _probe = null;
+                var px = new byte[4];
+                var info = new SKImageInfo(1, 1, SKColorType.Bgra8888, SKAlphaType.Premul);
+                GCHandle h = GCHandle.Alloc(px, GCHandleType.Pinned);
+                try
+                {
+                    ProbeResult = e.Surface.ReadPixels(info, h.AddrOfPinnedObject(), 4, probe.Value.X, probe.Value.Y)
+                        ? (SKColor?)new SKColor(px[2], px[1], px[0], px[3]) : null;
+                }
+                finally { h.Free(); }
+            }
+            e.Surface.Canvas.Flush();
+            LastPaintMs = sw.Elapsed.TotalMilliseconds;
+        }
+
+        private void DrawContent(SKCanvas canvas, int surfaceWidth, int surfaceHeight)
+        {
             // Dış zemin ebeveynin rengi; içinde RadiusLarge köşeli siyah önizleme alanı yüzer
             Color outer = RoundRect.ParentBack(this);
             canvas.Clear(new SKColor(outer.R, outer.G, outer.B, outer.A));
 
-            SKRect area = Area(e.Info.Width, e.Info.Height);
+            SKRect area = Area(surfaceWidth, surfaceHeight);
             float radius = Borderless ? 0 : UiTheme.RadiusLarge;
             using (var rounded = new SKRoundRect(area, radius, radius))
             {
@@ -162,6 +254,8 @@ namespace MyProject.UI.Editor
                 if (_player != null) _player.FrameReady -= OnFrameReady;
                 _player = null;
                 if (_bitmap != null) { _bitmap.Dispose(); _bitmap = null; }
+                if (_glSurface != null && !_glSurface.IsDisposed) _glSurface.Dispose();
+                if (!_cpuSurface.IsDisposed) _cpuSurface.Dispose();
             }
             base.Dispose(disposing);
         }

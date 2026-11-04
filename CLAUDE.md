@@ -86,6 +86,8 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 - **fps rasyoneldir** (`FrameRate {Num, Den}`, ffmpeg'e `"30000/1001"`); `double` saklama, 29.97'de kayar.
 - **Kare tamponları:** render/okuma döngüsünde kare boyutlu `new byte[]` yok (1080p = 8,3 MB → büyük nesne yığını parçalanır); tamponu yeniden kullan.
 - **İş parçacığı:** Skia nesneleri ve kare okuyucu yalnız render iş parçacığında; UI'ya bitmiş kare verilir. Paylaşılan değişebilir durum yok.
+- **GL kontrolü (SKGLControl) ekran görüntüsünde SİYAH:** `PrintWindow`/`DrawToBitmap` GL yüzeyini yakalamaz. Görüntü testinde kareyi GL'den
+  geri oku; sandbox'larda `PreviewBackend = Cpu`. Kütüphane varsayılanı CPU'dur (belirlenimlilik); GPU'yu yalnız arayüz (önizleme, dışa aktarma) ister.
 - ffmpeg süreçleri Job Object'e bağlı başlatılır (uygulama ölünce ölsünler); metin akışlarında `StandardOutputEncoding = UTF8`.
 
 ## Test

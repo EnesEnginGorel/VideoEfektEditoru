@@ -17,7 +17,9 @@ namespace MyProject.Effects
     /// <summary>
     /// Bir efektin ayarlanmış değerleri (preset): parametre değerleri + zarf.
     /// JSON: { "schemaVersion": 1, "params": { "amplitude": 20, "color": "#FFE0A0" },
-    ///         "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 500, "curve": "exp" } }
+    ///         "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 500, "curve": "exp",
+    ///                       "attackCurve": "outQuad", "holdPulse": { "hz": 6, "depth": 0.4, "shape": "sine" } } }
+    /// attackCurve ve holdPulse isteğe bağlıdır (yoksa outQuad / düz tutma).
     /// </summary>
     public sealed class PresetValues
     {
@@ -173,15 +175,26 @@ namespace MyProject.Effects
                     case "holdMs": env.HoldMs = ReadMs(prop, errors, env.HoldMs); break;
                     case "decayMs": env.DecayMs = ReadMs(prop, errors, env.DecayMs); break;
                     case "curve":
-                        if (prop.Value.Type != JTokenType.String) errors.Add("Preset: envelope.curve metin olmalı (exp, linear, smooth, bounce).");
-                        else env.Curve = prop.Value.Value<string>();
+                        if (prop.Value.Type != JTokenType.String) errors.Add("Preset: envelope.curve metin olmalı (sönüm eğrisi: exp, linear, smooth, bounce, inQuad … ya da cubic-bezier(...)).");
+                        else
+                        {
+                            string cerr = EnvelopeSpec.CheckCurve(prop.Value.Value<string>());
+                            if (cerr != null) errors.Add("Preset: envelope.curve: " + cerr);
+                            else env.Curve = prop.Value.Value<string>();
+                        }
                         break;
+                    case "attackCurve":
+                    case "holdPulse":
+                    case "holdEndLevel":
+                    case "holdCurve":
+                        break;   // aşağıda EnvelopeSpec.ReadExtras okur
                     default:
-                        string guess = TextHelp.Closest(prop.Name, new[] { "attackMs", "holdMs", "decayMs", "curve" });
+                        string guess = TextHelp.Closest(prop.Name, new[] { "attackMs", "holdMs", "decayMs", "curve", "attackCurve", "holdPulse", "holdEndLevel", "holdCurve" });
                         v.Warnings.Add("bilinmeyen zarf alanı '" + prop.Name + "'" + (guess != null ? " — bunu mu demek istediniz: '" + guess + "'?" : "") + " yok sayıldı.");
                         break;
                 }
             }
+            EnvelopeSpec.ReadExtras(eo, env, "Preset: envelope.", errors);
         }
 
         private static int ReadMs(JProperty prop, List<string> errors, int fallback)
@@ -205,17 +218,19 @@ namespace MyProject.Effects
             var po = new JObject();
             foreach (var kv in Floats) po[kv.Key] = kv.Value;
             foreach (var kv in Colors) po[kv.Key] = kv.Value;
+            var eo = new JObject
+            {
+                ["attackMs"] = Envelope.AttackMs,
+                ["holdMs"] = Envelope.HoldMs,
+                ["decayMs"] = Envelope.DecayMs,
+                ["curve"] = Envelope.Curve
+            };
+            Envelope.WriteExtras(eo);   // attackCurve / holdPulse yalnız varsayılandan farklıysa
             var o = new JObject
             {
                 ["schemaVersion"] = SupportedSchemaVersion,
                 ["params"] = po,
-                ["envelope"] = new JObject
-                {
-                    ["attackMs"] = Envelope.AttackMs,
-                    ["holdMs"] = Envelope.HoldMs,
-                    ["decayMs"] = Envelope.DecayMs,
-                    ["curve"] = Envelope.Curve
-                }
+                ["envelope"] = eo
             };
             return o.ToString(Formatting.Indented);
         }

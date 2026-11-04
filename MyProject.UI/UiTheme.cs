@@ -349,6 +349,20 @@ namespace MyProject.UI
         public const int CurveIconWidth = 24;              // eğri seçimindeki minik çizim
         public const int CurveIconHeight = 16;
 
+        // G50: eğri düğmesi, eğri galerisi, Bezier düzenleyici
+        public const int CurveButtonWidth = 168;           // zarfın "Yükseliş eğrisi / Sönüm eğrisi" satırındaki "eğri resmi + ad" düğmesi
+        public const int GalleryCellWidth = 60;            // galeri hücresi (eğri resmi)
+        public const int GalleryCellHeight = 32;
+        public const int GalleryLabelWidth = 64;           // satır başındaki aile adı sütunu
+        public const int GalleryHeaderHeight = 20;         // in / out / inOut başlık şeridi
+        public const int GalleryDotSize = 6;               // üstüne gelinen hücrede eğri boyunca kayan nokta
+        public const int GalleryDotTravelMs = 1000;        // noktanın eğriyi gezme süresi
+        public const int GalleryDotHoldMs = 300;           // varınca bekleme
+        public const int GalleryFrameMs = 33;              // ~30 Hz canlandırma
+        public const int BezierPlotSize = 176;             // Bezier düzenleyicinin kare alanı (y -1..2 görünür)
+        public const int BezierHandleSize = 12;            // P1 / P2 tutamağı (çap)
+        public const int BezierHandleHitPx = 10;
+
         // G49: Projelerim kartları
         public const int ProjectCardWidth = 220;           // kart genişliği
         public const int ProjectThumbHeight = 160;         // küçük resim kutusu (16:9 ya da 9:16 buna sığdırılır)

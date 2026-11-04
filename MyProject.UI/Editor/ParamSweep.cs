@@ -113,7 +113,7 @@ namespace MyProject.UI.Editor
             _returnToMs = -1;
             long now = _playheadMs();
             EnvelopeData env = item.Envelope;
-            var spec = new EnvelopeSpec { AttackMs = env.AttackMs, HoldMs = env.HoldMs, DecayMs = env.DecayMs, Curve = env.Curve };
+            EnvelopeSpec spec = env.ToSpec();
             long local = now - item.StartMs;
             bool inside = local >= 0 && local <= env.TotalMs;
             if (inside && spec.Evaluate(local) >= UiTheme.SweepVisibleEnvelope) return;

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using MyProject.Effects;
 using MyProject.Video;
 using SkiaSharp;
 
@@ -28,6 +29,13 @@ namespace MyProject.Engine.Render
         public int Width { get; private set; }
         public int Height { get; private set; }
         public SKBitmap Bitmap { get; private set; }
+        /// <summary>Bitmap'in CPU RenderTarget sarmalayıcısı (bellek paylaşılır).</summary>
+        public RenderTarget Target { get; private set; }
+        /// <summary>Bitmap'e her yeni kare yazıldığında artar (GPU'ya yalnız değişince yüklemek için).</summary>
+        public long Version { get; private set; }
+        /// <summary>GPU yolunda karenin yüklendiği doku ve onun yüklendiği Version (Compositor yönetir).</summary>
+        internal RenderTarget GpuTarget;
+        internal long GpuVersion = -1;
         /// <summary>Bu klibin okumasında görülen ilk hata (yoksa null).</summary>
         public EngineError Error { get; private set; }
         /// <summary>Okuma bittiğinde ffmpeg kod çözme hatası bildirdiyse (kareler tam) uyarı.</summary>
@@ -52,8 +60,12 @@ namespace MyProject.Engine.Render
             Height = height;
             int bytes = width * height * 4;
             if (_buf == null || _buf.Length != bytes) _buf = new byte[bytes];
+            ReleaseGpu();
+            if (Target != null) { Target.Dispose(); Target = null; }
             if (Bitmap != null) Bitmap.Dispose();
             Bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            Target = RenderTarget.Wrap(Bitmap);
+            Version++;
             _bufFrame = -1;
             _eofFrame = -1;
             Error = null;
@@ -132,8 +144,16 @@ namespace MyProject.Engine.Render
             }
         }
 
+        /// <summary>GPU'ya yüklenmiş kopyayı bırakır (CPU'ya düşüşte ya da boyut değişince).</summary>
+        internal void ReleaseGpu()
+        {
+            if (GpuTarget != null) { GpuTarget.Dispose(); GpuTarget = null; }
+            GpuVersion = -1;
+        }
+
         private void CopyToBitmap()
         {
+            Version++;
             int rowBytes = Width * 4;
             IntPtr dst = Bitmap.GetPixels();
             if (Bitmap.RowBytes == rowBytes)
@@ -156,6 +176,8 @@ namespace MyProject.Engine.Render
         public void Dispose()
         {
             CloseReader();
+            ReleaseGpu();
+            if (Target != null) { Target.Dispose(); Target = null; }
             if (Bitmap != null) { Bitmap.Dispose(); Bitmap = null; }
             _buf = null;
         }

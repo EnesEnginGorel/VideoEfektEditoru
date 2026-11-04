@@ -12,7 +12,7 @@ namespace MyProject.Engine
         /// <summary>Öğenin KENDİ başlangıcına göre ms (kamera için proje başından).</summary>
         public long TMs { get; set; }
         public double V { get; set; }
-        /// <summary>Bu anahtardan SONRAKİ parçanın eğrisi: linear | smooth | exp | step | bounce.</summary>
+        /// <summary>Bu anahtardan SONRAKİ parçanın eğrisi: Easing adı (linear, smooth, exp, step, bounce, inQuad … outElastic …) ya da cubic-bezier(x1, y1, x2, y2).</summary>
         public string Ease { get; set; } = Animatable.DefaultEase;
 
         public Keyframe Clone()
@@ -36,33 +36,24 @@ namespace MyProject.Engine
     public static class Animatable
     {
         public const string DefaultEase = "linear";
+        /// <summary>Eski beş ad (geri uyum). Geçerli eğri kümesi daha geniştir: Easing.IsValid / Easing.Names.</summary>
         public static readonly string[] Eases = { "linear", "smooth", "exp", "step", "bounce" };
 
-        // Eğriler zarfla AYNI fonksiyonlardır (EnvelopeSpec.Evaluate). Zarfın sönüm kısmı 1→0 iner; biz onu ters çevirip
-        // 0→1 "ilerleme" olarak kullanırız: ilerleme(u) = 1 − sönüm(u). Saldırı/tutma 0 olduğunda Evaluate yalnız sönümü verir.
-        private const int CurveSpanMs = 1000000;
-        private static readonly Dictionary<string, EnvelopeSpec> Curves = new Dictionary<string, EnvelopeSpec>(StringComparer.Ordinal)
-        {
-            { "linear", new EnvelopeSpec { AttackMs = 0, HoldMs = 0, DecayMs = CurveSpanMs, Curve = "linear" } },
-            { "smooth", new EnvelopeSpec { AttackMs = 0, HoldMs = 0, DecayMs = CurveSpanMs, Curve = "smooth" } },
-            { "exp", new EnvelopeSpec { AttackMs = 0, HoldMs = 0, DecayMs = CurveSpanMs, Curve = "exp" } },
-            { "bounce", new EnvelopeSpec { AttackMs = 0, HoldMs = 0, DecayMs = CurveSpanMs, Curve = "bounce" } }
-        };
+        // Eğriler TEK kütüphanededir (MyProject.Effects\Easing): zarfın yükseliş/sönümü ve keyframe parçaları aynı fonksiyonları kullanır.
+        // Eski beş ad (linear, smooth, exp, step, bounce) aynı sonucu verir; yanına 30 Penner eğrisi ve cubic-bezier(...) gelir.
+
+        /// <summary>Hız (speed) yolunda hız integrali "hız ≥ 0,1" varsayar; aşmalı eğri (back/elastic) bunu bozmasın diye şeritlerde bu alt sınır uygulanır.</summary>
+        public const double MinSpeed = 0.1;
 
         /// <summary>
-        /// İki anahtar arasında 0..1 ilerleme (u = parçada geçen sürenin oranı). Gözle:
+        /// İki anahtar arasında 0..1 ilerleme (u = parçada geçen sürenin oranı); back/elastic gibi eğriler 0..1 dışına taşabilir. Gözle:
         /// linear = sabit hızla kayar; smooth = yavaş kalkar, ortada hızlanır, yavaş iner (orta noktada tam 0,5);
         /// exp = hızlı başlar, hedefe yaklaştıkça yavaşlar; bounce = hedefe varıp iki kez geri seker;
-        /// step = parça boyunca eski değerde durur, sonraki anahtarda birden atlar.
+        /// step = parça boyunca eski değerde durur, sonraki anahtarda birden atlar; in/out/inOut ailesi için Easing.Describe.
         /// </summary>
         public static double Progress(string ease, double u)
         {
-            if (u <= 0) return 0.0;
-            if (u >= 1) return 1.0;
-            if (ease == "step") return 0.0;   // EnvelopeSpec'te yok: basamak = "bekle, sonra zıpla"
-            EnvelopeSpec curve;
-            if (!Curves.TryGetValue(ease ?? DefaultEase, out curve)) curve = Curves[DefaultEase];
-            return 1.0 - curve.Evaluate(u * CurveSpanMs);
+            return Easing.Progress(ease ?? DefaultEase, u);
         }
 
         /// <summary>
@@ -104,7 +95,8 @@ namespace MyProject.Engine
             for (int i = 0; i < keys.Count; i++)
             {
                 if (keys[i].TMs < 0) return "anahtar " + i + ": tMs 0 ya da büyük olmalı, verilen " + keys[i].TMs;
-                if (Array.IndexOf(Eases, keys[i].Ease) < 0) return "anahtar " + i + ": bilinmeyen eğri '" + keys[i].Ease + "' (geçerli: " + string.Join(", ", Eases) + ")";
+                string easeErr;
+                if (!Easing.IsValid(keys[i].Ease, out easeErr)) return "anahtar " + i + ": " + easeErr;
                 if (double.IsNaN(keys[i].V) || double.IsInfinity(keys[i].V)) return "anahtar " + i + ": v sonlu bir sayı olmalı";
                 if (i > 0 && keys[i].TMs == keys[i - 1].TMs) return "aynı tMs (" + keys[i].TMs + ") iki kez var";
                 if (i > 0 && keys[i].TMs < keys[i - 1].TMs) return "anahtarlar tMs'e göre artan sırada olmalı (" + keys[i - 1].TMs + " → " + keys[i].TMs + ")";
@@ -179,7 +171,7 @@ namespace MyProject.Engine
             for (double t = from; t < to; t += 1.0)
             {
                 double w = Math.Min(1.0, to - t);
-                area += Evaluate(0, keys, t + w * 0.5) * w;
+                area += Math.Max(MinSpeed, Evaluate(0, keys, t + w * 0.5)) * w;
             }
             return area;
         }
@@ -199,7 +191,7 @@ namespace MyProject.Engine
             for (double t = s.From; t < s.To; t += 1.0)
             {
                 double w = Math.Min(1.0, s.To - t);
-                double v = Evaluate(0, keys, t + w * 0.5);
+                double v = Math.Max(MinSpeed, Evaluate(0, keys, t + w * 0.5));
                 if (done + v * w >= rest) return (t - s.From) + (rest - done) / v;
                 done += v * w;
             }

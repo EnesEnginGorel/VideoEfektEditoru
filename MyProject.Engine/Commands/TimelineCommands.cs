@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using MyProject.Effects;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
@@ -283,7 +284,7 @@ namespace MyProject.Engine
         {
             EnvelopeData env = e.Envelope;
             long a = env.AttackMs, h = env.HoldMs, d = env.DecayMs;
-            var ne = new EnvelopeData { Curve = env.Curve };
+            var ne = new EnvelopeData { Curve = env.Curve, AttackCurve = env.AttackCurve, HoldPulse = env.HoldPulse == null ? null : env.HoldPulse.Clone(), HoldEndLevel = env.HoldEndLevel, HoldCurve = env.HoldCurve };
             ne.AttackMs = (int)Math.Max(0, a - elapsed);
             ne.HoldMs = (int)Math.Max(0, h - Math.Max(0, elapsed - a));
             ne.DecayMs = (int)Math.Min(d, a + h + d - elapsed);
@@ -666,6 +667,16 @@ namespace MyProject.Engine
             if (!ResolveTarget(c, a, p, out owner, out path)) return;
             double v = CommandContext.Double(a, "v");
             if (!CheckValue(c, owner, path, v, p + ".v")) return;
+            if (a["ease"] != null)
+            {
+                string easeErr;
+                if (!Easing.IsValid((string)a["ease"], out easeErr))
+                {
+                    c.Err(ErrorCodes.InvalidValue, "Bilinmeyen eğri: '" + (string)a["ease"] + "'.",
+                        Suggest.Hint((string)a["ease"], Easing.Names, "geçerli eğriler") + " (özel: cubic-bezier(x1, y1, x2, y2); ayrıntı: listCurves)", p + ".ease");
+                    return;
+                }
+            }
             List<Keyframe> keys;
             if (!owner.Animations.TryGetValue(path, out keys)) { keys = new List<Keyframe>(); owner.Animations[path] = keys; }
             var before = keys.Select(k => k.Clone()).ToList();

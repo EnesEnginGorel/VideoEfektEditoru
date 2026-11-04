@@ -51,6 +51,9 @@ namespace MyProject.Engine
 
         private readonly IEffectSource _effects;
         private readonly Thread _thread;
+        private readonly RenderBackend _backend;
+        private volatile GpuDevice _gpu;                       // render iş parçacığında kurulur/bırakılır
+        private volatile string _cpuInfo = "CPU";
 
         // Komut kuyruğu (UI -> render iş parçacığı)
         private readonly object _gate = new object();
@@ -122,10 +125,21 @@ namespace MyProject.Engine
         }
 
         /// <param name="audioOutput">Ses çıkışı üreticisi; null = sessiz önizleme.</param>
-        public PreviewPlayer(IEffectSource effects, Func<IAudioOutput> audioOutput)
+        public PreviewPlayer(IEffectSource effects, Func<IAudioOutput> audioOutput) : this(effects, audioOutput, RenderBackend.Cpu)
+        {
+        }
+
+        /// <summary>
+        /// backend: Cpu (varsayılan; sandbox'lar ve testler), Gpu ya da Auto (arayüz). GPU bağlamı "PreviewRender" iş parçacığında kurulur
+        /// ve orada kullanılır/bırakılır; GPU kurulamazsa ya da bir karede başarısız olursa o oturumun geri kalanı CPU'da sürer (çökme yok).
+        /// </summary>
+        public PreviewPlayer(IEffectSource effects, Func<IAudioOutput> audioOutput, RenderBackend backend)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            _backend = backend;
+            if (backend == RenderBackend.Cpu) _cpuInfo = "CPU";
+            else _cpuInfo = "CPU (GPU bağlamı kuruluyor…)";
             _audio = new PreviewAudio(audioOutput);
             _audio.Unavailable += msg => { var h = AudioNotice; if (h != null) h(this, new PreviewErrorEventArgs(msg, null)); };
             _thread = new Thread(Run) { IsBackground = true, Name = "PreviewRender" };
@@ -136,6 +150,12 @@ namespace MyProject.Engine
         public event EventHandler<PreviewErrorEventArgs> Error;
         /// <summary>Ses aygıtı yok/açılamadı: bir kez, bilgi mesajı (hata değil; görüntü sessiz oynar). Render iş parçacığından gelir.</summary>
         public event EventHandler<PreviewErrorEventArgs> AudioNotice;
+
+        /// <summary>"GPU: Intel(R) UHD Graphics" ya da "CPU" / "CPU (GPU yok: neden)" / "CPU (GPU düştü: neden)". Bağlam render iş parçacığında kurulur: ilk komut işlenene dek "kuruluyor".</summary>
+        public string BackendInfo { get { GpuDevice g = _gpu; return g != null ? g.Describe() : _cpuInfo; } }
+
+        /// <summary>Render şu an GPU'da mı (düşüş olunca false).</summary>
+        public bool IsGpu { get { GpuDevice g = _gpu; return g != null && g.IsUsable; } }
 
         public bool IsPlaying { get { return _playing; } }
         /// <summary>Render iş parçacığı bitti mi (Dispose sonrası true). Tanı/test için.</summary>
@@ -333,8 +353,12 @@ namespace MyProject.Engine
         {
             try
             {
-                _renderer = new Renderer(_effects);
-                _compositor = new Compositor(_effects);
+                // GL bağlamı bu (render) iş parçacığına bağlıdır: burada kurulur, burada kullanılır, burada bırakılır
+                string gpuReason;
+                _gpu = GpuDevice.TryCreate(_backend, out gpuReason);
+                _cpuInfo = _backend == RenderBackend.Cpu ? "CPU" : "CPU (" + gpuReason + ")";
+                _renderer = new Renderer(_effects, _gpu);
+                _compositor = new Compositor(_effects, _gpu);
                 while (true)
                 {
                     Action cmd = null;
@@ -371,6 +395,8 @@ namespace MyProject.Engine
                 _audio.Dispose();
                 if (_renderer != null) { _renderer.Dispose(); _renderer = null; }
                 if (_compositor != null) { _compositor.Dispose(); _compositor = null; }
+                GpuDevice g = _gpu;
+                if (g != null) { g.Dispose(); _cpuInfo = "CPU (GPU bağlamı kapatıldı)"; }
             }
         }
 

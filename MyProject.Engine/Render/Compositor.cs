@@ -40,7 +40,9 @@ namespace MyProject.Engine.Render
         private readonly Dictionary<string, SKBitmap> _images = new Dictionary<string, SKBitmap>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _imageStamps = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<string> _imageErrors = new HashSet<string>(StringComparer.Ordinal);
-        private readonly Dictionary<long, List<SKBitmap>> _pool = new Dictionary<long, List<SKBitmap>>();
+        private readonly HashSet<RenderTarget> _imageGpuOf = new HashSet<RenderTarget>();
+        private readonly Dictionary<string, RenderTarget> _imageTargets = new Dictionary<string, RenderTarget>(StringComparer.Ordinal);
+        private readonly Dictionary<long, List<RenderTarget>> _pool = new Dictionary<long, List<RenderTarget>>();
         private readonly List<PreparedEffect> _activeScratch = new List<PreparedEffect>();
         private readonly SKSamplingOptions _linear = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
         private readonly SKSamplingOptions _linearMip = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
@@ -52,14 +54,50 @@ namespace MyProject.Engine.Render
         private SKColor _background = SKColors.Black;
         private bool _isPrepared;
         private long _frameCounter;
-        private SKBitmap _cv;      // o anki tuval (havuzdan)
-        private SKBitmap _layer;   // maskeli klip katmanı (havuzdan)
+        private RenderTarget _cv;      // o anki tuval (havuzdan)
+        private RenderTarget _layer;   // maskeli klip katmanı (havuzdan)
 
-        public Compositor(IEffectSource effects)
+        // GPU (varsa): çizim hedefleri GPU yüzeyleridir; hata olursa _useGpu false olur ve kare CPU'da yeniden çizilir
+        private readonly GpuDevice _gpu;
+        private readonly bool _ownsGpu;
+        private bool _useGpu;
+        private readonly string _cpuInfo;
+
+        /// <summary>CPU'da çizer (varsayılan: sandbox, vfxcli, MCP, küçük resim; çıktı bayt bayt belirlenimli).</summary>
+        public Compositor(IEffectSource effects) : this(effects, RenderBackend.Cpu)
+        {
+        }
+
+        /// <summary>
+        /// İstenen arka uçla çizer. GPU bağlamı BU iş parçacığında kurulur; Compositor'ı kullanan ve Dispose eden iş parçacığı da bu olmalıdır.
+        /// GPU kurulamazsa sessizce CPU (BackendInfo nedeni söyler, günlüğe yazılır).
+        /// </summary>
+        public Compositor(IEffectSource effects, RenderBackend backend)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            string reason;
+            _gpu = GpuDevice.TryCreate(backend, out reason);
+            _ownsGpu = _gpu != null;
+            _useGpu = _gpu != null;
+            _cpuInfo = backend == RenderBackend.Cpu ? "CPU" : "CPU (" + reason + ")";
         }
+
+        /// <summary>Hazır bir GPU cihazını paylaşır (sahibi çağırandır; null = CPU). PreviewPlayer Renderer ve Compositor için tek bağlam açar.</summary>
+        public Compositor(IEffectSource effects, GpuDevice sharedDevice)
+        {
+            if (effects == null) throw new ArgumentNullException("effects");
+            _effects = effects;
+            _gpu = sharedDevice;
+            _useGpu = sharedDevice != null;
+            _cpuInfo = "CPU";
+        }
+
+        /// <summary>"GPU: Intel(R) UHD Graphics" ya da "CPU" / "CPU (nedeni)". Düşüş olursa nedeni de içerir.</summary>
+        public string BackendInfo { get { return _gpu != null ? _gpu.Describe() : _cpuInfo; } }
+
+        /// <summary>Şu an GPU'da mı çiziyor (düşüş olunca false).</summary>
+        public bool IsGpu { get { return _useGpu; } }
 
         public int Width { get { return _w; } }
         public int Height { get { return _h; } }
@@ -288,6 +326,21 @@ namespace MyProject.Engine.Render
                 throw new ArgumentException("output çok kısa: " + _w + "x" + _h + " için en az " + need + " bayt gerekir, verilen " + output.Length + ".", "output");
 
             _frameCounter++;
+            if (_useGpu && !_gpu.IsUsable) FallBackToCpu("GPU kullanılamıyor (bağlam kapatıldı ya da kayboldu)", null);
+            if (_useGpu)
+            {
+                try { RenderFrameCore(output, frame); return; }
+                catch (Exception ex) when (!(ex is GpuThreadException))
+                {
+                    // Hata = düşüş: GL hatası, yüzey/doku oluşmadı, shader GPU'da derlenmedi, okuma başarısız… Kare CPU'da yeniden çizilir; kullanıcı kare kaybetmez.
+                    FallBackToCpu(ex.Message, ex);
+                }
+            }
+            RenderFrameCore(output, frame);
+        }
+
+        private void RenderFrameCore(byte[] output, long frame)
+        {
             double tMs = TimeMap.MsOfFrame(_fps, frame);
             long ms = (long)Math.Floor(tMs + 1e-6);
             ActiveSet active = Timeline.ActiveAt(_doc, ms);
@@ -295,7 +348,7 @@ namespace MyProject.Engine.Render
             _layer = null;
             _cv = null;
             _cv = Free(_w, _h);
-            _cv.Erase(_background);
+            _cv.Clear(_background);
 
             for (int ti = 0; ti < _doc.Tracks.Count; ti++)
             {
@@ -313,7 +366,7 @@ namespace MyProject.Engine.Render
             }
 
             ApplyCamera(tMs);
-            CopyToArray(_cv, output);
+            _cv.ReadBytes(output);
             CloseIdleReaders();
         }
 
@@ -331,11 +384,11 @@ namespace MyProject.Engine.Render
             if (opacity <= 0.0 || scale <= 0.0) return;
 
             // Kaynak kare ve "tuvale sığdır" boyutu (scale 1'de klibin tuvaldeki piksel boyutu)
-            SKBitmap src;
+            RenderTarget src;
             double fitW, fitH;
             if (media.Kind == MediaRef.ImageKind)
             {
-                src = GetImage(media);
+                src = GetImageTarget(media);
                 if (src == null) return;
                 double fit = Math.Min((double)_w / src.Width, (double)_h / src.Height);
                 fitW = src.Width * fit;
@@ -359,7 +412,7 @@ namespace MyProject.Engine.Render
                 if (source.Error != null && !ReadErrors.Contains(source.Error)) ReadErrors.Add(source.Error);
                 if (source.Warning != null && !ReadWarnings.Contains(source.Warning)) ReadWarnings.Add(source.Warning);
                 if (!ok) return;
-                src = source.Bitmap;
+                src = SourceTarget(source);
             }
 
             // Klibin kendi efektleri (yalnız bu klibin pikselleri; zaman klibin başına göre)
@@ -373,19 +426,20 @@ namespace MyProject.Engine.Render
             float sx = (float)(scale * fitW / sw), sy = (float)(scale * fitH / sh);
 
             bool masked = clip.Mask != null;
-            SKBitmap target = _cv;
+            RenderTarget target = _cv;
             if (masked)
             {
                 _layer = Free(_w, _h, src);   // klip efekti çıktısı tuval boyundaysa onunla çakışmasın
-                _layer.Erase(SKColors.Transparent);
+                _layer.Clear(SKColors.Transparent);
                 target = _layer;
             }
 
             SKMatrix total;
-            using (var canvas = new SKCanvas(target))
-            using (SKImage image = SKImage.FromPixels(src.PeekPixels()))
+            using (var scope = target.Draw())
+            using (SKImage image = src.Snapshot())
             using (var paint = new SKPaint())
             {
+                SKCanvas canvas = scope.Canvas;
                 canvas.Translate((float)(x * _w), (float)(y * _h));
                 canvas.RotateDegrees((float)rot);
                 canvas.Scale(tr.FlipH ? -1f : 1f, tr.FlipV ? -1f : 1f);
@@ -412,11 +466,11 @@ namespace MyProject.Engine.Render
             if (!total.TryInvert(out inverse)) return;
             if (_masks == null) _masks = new MaskShaders();
             _masks.ApplyCoverage(_layer, MakeMask(clip, clip.Mask, local, inverse, sw, sh));
-            using (var canvas = new SKCanvas(_cv))
-            using (SKImage layerImage = SKImage.FromPixels(_layer.PeekPixels()))
+            using (var scope = _cv.Draw())
+            using (SKImage layerImage = _layer.Snapshot())
             using (var paint = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255.0)) })
             {
-                canvas.DrawImage(layerImage, 0, 0, paint);
+                scope.Canvas.DrawImage(layerImage, 0, 0, paint);
             }
             _layer = null;
         }
@@ -445,7 +499,7 @@ namespace MyProject.Engine.Render
         /// baseMs: öğelerin startMs'inin göreli olduğu zamanın "şimdi"si (efekt izinde proje zamanı, klip efektinde klip yerel zamanı).
         /// Ardışık maskesiz efektler tek zincir olur; maskeli efekt tek başına çalışır ve sonuç mix(girdi, efektli, maske) olur.
         /// </summary>
-        private SKBitmap RunEffects(List<EffectItem> items, double baseMs, SKBitmap input, string chainKey, int w, int h, bool canvasSpace)
+        private RenderTarget RunEffects(List<EffectItem> items, double baseMs, RenderTarget input, string chainKey, int w, int h, bool canvasSpace)
         {
             _activeScratch.Clear();
             foreach (EffectItem item in items)
@@ -464,7 +518,7 @@ namespace MyProject.Engine.Render
             if (!_chains.TryGetValue(chainKey, out chain)) { chain = new EffectChain { Fps = _fps.Value }; _chains[chainKey] = chain; }
             double seconds = baseMs / 1000.0;
 
-            SKBitmap current = input;
+            RenderTarget current = input;
             int i = 0;
             while (i < _activeScratch.Count)
             {
@@ -473,7 +527,7 @@ namespace MyProject.Engine.Render
                     chain.Items.Clear();
                     int j = i;
                     while (j < _activeScratch.Count && _activeScratch[j].Item.Mask == null) chain.Items.Add(_activeScratch[j++].Inst);
-                    SKBitmap dst = Free(w, h, current);
+                    RenderTarget dst = Free(w, h, current);
                     chain.Render(current, dst, seconds);
                     current = dst;
                     i = j;
@@ -483,9 +537,9 @@ namespace MyProject.Engine.Render
                     PreparedEffect p = _activeScratch[i];
                     chain.Items.Clear();
                     chain.Items.Add(p.Inst);
-                    SKBitmap fx = Free(w, h, current);
+                    RenderTarget fx = Free(w, h, current);
                     chain.Render(current, fx, seconds);
-                    SKBitmap dst = Free(w, h, current, fx);
+                    RenderTarget dst = Free(w, h, current, fx);
                     if (_masks == null) _masks = new MaskShaders();
                     // Efekt maskesi tuvale (ya da klibin kendi kutusuna) göre; ek dönüşüm yok → ters matris birim
                     _masks.Mix(current, fx, dst, MakeMask(p.Item, p.Item.Mask, baseMs - p.Item.StartMs, SKMatrix.CreateIdentity(), w, h));
@@ -517,12 +571,13 @@ namespace MyProject.Engine.Render
                 zoom *= 1.0 + 2.0 * amp;   // kayma kenarlardan boşluk göstermesin diye hafifçe yakınlaş
             }
 
-            SKBitmap dst = Free(_w, _h, _cv);
-            dst.Erase(_background);
-            using (var canvas = new SKCanvas(dst))
-            using (SKImage image = SKImage.FromPixels(_cv.PeekPixels()))
+            RenderTarget dst = Free(_w, _h, _cv);
+            dst.Clear(_background);
+            using (var scope = dst.Draw())
+            using (SKImage image = _cv.Snapshot())
             using (var paint = new SKPaint())
             {
+                SKCanvas canvas = scope.Canvas;
                 // Kamera sahneyi hareket ettirir: bakılan nokta (x·W, y·H) ekranın ortasına gelir; zoom ve döndürme o noktanın etrafında.
                 canvas.Translate((float)(_w / 2.0 + shakeX), (float)(_h / 2.0 + shakeY));
                 canvas.RotateDegrees((float)rot);
@@ -559,6 +614,51 @@ namespace MyProject.Engine.Render
 
         // ---------------------------------------------------------------- Görseller
 
+        /// <summary>
+        /// Görselin çizim hedefi. CPU: bitmap'i saran hedef. GPU: görsel dokuya BİR KEZ yüklenir ve dosya değişmedikçe önbellekte kalır
+        /// (klip süresince ve sonra); belge değişince ya da bağlam kapanınca bırakılır.
+        /// </summary>
+        private RenderTarget GetImageTarget(MediaRef media)
+        {
+            SKBitmap bmp = GetImage(media);
+            if (bmp == null) return null;
+            RenderTarget t;
+            if (_imageTargets.TryGetValue(media.Path, out t))
+            {
+                bool same = _useGpu ? _imageGpuOf.Contains(t) && t.Width == bmp.Width && t.Height == bmp.Height : ReferenceEquals(t.Bitmap, bmp);
+                if (same) return t;
+                _imageGpuOf.Remove(t);
+                t.Dispose();
+                _imageTargets.Remove(media.Path);
+            }
+            if (_useGpu)
+            {
+                t = _gpu.CreateTarget(bmp.Width, bmp.Height);
+                t.WriteBitmap(bmp);
+                _imageGpuOf.Add(t);
+            }
+            else t = RenderTarget.Wrap(bmp);
+            _imageTargets[media.Path] = t;
+            return t;
+        }
+
+        /// <summary>Video karesinin çizim hedefi: CPU'da bitmap'i saran hedef; GPU'da yalnız kare DEĞİŞTİYSE dokuya yüklenir (duraklatılmış yeniden çizimde yükleme yok).</summary>
+        private RenderTarget SourceTarget(VideoClipSource source)
+        {
+            if (!_useGpu) return source.Target;
+            if (source.GpuTarget == null || source.GpuTarget.Width != source.Width || source.GpuTarget.Height != source.Height)
+            {
+                source.ReleaseGpu();
+                source.GpuTarget = _gpu.CreateTarget(source.Width, source.Height);
+            }
+            if (source.GpuVersion != source.Version)
+            {
+                source.GpuTarget.WriteBitmap(source.Bitmap);
+                source.GpuVersion = source.Version;
+            }
+            return source.GpuTarget;
+        }
+
         private SKBitmap GetImage(MediaRef media)
         {
             string path = media.Path;
@@ -575,7 +675,13 @@ namespace MyProject.Engine.Render
             SKBitmap bmp;
             string oldStamp;
             if (_images.TryGetValue(path, out bmp) && _imageStamps.TryGetValue(path, out oldStamp) && oldStamp == stamp) return bmp;
-            if (bmp != null) { bmp.Dispose(); _images.Remove(path); }
+            if (bmp != null)
+            {
+                RenderTarget old;
+                if (_imageTargets.TryGetValue(path, out old)) { _imageGpuOf.Remove(old); old.Dispose(); _imageTargets.Remove(path); }
+                bmp.Dispose();
+                _images.Remove(path);
+            }
 
             string error;
             bmp = LoadPremul(path, out error);
@@ -630,18 +736,38 @@ namespace MyProject.Engine.Render
         /// <summary>
         /// w×h boyutlu havuz bitmap'i verir; busy listesindekiler ile o anki tuval/katman verilmez. Havuz ömür boyu yaşar (kare başına yeni yüzey yok).
         /// </summary>
-        private SKBitmap Free(int w, int h, SKBitmap busyA = null, SKBitmap busyB = null)
+        private RenderTarget Free(int w, int h, RenderTarget busyA = null, RenderTarget busyB = null)
         {
             long key = ((long)w << 32) | (uint)h;
-            List<SKBitmap> list;
-            if (!_pool.TryGetValue(key, out list)) { list = new List<SKBitmap>(); _pool[key] = list; }
-            foreach (SKBitmap b in list)
+            List<RenderTarget> list;
+            if (!_pool.TryGetValue(key, out list)) { list = new List<RenderTarget>(); _pool[key] = list; }
+            foreach (RenderTarget b in list)
                 if (!ReferenceEquals(b, busyA) && !ReferenceEquals(b, busyB) && !ReferenceEquals(b, _cv) && !ReferenceEquals(b, _layer)) return b;
             if (list.Count >= PoolSlotsPerSize)
                 throw new InvalidOperationException("Yüzey havuzu doldu (" + w + "x" + h + "): iç hata, çok fazla eşzamanlı ara yüzey.");
-            var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-            list.Add(bmp);
-            return bmp;
+            RenderTarget created = _useGpu ? _gpu.CreateTarget(w, h) : RenderTarget.CreateCpu(w, h);
+            list.Add(created);
+            return created;
+        }
+
+        /// <summary>
+        /// GPU'dan CPU'ya düşer: nedeni günlüğe yazılır, GPU'ya ait her şey (havuz, görsel dokuları, klip dokuları, zincir ara yüzeyleri) bırakılır.
+        /// CPU'daki kaynak kareler ve görsel bitmap'leri zaten elde olduğundan sonraki çizim kaldığı yerden CPU'da sürer.
+        /// </summary>
+        private void FallBackToCpu(string reason, Exception cause)
+        {
+            if (_gpu != null) _gpu.Fail(reason, cause);
+            _useGpu = false;
+            _cv = null;
+            _layer = null;
+            foreach (List<RenderTarget> list in _pool.Values) foreach (RenderTarget b in list) b.Dispose();
+            _pool.Clear();
+            foreach (EffectChain c in _chains.Values) c.ReleaseGpuSurfaces();
+            foreach (RenderTarget t in _imageTargets.Values) t.Dispose();   // CPU sarmalayıcıları bitmap'e dokunmaz
+            _imageTargets.Clear();
+            _imageGpuOf.Clear();
+            foreach (VideoClipSource src in _sources.Values) src.ReleaseGpu();
+            if (_masks != null) _masks.ReleaseImages();
         }
 
         private void CloseIdleReaders()
@@ -650,28 +776,18 @@ namespace MyProject.Engine.Render
                 if (s.HasReader && s.LastUsed != _frameCounter) s.CloseReader();
         }
 
-        private static void CopyToArray(SKBitmap bmp, byte[] dst)
-        {
-            int rowBytes = bmp.Width * 4;
-            IntPtr src = bmp.GetPixels();
-            if (bmp.RowBytes == rowBytes)
-            {
-                Marshal.Copy(src, dst, 0, rowBytes * bmp.Height);
-                return;
-            }
-            for (int y = 0; y < bmp.Height; y++)
-                Marshal.Copy(src + y * bmp.RowBytes, dst, y * rowBytes, rowBytes);
-        }
-
         public void Dispose()
         {
             foreach (VideoClipSource s in _sources.Values) s.Dispose();
             _sources.Clear();
             foreach (EffectChain c in _chains.Values) c.Dispose();
             _chains.Clear();
+            foreach (RenderTarget t in _imageTargets.Values) t.Dispose();
+            _imageTargets.Clear();
+            _imageGpuOf.Clear();
             foreach (SKBitmap b in _images.Values) b.Dispose();
             _images.Clear();
-            foreach (List<SKBitmap> list in _pool.Values) foreach (SKBitmap b in list) b.Dispose();
+            foreach (List<RenderTarget> list in _pool.Values) foreach (RenderTarget b in list) b.Dispose();
             _pool.Clear();
             _cv = null;
             _layer = null;
@@ -679,6 +795,7 @@ namespace MyProject.Engine.Render
             _prepared.Clear();
             _cache.Dispose();
             _isPrepared = false;
+            if (_ownsGpu && _gpu != null) _gpu.Dispose();   // GPU kaynakları yukarıda bırakıldı: bağlam en son kapanır
         }
     }
 }

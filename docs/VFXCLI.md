@@ -8,6 +8,7 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 |---|---|
 | `vfxcli commands` | Proje komutları (ad, açıklama, argüman şeması) — JSON dizi |
 | `vfxcli catalog` | Efektler ve parametre aralıkları — JSON dizi |
+| `vfxcli curves` | Eğri adları (zarf `attackCurve` / `curve` / `holdCurve` ve keyframe `ease`): `[{ "name", "family", "kind", "description" }]` — JSON dizi; son satır özel `cubic-bezier(x1, y1, x2, y2)` yazımı (`listCurves` sorgusu) |
 | `vfxcli check-effect <dosya.sksl>` | Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer (Shader editöründeki Derle ile aynı kod); JSON |
 | `vfxcli import <video>` | Videoyu çalışma kopyasına çevirir (önbellekli); `{"workingCopyPath",...}` |
 | `vfxcli new <proje.vfxproj> <video> [--force]` | import + boş proje + `setMedia`; dosya varsa `--force` ister |

@@ -84,6 +84,7 @@ namespace MyProject.UI.Editor
         public ItemInspector()
         {
             UiTheme.Apply(this);
+            HoverWheel.Register(this);   // imleç inspector'ın üstündeyken tekerlek, odak başka yerde (ör. zaman çizgisi) olsa da kartları kaydırır
 
             _emptyLabel.Text = "Bir efekt seçin";
             _emptyLabel.Dock = DockStyle.Fill;
@@ -305,6 +306,9 @@ namespace MyProject.UI.Editor
             _sweep.Start(_itemId, name, e.Minimum, e.Maximum, v => _panel.SetSweepVisual(name, true, v));
         }
 
+        /// <summary>Kartların durduğu kaydırma alanı (test ve dış kullanım: AutoScrollPosition).</summary>
+        public Panel ScrollHost { get { return _scroll; } }
+
         /// <summary>Kart listesini en üste kaydırır (yeni öğe seçilince ya da görüntü alırken).</summary>
         public void ScrollToTop()
         {
@@ -401,9 +405,30 @@ namespace MyProject.UI.Editor
             LayoutCards();
         }
 
+        private static JObject EnvelopeJsonOf(EnvelopeSpec s)
+        {
+            var o = new JObject { ["attackMs"] = s.AttackMs, ["holdMs"] = s.HoldMs, ["decayMs"] = s.DecayMs, ["curve"] = s.Curve };
+            s.WriteExtras(o);
+            return o;
+        }
+
         private static JObject EnvelopeToJson(EnvelopeData e)
         {
-            return new JObject { ["attackMs"] = e.AttackMs, ["holdMs"] = e.HoldMs, ["decayMs"] = e.DecayMs, ["curve"] = e.Curve };
+            return e.ToJson();   // yükseliş eğrisi + nabız dahil (varsayılandan farklıysa)
+        }
+
+        /// <summary>
+        /// setItem'e gidecek zarf: komut "verilmeyen alan değişmez" der; panel varsayılana (outQuad / nabız yok) dönmüşse bunu AÇIKÇA söylemeliyiz.
+        /// Panelin kanonik JSON'unda (yalnız varsayılandan farklı alanlar) eksik olan attackCurve = outQuad, holdPulse = depth 0 olur.
+        /// </summary>
+        internal static JObject EnvelopeForCommand(JObject canonical)
+        {
+            var o = (JObject)canonical.DeepClone();
+            if (o["attackCurve"] == null) o["attackCurve"] = EnvelopeSpec.DefaultAttackCurve;
+            if (o["holdEndLevel"] == null) o["holdEndLevel"] = EnvelopeSpec.DefaultHoldEndLevel;
+            if (o["holdCurve"] == null) o["holdCurve"] = EnvelopeSpec.DefaultHoldCurve;
+            if (o["holdPulse"] == null) o["holdPulse"] = new JObject { ["depth"] = 0 };
+            return o;
         }
 
         /// <summary>Paneldeki/kutulardaki değerler belgedekiyle aynı mı?</summary>
@@ -434,8 +459,16 @@ namespace MyProject.UI.Editor
 
         private static bool SameEnvelope(JObject a, EnvelopeData b)
         {
-            return (int)a["attackMs"] == b.AttackMs && (int)a["holdMs"] == b.HoldMs && (int)a["decayMs"] == b.DecayMs
-                && (string)a["curve"] == b.Curve;
+            if (!((int)a["attackMs"] == b.AttackMs && (int)a["holdMs"] == b.HoldMs && (int)a["decayMs"] == b.DecayMs
+                && (string)a["curve"] == b.Curve)) return false;
+            if (((string)a["attackCurve"] ?? EnvelopeSpec.DefaultAttackCurve) != b.AttackCurve) return false;
+            double endLevel = a["holdEndLevel"] == null ? EnvelopeSpec.DefaultHoldEndLevel : (double)a["holdEndLevel"];
+            if (Math.Abs(endLevel - b.HoldEndLevel) > ValueTolerance) return false;
+            if (((string)a["holdCurve"] ?? EnvelopeSpec.DefaultHoldCurve) != b.HoldCurve) return false;
+            JObject pa = a["holdPulse"] as JObject;
+            if (pa == null || b.HoldPulse == null) return pa == null && b.HoldPulse == null;
+            return Math.Abs((double)pa["hz"] - b.HoldPulse.Hz) <= ValueTolerance && Math.Abs((double)pa["depth"] - b.HoldPulse.Depth) <= ValueTolerance
+                && (string)pa["shape"] == b.HoldPulse.Shape;
         }
 
         // ---------------------------------------------------------------- Komutlar
@@ -456,7 +489,7 @@ namespace MyProject.UI.Editor
                 commands.Add(Command("setParam", new JObject { ["id"] = _itemId, ["name"] = p.Name, ["value"] = p.Value.DeepClone() }));
             }
             if (!JToken.DeepEquals(now["envelope"], _lastValues["envelope"]))
-                commands.Add(Command("setItem", new JObject { ["id"] = _itemId, ["envelope"] = now["envelope"].DeepClone() }));
+                commands.Add(Command("setItem", new JObject { ["id"] = _itemId, ["envelope"] = EnvelopeForCommand((JObject)now["envelope"]) }));
             if (commands.Count == 0) return;
 
             CommandResult result = Run(commands);
@@ -538,13 +571,7 @@ namespace MyProject.UI.Editor
             commands.Add(Command("setItem", new JObject
             {
                 ["id"] = _itemId,
-                ["envelope"] = new JObject
-                {
-                    ["attackMs"] = defaults.Envelope.AttackMs,
-                    ["holdMs"] = defaults.Envelope.HoldMs,
-                    ["decayMs"] = defaults.Envelope.DecayMs,
-                    ["curve"] = defaults.Envelope.Curve
-                }
+                ["envelope"] = EnvelopeForCommand(EnvelopeJsonOf(defaults.Envelope))
             }));
 
             // Tek Batch = tek Geri Al. Tek komutluysa (parametresiz efekt) ExecuteBatch yine tek adımdır.

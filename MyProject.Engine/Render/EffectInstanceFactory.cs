@@ -28,13 +28,7 @@ namespace MyProject.Engine.Render
                 ["params"] = item.Params != null ? item.Params.DeepClone() : new JObject()
             };
             if (item.Envelope != null)
-                preset["envelope"] = new JObject
-                {
-                    ["attackMs"] = item.Envelope.AttackMs,
-                    ["holdMs"] = item.Envelope.HoldMs,
-                    ["decayMs"] = item.Envelope.DecayMs,
-                    ["curve"] = item.Envelope.Curve
-                };
+                preset["envelope"] = item.Envelope.ToJson();
             PresetParseResult parsed = PresetValues.TryParse(preset.ToString(Formatting.None), descriptor);
             if (!parsed.Success)
             {

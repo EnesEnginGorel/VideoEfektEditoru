@@ -16,9 +16,11 @@ namespace MyProject.Engine
     internal static class EffectCommands
     {
         private static readonly Regex ColorRegex = new Regex(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
-        private static readonly string[] Curves = { "exp", "linear", "smooth", "bounce" };
 
         // ---------------------------------------------------------------- Şemalar
+
+        internal const string CurveHelp = "Eğri adı: klasik linear, smooth, exp, bounce, step; Penner in/out/inOut + sine, quad, cubic, quart, quint, expo, circ, back, elastic, bounce " +
+            "(ör. outQuad, inOutCubic, outBack, outElastic); ya da özel cubic-bezier(x1, y1, x2, y2) (x 0..1, y -1..2; ör. cubic-bezier(0.25, 0.1, 0.25, 1)). Tam liste ve açıklamalar: listCurves.";
 
         private static JObject EnvelopeSchema()
         {
@@ -27,8 +29,17 @@ namespace MyProject.Engine
                 ["attackMs"] = S.Int("Yükseliş süresi (ms).", 0, 60000),
                 ["holdMs"] = S.Int("Tepede tutma süresi (ms).", 0, 60000),
                 ["decayMs"] = S.Int("Sönüm süresi (ms).", 0, 60000),
-                ["curve"] = S.Enum("Sönüm eğrisi.", Curves)
-            }, null, "Zarf; verilmeyen alanlar efektin varsayılanından gelir. attack+hold+decay toplamı 1..60000 ms olmalı.");
+                ["curve"] = S.Str("SÖNÜM eğrisi (varsayılan exp). " + CurveHelp),
+                ["attackCurve"] = S.Str("YÜKSELİŞ eğrisi (varsayılan outQuad = hızlı başlar, tepede yavaşlar). " + CurveHelp),
+                ["holdEndLevel"] = S.Num("Tutmanın SONUNDAKİ güç, 0..1,25 (varsayılan 1 = düz tutma). 0,5 verilirse tutma 1'den 0,5'e iner, sönüm 0,5'ten başlar.", 0, 1.25),
+                ["holdCurve"] = S.Str("Tutmanın 1'den holdEndLevel'e gidiş eğrisi (varsayılan linear; holdEndLevel 1 iken etkisiz). " + CurveHelp),
+                ["holdPulse"] = S.Obj(new JObject
+                {
+                    ["hz"] = S.Num("Nabız hızı, Hz: 0,5–15 (30 kare/sn'de 15'ten hızlısı görünmez; aralık dışı açıklayıcı hata verir)."),
+                    ["depth"] = S.Num("Nabız derinliği 0..1 (0 = nabızı kaldırır, düz tutma)."),
+                    ["shape"] = S.Enum("Dalga şekli: sine = yumuşak, square = yanıp sönme.", PulseSpec.Shapes)
+                }, null, "Tutmada nabız (verilmeyen alanlar: hz 6, depth 0.5, shape sine). depth 0 verilirse nabız kaldırılır.")
+            }, null, "Zarf; verilmeyen alanlar efektin varsayılanından gelir. attack+hold+decay toplamı 1..60000 ms olmalı. Değer en çok 1,25'e kırpılır (aşmalı eğriler vuruşta %25 fazla yapabilir).");
         }
 
         private static void AddCommonFields(JObject p)
@@ -452,7 +463,43 @@ namespace MyProject.Engine
                 if (given["attackMs"] != null) env.AttackMs = (int)CommandContext.Long(given, "attackMs");
                 if (given["holdMs"] != null) env.HoldMs = (int)CommandContext.Long(given, "holdMs");
                 if (given["decayMs"] != null) env.DecayMs = (int)CommandContext.Long(given, "decayMs");
-                if (given["curve"] != null) env.Curve = (string)given["curve"];
+                foreach (string key in new[] { "curve", "attackCurve", "holdCurve" })
+                {
+                    if (given[key] == null) continue;
+                    string name = (string)given[key];
+                    string curveErr = EnvelopeSpec.CheckCurve(name);
+                    if (curveErr != null)
+                    {
+                        c.Err(ErrorCodes.InvalidValue, "Zarf " + key + ": " + curveErr, Suggest.Hint(name, Easing.Names, "geçerli eğriler") + " (özel eğri: cubic-bezier(x1, y1, x2, y2); tam liste: listCurves)", path + "." + key);
+                        return null;
+                    }
+                    if (key == "curve") env.Curve = name; else if (key == "attackCurve") env.AttackCurve = name; else env.HoldCurve = name;
+                }
+                if (given["holdEndLevel"] != null)
+                {
+                    double lv = CommandContext.Double(given, "holdEndLevel");
+                    if (double.IsNaN(lv) || lv < 0.0 || lv > EnvelopeSpec.MaxValue)
+                    {
+                        c.Err(ErrorCodes.OutOfRange, "Zarf holdEndLevel 0..1,25 aralığında olmalı, verilen " + Suggest.Num(lv) + ".", "geçerli aralık 0..1,25 (1 = düz tutma)", path + ".holdEndLevel");
+                        return null;
+                    }
+                    env.HoldEndLevel = lv;
+                }
+                JObject gp = given["holdPulse"] as JObject;
+                if (gp != null)
+                {
+                    PulseSpec pulse = env.HoldPulse != null ? env.HoldPulse.Clone() : new PulseSpec();
+                    if (gp["hz"] != null) pulse.Hz = CommandContext.Double(gp, "hz");
+                    if (gp["depth"] != null) pulse.Depth = CommandContext.Double(gp, "depth");
+                    if (gp["shape"] != null) pulse.Shape = (string)gp["shape"];
+                    string pe = pulse.Validate();
+                    if (pe != null)
+                    {
+                        c.Err(ErrorCodes.OutOfRange, "Zarf holdPulse." + pe, "hz 0,5–15, depth 0–1, shape sine|square", path + ".holdPulse");
+                        return null;
+                    }
+                    env.HoldPulse = pulse.Depth == 0.0 ? null : pulse;   // depth 0 = nabız yok
+                }
             }
             long total = env.TotalMs;
             if (total < 1 || total > 60000)
@@ -466,7 +513,12 @@ namespace MyProject.Engine
 
         private static EnvelopeData ToData(EnvelopeSpec s)
         {
-            return new EnvelopeData { AttackMs = s.AttackMs, HoldMs = s.HoldMs, DecayMs = s.DecayMs, Curve = s.Curve };
+            return new EnvelopeData
+            {
+                AttackMs = s.AttackMs, HoldMs = s.HoldMs, DecayMs = s.DecayMs, Curve = s.Curve,
+                AttackCurve = s.AttackCurve, HoldPulse = s.HoldPulse == null ? null : s.HoldPulse.Clone(),
+                HoldEndLevel = s.HoldEndLevel, HoldCurve = s.HoldCurve
+            };
         }
 
         private static bool CheckInsideMedia(CommandContext c, long ms, string path, string name)

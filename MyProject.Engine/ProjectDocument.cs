@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MyProject.Effects;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
 
@@ -38,13 +39,52 @@ namespace MyProject.Engine
         public int AttackMs { get; set; }
         public int HoldMs { get; set; }
         public int DecayMs { get; set; }
+        /// <summary>Sönüm eğrisi (eski ad).</summary>
         public string Curve { get; set; }
+        /// <summary>Yükseliş eğrisi (Easing adı ya da cubic-bezier); varsayılan outQuad.</summary>
+        public string AttackCurve { get; set; } = EnvelopeSpec.DefaultAttackCurve;
+        /// <summary>Tutmadaki nabız; null = düz tutma.</summary>
+        public PulseSpec HoldPulse { get; set; }
+        /// <summary>Tutma sonu seviyesi (0–1,25); varsayılan 1 = düz tutma.</summary>
+        public double HoldEndLevel { get; set; } = EnvelopeSpec.DefaultHoldEndLevel;
+        /// <summary>Tutma eğrisi (1'den HoldEndLevel'e); varsayılan linear.</summary>
+        public string HoldCurve { get; set; } = EnvelopeSpec.DefaultHoldCurve;
 
         public long TotalMs { get { return (long)AttackMs + HoldMs + DecayMs; } }
 
         public EnvelopeData Clone()
         {
-            return new EnvelopeData { AttackMs = AttackMs, HoldMs = HoldMs, DecayMs = DecayMs, Curve = Curve };
+            return new EnvelopeData
+            {
+                AttackMs = AttackMs, HoldMs = HoldMs, DecayMs = DecayMs, Curve = Curve,
+                AttackCurve = AttackCurve, HoldPulse = HoldPulse == null ? null : HoldPulse.Clone(),
+                HoldEndLevel = HoldEndLevel, HoldCurve = HoldCurve
+            };
+        }
+
+        /// <summary>Değerlendirme için motorun EnvelopeSpec'i (yükseliş eğrisi + nabız dahil).</summary>
+        public EnvelopeSpec ToSpec()
+        {
+            return new EnvelopeSpec
+            {
+                AttackMs = AttackMs, HoldMs = HoldMs, DecayMs = DecayMs, Curve = Curve,
+                AttackCurve = AttackCurve, HoldPulse = HoldPulse == null ? null : HoldPulse.Clone(),
+                HoldEndLevel = HoldEndLevel, HoldCurve = HoldCurve
+            };
+        }
+
+        /// <summary>Üç yerde (proje öğesi, preset, efekt üst bilgisi) aynı biçim: yeni alanlar yalnız varsayılandan farklıysa yazılır.</summary>
+        public JObject ToJson()
+        {
+            var o = new JObject
+            {
+                ["attackMs"] = AttackMs,
+                ["holdMs"] = HoldMs,
+                ["decayMs"] = DecayMs,
+                ["curve"] = Curve
+            };
+            new EnvelopeSpec { AttackCurve = AttackCurve, HoldPulse = HoldPulse, HoldEndLevel = HoldEndLevel, HoldCurve = HoldCurve }.WriteExtras(o);
+            return o;
         }
     }
 

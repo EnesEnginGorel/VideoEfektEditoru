@@ -29,7 +29,7 @@ namespace PresetUiSandbox
     /// Preset ekranı (ParamPanel, PresetEditForm, PresetManagerForm) testi. Argümansız çalışır; iki test kullanıcısının
     /// verisini baştan ve sondan siler. Kullanıcılar IsActive = 0 olduğundan bu hesaplarla giriş yapılamaz.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private const string EmailA = "presetui.sandbox@example.com";
         private const string EmailB = "presetui.sandbox.b@example.com";
@@ -204,6 +204,8 @@ namespace PresetUiSandbox
             }
 
             RunPanelChecks(shake);
+            RunG50Checks(shake);
+            RunG50bChecks(shake);
 
             // 4. Türkçe kültür
             var oldCulture = Thread.CurrentThread.CurrentCulture;

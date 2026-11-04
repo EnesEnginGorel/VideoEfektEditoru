@@ -1,4 +1,5 @@
 using System;
+using MyProject.Effects;
 using SkiaSharp;
 
 namespace MyProject.Engine.Render
@@ -102,23 +103,23 @@ half4 main(float2 p) {
         }
 
         /// <summary>layer'ın alfasını maske kapsamıyla çarpar (DstIn): bölge dışı şeffaflaşır.</summary>
-        public void ApplyCoverage(SKBitmap layer, Params p)
+        public void ApplyCoverage(RenderTarget layer, Params p)
         {
             SetCommon(_coverage, p);
             using (SKShader shader = _coverage.Build())
-            using (var canvas = new SKCanvas(layer))
+            using (var scope = layer.Draw())
             using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.DstIn })
             {
-                canvas.DrawRect(new SKRect(0, 0, layer.Width, layer.Height), paint);
+                scope.Canvas.DrawRect(new SKRect(0, 0, layer.Width, layer.Height), paint);
             }
         }
 
         /// <summary>dest = mix(orig, fx, maske). orig, fx, dest aynı boyutta ve üçü farklı bitmap olmalı.</summary>
-        public void Mix(SKBitmap orig, SKBitmap fx, SKBitmap dest, Params p)
+        public void Mix(RenderTarget orig, RenderTarget fx, RenderTarget dest, Params p)
         {
             SetCommon(_mix, p);
-            using (SKImage a = SKImage.FromPixels(orig.PeekPixels()))
-            using (SKImage b = SKImage.FromPixels(fx.PeekPixels()))
+            using (SKImage a = orig.Snapshot())
+            using (SKImage b = fx.Snapshot())
             {
                 // CompiledEffect.SetImage ile aynı kalıp: yeni çocuk atanır, eskisi ondan sonra dispose edilir
                 SKShader sa = a.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp);
@@ -130,12 +131,21 @@ half4 main(float2 p) {
                 _origShader = sa;
                 _fxShader = sb;
                 using (SKShader shader = _mix.Build())
-                using (var canvas = new SKCanvas(dest))
+                using (var scope = dest.Draw())
                 using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src })
                 {
-                    canvas.DrawRect(new SKRect(0, 0, dest.Width, dest.Height), paint);
+                    scope.Canvas.DrawRect(new SKRect(0, 0, dest.Width, dest.Height), paint);
                 }
             }
+        }
+
+        /// <summary>Karıştırma çocuk shader'larını (önceki karelerin görüntülerine bağlı) bırakır; CPU'ya düşüşte çağrılır.</summary>
+        public void ReleaseImages()
+        {
+            _mix.Children["origImg"] = null;
+            _mix.Children["fxImg"] = null;
+            if (_origShader != null) { _origShader.Dispose(); _origShader = null; }
+            if (_fxShader != null) { _fxShader.Dispose(); _fxShader = null; }
         }
 
         public void Dispose()

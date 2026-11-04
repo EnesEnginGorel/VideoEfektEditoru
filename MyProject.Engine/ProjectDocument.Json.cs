@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using MyProject.Effects;
 using MyProject.Video;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -113,13 +114,7 @@ namespace MyProject.Engine
                 foreach (JProperty p in i.Params.Properties())
                     prms[p.Name] = i.Animations.ContainsKey("params." + p.Name) ? KeysJson(i.Animations["params." + p.Name]) : p.Value.DeepClone();
             o["params"] = prms;
-            o["envelope"] = new JObject
-            {
-                ["attackMs"] = i.Envelope.AttackMs,
-                ["holdMs"] = i.Envelope.HoldMs,
-                ["decayMs"] = i.Envelope.DecayMs,
-                ["curve"] = i.Envelope.Curve
-            };
+            o["envelope"] = i.Envelope.ToJson();   // attackCurve/holdPulse yalnız varsayılandan farklıysa
             o["sourcePackId"] = i.SourcePackId.HasValue ? new JValue(i.SourcePackId.Value) : JValue.CreateNull();
             if (i.Mask != null) o["mask"] = MaskJson(i, i.Mask);   // isteğe bağlı: yalnız varsa yazılır (v1 öğeleri aynen kalsın)
             return o;
@@ -481,7 +476,21 @@ namespace MyProject.Engine
                     if (ReadLong(eo, "attackMs", path + ".envelope.attackMs", _errs, true, 0, out a)) env.AttackMs = (int)a;
                     if (ReadLong(eo, "holdMs", path + ".envelope.holdMs", _errs, true, 0, out h)) env.HoldMs = (int)h;
                     if (ReadLong(eo, "decayMs", path + ".envelope.decayMs", _errs, true, 0, out d)) env.DecayMs = (int)d;
-                    if (ReadString(eo, "curve", path + ".envelope.curve", _errs, true, out curve)) env.Curve = curve;
+                    if (ReadString(eo, "curve", path + ".envelope.curve", _errs, true, out curve))
+                    {
+                        string cerr = EnvelopeSpec.CheckCurve(curve);
+                        if (cerr != null) _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".envelope.curve': " + cerr, null, path + ".envelope.curve"));
+                        else env.Curve = curve;
+                    }
+                    var extras = new EnvelopeSpec();
+                    var extraErrs = new List<string>();
+                    EnvelopeSpec.ReadExtras(eo, extras, path + ".envelope.", extraErrs);   // hata metni "<yol>.envelope.holdPulse.hz = 16 geçersiz; …"
+                    foreach (string ee in extraErrs)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, ee, null, path + ".envelope"));
+                    env.AttackCurve = extras.AttackCurve;
+                    env.HoldPulse = extras.HoldPulse;
+                    env.HoldEndLevel = extras.HoldEndLevel;
+                    env.HoldCurve = extras.HoldCurve;
                     item.Envelope = env;
                 }
 
@@ -790,8 +799,9 @@ namespace MyProject.Engine
                     else if (ReadDouble(ko, "v", kp + ".v", _errs, min, max, 0, out v)) k.V = v;
                     if (ReadString(ko, "ease", kp + ".ease", _errs, false, out ease) && ease != null)
                     {
-                        if (Array.IndexOf(Animatable.Eases, ease) < 0)
-                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen eğri: '" + ease + "'.", Suggest.Hint(ease, Animatable.Eases, "geçerli eğriler"), kp + ".ease"));
+                        string easeErr;
+                        if (!Easing.IsValid(ease, out easeErr))
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen eğri: '" + ease + "'.", Suggest.Hint(ease, Easing.Names, "geçerli eğriler") + " (ya da cubic-bezier(x1, y1, x2, y2); ayrıntı: listCurves)", kp + ".ease"));
                         else k.Ease = ease;
                     }
                     keys.Add(k);

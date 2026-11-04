@@ -206,3 +206,49 @@ _Worker raporu (G50):_
   (4) Sapma 1 (eğri düğmesi ms satırının altında) ve 6 (Sinüs/Kare sekmesi): kabul edilebilir, öğrencinin gerçek fare denemesinde sor.
   (5) Öğrenci gerçek fare: preset ekranında yükseliş outElastic → zaman çizgisinde oynat; nabız 6 Hz; Bezier tutamağı sürükle + Ctrl+Z tek adım; tutma sürükleyince eğri kaybolmuyor mu.
   (6) Sonra commit (G54 ile birlikte).
+- **BM Oturum 13 (2026-11-04):** (1) ✅ screen_g50_* iki temada bakıldı: eğri kontrastı iki temada iyi, sıkışma yok. Küçük: galerinin "Klasik" satırı in/out/inOut sütun başlıklarının altında (5 hücre) → kafa karıştırabilir, §D cila.
+  (3) ✅ LISANSLAR: bezier-easing telif satırı birebir doğru; glsl-easings LICENSE.md'de telif satırı YOK → belge düzeltildi (yazar Hugh Kennedy, package.json), Penner BSD teşekkürü eklendi.
+  Eski proje: öğrencinin gerçek .vfxproj'ları yalnız `"curve": "exp"` içeriyor → sorunsuz açılıyor (vfxcli describe). Bilinmeyen ad (`expo_yanlis`) → INVALID_VALUE + path + geçerli adlar, çıkış 1 ✅.
+  G50-b adayı (küçük): hata mesajında "bunu mu demek istediniz" yok ve "'expo_yanlis' Geçerli" arasında nokta eksik; + listCurves'ü vfxcli `curves` / vfxmcp `list_curves`'e bağla.
+  KALAN: (4)(5) gerçek fare, (6) commit.
+
+## G50-b KAPSAMI (BM Oturum 13, 2026-11-04 — öğrenci "başlat" deyince aynı oturuma SendMessage; K-039 parite kabul edildi)
+1. **C22 taşan zarf çizgisi:** TimelineView efekt çubuğunda zarf çizgisi yuvarlak çubuk yoluyla kırpılsın (GraphicsPath + SetClip, sonra eski klibi geri koy); değer [0, 1,25] dışına çıkmasın.
+   Seçim çerçevesi çizginin ÜSTÜNDE kalsın. Test: EditorUiSandbox'ta çubuğun yuvarlak köşe dışındaki piksellerinin şerit rengi olduğunu doğrula (outElastic, inBack, exp).
+2. **C21 tekerlek:** ItemInspector ve ParamPanel'de imleç bir kaydırıcının/eğri düğmesinin/kartın üstündeyken de çıplak tekerlek paneli kaydırsın; Ctrl+tekerlek = değer adımı (ScrubSlider).
+   ModernSlider panel içinde kullanılıyorsa çıplak tekerlekle DEĞER değiştirmesin (kaydırırken yanlışlıkla ayar bozulur). Kök nedeni GERÇEK tekerlekle bul (SendInput MOUSEEVENTF_WHEEL; PerformClick/OnMouseWheel çağırmak yetmez, bkz. ui-click-testing dersi).
+   Test: EditorUiSandbox'ta SendInput tekerleği → AutoScrollPosition değişti + değer değişmedi.
+3. **C20 tutma eğrisi:** `holdEndLevel` (0–1,25, varsayılan 1) + `holdCurve` (aynı eğri adları; varsayılan linear). Tutma boyunca güç 1 → holdEndLevel; sönüm holdEndLevel'den 0'a.
+   holdEndLevel = 1 iken eski sonuçla BİT EŞİT. Nabız bu taban seviyesinin üstüne biner. Arayüz: Tutma satırının altında "Tutma sonu" kaydırıcı + "Tutma eğrisi" düğmesi (yalnız holdEndLevel ≠ 1 iken etkin).
+   EFEKT_YAZMA + PROJE_BICIMI güncelle; EngineSandbox: geri uyum + aç-kaydet bayt aynı.
+4. Hata mesajı: "bilinmeyen eğri 'x'." (nokta) + "bunu mu demek istediniz: outExpo?" (Levenshtein / büyük-küçük harf duyarsız eşleşme).
+5. `listCurves` → vfxcli `curves` + vfxmcp `list_curves` (docs\VFXCLI.md, docs\MCP.md).
+6. Galeri "Klasik" satırı: in/out/inOut başlıklarından ayrı dursun (başlık satırı Penner ailelerinin üstüne).
+
+---
+
+## WORKER RAPORU (G50-b)
+**Durum:** ✅ 6 madde yapıldı. `check.ps1` çıkış 0 (13 sandbox GEÇTİ; EditorUiSandbox 482, EngineSandbox 333, PresetUiSandbox 91). Commit YOK. Hız uyarıları (strict değil) paralel yük yok ama strict ölçüm BM'de.
+
+**Yapılanlar**
+1. **C22 taşan çizgi:** TimelineView çubuk çizgisi yuvarlak gövde yoluna (1 px içeride) kırpılıyor (Save/SetClip/Restore), değer [0, 1,25]'e kıstırılıyor, seçim çerçevesi çizgiden sonra çiziliyor. Test: köşe pikselleri (outElastic/inBack/exp) şerit rengi; bilerek-boz: kırpmasız çizim köşe kontrolünden düştü.
+2. **C21 tekerlek:** Kök neden: Windows tekerleği imlecin altındaki denetime değil ODAKLI pencereye yollar (ModernSlider deneyinde tekerlek odaktaki kaydırıcıya gitti, imleç altındakine gitmedi). Yeni `MyProject.UI\Controls\HoverWheel.cs` (IMessageFilter): kayıtlı köklerde (ItemInspector, ParamPanel) tekerleği imleç altındaki denetime yönlendirir. ScrubSlider: çıplak tekerlek bubbles→panel kayar, Ctrl+tekerlek değer adımı. ModernSlider: kaydırılan panel içindeyse çıplak tekerlek değer değiştirmez (Ctrl ile değiştirir); panel dışında eski davranış. Test: SendInput gerçek tekerlek (kaydırıcı / eğri düğmesi / kart üstünde panel kaydı, değer sabit, Ctrl+tekerlek adım); girdi düşerse yeniden gönderir, ekran kilitliyse BİLGİ ile atlar. 6 ardışık koşuda kararlı. Not: düzeltmesiz sürümün temiz ortamda KALDI verdiğini ayrıca gösteremedim (Claude penceresi ön plan kapıyordu); kanıt ModernSlider deneyi.
+3. **C20 tutma eğrisi:** `holdEndLevel` (0–1,25, vars. 1) + `holdCurve` (vars. linear): EnvelopeSpec, EnvelopeData, JSON okuma/yazma (yalnız varsayılandan farklıysa), EffectDescriptor/PresetValues/proje, komut şemaları, ItemInspector, TimelineView.EnvelopeJson, EnvelopeGraph (tutma tutamağı seviyede), ParamPanel ("Tutma sonu" kaydırıcı + "Tutma eğrisi" düğmesi, seviye 1 iken pasif). Nabız tabanın üstüne biner (taban×nabız), sönüm tutma son seviyesinden başlar. Geri uyum: holdEndLevel=1 → eski Evaluate ile double == eşit (4 eğri×3 zarf×10 001); aç-kaydet bayt aynı. Bilerek-boz: 0,999999999999 seviyesi bit kontrolünden düştü; sönümü 1'den başlatan sürüm sıçramasızlıktan düştü; varsayılanı yazan kaydedici bayt kontrolünden düştü.
+4. **Hata mesajı:** `bilinmeyen eğri 'x'. Bunu mu demek istediniz: outExpo? Geçerli adlar: …` (büyük/küçük harf yanlışı da öneri alır). Eski mesaja bakan 6 test güncellendi.
+5. **listCurves:** `vfxcli curves`, `vfxmcp list_curves` (McpSandbox 9 araç + list_curves kontrolü). docs\VFXCLI.md, MCP.md.
+6. **Galeri:** Klasik 2 satır başlıksız en üstte, in/out/inOut başlığı Klasik'in altında, Penner ailelerinin hemen üstünde (`HeaderRect`).
+Belgeler: EFEKT_YAZMA.md zarf bölümü, PROJE_BICIMI.md §4.
+
+**Sapmalar / sahiplik dışı dokunuşlar:** `HoverWheel.cs` (yeni), `ModernSlider.cs`, `EasingGallery.cs` (CurveButton/EnvelopeGraph ek alan), `tools\McpSandbox\Program.cs` (araç sayısı), `ItemInspector.ScrollHost` (test erişimcisi). Sınırlama: efekt tutma ortasından BÖLÜNÜRSE sağ kopyada tutma eğrisi baştan başlar (alanlar taşınır, faz kaymaz). `listCurves` hâlâ statik sorgu (komut listesinde değil).
+
+**Yeni test dosyaları:** EditorUiSandbox `G50bTests.cs`, `G50bClipHold.cs` (hızlı yineleme: `G50B_ONLY=1 [G50B_PART=clip|hold|wheel]`), EffectsSandbox/EngineSandbox/PresetUiSandbox `Program.G50b.cs`.
+**PNG:** `%TEMP%\PresetUiSandbox\screen_g50b_{envelope,gallery}_{dark,light}.png`, `%TEMP%\EditorUiSandbox\screen_g50b_timeline_Dark.png`.
+
+**Öğrenci gerçek fareyle denesin:** (a) Tutma sonu 0,5 + tutma eğrisi outQuad → grafikte tutma tutamağı iner, oynatınca vuruş "yaslanır"; (b) outElastic/inBack yükselişli efekt zaman çizgisinde köşeden taşmıyor, seçince çerçeve üstte; (c) odak zaman çizgisindeyken imleç parametre panelinde (kaydırıcı/eğri düğmesi/kart) tekerlek → panel kayar, değer değişmez, Ctrl+tekerlek değer adımı; (d) galeride Klasik satırı başlıksız üstte; (e) `vfxcli curves`.
+
+## BAŞMÜHENDİS İNCELEMESİ (G50-b, Oturum 13, 2026-11-04)
+- BM strict check.ps1 TEK BAŞINA (%TEMP%\bm_g50b_check.txt): 12/13 GEÇTİ; tek KALDI PresetUiSandbox 13e (ThumbnailRenderer birleştirme: 20 istek → Ready 4, sınır ≤ 3).
+  ThumbnailRenderer G50-b'de değişmedi; PresetUiSandbox tek başına 4 koşunun 4'ü GEÇTİ (Ready 2) → **zamanlamaya bağlı kırılgan test, G50-b'den değil.** Küçük iş: 13e'yi sağlamlaştır (sınır ya da beklemeli birleştirme ölçümü) → G39-b listesine.
+- Rapor + HoverWheel okundu: yalnız kayıtlı köklerin altına yönlendiriyor, başka süreç/pencereye dokunmuyor ✅. Kök neden açıklaması (tekerlek odaklı pencereye gider) doğru.
+- PNG: screen_g50b_envelope iki tema ✅ (tutma 1→0,5 iniyor, sönüm oradan), gallery ✅ (Klasik ayrı), timeline ✅ (çizgi yuvarlak gövdede kırpılı, çerçeve üstte). Cila (§D): eğri efekt adı yazısının altından geçiyor.
+- KALAN: öğrenci gerçek fare (G54 + G50 + G50-b listeleri) → commit (Glsl\ + GlslSamples.cs HARİÇ).

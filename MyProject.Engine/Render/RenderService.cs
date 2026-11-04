@@ -27,6 +27,8 @@ namespace MyProject.Engine.Render
         public int? MaxHeight { get; set; }
         public bool IncludeAudio { get; set; } = true;
         public int Crf { get; set; } = 18;
+        /// <summary>Çizim arka ucu. Varsayılan Cpu: vfxcli, MCP ve sandbox'lar değişmeden CPU'da, bayt bayt belirlenimli çizer. Arayüz Auto verir.</summary>
+        public RenderBackend Backend { get; set; } = RenderBackend.Cpu;
     }
 
     public sealed class ExportResult
@@ -41,6 +43,8 @@ namespace MyProject.Engine.Render
         public FrameReadOutcome ReadOutcome { get; internal set; }
         public TimeSpan Elapsed { get; internal set; }
         public double FramesPerSecond { get; internal set; }
+        /// <summary>Çizimin gerçekte hangi arka uçla yapıldığı: "CPU", "CPU (neden)" ya da "GPU: Intel(R) UHD Graphics". GPU karede düştüyse nedeni de yazar.</summary>
+        public string BackendInfo { get; internal set; }
     }
 
     /// <summary>Belgeden tek kare (PNG) ya da tam video (mp4) üreten üst düzey yardımcılar. Her çağrı kendi Renderer'ını kurar ve bırakır.</summary>
@@ -192,8 +196,9 @@ namespace MyProject.Engine.Render
             }
 
             var sw = Stopwatch.StartNew();
-            using (var renderer = new Renderer(effects))
+            using (var renderer = new Renderer(effects, opt.Backend))
             {
+                result.BackendInfo = renderer.BackendInfo;
                 RenderPrepareResult prep = renderer.Prepare(doc);
                 if (!prep.Ok)
                 {
@@ -263,6 +268,7 @@ namespace MyProject.Engine.Render
                     result.FramesWritten = writer.FramesWritten;
                     if (progress != null) progress.Report(1.0);
                 }
+                result.BackendInfo = renderer.BackendInfo;   // düşüş olduysa nedeniyle birlikte
             }
             sw.Stop();
             result.Elapsed = sw.Elapsed;

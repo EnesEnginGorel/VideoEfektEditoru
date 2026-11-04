@@ -39,6 +39,7 @@ Claude Desktop'ı yeniden başlat.
 |---|---|---|
 | `list_commands` | — | Proje komutları (ad, açıklama, argüman şeması); `vfxcli commands` ile aynı |
 | `list_effects` | `effectsDir?` | Efekt kataloğu (kod, parametre aralıkları, zarf); klasör verilirse `user/<kod>` efektleri de |
+| `list_curves` | — | Eğri kataloğu (35 ad + özel `cubic-bezier` yazımı: ad, aile, tür, Türkçe açıklama); zarf `attackCurve`/`curve`/`holdCurve` ve `setKeyframe.ease` adları buradan; `vfxcli curves` ile aynı |
 | `new_project` | `project, video, force?, effectsDir?, cacheDir?` | Videoyu içe aktarır (önbellekli) + boş `.vfxproj` yazar (`media.sourcePath` = orijinal video; `vfxcli new` ile aynı) |
 | `describe_project` | `project, effectsDir?` | Metin özeti + öğe listesi JSON'u (`fx_1`…) |
 | `apply_commands` | `project, commands, dryRun?, effectsDir?` | Tek komut ya da dizi (ATOMİK); başarıda dosyayı atomik kaydeder. Hata varsa dosya değişmez |

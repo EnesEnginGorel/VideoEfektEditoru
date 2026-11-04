@@ -33,13 +33,14 @@ namespace VfxCli
         {
             new[] { "commands", "                                   Proje komutlarının listesi (ad, açıklama, argüman şeması) — JSON" },
             new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON" },
+            new[] { "curves", "                                     Eğri adları (zarf yükseliş/tutma/sönüm + keyframe 'ease'): ad, aile, tür, açıklama — JSON" },
             new[] { "check-effect <dosya.sksl>", "                  Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer — JSON" },
             new[] { "import <video>", "                             Videoyu çalışma kopyasına çevirir (önbellekli)" },
             new[] { "new <proje.vfxproj> <video> [--force]", "      Videoyu içe aktarıp boş proje oluşturur" },
             new[] { "apply <proje> <komut.json|-> [--dry-run]", "   Komut(lar)ı uygular ve projeyi kaydeder (- = stdin)" },
             new[] { "describe <proje>", "                           Projenin kısa metin özeti" },
             new[] { "frame <proje> --at <ms> --out <png> [--height N]", " Tek kareyi efektlerle PNG yazar" },
-            new[] { "render <proje> --out <mp4> [--height N] [--no-audio]", " Tüm videoyu efektlerle mp4 yazar" },
+            new[] { "render <proje> --out <mp4> [--height N] [--no-audio] [--gpu]", " Tüm videoyu efektlerle mp4 yazar (--gpu: GPU varsa GPU'da çiz; varsayılan CPU, belirlenimli)" },
             new[] { "render <proje> --out <x.gif> [--fps 15] [--width 480]", " Tüm videoyu efektlerle GIF yazar (sessiz)" },
             new[] { "scenes <video|proje> [--threshold 0.4] [--json]", "  Sahne kesmelerini bulur" },
             new[] { "scenes <proje> --add-markers [--label kesme]", "      Her kesmeye işaret koyar (tek adım, kaydeder)" },
@@ -47,7 +48,7 @@ namespace VfxCli
             new[] { "help", "                                       Bu liste" }
         };
 
-        private static readonly string[] Commands = { "commands", "catalog", "check-effect", "import", "new", "apply", "describe", "frame", "render", "scenes", "help" };
+        private static readonly string[] Commands = { "commands", "catalog", "curves", "check-effect", "import", "new", "apply", "describe", "frame", "render", "scenes", "help" };
 
         private static int Main(string[] argv)
         {
@@ -72,13 +73,14 @@ namespace VfxCli
                 {
                     case "commands": return CmdCommands(Parse(rest, 0, 0));
                     case "catalog": return CmdCatalog(Parse(rest, 0, 0));
+                    case "curves": return CmdCurves(Parse(rest, 0, 0));
                     case "check-effect": return CmdCheckEffect(Parse(rest, 1, 1));
                     case "import": return CmdImport(Parse(rest, 1, 1));
                     case "new": return CmdNew(Parse(rest, 2, 2, "force"));
                     case "apply": return CmdApply(Parse(rest, 2, 2, "dry-run"));
                     case "describe": return CmdDescribe(Parse(rest, 1, 1));
                     case "frame": return CmdFrame(Parse(rest, 1, 1));
-                    case "render": return CmdRender(Parse(rest, 1, 1, "no-audio"));
+                    case "render": return CmdRender(Parse(rest, 1, 1, "no-audio", "gpu"));
                     case "scenes": return CmdScenes(Parse(rest, 1, 1, "json", "add-markers"));
                     default: return 2;
                 }
@@ -103,6 +105,13 @@ namespace VfxCli
         private static int CmdCommands(Args a)
         {
             Console.Out.WriteLine(CommandRegistry.ToJson());
+            return 0;
+        }
+
+        /// <summary>Eğri kataloğu (listCurves sorgusu): LLM/kullanıcı zarf ve keyframe eğri adlarını buradan öğrenir.</summary>
+        private static int CmdCurves(Args a)
+        {
+            Console.Out.WriteLine(CommandRegistry.ListCurvesJson());
             return 0;
         }
 
@@ -279,7 +288,8 @@ namespace VfxCli
             ProjectDocument doc;
             if (!LoadProject(a.Positional[0], out doc)) return 1;
 
-            var options = new ExportOptions { OutputPath = outPath, MaxHeight = height, IncludeAudio = !a.Flags.Contains("no-audio") };
+            var options = new ExportOptions { OutputPath = outPath, MaxHeight = height, IncludeAudio = !a.Flags.Contains("no-audio"),
+                Backend = a.Flags.Contains("gpu") ? RenderBackend.Auto : RenderBackend.Cpu };   // varsayılan CPU: LLM doğrulaması belirlenimli olsun
             using (var cts = new CancellationTokenSource())
             {
                 ConsoleCancelEventHandler onCancel = (s, e) => { e.Cancel = true; cts.Cancel(); };
@@ -294,6 +304,7 @@ namespace VfxCli
                         ["framesWritten"] = r.FramesWritten,
                         ["elapsedMs"] = (long)r.Elapsed.TotalMilliseconds,
                         ["framesPerSecond"] = Math.Round(r.FramesPerSecond, 1),
+                        ["backend"] = r.BackendInfo,
                         ["warnings"] = ErrorsJson(r.Warnings),
                         ["errors"] = ErrorsJson(r.Errors.Concat(r.PrepareErrors))
                     };
@@ -332,7 +343,7 @@ namespace VfxCli
                 try
                 {
                     // İlerleme: mp4 %0–80, GIF %80–100
-                    var options = new ExportOptions { OutputPath = tempMp4, MaxHeight = height, IncludeAudio = false };
+                    var options = new ExportOptions { OutputPath = tempMp4, MaxHeight = height, IncludeAudio = false, Backend = a.Flags.Contains("gpu") ? RenderBackend.Auto : RenderBackend.Cpu };
                     ExportResult r = RenderService.Export(doc, OpenEffects(a), options, new ScaledProgress(progress, 0.0, 0.8), cts.Token);
                     var o = new JObject { ["ok"] = r.Ok, ["out"] = Path.GetFullPath(outPath), ["format"] = "gif", ["fps"] = fps, ["width"] = width };
                     var errors = r.Errors.Concat(r.PrepareErrors).ToList();

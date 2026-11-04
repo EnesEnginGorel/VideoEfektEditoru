@@ -170,9 +170,15 @@ namespace MyProject.Effects
             JToken c = eo["curve"];
             if (c != null)
             {
-                if (c.Type != JTokenType.String) errors.Add("Üst bilgi: envelope.curve metin olmalı (exp, linear, smooth, bounce).");
-                else env.Curve = c.Value<string>();
+                if (c.Type != JTokenType.String) errors.Add("Üst bilgi: envelope.curve metin olmalı (sönüm eğrisi: exp, linear, smooth, bounce, inQuad … ya da cubic-bezier(...)).");
+                else
+                {
+                    string cerr = EnvelopeSpec.CheckCurve(c.Value<string>());
+                    if (cerr != null) errors.Add("Üst bilgi: envelope.curve: " + cerr);
+                    else env.Curve = c.Value<string>();
+                }
             }
+            EnvelopeSpec.ReadExtras(eo, env, "Üst bilgi: envelope.", errors);
             return errors.Count == before ? env : null;
         }
 
@@ -340,6 +346,14 @@ namespace MyProject.Effects
         public string ToJson()
         {
             var env = Meta.Envelope;
+            var envObj = new JObject
+            {
+                ["attackMs"] = env.AttackMs,
+                ["holdMs"] = env.HoldMs,
+                ["decayMs"] = env.DecayMs,
+                ["curve"] = env.Curve
+            };
+            env.WriteExtras(envObj);
             var o = new JObject
             {
                 ["schemaVersion"] = Meta.SchemaVersion,
@@ -348,13 +362,7 @@ namespace MyProject.Effects
                 ["category"] = Meta.Category,
                 ["description"] = Meta.Description,
                 ["blend"] = Meta.Blend,
-                ["envelope"] = new JObject
-                {
-                    ["attackMs"] = env.AttackMs,
-                    ["holdMs"] = env.HoldMs,
-                    ["decayMs"] = env.DecayMs,
-                    ["curve"] = env.Curve
-                }
+                ["envelope"] = envObj
             };
             if (Meta.Source != null) o["source"] = Meta.Source;
             if (Meta.License != null) o["license"] = Meta.License;

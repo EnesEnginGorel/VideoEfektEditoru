@@ -90,6 +90,12 @@ namespace MyProject.UI.Editor
         private long _sourceSetFrame = -1;   // kaynak ayarlandığında oynatma kafasının karesi: kafa buradan oynamadıkça kaynak değişmez
 
         /// <summary>Üretim: yerleşik + kullanıcı efektleri (BLL'den).</summary>
+        /// <summary>
+        /// Önizleme çizim arka ucu (varsayılan Auto: GPU varsa GPU). Test kancası: sandbox'lar CPU'ya çevirir (GL yüzeyi DrawToBitmap'te siyah çıkar,
+        /// altın kareler ve ekran görüntüleri CPU'da kalır). Uygulama başında bir kez atanır.
+        /// </summary>
+        public static RenderBackend PreviewBackend = RenderBackend.Auto;
+
         public EditorForm() : this(EditorEffectSource.Create(), new BllEditorLibrary())
         {
             _autoNewProject = true;   // oturum açıksa pencere görününce yeni proje oluşturulur ("Video aç…" boş durumuyla)
@@ -125,7 +131,7 @@ namespace MyProject.UI.Editor
             Project.RestorePlayhead = ms => { if (Session.Document.Media != null && ms > 0) SeekToMs(Math.Min(ms, Session.Document.Media.DurationMs - 1)); };
             AskNewProject = () => NewProjectDialog.Ask(this, Project.Catalog);
             AskName = (title, label, initial) => ProjectPrompts.AskText(this, title, label, initial, ProjectService.MaxNameLength);
-            Player = new PreviewPlayer(effects);
+            Player = new PreviewPlayer(effects, PreviewPlayer.DefaultAudioOutput, PreviewBackend);   // GPU varsa GPU (G54), yoksa/hatada CPU
             _thumbs = new ThumbnailRenderer(effects);   // kütüphane kartlarının küçük resimleri; form kapanınca bırakılır
 
             BuildLayout();

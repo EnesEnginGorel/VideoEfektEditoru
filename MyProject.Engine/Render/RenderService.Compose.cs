@@ -103,8 +103,9 @@ namespace MyProject.Engine.Render
             }
 
             var sw = Stopwatch.StartNew();
-            using (var comp = new Compositor(effects))
+            using (var comp = new Compositor(effects, opt.Backend))
             {
+                result.BackendInfo = comp.BackendInfo;
                 FrameSize size = CanvasSize(doc, opt.MaxHeight);
                 RenderPrepareResult prep = comp.Prepare(doc, size.Width, size.Height);
                 if (!prep.Ok)
@@ -167,6 +168,7 @@ namespace MyProject.Engine.Render
                     result.FramesWritten = writer.FramesWritten;
                     if (progress != null) progress.Report(1.0);
                 }
+                result.BackendInfo = comp.BackendInfo;   // düşüş olduysa nedeniyle birlikte
             }
             sw.Stop();
             result.Elapsed = sw.Elapsed;

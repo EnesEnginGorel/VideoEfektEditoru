@@ -40,6 +40,9 @@ namespace MyProject.UI.Export
         private readonly ToggleSwitch _audioToggle = new ToggleSwitch { Text = "Sesi dahil et", AccessibleName = "Sesi dahil et" };
         private readonly Label _audioNote = new Label { AutoSize = true };
         private readonly ToggleSwitch _openFolderToggle = new ToggleSwitch { Text = "Klasörü aç", AccessibleName = "Bitince klasörü aç" };
+        // G54: varsayılan GPU (yoksa CPU); işaretlenirse bayt bayt kanonik CPU çizimi (daha yavaş)
+        private readonly ToggleSwitch _exactCpuToggle = new ToggleSwitch { Text = "Tam doğru (CPU) — daha yavaş, bayt bayt kanonik", AccessibleName = "Tam doğru CPU çizimi" };
+        private readonly Label _backendLabel = new Label { AutoSize = false };
         private readonly Label _summaryLabel = new Label { AutoSize = true };
         private readonly RoundProgressBar _progressBar = new RoundProgressBar { AccessibleName = "Dışa aktarma ilerlemesi" };
         private readonly Label _progressLabel = new Label { AutoSize = true };
@@ -76,7 +79,7 @@ namespace MyProject.UI.Export
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 15);
+            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 15 + UiTheme.ControlHeight + UiTheme.Space2 + UiTheme.RowHeight);
 
             BuildLayout();
             FillChoices(displayName);
@@ -94,6 +97,8 @@ namespace MyProject.UI.Export
             _cancelButton.Click += (s, e) => Cancel();
             _showButton.Click += (s, e) => ShowInFolder();
             _closeButton.Click += (s, e) => Close();
+            _exactCpuToggle.CheckedChanged += (s, e) => UpdateBackendText(null);
+            UpdateBackendText(null);
         }
 
         // ---------------------------------------------------------------- Test ve dış kullanım
@@ -121,6 +126,10 @@ namespace MyProject.UI.Export
         public SegmentedTabs QualityTabs { get { return _qualityTabs; } }
         public CheckBox AudioCheck { get { return _audioToggle; } }
         public CheckBox OpenFolderCheck { get { return _openFolderToggle; } }
+        /// <summary>"Tam doğru (CPU)" onay kutusu (varsayılan işaretsiz = GPU varsa GPU).</summary>
+        public CheckBox ExactCpuCheck { get { return _exactCpuToggle; } }
+        /// <summary>"Çizim: GPU (Intel UHD …)" / "Çizim: CPU (neden)" satırı.</summary>
+        public string BackendText { get { return _backendLabel.Text; } }
         public RoundProgressBar ProgressBar { get { return _progressBar; } }
         public Button ExportButton { get { return _exportButton; } }
         public Button CancelExportButton { get { return _cancelButton; } }
@@ -146,7 +155,8 @@ namespace MyProject.UI.Export
                 OutputPath = _pathBox.Text.Trim(),
                 MaxHeight = _resolutionHeights[resIndex],
                 Crf = CrfSteps[qualityIndex],
-                IncludeAudio = _hasAudio && _audioToggle.Checked
+                IncludeAudio = _hasAudio && _audioToggle.Checked,
+                Backend = _exactCpuToggle.Checked ? RenderBackend.Cpu : RenderBackend.Auto
             };
         }
 
@@ -232,6 +242,7 @@ namespace MyProject.UI.Export
                 result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Dışa aktarma başarısız: " + ex.Message, "ayrıntı için ffmpeg çıktısına bakın", "outputPath"));
             }
             _stopwatch.Stop();
+            if (!WasCancelled && !string.IsNullOrEmpty(result.BackendInfo)) UpdateBackendText(result.BackendInfo);
 
             if (WasCancelled)
             {
@@ -331,6 +342,12 @@ namespace MyProject.UI.Export
             AddRow(root, "Ses:", audioRow, rowHeight);
             _openFolderToggle.Width = UiTheme.LabelWidth + UiTheme.Space4;
             AddRow(root, "Bitince:", _openFolderToggle, rowHeight);
+            _exactCpuToggle.Dock = DockStyle.Fill;
+            AddRow(root, "Çizim:", _exactCpuToggle, rowHeight);
+            _backendLabel.Dock = DockStyle.Fill;
+            _backendLabel.ForeColor = UiTheme.MutedText;
+            _backendLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            AddSpanRow(root, _backendLabel, UiTheme.RowHeight);
 
             _summaryLabel.AutoSize = false;
             _summaryLabel.Dock = DockStyle.Fill;
@@ -435,11 +452,20 @@ namespace MyProject.UI.Export
             _qualityTabs.Enabled = !running;
             _audioToggle.Enabled = !running && _hasAudio;
             _openFolderToggle.Enabled = !running;
+            _exactCpuToggle.Enabled = !running;
             _exportButton.Enabled = !running && _doc.Media != null;
             _cancelButton.Enabled = running;
             _cancelButton.Kind = running ? ButtonKind.Danger : ButtonKind.Secondary;   // iptal sürerken dikkat çeksin
             if (!running) _progressBar.Indeterminate = false;
             if (running) _showButton.Enabled = false;
+        }
+
+        /// <summary>Çizim bilgi satırı: dışa aktarma bitince gerçekte kullanılan arka uç, öncesinde seçimin özeti.</summary>
+        private void UpdateBackendText(string actual)
+        {
+            if (actual != null) _backendLabel.Text = "Çizim: " + actual;
+            else if (_exactCpuToggle.Checked) _backendLabel.Text = "Çizim: CPU (Tam doğru seçili)";
+            else _backendLabel.Text = "Çizim: otomatik (GPU varsa GPU, yoksa CPU)";
         }
 
         private void SetStatus(string text)

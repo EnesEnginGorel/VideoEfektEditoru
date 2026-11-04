@@ -74,6 +74,8 @@ namespace EditorUiSandbox
             Console.OutputEncoding = new UTF8Encoding(false);
             // Önizleme sesi testte hoparlörden çalmasın: gerçek zamanlı tüketen sahte çıkış (G35)
             PreviewPlayer.DefaultAudioOutput = NewFakeOutput;
+            // G54: testlerde önizleme CPU'da (GL yüzeyi DrawToBitmap'te siyah çıkar); GPU yolu G54Tests'te açıkça sınanır
+            EditorForm.PreviewBackend = MyProject.Engine.Render.RenderBackend.Cpu;
             // İşlenmemiş istisna modal pencere açıp check.ps1'i kilitlemesin: konsola yaz, çıkış kodu 1
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Console.WriteLine("KALDI  işlenmemiş istisna: " + e.ExceptionObject); Environment.Exit(1); };
@@ -114,7 +116,15 @@ namespace EditorUiSandbox
                 Media landscape = MakeMedia("yatay", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 Media portrait = MakeMedia("dikey", "testsrc2=size=720x1280:rate=30:duration=2", true);
                 Media silent = MakeMedia("sessiz", "testsrc2=size=640x360:rate=30:duration=2", false);
-                if (Environment.GetEnvironmentVariable("G49_ONLY") == "1")
+                if (Environment.GetEnvironmentVariable("G50B_ONLY") == "1")
+                {
+                    RunG50bTests(landscape);   // hızlı yineleme (yalnız G50-b); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G54_ONLY") == "1")
+                {
+                    RunG54Tests(landscape);   // hızlı yineleme (yalnız G54); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G49_ONLY") == "1")
                 {
                     RunG49Tests(landscape);   // hızlı yineleme (yalnız G49); check.ps1 bu değişkeni kurmaz
                 }
@@ -130,6 +140,9 @@ namespace EditorUiSandbox
                     RunProjectTests();
                     RunG49Tests(landscape);
                     RunLibraryTests();
+                    RunG54Tests(landscape);
+                    RunG50Tests(landscape);
+                    RunG50bTests(landscape);
                 }
             }
             catch (Exception ex)

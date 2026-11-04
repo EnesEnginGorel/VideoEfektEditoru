@@ -58,7 +58,7 @@ half4 main(float2 p) {
 | `category` | evet | Sırayla: `Darbe`, `Renk`, `Bozulma`, `Doku`, `Çerçeve`, `Işık`, `Genel` (bilinmeyen kategori "Genel" altında gösterilir) |
 | `description` | evet | Bir cümle: gözle ne olur, ne zaman kullanılır |
 | `blend` | evet | `normal`, `add`, `screen`, `multiply` — efektin çıktısı kareye nasıl konur (aşağıda "Karışım modu") |
-| `envelope` | evet | Varsayılan zarf: `attackMs`, `holdMs`, `decayMs` (tamsayı ms), `curve` |
+| `envelope` | evet | Varsayılan zarf: `attackMs`, `holdMs`, `decayMs` (tamsayı ms), `curve` (sönüm eğrisi); isteğe bağlı `attackCurve`, `holdPulse` (aşağıda "Zarf eğrileri") |
 | `source`, `license` | dış kaynaktan alındıysa | Ör. `"https://..."`, `"MIT"` |
 
 - JSON içinde `*/` geçemez (yorumu kapatır).
@@ -98,17 +98,59 @@ half4 main(float2 p) {
 }
 ```
 
-### Zarf eğrileri (`curve`)
+### Zarf eğrileri (`curve`, `attackCurve`, `holdEndLevel`, `holdCurve`, `holdPulse`)
 
-`A = attackMs, H = holdMs, D = decayMs`. Yükseliş hep `1 − (1−x)²` (hızlı başlar, vuruş hissi). Tepe 0 ms'de değil,
-**33–67 ms'de** olmalı: gerçek darbelerde tepe 1–2 kare sonra gelir. Sönüş, `x` 0→1:
+`A = attackMs, H = holdMs, D = decayMs`. Zarf üç parçadır ve **yükseliş ile sönüm AYRI eğridir**:
 
-| `curve` | Formül | His |
+```json
+"envelope": { "attackMs": 40, "holdMs": 120, "decayMs": 300,
+              "curve": "exp",                // SÖNÜM eğrisi (eski ad; anlamı değişmedi)
+              "attackCurve": "outQuad",      // YÜKSELİŞ eğrisi (yoksa outQuad = 1−(1−x)²)
+              "holdEndLevel": 1,             // tutmanın SONUNDAKİ güç, 0–1,25 (yoksa 1 = düz tutma)
+              "holdCurve": "linear",         // tutmada güç 1'den holdEndLevel'e bu eğriyle gider (yoksa linear; seviye 1 iken etkisiz)
+              "holdPulse": { "hz": 6, "depth": 0.4, "shape": "sine" } }   // tutmada nabız (yoksa düz tutma)
+```
+
+- **Yükseliş** `x: 0→1`: değer = `P_a(x)` (`P_a` = `attackCurve` eğrisinin ilerlemesi). Varsayılan `outQuad`: hızlı başlar, tepeye yaklaştıkça yavaşlar (vuruş hissi).
+  Tepe 0 ms'de değil, **33–67 ms'de** olmalı: gerçek darbelerde tepe 1–2 kare sonra gelir.
+- **Tutma eğrisi:** `holdEndLevel = L` (varsayılan 1) iken tutma boyunca taban güç `1 + (L − 1)·P_h(x)` olur (`x` = tutmada geçen oran, `P_h` = `holdCurve`).
+  Gözle: `L = 0,5` ise tutma tepeden yarı güce iner (ör. kısa bir patlama sonrası "yaslanan" ses/ışık gibi), `L > 1` ise tutma boyunca güçlenir.
+  `L = 1` iken tutma eski gibi düz `1`'dir (sonuç bit bit aynı; `holdCurve` yazılmış olsa bile etkisiz). Sönüm tutmanın son seviyesinden başlar.
+- **Tutma (nabızsız):** düz `1` (ya da yukarıdaki taban). Nabızlı: `sine` → `1 − depth·(0,5 − 0,5·cos(2π·hz·t))` (tepeden başlar, `depth` kadar iner, gözle: yumuşak gidip gelme);
+  `square` → `1 − depth·(frac(hz·t) ≥ 0,5 ? 1 : 0)` (yanıp sönme). `t` = tutmanın başından saniye.
+  Nabız tutma tabanının **üstüne biner**: değer = `taban × nabız` (taban 1 iken yalnız nabız, eskisi gibi).
+- **Sönüm** `u: 0→1`: değer = `v_son · (1 − P_d(u))`; `v_son` = tutmanın SON değeri (nabız ortasında bitse de sönüm **sıçramadan** başlar; nabızsız ve `holdEndLevel = 1` iken `v_son = 1`).
+  `P_d` = `curve` eğrisi. Eski dört ad (`exp`, `linear`, `smooth`, `bounce`) bugüne kadarki ifadeleriyle hesaplanır (sonuçlar bit bit aynı).
+- **Sınırlar:** `holdEndLevel` ∈ [0, 1,25]; `hz` ∈ [0,5, 15], `depth` ∈ [0, 1], `shape` ∈ {`sine`, `square`}; sınır dışı → Türkçe hata + geçerli aralık.
+  *Neden 15 Hz?* 30 kare/sn'de saniyede 15'ten hızlı nabız kareler arasına düşer (Nyquist: örnekleme hızının yarısı), ekranda görünmez.
+- **Aşma ve kırpma:** `back` / `elastic` eğrileri 1'in üstüne (ya da 0'ın altına) taşar. `uEnv` en sonda `[0, 1,25]` aralığına kırpılır
+  (vuruşta en çok %25 "fazla"); shader `uEnv` 1'i geçebilir diye yazılmalı (ör. `mix` değil çarpan olarak kullan; çıktıyı kırp).
+
+**Eğri adları** (büyük/küçük harf duyarlı, tam eşleşme; yanlış ad → `bilinmeyen eğri 'outexpo'. Bunu mu demek istediniz: outExpo? Geçerli adlar: …`): 5 klasik + 10 aile × `in` / `out` / `inOut`. Formüller
+glsl-easings (MIT, `docs\LISANSLAR.md`) ile aynı matematiktir. `in` = yavaş başlar, `out` = yavaş biter, `inOut` = ikisi; `in(u) = 1 − out(1 − u)`.
+
+| Ad | Formül (kısa) | Gözle ne yapar |
 |---|---|---|
-| `exp` | `(e^(−ln100·x) − 0.01) / 0.99` | Hızlı düşer, uzun kuyruk — darbe, flaş |
-| `linear` | `1 − x` | Düz, mekanik |
-| `smooth` | `1 − x²(3 − 2x)` | Yumuşak başlar, yumuşak biter |
-| `bounce` | `exp(x) · |cos(3πx)|` | Sönerken iki kez seker |
+| `linear` | `x` | Sabit hızla; mekanik |
+| `smooth` | `x²(3−2x)` | Yumuşak başlar, yumuşak biter (smoothstep) |
+| `exp` | `(e^(−ln100·x) − 0.01)/0.99` (sönüm olarak) | Hızlı düşer, uzun kuyruk — darbe, flaş |
+| `bounce` | `exp(x)·|cos(3πx)|` (sönüm olarak) | Sönerken iki kez seker (eski eğri; Penner `outBounce` DEĞİL) |
+| `step` | `0`, sonda `1` | Parça boyunca durur, sonda birden atlar |
+| `inSine` `outSine` `inOutSine` | `1−cos(xπ/2)`, `sin(xπ/2)` | En yumuşak ivme; neredeyse doğrusal |
+| `inQuad` `outQuad` `inOutQuad` | `x²`, `1−(1−x)²` | Hafif ivme. `outQuad` = varsayılan yükseliş |
+| `inCubic` `outCubic` `inOutCubic` | `x³`, `1−(1−x)³` | Belirgin ivme |
+| `inQuart` `outQuart` `inOutQuart` | `x⁴`, `1−(1−x)⁴` | Sert ivme |
+| `inQuint` `outQuint` `inOutQuint` | `x⁵`, `1−(1−x)⁵` | Çok sert ivme |
+| `inExpo` `outExpo` `inOutExpo` | `2^(10x−10)`, `1−2^(−10x)` | Bir uç neredeyse durağan, öteki fırlar |
+| `inCirc` `outCirc` `inOutCirc` | `1−√(1−x²)`, `√(1−(x−1)²)` | Çeyrek daire; dik köşeli |
+| `inBack` `outBack` `inOutBack` | `c₃x³−c₁x²`, `1+c₃(x−1)³+c₁(x−1)²` (c₁ = 1,70158) | `out` hedefi ~%10 aşıp döner (yaylı kapı); `in` önce biraz geri çekilir |
+| `inElastic` `outElastic` `inOutElastic` | `2^(−10x)·sin((10x−0,75)·2π/3)+1` | Lastik gibi hedefin iki yanında salınıp oturur |
+| `inBounce` `outBounce` `inOutBounce` | parçalı parabol (3 sekme) | Top yere düşüp üç kez zıplar ve durur |
+
+**Özel eğri:** `cubic-bezier(x1, y1, x2, y2)` — CSS ile aynı yazım (ondalık nokta, boşluklar serbest). Eğri (0,0)'dan (1,1)'e gider; `(x1,y1)` başlangıcı,
+`(x2,y2)` bitişi çeker (eğri tutamaklardan geçmez, onlara doğru bükülür). `x1`, `x2` ∈ [0, 1] (zaman geri gidemez), `y1`, `y2` ∈ [−1, 2] (aşmak serbest).
+Örnekler: `cubic-bezier(0.25, 0.1, 0.25, 1)` (CSS `ease`), `cubic-bezier(0.42, 0, 0.58, 1)` (`ease-in-out`), `cubic-bezier(0.3, -0.5, 0.7, 1.5)` (geri çekilip aşar).
+Çözücü sabit adımlıdır (belirlenimli).
 
 ## 4. Standart uniform'lar (motor verir)
 
@@ -122,7 +164,7 @@ kullanıcı parametresi sayılmaz.
 | `uTime` | `float` | Efektin yerel zamanı (sn); efekt başlayınca 0 |
 | `uDuration` | `float` | Efektin toplam süresi (sn) |
 | `uProgress` | `float` | `uTime / uDuration`, 0→1 |
-| `uEnv` | `float` | Zarf değeri 0–1 |
+| `uEnv` | `float` | Zarf değeri 0–1,25 (aşmalı eğrilerde 1'i geçebilir, bkz. "Zarf eğrileri") |
 | `uIntensity` | `float` | Şiddet çarpanı (varsayılan 1) |
 | `uSeed` | `float` | Bu efekt örneğinin tohumu |
 | `uFrame` | `float` | Küresel kare numarası |

@@ -142,7 +142,7 @@ namespace MyProject.Engine
                     ["path"] = S.Str("Alan yolu, ör. \"params.amplitude\"."),
                     ["tMs"] = S.Int("Anahtarın anı, öğenin başına göre ms.", 0),
                     ["v"] = S.Num("O andaki değer (alanın aralığında)."),
-                    ["ease"] = S.Enum("Sonraki parçanın eğrisi (varsayılan linear).", Animatable.Eases)
+                    ["ease"] = S.Str("Sonraki parçanın eğrisi (varsayılan linear). " + EffectCommands.CurveHelp)
                 }, new[] { "id", "path", "tMs", "v" }, null),
                 TimelineCommands.SetKeyframe,
                 a => a["id"] != null && a["path"] != null && a["tMs"] != null ? "setKeyframe|" + (string)a["id"] + "|" + (string)a["path"] + "|" + a["tMs"].ToString() : null);
@@ -219,6 +219,31 @@ namespace MyProject.Engine
                     ["index"] = S.Int("Yeni sıra, 0 tabanlı.", 0)
                 }, new[] { "id", "index" }, null),
                 TimelineCommands.MoveTrack, null);
+        }
+
+        /// <summary>
+        /// listCurves SORGUSU (belgeyi değiştirmez, geri al adımı açmaz; bu yüzden komut listesinde değil):
+        /// [{ "name", "family", "kind": "in|out|inOut|classic|custom", "description" }]. LLM/MCP eğri adlarını buradan öğrenir;
+        /// cubic-bezier(x1, y1, x2, y2) örneği son satırdır.
+        /// </summary>
+        public static JArray ListCurves()
+        {
+            var arr = new JArray();
+            foreach (MyProject.Effects.EasingInfo i in MyProject.Effects.Easing.Catalog)
+                arr.Add(new JObject { ["name"] = i.Name, ["family"] = i.Family, ["kind"] = i.Kind, ["description"] = i.Description });
+            arr.Add(new JObject
+            {
+                ["name"] = "cubic-bezier(0.25, 0.1, 0.25, 1)",
+                ["family"] = "custom",
+                ["kind"] = "custom",
+                ["description"] = MyProject.Effects.Easing.Describe("cubic-bezier(0.25, 0.1, 0.25, 1)") + " Yazım: cubic-bezier(x1, y1, x2, y2); x1, x2 0..1; y1, y2 -1..2. Bu örnek CSS 'ease'tir."
+            });
+            return arr;
+        }
+
+        public static string ListCurvesJson()
+        {
+            return ListCurves().ToString(Newtonsoft.Json.Formatting.Indented);
         }
     }
 }

@@ -5,6 +5,23 @@
 
 ---
 
+## 2026-11-04 · BM · Oturum 13 — B2 incelemesi, G50-b başladı
+
+- B2 BM incelemesi: PNG'ler bakıldı (G54 şerit/comp, G50 iki tema); boş makinede GpuBench: all 1080p CPU 172,5 / GPU 18,4 ms, ecore 494,3 / 20,0 ms, 480p indirme 2,1 ms.
+  Eski .vfxproj'lar yalnız "exp" → sorunsuz; bilinmeyen ad → INVALID_VALUE, çıkış 1. LISANSLAR düzeltildi (glsl-easings LICENSE'ta telif satırı yok; Penner BSD teşekkürü). CLAUDE.md'ye GL tuzağı.
+- Öğrenci: parite gevşetme **Kabul → K-039**. Öğrencinin denemesinden C20 (tutma eğrisi), C21 (tekerlek kaydırmıyor), C22 (zarf çizgisi çubuktan taşıyor), C23 (CapCut tarzı kenar tutamakları → G43).
+- Eski G50 oturumu bulunamadı → öğrenci "başlat": **G50-b** yeni oturum local_65dc9ba7-5347-4d4e-bd6c-9cb9d9e361e0 (claude-sonnet-5-5, medium, C:\Proje, worktree yok; doğrulandı). Kapsam: G50 dosyasının "G50-b KAPSAMI".
+
+- Öğrenci proje dosyası formlarını (Desktop\projelazım) sordu → BM okudu, eksikler PROJE_DOSYASI_PLANI.md; öğrenci: **şimdi yapılmayacak, rafta (K-040)**.
+
+- G50-b ✅ (6 madde; worker check 0). BM strict tek başına 12/13: tek KALDI PresetUiSandbox 13e (ThumbnailRenderer zamanlama; G50-b dokunmadı; tek başına 4/4 GEÇTİ → kırılgan test, G39-b'ye). PNG'ler bakıldı.
+- Öğrenci fikirleri (kesin değil, rafta): proje kilidi C24, ekip/roller C25 (komut kategorisi izni; çok bilgisayar = ortak SQL Server ya da paylaşım paketi).
+- Öğrenci gerçek fareyle denedi: "sorun yok" → **G54 + G50 + G50-b commit** (Glsl\ + GlslSamples.cs hariç).
+
+**Devam:** B3 promptları G41 (ışık v2: tamsayı hash, sRGB lineer, sparks istisnasını sil, "piksel merkezine örnekle" K-039) ‖ G33 (GLSL dönüştürücü) → öğrenci "başlat" deyince. Araya: G39-b (+ PresetUi 13e sağlamlaştır), §D cila (eğri efekt adının altından geçiyor).
+
+---
+
 ## 2026-11-03 · BM · Oturum 12 — devir alındı, Dalga B2 promptları
 
 - Yeni BM. Ağaç: yalnız G33'ün commit dışı iki yolu; son commit e382591 (fbedd6f'nin üstüne devir commit'i). Çalışan worker YOK.
