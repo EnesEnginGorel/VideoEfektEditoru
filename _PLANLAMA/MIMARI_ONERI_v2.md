@@ -168,7 +168,7 @@ keyframe + ışık efektleri düzeltmesi (lineer uzay, sıcaklık rampası) + ya
 |---|---|
 | **A — model + sağlamlık** | **G37** ProjectDocument v2 (medya havuzu, klip, tuval, ses/yazı izi, grup, maske, kamera alanları, Animatable + değerlendirici, Timeline sorguları, yeni komutlar, v1→v2; render YOK) ‖ **G38** kit (IconButton, ScrubSlider, "Göster" süpürmesi, sürüklenebilir zarf; Oynat/ses/tam ekran simge) ‖ **G39** A2 ffmpeg çıkış kodu (P0) + sandbox'lara bilerek-boz |
 | **B — motor** (4 alt adım, en fazla 2 worker) | **B1:** **G40** Compositor ‖ **G49** Projelerim + Kaydet (bitiyor). **B2:** **G54** GPU çizim (Skia OpenGL; kare GPU'da kalır: bir kez yükle, zincir + compositor GPU'da, bir kez indir; önizleme doğrudan ekrana; GPU yoksa otomatik CPU; testler/altın kareler CPU; dışa aktarmada "tam doğru (CPU)" seçeneği; zayıf makine kapısı Intel UHD + E-core; K-038) ‖ **G50** eğri kütüphanesi + zarf v2 (K-037). **B3:** **G41** ışık efektleri v2 + prelude (VFX Factory; tamsayı hash = GPU/CPU tutarlı; tam sRGB lineer) ‖ **G33** GLSL dönüştürücü + ilk parti (K-036). **B4:** **G42** AudioMixer |
-| **C — kurgu** | **G43** TimelineView v2 (**medya ekle: ikinci video + görsel/PNG**, kes S, kırp, taşı, keyframe elmasları + denetçide ◆, aralık seç → Kombo, grup) ‖ **G44** yazı izi + kelime kelime altyazı çizimi ‖ **G45** analiz katmanı v1 (`analysis.json`: vuruş/onset, ses tepeleri, sessizlik, LUFS, sahne kesmesi) → **G48** önizlemede dönüşüm tutamakları (ikinci videoyu sürükle/ölçekle/döndür) + kamera kontrolü + maske arayüzü (G43'ten sonra; K-035) ‖ **G51** efekt fabrikası: shader tekniklerinden KENDİ efektlerimiz (K-037) ‖ **G52** shaders.com taşıma, 1. parti ~40 (MIT; ayar/bozma/stil/maske şekli; geçişler G43 sonrası 2. parti) |
+| **C — kurgu** (K-041: B4 = G42 ‖ **G57-A** efekt biçimi v3; C1 = G43 ‖ G44; C2 = **G57-B** tuval tutamakları + katman denetçisi (G48 yerine) ‖ G45; sonra G51 ‖ G52) | **G43** TimelineView v2 (**medya ekle: ikinci video + görsel/PNG**, kes S, kırp, taşı, keyframe elmasları + denetçide ◆, aralık seç → Kombo, grup) ‖ **G44** yazı izi + kelime kelime altyazı çizimi ‖ **G45** analiz katmanı v1 (`analysis.json`: vuruş/onset, ses tepeleri, sessizlik, LUFS, sahne kesmesi) → **G48** önizlemede dönüşüm tutamakları (ikinci videoyu sürükle/ölçekle/döndür) + kamera kontrolü + maske arayüzü (G43'ten sonra; K-035) ‖ **G51** efekt fabrikası: shader tekniklerinden KENDİ efektlerimiz (K-037) ‖ **G52** shaders.com taşıma, 1. parti ~40 (MIT; ayar/bozma/stil/maske şekli; geçişler G43 sonrası 2. parti) |
 | **D — sunum** | **G46** niyet komutları (vuruşa yapıştır, sessizliği kes, altyazı stili, şablon doldur) + MCP doğrulama (kare şeridi, dalga görüntüsü, `checkProject`: saniyede >3 flaş, −14 LUFS) + platform hazır ayarları + güvenli alan ‖ **G47** Kütüphanem (K-032) → demo provası ‖ **G53** geçişler: gl-transitions 168 (MIT/BSD) G33 dönüştürücüsüyle + G43'ün klip arası geçiş modeli |
 | **Sonra** | Whisper kelime zamanlı döküm (whisper.cpp + çok dilli model; indirme öğrencinin kararı), yüz/önemli bölge takibi, şablonlar, hız rampası arayüzü, Synth + Fourier şekil/ses (öğrenci: "bakarız, dursun"; K-035), PIN/roller, GPU önizleme, scrub proxy (tüm-kare 480p), LUT/chroma, uygulama içi asistan |
 
@@ -178,3 +178,63 @@ keyframe + ışık efektleri düzeltmesi (lineer uzay, sıcaklık rampası) + ya
 - **Mimari kararlar (K-033):** (1) dışa aktarma CPU'da ve kanonik (altın kareler); GPU yalnız önizleme, ölçülürse, sunumdan sonra. (2) netstandard2.0: Dalga B öncesi BM denemesi, sonra karar. (3) DAL soyutlanmaz; kural: SQL Server'a özgü özellik (stored procedure, T-SQL'e özgü sözdizimi) eklenmez → ileride SQLite yolu açık. (4) Işık efektleri (add/screen) lineer uzayda toplanır + yumuşak tavan `c/(1+k·c)`.
 - **VFX Factory yöntemleri:** efekt varsayılanları referans videoyla ölçülür (tahminle konanlar denetlenir); her sandbox'ta en az bir bilerek-boz kontrolü; efekt fabrikası (parametrik aile → tohumla çeşit → insan seçer); yeni tuzak aynı gün CLAUDE.md'ye.
 - **KAPANDI (2026-11-03, öğrenci):** "zamanlayıcı" = **keyframe ve mantığı** (bir değerin zamana göre değişmesi). Motor G37 ✅, çizim G40 ✅, eğriler G50 (B2), arayüz G43 (elmaslar + denetçide ◆).
+
+---
+
+## 9. Node Video karşılaştırması ve yeni fikirler (2026-11-04, öğrencinin 20 ekran görüntüsü)
+
+### 9.1 CapCut / Node Video varken neden bizimki? (dürüst konum)
+Onlarla **geniş kapsamda** yarışmıyoruz: şablon pazarı, müzik kütüphanesi, telefon, otomatik altyazı, topluluk → onlar kazanır.
+Bizim **dar ama gerçek** avantajlarımız (sunumda bunlar anlatılır):
+1. **Yapay zekâ ile kurgu (asıl fark):** proje düz metin (JSON), her işlem bir komut, `vfxcli` + MCP var → "her vuruşa flaş + sarsıntı, 9:16 yap" cümlesini bir LLM uygular, `describe` ile sonucu okur. CapCut/Node Video'da bu yok (kapalı biçim, yalnız parmakla).
+2. **Efekt = okunabilir formül:** her efekt tek `.sksl` dosyası, "gözle ne yapar" yorumlu; kullanıcı kendi efektini yazar, ShaderToy/GLSL'den alır (G33), paket olarak paylaşır. Kapalı uygulamada efekti göremez, değiştiremezsin → **öğrenme aracı**.
+3. **Belirlenimli + çevrimdışı + ücretsiz:** aynı girdi = bayt bayt aynı çıktı; filigran, abonelik, hesap bulutu yok; video bilgisayardan çıkmaz.
+4. **Zayıf PC'de çalışır** (Intel UHD hedefi, CPU yolu ölçülü); Node Video telefona, CapCut güçlü PC'ye göre.
+5. **Çeşit + stil + zar (G57):** uğraşmak istemeyene tek tık, isteyene her sayı.
+
+→ Sunum cümlesi: *"Kapalı bir uygulamanın düğmelerine değil, formüllere ve yapay zekâya açık bir video efekt motoru."*
+
+### 9.2 Node Video kategorileri ↔ bizde ne var
+| Kategori (Node Video) | Bizde | Eksik olup değer taşıyan |
+|---|---|---|
+| Lighten (Glow, Soft Glow, Light Rays, Rays, Bling, LightSweep, Light Trail, Saber, Flare) | flash, strobe, lightleak, shockring, sparks | **Glow/bloom** (en çok kullanılan efekt), ışık huzmesi (god rays), Bling (parlak noktaya yıldız), LightSweep (çapraz parlama geçişi) |
+| Blur (Gaussian, Directional, Spin, Lens, Shape, Cross, Ray…) | zoomblur, motionblur | Gaussian / yön / dönme bulanıklığı → **çok geçişli** gerekir (9.3-A) |
+| Distort (Tunnel, Polar, Split, Perspective, Voronoi, Squeeze, Stretch Segment, Wave Warp…) | swirl, bulge, ripple, fisheye, mirror, wave, heathaze | tünel, kutupsal koordinat, kaleydoskop/bölme, perspektif, Voronoi, şerit uzatma (hepsi tek geçiş, ucuz) |
+| Nature (Snow, Rain, Fire Flies, Frost, Cracked Glass, Droplets, Water Reflection, Fire…) | sparks Kar çeşidi | yağmur, ateş böceği, buzlanma, kırık cam, damla, su yansıması (tek geçiş, prosedürel) |
+| Displacement (Displacement Map, Hexagon, LED, Brick, Tile Shift/Rotate, Dissolve, Luma Fade…) | pixelate, halftone | altıgen/LED/tuğla mozaik, karo kaydırma, çözülme; **Displacement Map ikinci girdi ister** (9.3-D) |
+| Glitch (Pixel Sort, Wave/Line/Jump/Wind/Prism Glitch) | blockglitch, digitalnoise, vhs | **blockglitch'e `@choice` çeşit** olarak (yeni efekt değil) |
+| Stylize (Old Film, Old TV, Find Edges, Motion Tile, Bump Map, Page Curl, Glass, Plastic, 8bit…) | vhs, crt, filmgrain, emboss, sketch, dither, posterize | eski film (çizik + titreme), kenar bulma, karo tekrarı, keskinleştirme |
+| 3D (Phone, Coin, Sphere, Cube, Cylinder, Glass Sphere…) + Fracture/Shatter | — | videoyu küre/silindir/küp üstüne (ışın izlemeli tek geçiş) → **sonra** |
+| RGB (RGB Displacement/Blur/Shift/Radial, Prism) | rgbsplit | **rgbsplit'e `@choice` çeşit** (Işınsal, Prizma) |
+| Fill (Procedural: caustics, fluid, smoke, fractal noise · Pattern: gradient, 4 renk, radial rays, grid, checker, stripes, dots, speed line · Lens Flare ×15 · Audio Visualization) | speedlines (efekt olarak) | **üretici katman** (9.3-B): girdisiz katman; Lens Flare 15 → tek efekt + 15 stil |
+| Effect > Time (Echo, TimeWarpRGB, Time Slice, Time Displacement, Posterize Time) | — | **kare geçmişi** (9.3-C): yankı/iz, kanal başına zaman, kare düşürme |
+| Effect (Blending, Layer Styles, Audio Spectrum, Blob Tracer) | blend (G57-B) | katman stili (kontur, gölge, dış parlama — alfa ister), ses spektrumu (9.3-E) |
+| Time (Time Remap, Speed Ramp) | hız keyframe'i (şema 2) | hız rampası arayüzü (zaten "Sonra" listesinde) |
+| Tracker (Motion, Stabilizer, 3D Camera) | — | ertelendi (G57 "sonra"), aynen kalır |
+| CC (Color Grading, Basic, RGB Curves, HSL Curve, Unsharp, CAS, LUT, Tritone, Film Print, 2-Strip) | colorgrade, exposure, tint, duotone, mono | **RGB eğrileri** (G50 eğri düzenleyicisini yeniden kullanır), keskinleştirme (5 örnek, ucuz), tritone, film baskısı → stil olarak; LUT (.cube) sonra |
+| 2D Animation (Puppet Pin, Liquify, Mesh Warp, Move Along Path) | keyframe (G37) | **yol boyunca hareket** (konum keyframe'lerinin eğri yolu, G57-B tutamaklarıyla); puppet/liquify sonra |
+| Düğüm grafiği (Root → Video → +) | efekt zinciri + Kombo | düğüm grafiği YAPMIYORUZ (Aralık'a sığmaz; zincir + Kombo yeter) |
+
+### 9.3 Mimariye eklenecek yetenekler (tek efekt değil, efekt AİLESİ açanlar)
+- **A. Çok geçişli efekt (`passes`):** efekt üst bilgisinde geçiş listesi; ara doku yarım/çeyrek çözünürlükte. Glow/bloom = parlak kısmı ayır → küçült (1/2, 1/4, 1/8) → bulanıklaştır → büyütüp topla. Küçük dokuda çalıştığı için CPU'da da ucuz. Gaussian/yön bulanıklığı ve ışık huzmesi kalitesi buradan gelir. Belirlenimli (sabit sıra). → **G58**
+- **B. Üretici katman (`generator`):** kaynağı olmayan katman = boş tuvalde çalışan efekt + G57-B `blend`. Gradyan, desenler, lens parlaması, prosedürel duman/su, hız çizgileri katman olarak. → **G59** (G43 medya ekleme + G57-B blend'den sonra)
+- **C. Kare geçmişi (`@history N`):** efekt son N kareyi (N ≤ 8; önizlemede düşük çözünürlük) doku olarak okur → yankı/iz, TimeWarpRGB. Kare düşürme (posterize time) en ucuzu: yalnız zamanı yuvarlar, geçmiş gerekmez. Dışa aktarmada kaynaktan yeniden üretilir → belirlenimli. Bellek 1080p × 8 = 66 MB → kapı. → **G61**
+- **D. İkinci girdi (`@input layer`):** efekt başka bir katmanı doku olarak okur → displacement map, luma/track matte, "videoyu yazının içine koy". → **G62**
+- **E. Modülatör (parametre ← sinyal):** herhangi bir sayı parametresi bir sinyale bağlanır: ses düzeyi, vuruş zarfı (G45 `analysis.json`), LFO (sin/kare/testere), tohumlu gürültü; `amount` + aralık. Ses spektrumu çubukları bunun üstüne üretici katman. Demodaki "her vuruşa flaş"ın genel hâli; CapCut'ta çok sınırlı → **farkımızı büyütür**. → **G60** (G45'ten sonra)
+- **F. Çeşitle katla, çoğaltma:** Node Video'daki ~300 öğenin çoğu aynı efektin çeşidi. Kural: yeni dosya yerine mevcut efekte `@choice` çeşidi + `styles` (G57-A biçimi). Lens Flare 15 → 1 efekt + 15 stil; Glitch 7 → blockglitch çeşitleri; RGB 5 → rgbsplit çeşitleri.
+
+### 9.4 G51 efekt fabrikası listesine eklenenler (tek geçiş, yeni mimari gerektirmez)
+- Bozma: tünel, kutupsal koordinat, kaleydoskop, perspektif, Voronoi, şerit uzatma.
+- Doğa: yağmur, ateş böceği, buzlanma, kırık cam, damla, su yansıması.
+- Mozaik: altıgen, LED, tuğla, karo kaydırma/döndürme, çözülme.
+- Stil: eski film, kenar bulma, karo tekrarı, keskinleştirme. Renk: RGB eğrileri, tritone, film baskısı stilleri.
+- Çeşit: blockglitch (dalga/çizgi/zıplama/rüzgâr/prizma), rgbsplit (ışınsal/prizma); ışık: Bling, LightSweep.
+- Her biri hız kapısı (CPU 1080p ≤ 100 ms) + "gözle ne yapar" yorumu ile.
+
+### 9.5 Sıra önerisi (Aralık'a ne sığar — öğrenci onaylayacak)
+Mevcut sıra değişmez (C1 G43 ‖ G44 → C2 G57-B ‖ G45 → G51 ‖ G52 → D). Aralık'a **eklenmesi önerilen** yalnız üçü (görünür, ucuz):
+1. **G58 glow/bloom (çok geçişli)** — G51 ile aynı dalgada; ışık ailesinin eksik halkası.
+2. **G60 modülatör** — G45'ten hemen sonra, G46 niyet komutlarından önce; demonun yapay zekâ + ses bölümünü güçlendirir.
+3. **G59 üretici katman** — G57-B'den sonra, zaman kalırsa; lens parlaması + gradyan + desenler.
+
+**Sonra:** G61 kare geçmişi, G62 ikinci girdi, 3D şekiller, izleyici/sabitleyici, puppet/liquify, LUT, düğüm grafiği.

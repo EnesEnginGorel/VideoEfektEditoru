@@ -57,8 +57,8 @@ Giriş/kayıt/parola kodu HOCANIN DEĞİL: hoca kılavuz verdi, ben başka bir L
 1. Durum özeti; `git status` (yalnız Glsl\ + GlslSamples.cs commit dışı beklenir).
 2. Ben "devam/başlat" deyince **B3: G41 ‖ G33** worker'larını başlat (promptlar hazır; her birinin PROMPT bloğunu birebir ver). Bitince inceleme: rapor + diff + kendi strict
    check'in + g41_once_sonra.png + screen_g33_* PNG'leri + G33 izinli listesinden 3 dosyayı ham'da kendin doğrula → ben gerçek fare → commit (G33 bitince Glsl\ + GlslSamples.cs DAHİL).
-3. Sonra **B4** G42 AudioMixer → **C** G43 zaman çizgisi v2 (medya ekle, kes, kırp, kenar tutamakları C23, keyframe elmasları, Kombo), G44 yazı/altyazı, G45 analiz,
-   G48 tutamak/kamera/maske arayüzü, G51 kendi efektlerimiz, G52 shaders.com → **D** G46 niyet komutları + MCP doğrulama, G47 Kütüphanem, G53 geçişler.
+3. Sonra **B4** G42 AudioMixer ‖ **G57-A** efekt biçimi v3 (GOREVLER\G57_kontrol_v2.md, K-041; G42 promptu henüz yazılmadı, G57-A ile dosya çakışmasın) → **C** G43 zaman çizgisi v2 (medya ekle, kes, kırp, kenar tutamakları C23, keyframe elmasları, Kombo), G44 yazı/altyazı, G45 analiz,
+   **G57-B** tuval tutamakları + katman denetçisi (G48'in yerine), G51 kendi efektlerimiz, G52 shaders.com → **D** G46 niyet komutları + MCP doğrulama, G47 Kütüphanem, G53 geçişler.
 4. Bekleyen küçükler (aralara): G39-b (ExportDialog uyarıları, PreviewPlayer kesik dosyada Finish, docs\VFXCLI.md, PresetUi 13e), G49-b (proje = klasör + medya kopyası),
    gürültü efektlerini hashI12'ye taşıma (G41 sonrası, altın kare güncellemesi benim onayımla), §D cila (iki "Güç" satırı, koyu temada açık başlık çubuğu, uzun klasör hatası,
    kıvılcım küçük, shader editörü önizlemesi videoda, eğri efekt adının altından geçiyor), C19 bulanık dolgu.
