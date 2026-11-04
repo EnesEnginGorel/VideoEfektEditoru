@@ -316,3 +316,18 @@ _(2026-11-04, BM; boş makinede strict, yetim `find.exe` kapatıldıktan sonra)_
   | shockring Çift/Dalgalı, flash Işınsal/Şerit | geçti (ilk koşuda yükten KALDI görünmüştü) | 100 | — |
 - PNG: çeşit şeridi iyi; **sparks stil küçük resimleri boş gibi** (ince çizgi), **lightleak Kay/Sabit tepe karesinde sol yarı beyaza yakın** (kesilme testi %0 geçiyor ama göz "yanmış" görüyor) → rötuş.
 - Karar bekleyen: sparks yerçekimi izi eğriliği; lightleak varsayılan maliyeti + ağır ayarlar. Öğrenci kararından sonra G57-A worker'ına tek düzeltme turu.
+
+### Düzeltme turu
+_(G57-A worker, 2026-11-05; check.ps1 çıkış 0, 13 sandbox GEÇTİ, strict değil; commit yok)_
+- **sparks:** kıvılcım izinin yerçekimi eğriliği kaldırıldı (parçacık yine düşer, iz düz). Varsayılan 4 zamanın en kötüsü **~104–105 ms** (eski 103–138; kapı 100 ❌ HÂLÂ aşıyor). BM'nin istediği tek tamsayı hash denemesi (`hashI11u`, 12 bitten 3×4 bit) **143 ms** verdi (2 `imod` > 3 `fract`) → geri alındı, `sparks.png` ve yerleşim DEĞİŞMEDİ, önce/sonra PNG'si yok. Maliyet dökümü (1080p CPU): boş 12,6 · q+r +18 · atan +21 · dilim +34 · çeşit dalı +20 ms. Terim azaltmak (atan 7. derece, ikinci Lorentz) ≤ 3 ms kazandırır. Karar: kapıyı sparks için gevşet ya da atan/dilim yapısını değiştir.
+- **lightleak varsayılanı:** 105 → **~94 ms** (eski G41 ~89). Nefes al `sin`'i ve 3./4. leke uniform `if` içine, her dal şiddetini kendi içinde hesaplar. Varsayılan SHA kontrolleri (15 efekt) GEÇTİ → bit bit aynı.
+- **Ağır ayar kapısı (EffectsSandbox/Program.G57.cs, HeavyByDesign'a dokunulmadı):** lightleak 3 leke 114 · 4 leke 127 · Nokta+4 leke 165 ms → "AĞIR AYAR" 250 kapısı; varsayılan ve shockring/flash çeşitleri 100'de. bilerek-boz: kapıların karışmadığı. Uyarı `lightleak.sksl` leke sayısı açıklamasında ve `docs/EFEKT_YAZMA.md` §13.6'da.
+- **Rötuş (a):** `StyleThumbs.cs` yalnız sparks küçük resim kopyasında `size`'ı ×5 yapar (stil değerleri değişmez). GÖRSEL OLARAK DOĞRULANMADI (PNG'ye bakılmadı).
+- **Rötuş (b):** Kay/Sabit "yanık" nedeni stil değil, Nokta kipinde kenar maskesi olmaması + üst üste binen lekeler. Nokta çarpanı 0,45 → 0,22 (Otomatik kip dokunulmadı). Yeni kapı: neredeyse beyaz piksel oranı ≤ %12 (ölçülen en kötü %7,0) + bilerek-boz ölçü kontrolü. Nokta görünümü bu yüzden daha sönük; GPU/CPU parite en büyük fark 1.
+
+### BM incelemesi — düzeltme turu (2026-11-05, boş makine strict)
+- lightleak varsayılan **92 ms** ✅ (SHA bit bit aynı); ağır ayarlar 250 kapısında ✅. Nokta kipi artık yanık değil (g57a_cesitler.png: Kay/Sabit okunur).
+- sparks: 4 zamanın en kötüsü **104 ms**, ana kapı karesi 140 ms (aynı koşu; dalgalı) → **100 ❌**. Hash denemesi 143 ms (geri alındı). Kalan seçenek atan/dilim yapısını değiştirmek = yeni tasarım → bu turda yok.
+- Stil küçük resimleri: sparks kartlarında kıvılcım artık seçiliyor (Kaynak ateşi belirgin, diğerleri soluk ama görünür) ✅.
+- EditorUiSandbox G49 "bağıl zaman" KALDI: koşu 00:1x'te → "2 saat önce" dünkü tarihe düşüp "dün" yazıyor = **G49 testinin gece yarısı hatası** (B4'ten değil) → küçük iş G49-b'ye.
+- Karar bekleyen (öğrenci): sparks `HeavyByDesign`'a (250) mı alınsın, yoksa sparks'ın atan/dilim yapısı sonra ayrı bir işle mi ucuzlatılsın?

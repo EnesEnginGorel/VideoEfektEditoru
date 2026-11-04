@@ -231,10 +231,16 @@ Bizim **dar ama gerçek** avantajlarımız (sunumda bunlar anlatılır):
 - Çeşit: blockglitch (dalga/çizgi/zıplama/rüzgâr/prizma), rgbsplit (ışınsal/prizma); ışık: Bling, LightSweep.
 - Her biri hız kapısı (CPU 1080p ≤ 100 ms) + "gözle ne yapar" yorumu ile.
 
-### 9.5 Sıra önerisi (Aralık'a ne sığar — öğrenci onaylayacak)
+### 9.5 Sıra (Aralık'a ne sığar — öğrenci ONAYLADI 2026-11-04, K-042)
 Mevcut sıra değişmez (C1 G43 ‖ G44 → C2 G57-B ‖ G45 → G51 ‖ G52 → D). Aralık'a **eklenmesi önerilen** yalnız üçü (görünür, ucuz):
 1. **G58 glow/bloom (çok geçişli)** — G51 ile aynı dalgada; ışık ailesinin eksik halkası.
 2. **G60 modülatör** — G45'ten hemen sonra, G46 niyet komutlarından önce; demonun yapay zekâ + ses bölümünü güçlendirir.
 3. **G59 üretici katman** — G57-B'den sonra, zaman kalırsa; lens parlaması + gradyan + desenler.
 
 **Sonra:** G61 kare geçmişi, G62 ikinci girdi, 3D şekiller, izleyici/sabitleyici, puppet/liquify, LUT, düğüm grafiği.
+
+### 9.6 Karışım ve arka plan kaldırma (öğrenci, 2026-11-04: "GLSL'den ekledim, oldu; ama karıştırma ve arka plan kaldırma olmadığı için pek kullanılmadı")
+**Teşhis:** motor efekt başına `blend` biliyor (normal/add/screen/multiply) ama bu **efektin üst bilgisinde sabit**; kullanıcı değiştiremez. ShaderToy'dan gelen efektlerin çoğu görüntüyü baştan çizer (`normal`) → videonun tamamını kaplar. Denetçide "Karışım %" (Mix) var ama yalnız saydamlık; mod seçimi yok.
+- **Karışım (Aralık, G57-B'ye eklenir — BM, G57-A bittikten sonra G57-B promptuna yazacak):** efekt örneğine kullanıcı `blend` seçimi (öğe alanı, yalnız varsayılandan farklıysa yazılır): normal · ekran · topla · çarp · bindir · yumuşak ışık · koyulaştır · açıklaştır + mevcut Karışım %. Klipteki `blend` ile aynı liste ve aynı lineer toplama kuralı. GLSL dönüştürücü (G33) girdiyi hiç okumayan shader'ı "üretici" sayıp varsayılanı `screen` önerir.
+- **Arka plan kaldırma v1 — renk anahtarı (Aralık, G63 — öğrenci ONAYLADI 2026-11-04, K-042):** yalnız yeşil değil, **herhangi bir renk**: anahtar rengi (1) renk kutusundan, (2) önizlemeden damlalıkla tıklayarak ya da (3) **Otomatik** — karenin kenar şeridindeki piksellerin en sık rengi (zemin genelde kenardadır; aynı kare + aynı ayar = aynı renk, belirlenimli). Uzaklık YCbCr uzayında: renk farkı (Cb,Cr) + parlaklık farkı (Y) ayrı ağırlıklı → doygun zemin (yeşil, mavi, kırmızı) renk farkıyla, **siyah/beyaz/gri zemin parlaklık farkıyla** ayrılır (siyahın tonu olmadığı için yalnız renk uzaklığı yetmez). Parametreler: tolerans, kenar yumuşaklığı, taşma bastırma (kenara sızan zemin rengini nötrle), ters çevir, "maskeyi göster" (siyah-beyaz önizleme). Tek geçiş SkSL, ucuz. Çıktı alfası Compositor'da alttaki katmanla birleşir (G57-B blend + G43 ikinci video sonrası).
+- **Arka plan kaldırma v2 — yapay zekâ ile kişi ayırma (Aralık sonrası ya da en sona):** ONNX Runtime + küçük bir kişi ayırma modeli (lisansı MIT/Apache olan seçilir; model indirmesi öğrencinin kararı). Maske içe aktarmada bir kez, düşük çözünürlükte hesaplanıp önbelleğe yazılır (`analysis.json` gibi) → önizleme ve dışa aktarma aynı maskeyi kullanır = belirlenimli. CPU'da kare başına onlarca ms; uzun video dakikalar sürer → ilerleme çubuğu.
