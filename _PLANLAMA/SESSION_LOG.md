@@ -18,7 +18,12 @@
 - Öğrenci fikirleri (kesin değil, rafta): proje kilidi C24, ekip/roller C25 (komut kategorisi izni; çok bilgisayar = ortak SQL Server ya da paylaşım paketi).
 - Öğrenci gerçek fareyle denedi: "sorun yok" → **G54 + G50 + G50-b commit** (Glsl\ + GlslSamples.cs hariç).
 
-**Devam:** B3 promptları G41 (ışık v2: tamsayı hash, sRGB lineer, sparks istisnasını sil, "piksel merkezine örnekle" K-039) ‖ G33 (GLSL dönüştürücü) → öğrenci "başlat" deyince. Araya: G39-b (+ PresetUi 13e sağlamlaştır), §D cila (eğri efekt adının altından geçiyor).
+- Öğrenci "kaydet, bilgisayarı kapatıyorum, promptları yaz, devam deyince verirsin" → B3 yazıldı: _DALGA_B3_ORTAK.txt + G41_isik_efektleri_v2.md + G33 "PROMPT v2".
+  BM bulgusu: Skia SkSL'de uint/bit işlemi yok → `hashI12` 2^24 altı float mod hash; eski hash12 değişmez (altın kareler). G33 ilk parti kaynağı C:\VFX_Referans\shadertoy (ham + cikarim).
+  Çalışan worker YOK (g50b boşta).
+
+**Devam (yeni BM):** öğrenci "devam/başlat" deyince B3 G41 ‖ G33 başlat (Sonnet, medium, C:\Proje, worktree yok; get_session doğrula) → inceleme → gerçek fare → commit.
+Araya: G39-b (+ PresetUi 13e), §D cila.
 
 ---
 
