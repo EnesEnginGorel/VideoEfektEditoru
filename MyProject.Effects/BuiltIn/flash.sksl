@@ -3,21 +3,37 @@
   "code": "flash",
   "name": "Flaş",
   "category": "Darbe",
-  "description": "Ekranı bir anlığına flaş rengiyle aydınlatır, hızla söner.",
+  "description": "Ekranı bir anlığına ışıkla aydınlatır: çekirdek beyaza, kenarlar flaş rengine doğru parlar, hızla söner.",
   "blend": "normal",
   "envelope": { "attackMs": 33, "holdMs": 0, "decayMs": 250, "curve": "exp" }
 }*/
-// Flash (parlama): görüntüyü flaş rengine doğru karıştırır.
-// Görsel: tepe anında ekran 'strength' oranında flaş rengine yaklaşır, uEnv ile söner.
+// Flash (parlama) v2 — ışık modeli (G41):
+//   1) Işığın UZAYSAL deseni sabittir: merkezde güçlü (plato), kenara doğru omuz + geniş hale ile söner (iki genişlikli profil).
+//   2) Yumuşak tavan u = g/(1+0.5g): profil ne kadar büyük olursa olsun beyaza "patlamaz", yavaşça doyar.
+//   3) Sıcaklık rampası: u küçükken (kenar) koyu/sıcak ton, orta yerde 'Renk', yalnız çekirdekte (u=1) beyaz.
+//   4) Güç k = güç·zarf·şiddet ışığı ölçekler (kodlu renk × k): merkezde "güç = beyaza yaklaşma oranı" sözleşmesi korunur
+//      (güç 0,5 → merkez ~%50 beyaz; keyframe'li güç animasyonu eskisi gibi doğrusal çalışır).
+//   5) LİNEER karışım: kare ve ışık gamma'dan çıkarılır (kare = c²), "screen" ile birleştirilir: sonuç = 1 − (1−kare)(1−ışık);
+//      asla 1'i aşmaz, kareyi silmez AYDINLATIR; sonra karekök ile geri kodlanır.
+// Zarf 0 iken k=0 → ışık 0 → sonuç kareye eşittir (c² sonra √ tam ters işlemdir).
 uniform shader image;
+uniform float2 uResolution;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float strength;  // @label "Güç" @min 0 @max 1 @default 0.85 @desc "Tepe anında görüntünün flaş rengine ne kadar yaklaşacağı."
-uniform half3 color;     // @color @label "Renk" @default #FFF2C0 @desc "Flaşın rengi; sıcak beyaz doğal görünür."
+uniform float strength;  // @label "Güç" @min 0 @max 1 @default 0.85 @desc "Tepe anında merkezin beyaza yaklaşma oranı (0,5 = yarı yarıya, 1 = tam)."
+uniform half3 color;     // @color @label "Renk" @default #FFF2C0 @desc "Flaşın ana tonu; ışığın orta/kenar kısmı bu renktedir, çekirdek beyaza, uzak kenarlar koyu tona gider."
 
 half4 main(float2 p) {
     half4 c = image.eval(p);
-    float k = clamp(strength * uEnv * uIntensity, 0.0, 1.0);
-    c.rgb = mix(c.rgb, color, half(k));
-    return c;
+    float k = clamp(strength * uEnv * uIntensity, 0.0, 1.0);          // ışığın ölçeği (zarf dahil)
+    float shortSide = min(uResolution.x, uResolution.y);
+    float d = length(p - 0.5 * uResolution) / shortSide;               // merkezden uzaklık (kısa kenar = 1)
+    // Profil: plato yarıçapı 0.5, geniş hale 2.2; ×0.5 → merkezde 1.0, köşede ~0.45 (köşeler merkezin yarısı kadar aydınlanır)
+    float prof = 0.5 * lightProfile(d, 0.5, 2.2, 1.0);
+    float3 light = heatRamp(lightCeil(prof * 2.0), float3(color)) * k;   // merkez: lightCeil(2)=1 → beyaz; kenar: ana ton
+    float3 lc = float3(c.rgb);
+    float3 lin = lc * lc;                                              // kare → lineer
+    float3 ll = light * light;                                         // ışık → lineer
+    float3 outLin = 1.0 - (1.0 - lin) * (1.0 - ll);                    // lineer screen
+    return half4(half3(sqrt(outLin)), c.a);
 }

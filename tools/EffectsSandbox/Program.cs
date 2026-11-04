@@ -68,7 +68,9 @@ namespace EffectsSandbox
             Step("G50. Zarf JSON: preset + efekt üst bilgisi, hata mesajları, bayt-aynı aç-kaydet", StepG50Json);
             Step("G50-b. Tutma eğrisi: holdEndLevel + holdCurve (bit-aynı geri uyum, sıçramasız sönüm, JSON)", StepG50bHold);
             Step("G50. uEnv = 1,25 taraması (aşmalı zarf hiçbir efekti bozmaz)", StepG50Overshoot);
+            Step("G41. Işık efektleri v2: önce/sonra şeridi, sıcaklık rampası, yumuşak tavan, eski preset, tohum", StepG41Light);
             Step("G39. Bilerek-boz: altın kare karşılaştırıcısı ve derleyici hata satırı kontrolün kendisini sınar", StepG39Sabotage);
+            Step("G33. ShaderToy ilk parti (st_*): derleme, lisans üst bilgisi, uEnv=0, altın kare, 1080p hız + bilerek-boz", StepG33All);
             total.Stop();
 
             Console.WriteLine();
@@ -233,10 +235,10 @@ namespace EffectsSandbox
         private static void Step1BuiltIns()
         {
             Console.WriteLine("  Prelude: " + EffectCompiler.PreludeLineCount + " satır, '\\n' ile bitiyor: " + EffectCompiler.Prelude.EndsWith("\n"));
-            Check("Prelude satır sayısı dosyadan hesaplandı (31)", EffectCompiler.PreludeLineCount == 31, "satır=" + EffectCompiler.PreludeLineCount);
+            Check("Prelude satır sayısı dosyadan hesaplandı (G41: prelude büyüdü; sayı = metindeki \n sayısı)", EffectCompiler.PreludeLineCount == EffectCompiler.Prelude.Count(ch => ch == (char)10), "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal)) == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel",
@@ -726,7 +728,7 @@ namespace EffectsSandbox
             { "swirl", "strength,radius,cx,cy" }, { "bulge", "amount,radius,cx,cy" }, { "fisheye", "k" },
             { "heathaze", "amplitude,scale,speed" }, { "mirror", "axis,position" }, { "motionblur", "blurLength,angle" },
             // G30
-            { "strobe", "rate,strength" }, { "tint", "temperature,tintAmount" }, { "duotone", "colorA,colorB" },
+            { "strobe", "rate,strength,color" }, { "tint", "temperature,tintAmount" }, { "duotone", "colorA,colorB" },
             { "posterize", "levels" }, { "threshold", "level,softness" }, { "vhs", "jitter,bleed,noise" },
             { "crt", "curvature,scanlines,mask" }, { "digitalnoise", "blockSize,amount" }, { "halftone", "cellSize,angle" },
             { "sketch", "edge,paper" }, { "emboss", "strength,angle" }, { "dither", "levels,pixelSize" },
@@ -1003,10 +1005,6 @@ namespace EffectsSandbox
         // Kabul (BM kararı, G29-b): kısa darbe efektleri, 480p önizlemede ~40 ms; örnek azaltmak izde "hayalet" kopyalar bırakır. Sınır 250 ms.
         private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur" };
 
-        // GEÇİCİ sınır (BM, 2026-11-03, G40-b): sparks eski gamma yolunda da 99,99 ms'deydi; lineer karışım +~7 ms ekledi.
-        // G41 sparks'ı yeniden yazar, G54 çizimi GPU'ya taşır: ikisinden sonra bu satır SİLİNİR ve sparks yine 100 ms kapısına girer.
-        private static readonly Dictionary<string, double> TemporaryLimitMs = new Dictionary<string, double> { { "sparks", 115 } };
-
         private static void Step14Speed1080()
         {
             using (var big = GoldenImage(1920, 1080))
@@ -1031,8 +1029,6 @@ namespace EffectsSandbox
                             ms = Math.Min(ms, sw.Elapsed.TotalMilliseconds / 15);
                         }
                         double limit = HeavyByDesign.Contains(code) ? 250 : 100;
-                        double tempLimit;
-                        if (TemporaryLimitMs.TryGetValue(code, out tempLimit)) limit = tempLimit;
                         if (ms > 50 && ms <= limit)
                             Console.WriteLine("    UYARI (yavaş): " + code + " 1080p " + F(ms, "0.00") + " ms/kare (50–" + F(limit) + " ms arası; KALDI sayılmaz)");
                         // Hız yalnız VFX_PERF_STRICT=1 iken kapı; yoksa aşım uyarı olarak yazılır (makine yüklü olabilir)

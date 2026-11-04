@@ -1,0 +1,51 @@
+/*{
+  "schemaVersion": 1,
+  "code": "st_palet",
+  "name": "Palet Haritası",
+  "category": "Renk",
+  "description": "Görüntünün parlaklığını seçilen kosinüs paletiyle yeniden boyar (gradyan haritası); renkler zamanla paletin içinde kayar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" },
+  "source": "ShaderToy arşivi: s174_palettes.txt (\"Palettes\", Inigo Quilez) — arşiv dosyası: C:\\VFX_Referans\\shadertoy\\ham\\s174_palettes.txt",
+  "license": "MIT",
+  "author": "Copyright © 2015 Inigo Quilez"
+}*/
+// Palet haritası (blend normal): her pikselin PARLAKLIĞI bir palet fonksiyonunda renge çevrilir ("gradyan haritası").
+// Kaynak: Inigo Quilez'in "Palettes" ShaderToy'undan (MIT, docs\LISANSLAR.md) pal() fonksiyonu ve 7 palet katsayısı alındı;
+// ShaderToy'da paletler yatay şerit gösterir, burada video karesinin parlaklığı paletin girdisi olur.
+// Görsel: koyu yerler paletin bir ucuna, parlak yerler öbür ucuna gider; "kayma" paleti zamanla döndürür (renkler akar).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float palette;   // @label "Palet (0–6)" @min 0 @max 6 @default 0 @desc "Hangi palet kullanılsın: 0 gökkuşağı, 1 mavi-mor, 2 pembe-turuncu, 3 yeşil-mor, 4 sıcak, 5 kırmızı-mavi, 6 toprak tonları."
+uniform float shift;     // @label "Kayma (devir/sn)" @min 0 @max 1 @default 0.1 @desc "Paletin saniyede kaç tur döndüğü; 0 = duran palet."
+uniform float amount;    // @label "Miktar" @min 0 @max 1 @default 1 @desc "Boyamanın gücü; 0 = özgün kare, 1 = tamamen palet renkleri."
+
+// ShaderToy'dan (Inigo Quilez, MIT): a + b·cos(2π·(c·t + d)). a = orta renk, b = salınım genliği, c = hız, d = faz kayması.
+// Her kanal (kırmızı, yeşil, mavi) kendi c ve d'siyle bir kosinüs izler → t ilerledikçe renkler pürüzsüzce döner.
+float3 pal(float t, float3 a, float3 b, float3 c, float3 d) {
+    return a + b * cos(6.28318 * (c * t + d));
+}
+
+// 7 palet: ShaderToy'daki şeritlerin (a, b, c, d) katsayıları sırasıyla
+float3 palColor(int idx, float t) {
+    if (idx == 0) return pal(t, float3(0.5, 0.5, 0.5), float3(0.5, 0.5, 0.5), float3(1.0, 1.0, 1.0), float3(0.0, 0.33, 0.67));
+    if (idx == 1) return pal(t, float3(0.5, 0.5, 0.5), float3(0.5, 0.5, 0.5), float3(1.0, 1.0, 1.0), float3(0.0, 0.10, 0.20));
+    if (idx == 2) return pal(t, float3(0.5, 0.5, 0.5), float3(0.5, 0.5, 0.5), float3(1.0, 1.0, 1.0), float3(0.3, 0.20, 0.20));
+    if (idx == 3) return pal(t, float3(0.5, 0.5, 0.5), float3(0.5, 0.5, 0.5), float3(1.0, 1.0, 0.5), float3(0.8, 0.90, 0.30));
+    if (idx == 4) return pal(t, float3(0.5, 0.5, 0.5), float3(0.5, 0.5, 0.5), float3(1.0, 0.7, 0.4), float3(0.0, 0.15, 0.20));
+    if (idx == 5) return pal(t, float3(0.5, 0.5, 0.5), float3(0.5, 0.5, 0.5), float3(2.0, 1.0, 0.0), float3(0.5, 0.20, 0.25));
+    return pal(t, float3(0.8, 0.5, 0.4), float3(0.2, 0.4, 0.2), float3(2.0, 1.0, 1.0), float3(0.0, 0.25, 0.25));
+}
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    if (k <= 0.0) return src;                                   // zarf kapalı: kare bayt bayt aynen geçer
+    float t = float(luma(src.rgb)) + uTime * shift;             // paletin girdisi: parlaklık (+ zamanla kayma)
+    float3 col = palColor(int(floor(palette + 0.5)), t);        // seçilen paletten renk
+    half4 outc = half4(half3(clamp(col, 0.0, 1.0)), src.a);
+    return mix(src, outc, half(k));                              // k = 0: yalnız kare, k = 1: yalnız palet rengi
+}

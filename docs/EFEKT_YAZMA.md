@@ -202,6 +202,12 @@ Desteklenen tipler: `float` (kaydırıcı), `@color` ile `half3`/`float3`. Diğe
 | `float sdRing(float2 p, float r, float w)` | Halkaya işaretli uzaklık |
 | `float sdBox(float2 p, float2 b)` | Kutuya (yarı boyut `b`) işaretli uzaklık |
 | `half luma(half3 c)` | Algısal parlaklık (Rec.709) |
+| `float imod(float x, float m)` | `x`'in `m`'e bölümünden kalan (tam sayı değerli float'larla, GPU'da da kayıpsız); bkz. §12 |
+| `float hashI12(float2 p)` | (x,y) → [0,1) sözde rastgele; **GPU ve CPU'da bit eşit** (tamsayı aritmetiği). `hash12` yerine bunu tercih et; bkz. §12 |
+| `float hashI11(float n)`, `float hashI11u(float n)` | Tek tamsayıdan hash: `[0,1)` ya da ham 0–4092 tamsayı (bit alanlarına bölmek için; ucuz) |
+| `float lightCeil(float g)` | Yumuşak tavan `g/(1+0.5g)`; bkz. §12 |
+| `float3 heatRamp(float u, float3 tone)` | Sıcaklık rampası: `u` 0–1 → koyu kırmızı…turuncu…sarı…beyaz (ana ton `tone`); bkz. §12 |
+| `float lightProfile(float d, float r1, float r2, float h)` | Plato + omuz çekirdek (`r1`) + geniş sönük hale (`r2`, ağırlık `h`) |
 
 ## 7. Kurallar (motor bunlara güvenir)
 
@@ -228,6 +234,8 @@ Desteklenen tipler: `float` (kaydırıcı), `@color` ile `half3`/`float3`. Diğe
 
 Çok geçişli (Buffer A/B) ShaderToy efektleri tek dosyaya çevrilemez. ShaderToy'un varsayılan lisansı CC BY-NC-SA 3.0'dır:
 alırsan `source` ve `license` alanlarını doldur.
+
+Otomatik dönüştürme (Shader editörü → "GLSL'den dönüştür…"), neyin çevrildiği/uyarı verdiği ve lisans notu: `docs\GLSL_DONUSTURME.md`.
 
 ## 9. Hata mesajları
 
@@ -296,3 +304,38 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `sketch` | Kara Kalem | Görüntüyü kâğıt üzerine kara kalemle çizilmiş gibi gösterir: yalnız nesnelerin kenarları koyu çizgi olarak kalır. |
 | `emboss` | Kabartma | Görüntüyü gri bir yüzeye kabartılmış gibi gösterir: kenarların bir yanı aydınlanır, öbür yanı gölgede kalır. |
 | `dither` | Titreşimli Renk (Bayer) | Renkleri birkaç basamağa indirir ama geçişleri düzenli bir nokta deseniyle taklit eder; eski oyun konsolu ve GIF görünümü. |
+
+## 12. Işık efektleri (G41: lineer toplama, yumuşak tavan, sıcaklık rampası, iki genişlikli hale) ve GPU/CPU tutarlılığı
+
+Işık veren efektler (`flash`, `lightleak`, `shockring`, `sparks`, `strobe`) aynı dört adımı izler. Yeni bir ışık efekti yazarken de böyle yaz:
+
+1. **Şiddeti lineer topla.** Işıklar gerçek dünyada toplanır; ekrandaki 0–1 sayılar ise "gamma kodlu"dur. `g = g1 + g2 + …` şiddetleri toplar,
+   renk karışımı ise `LinearBlend` (add/screen) ya da `sonuç² = kare² …` + `sqrt` ile lineer uzayda yapılır. *Gözle:* iki ışık üst üste geldiğinde
+   orta tonlar patlamaz, kesişim yumuşakça parlar.
+2. **Yumuşak tavan:** `u = g / (1 + 0.5·g)` (`lightCeil`). Küçük `g`'de neredeyse `g`'nin kendisi; büyüdükçe yavaşça 2'ye doyar.
+   *Gözle:* parlak yerler "düz beyaz"a patlamaz, kademeli doyar. (Düz `min(g, 1)` kesmesi bir plato bırakır; bu bırakmaz.)
+3. **Sıcaklık rampası (`heatRamp(u, tone)`):** gri değeri tek tonla çarpmak yerine her renk kanalı kendi hızıyla doyar:
+   `renk = min(1, (ton² + 0.02) · 90·u⁴)`. *Gözle:* zayıf ışık koyu kırmızımsı, orta kısım ana ton (turuncu→sarı), **beyaz yalnız çekirdekte**
+   (akkor/ateş gibi). `@color` parametresi rampanın ana tonunu kaydırır.
+4. **Değer profili (`lightProfile`):** düz 1.0 yerine plato + omuz + **iki genişlikli hale**: `1/(1+(d/r1)⁴) + h/(1+(d/r2)²)` (r2 ≫ r1).
+   *Gözle:* dar parlak bir çekirdek ve çevresinde geniş sönük bir ışıma.
+
+Çıktıyı (`add`/`screen` efektlerinde) kodlu renk olarak döndür; motor lineer karışımı kendisi yapar. `normal` efektlerde (`flash`, `strobe`) karışımı
+efektin içinde yap: `1 − (1−kare²)(1−ışık²)` sonra `sqrt`. `uEnv = 0` iken şiddet 0 → rampa 0 → sonuç kareye eşit kalmalı.
+
+### Neden `hash12` / `sin` değil, `hashI12`?
+Bir float'ın mantisi 24 bittir. `fract(sin(x) · 43758)` gibi ifadelerde GPU'nun `sin`'i CPU'nunkinden çok az farklıdır; büyük çarpan bu farkı büyütür ve `fract`
+onu 0–1'e taşır: GPU ile CPU **tamamen farklı sayı** üretir (ölçüldü: 1080p'de 4 milyon kanal değerinden çoğu farklı). `hashI12` yalnız 2²⁴ = 16 777 216'nın altındaki
+**tam sayılarla** çalışır (float bunları kayıpsız tutar) ve `mod` ile karıştırır; SkSL `uint` ve `^ << &` desteklemez, bu yüzden hash böyle kurulur.
+GPU ve CPU'da bit eşit çıktığı RenderSandbox 28c'de 1080p'de sınanır. `hash12`/`noise2` eski efektlerin altın kareleri için DEĞİŞMEDEN kalır; yeni
+efektte `hashI12` kullan (gürültü efektlerinin taşınması ayrı iş).
+
+### CPU'da hız ve GPU'da doğruluk dersleri (ölçüldü)
+- **Fonksiyon parametresine atama yapma** (`u = clamp(u, 0, 1);`): CPU hızlı yolu bozulur, 5–30 kat yavaşlar. Önce yerel kopya al (`float v = clamp(u, 0, 1);`).
+- **Uniform'a bağlı hesaplar da her pikselde yeniden yapılır** (CPU'da hoist yok). Pahalı bir hash'i yalnız uniform'dan hesaplıyorsan bile pikselde ödersin; `if` içine al.
+- **Çoğu pikselin dışında kaldığı bölgelerde `if` ile erken ele** (ör. `sparks` yalnız `[0.3·vmax·t, vmax·t]` halkasında hesaplar). Raster hattı bitişik piksel gruplarını tamamen atlar.
+- **`inversesqrt` ve `atan` GPU'da CPU'dan farklı (daha az hassas) olabilir.** İnce çizgi gibi dik kenarlı şekilde fark büyür (ölçüldü: 54–96/255). `sqrt` tamdır; `atan` yerine
+  küçük bir çok terimli (`sparks.sksl`) kullan.
+- **Piksel merkezine örnekle (K-039):** ızgara/hücre kullanan her hesapta hücre merkezini `(floor(p/b) + 0.5) * b` olarak al; piksel hücrenin tam kenarında
+  durursa GPU ile CPU farklı hücreyi seçmesin.
+- Dik rampa (`u⁴`) küçük konum hatasını büyütür; yeni rampa/profil yazarken GPU/CPU paritesini (RenderSandbox 28) mutlaka çalıştır.

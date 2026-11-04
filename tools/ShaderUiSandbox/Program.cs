@@ -88,7 +88,9 @@ namespace ShaderUiSandbox
             try
             {
                 RunEngineTests();
+                GlslTests.RunConverter((n, ok, d) => Check(n, ok, d), _dir);                       // G33: GLSL dönüştürücü (DB'siz)
                 await RunUiTestsAsync();
+                await GlslTests.RunFormAsync((n, ok, d) => Check(n, ok, d), _dir, f => Offscreen(f), null);   // G33: GlslImportForm
 
                 try { DbConnectionFactory.ExecuteScalar("SELECT 1;"); }
                 catch (Exception ex)
@@ -605,6 +607,7 @@ namespace ShaderUiSandbox
         private static async Task RunDbTestsAsync()
         {
             var service = new EffectLibraryService();
+            await GlslTests.RunSaveAsync((n, ok, d) => Check(n, ok, d), f => Offscreen(f));   // G33: dönüştürülmüş efekt Kaydet ile kütüphanede
 
             // 10. Kaydet → Efektlerim listesinde; aynı code ikinci kez → BLL hatası
             var mgr = Offscreen(new EffectManagerForm());

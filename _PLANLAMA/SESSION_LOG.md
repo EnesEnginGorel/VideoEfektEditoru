@@ -6,6 +6,7 @@
 ---
 
 ## 2026-11-04 · BM · Oturum 13 — B2 incelemesi, G50-b başladı
+- B3 İNCELENDİ + COMMIT (2026-11-04): G41 + G33; BM strict EXIT 0 (13 sandbox), lisans 3/3 ham'da doğru. Öğrenci: "commit at". Açık: sparks 0,3/0,6 sn'de 109/128 ms (G41-b önerisi). Öğrenci geri bildirimi: ışık sızıntısı yalnız sol-üst (kodda sabit üst+sol kenar), efektler ekranda sürüklenebilsin, efekt çeşitleri/hazır ayarlar → BM plan önerisi (G57 efekt kontrolü v2).
 
 - B2 BM incelemesi: PNG'ler bakıldı (G54 şerit/comp, G50 iki tema); boş makinede GpuBench: all 1080p CPU 172,5 / GPU 18,4 ms, ecore 494,3 / 20,0 ms, 480p indirme 2,1 ms.
   Eski .vfxproj'lar yalnız "exp" → sorunsuz; bilinmeyen ad → INVALID_VALUE, çıkış 1. LISANSLAR düzeltildi (glsl-easings LICENSE'ta telif satırı yok; Penner BSD teşekkürü). CLAUDE.md'ye GL tuzağı.
@@ -22,7 +23,11 @@
   BM bulgusu: Skia SkSL'de uint/bit işlemi yok → `hashI12` 2^24 altı float mod hash; eski hash12 değişmez (altın kareler). G33 ilk parti kaynağı C:\VFX_Referans\shadertoy (ham + cikarim).
   Çalışan worker YOK (g50b boşta).
 
-**Devam (yeni BM):** öğrenci "devam/başlat" deyince B3 G41 ‖ G33 başlat (Sonnet, medium, C:\Proje, worktree yok; get_session doğrula) → inceleme → gerçek fare → commit.
+- 2026-11-04 (sonra): öğrenci "devam" → **B3 başlatıldı:** G41 local_dbe5012a-5ed3-4b93-9f38-9168d35691f1 ‖ G33 local_b7638f67-7e2e-46ce-9e87-ea892915f710 (ikisi de claude-sonnet-5-5, medium, C:\Proje, worktree yok; get_session doğrulandı). Prompt = görev dosyalarındaki PROMPT blokları (dosyadan okutuldu).
+
+- Öğrenci: teslim **Aralık, finalden önce** ("bahar" = bahar döneminden önce bitsin) → K-031 geçerli; yol haritası gösterildi.
+
+**Devam (yeni BM):** B3 G41 ‖ G33 ÇALIŞIYOR (oturumlar yukarıda; sınıra takılırsa aynı oturuma "kaldığın yerden devam et, önce git status") → inceleme → gerçek fare → commit.
 Araya: G39-b (+ PresetUi 13e), §D cila.
 
 ---

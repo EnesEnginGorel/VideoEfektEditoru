@@ -28,4 +28,65 @@ float sdRing(float2 p, float r, float w) { return abs(length(p) - r) - w; }
 float sdBox(float2 p, float2 b) { float2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 // algısal parlaklık (Rec.709)
 half luma(half3 c) { return dot(c, half3(0.2126, 0.7152, 0.0722)); }
+
+// ===== G41: GPU ile CPU'da BİREBİR aynı çıkan tamsayı hash'i =====
+// Neden hash12 / fract(sin(x)*43758) kullanmıyoruz? Bir float'ın mantisi 24 bittir (~7 hane). sin(x)*43758 gibi bir ifadede
+// küçük bir hata (GPU'nun sin'i CPU'nunkinden ~1e-4 farklı olabilir) büyük çarpanla büyür, fract() onu 0..1'e taşır:
+// GPU ile CPU tamamen farklı sayı üretir. Çözüm: yalnız TAM tamsayı değerli float aritmetiği. 2^24 = 16 777 216'nın altındaki
+// her tamsayı float'ta kayıpsız tutulur; toplama/çarpma da sonuç bu sınırın altında kaldıkça kayıpsızdır. Yani GPU ve CPU
+// aynı tamsayıyı bulur. (Skia'nın SkSL'i uint ve ^ << & işlemlerini desteklemez; bu yüzden mod ile "tamsayı" hash kuruyoruz.)
+// imod: x'in m'e bölümünden kalan (0..m−1). x/m yerine x*(1/m) kullanırız (bölme GPU'da yaklaşık olabilir); sonuç bir
+// basamak şaşarsa (bir kat fazla/eksik çıkarmak) iki düzeltme satırı onarır. x ve q·m < 2^24 olmalı.
+float imod(float x, float m) {
+    float r = x - floor(x * (1.0 / m)) * m;
+    r += (r < 0.0) ? m : 0.0;
+    r -= (r >= m) ? m : 0.0;
+    return r;
+}
+// hashI12: (x,y) tamsayı konumu -> [0,1) sözde rastgele sayı. 4093 asal sayıdır; koordinat 4093'te başa sarar (1080p'de sorun yok).
+//   1) doğrusal karıştır (x ve y farklı çarpanla)  2) karele (doğrusal olmayan bozulma)  3) tekrar doğrusal karıştır
+// En büyük ara değer 4092² + 5·4092 = 16 764 924 < 16 777 216, yani her adım float'ta tam.
+float hashI12(float2 p) {
+    float2 q = floor(p);
+    float qx = imod(q.x, 4093.0);
+    float qy = imod(q.y, 4093.0);
+    float u = imod(qx * 1451.0 + qy * 2311.0 + 977.0, 4093.0);
+    u = imod(u * u + qx * 5.0, 4093.0);
+    u = imod(u * 2111.0 + qx * 7.0 + 3.0, 4093.0);
+    return (u + 0.5) * (1.0 / 4093.0);
+}
+float hashI11(float n) { return hashI12(float2(n, 0.0)); }
+// hashI11u: tek tamsayı n (0..11000) -> 0..4092 arası TAMSAYI (12 bit; [0,1)'e çevrilmemiş ham değer). hashI12'den ucuzdur (2 imod).
+// Bit alanlarına bölmek için: v/128 üst 5 biti, fract(v/128) alt 7 biti verir; ikisi de 2'nin kuvvetiyle bölündüğünden KAYIPSIZDIR.
+float hashI11u(float n) {
+    float u = imod(n * 1451.0 + 977.0, 4093.0);
+    return imod(u * u + n * 5.0, 4093.0);
+}
+
+// ===== G41: ışık efektleri için ortak yapı taşları =====
+// Ardışık dört adım (her ışık efektinde): şiddet topla (lineer) -> yumuşak tavan -> sıcaklık rampası -> renk (kodlu).
+// Yumuşak tavan: g/(1+0.5g). Küçük g'de neredeyse g'nin kendisidir; büyüdükçe yavaşça 2'ye doyar. "Beyaza patlama" yerine
+// parlak yerler kademeli sıkışır (g=1 -> 0.67, g=2 -> 1, g=6 -> 1.5). u>=1 olan yer rampada zaten beyazdır.
+float lightCeil(float g) { return g / (1.0 + 0.5 * g); }
+// Sıcaklık rampası (akkor/ateş gibi): u (0..1) -> kodlu (gamma'lı) renk. 'tone' ışığın ana tonudur (kodlu, 0..1).
+// Fikir: ışık gücü arttıkça her renk kanalı kendi hızıyla DOYAR:  c = min(1, p · e),  p = tone² + 0.02,  e = 90·u⁴ (pozlama)
+//   • p = tone²: kanalları ana tondan daha KOYU ve doygun yapar (turuncu (1, .54, .24) -> p (1, .31, .08)).
+//   • e(u) yavaş başlar, sonda fırlar: zayıf ışıkta yalnız baskın kanal (kırmızı) yanar -> koyu kırmızı; güç arttıkça
+//     yeşil de yanar -> turuncu -> sarı; en sonda mavi de dolar -> BEYAZ (yalnız en parlak çekirdek).
+//   • p'ye 0.02 eklenir: hiç mavisi olmayan bir ton bile en sonda beyaza varabilsin diye.
+// Neden mix zinciri değil? ~10 işlem, zincir ~30 işlem; CPU'da 1080p'de her işlem ≈ 1 ms (uniform'a bağlı hesaplar da her pikselde yeniden yapılır).
+// NOT: SkSL fonksiyon PARAMETRESİNE atama yapmak CPU hızlı yolunu bozar (5-30 kat yavaşlar): önce yerel kopya alın.
+float3 heatRamp(float g, float3 tone) {
+    float u = min(g, 1.0);
+    float u2 = u * u;
+    return min((tone * tone + 0.02) * (90.0 * u2 * u2), 1.0);
+}
+// Değer profili (d: merkeze uzaklık). İki parça toplanır:
+//   çekirdek 1/(1+(d/r1)^4): d<r1'de ~1 (PLATO), r1 civarında hızla düşer (OMUZ)
+//   hale     h/(1+(d/r2)^2): r2 >> r1, geniş ve sönük ışıma (yavaş düşen kuyruk)
+float lightProfile(float d, float r1, float r2, float h) {
+    float a = (d / r1) * (d / r1);
+    float b = d / r2;
+    return 1.0 / (1.0 + a * a) + h / (1.0 + b * b);
+}
 // ===== Yardımcılar sonu =====

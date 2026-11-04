@@ -47,6 +47,7 @@ namespace MyProject.UI.Effects
         private readonly RoundButton _compileButton = new RoundButton { Kind = ButtonKind.Secondary };
         private readonly RoundButton _saveButton = new RoundButton { Kind = ButtonKind.Primary };
         private readonly RoundButton _closeButton = new RoundButton { Kind = ButtonKind.Ghost };
+        private readonly RoundButton _glslButton = new RoundButton { Kind = ButtonKind.Secondary };
         private readonly Timer _autoTimer = new Timer { Interval = AutoCompileDelayMs };
 
         private readonly Bitmap _previewBitmap = new Bitmap(UiTheme.ShaderPreviewWidth, UiTheme.ShaderPreviewHeight, PixelFormat.Format32bppPArgb);
@@ -96,6 +97,7 @@ namespace MyProject.UI.Effects
             _compileButton.Click += async (s, e) => await CompileNowAsync();
             _saveButton.Click += (s, e) => SaveNow();
             _closeButton.Click += (s, e) => Close();
+            _glslButton.Click += (s, e) => ImportFromGlsl();
             _errors.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) GoToSelectedProblem(); };
             _errors.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { GoToSelectedProblem(); e.Handled = true; } };
             Load += async (s, e) => await CompileNowAsync();
@@ -153,6 +155,28 @@ namespace MyProject.UI.Effects
         public void GoToLine(int line)
         {
             _code.GoToLine(line);
+        }
+
+        // ---------------------------------------------------------------- GLSL'den dönüştür (G33)
+
+        /// <summary>GLSL içe aktarma penceresini açar; "Editöre aktar" denirse sonucu kod kutusuna koyar ve derler.</summary>
+        private void ImportFromGlsl()
+        {
+            using (var dialog = new GlslImportForm())
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ImportedSksl != null)
+                {
+                    var ignored = ApplyImportedCodeAsync(dialog.ImportedSksl);
+                }
+            }
+        }
+
+        /// <summary>Dönüştürülmüş SkSL'i kod kutusuna koyar ve derlemeyi tetikler (kayıtlı efektin kimliği değişmez).</summary>
+        public Task ApplyImportedCodeAsync(string sksl)
+        {
+            _code.Code = sksl ?? "";
+            UpdateTitle();
+            return CompileNowAsync();
         }
 
         // ---------------------------------------------------------------- Derleme (arka plan, en sonuncu kazanır)
@@ -403,7 +427,10 @@ namespace MyProject.UI.Effects
             SetupButton(_compileButton, "Derle (F5)");
             SetupButton(_saveButton, "Kaydet (Ctrl+S)");
             SetupButton(_closeButton, "Kapat");
+            SetupButton(_glslButton, "GLSL'den dönüştür…");
+            _glslButton.Width = UiTheme.ButtonWidth + UiTheme.Space5 * 2;
             buttons.Controls.Add(_compileButton);
+            buttons.Controls.Add(_glslButton);
             buttons.Controls.Add(_saveButton);
             buttons.Controls.Add(_closeButton);
             _weightPill.Dock = DockStyle.Fill;

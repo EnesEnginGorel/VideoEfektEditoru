@@ -3,14 +3,15 @@
   "code": "shockring",
   "name": "Şok Halkası",
   "category": "Işık",
-  "description": "Bir noktadan dışa doğru hızla büyüyen parlak bir ışık halkası çizer; patlama, vuruş ve ses dalgası anları için.",
+  "description": "Bir noktadan dışa doğru hızla büyüyen parlak bir ışık halkası çizer: beyaz sıcak çekirdek, renkli kenar, geniş sönük hale; patlama, vuruş ve ses dalgası anları için.",
   "blend": "add",
   "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 500, "curve": "exp" }
 }*/
-// Şok halkası (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye "add" ile ekler: sonuç = kare + ışık
-// (parlaklık toplanır, halkanın geçtiği yer beyaza doyar → "patlama" hissi). Kareyi (image) hiç okumaz.
-// Görsel: halka yarıçapı r(t) = rMax · uProgress^0.6 → başta çok hızlı açılır, sonra yavaşlar (gerçek şok dalgası gibi).
-// Parlaklık = exp(−((d − r) / w)²): piksel halkanın tam üstündeyse 1, w kadar uzaktaysa ~0.37, 2w'de ~0.02 → yumuşak kenarlı ince halka.
+// Şok halkası v2 (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye LİNEER "add" ile ekler (LinearBlend).
+// Halka yarıçapı r(t) = rMax · uProgress^0.6 → başta çok hızlı açılır, sonra yavaşlar (gerçek şok dalgası gibi).
+// Işık modeli (G41): k = (d − r)/kalınlık halkadan kaç "kalınlık" uzakta olduğumuz.
+//   şiddet g = plato+omuz çekirdek 1/(1+k⁴)  +  geniş hale 0.35/(1+(k/3.5)²)   (iki genişlik: dar parlak çizgi + sönük bulut)
+//   yumuşak tavan u = g/(1+0.5g) → sıcaklık rampası: halkanın tam üstü beyaz, iki yanı 'Renk', uzağı koyu tona iner.
 // Halka büyüdükçe (1 − uProgress) ile söner: dışa giden dalga enerjisini yitirir.
 uniform shader image;
 uniform float2 uResolution;
@@ -20,8 +21,8 @@ uniform float uIntensity;
 uniform float cx;      // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Halkanın çıktığı noktanın yatay konumu (0 sol, 1 sağ)."
 uniform float cy;      // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Halkanın çıktığı noktanın dikey konumu (0 üst, 1 alt)."
 uniform float rMax;    // @label "En büyük yarıçap" @min 0.1 @max 1.5 @default 0.6 @desc "Halkanın sonunda ulaştığı yarıçap, kısa kenarın oranı olarak."
-uniform float width;   // @label "Kalınlık (px)" @unit px @min 2 @max 120 @default 18 @desc "Halkanın yumuşak kalınlığı; büyük değer sis gibi geniş bir dalga verir."
-uniform half3 color;   // @color @label "Renk" @default #BFE6FF @desc "Halkanın ışık rengi; buz mavisi enerji dalgası gibi görünür."
+uniform float width;   // @label "Kalınlık (px)" @unit px @min 2 @max 120 @default 18 @desc "Halkanın çekirdek kalınlığı; hale bunun birkaç katı kadar yayılır."
+uniform half3 color;   // @color @label "Renk" @default #BFE6FF @desc "Halkanın ana tonu; çekirdek beyaza, dış hale koyu tona doğru gider."
 
 half4 main(float2 p) {
     float shortSide = min(uResolution.x, uResolution.y);
@@ -29,8 +30,11 @@ half4 main(float2 p) {
     float d = length(p - c);                                   // pikselin merkeze uzaklığı
     float r = rMax * shortSide * pow(max(uProgress, 0.0), 0.6);   // o anki halka yarıçapı
     float k = (d - r) / max(width, 0.5);                       // halkadan kaç "kalınlık" uzaktayız
-    float glow = exp(-k * k);                                  // halkanın üstünde 1, uzaklaştıkça hızla 0
+    float k2 = k * k;
+    float core = 1.0 / (1.0 + 3.0 * k2 * k2);                // plato + omuz: |k|<0.5 ~1, k=1 civarında hızla düşer
+    float halo = 0.35 / (1.0 + k2 * (1.0 / 12.25));            // geniş, sönük (3.5 kalınlıkta yarıya iner)
     float fade = 1.0 - clamp(uProgress, 0.0, 1.0);             // dışa gittikçe söner
-    float3 light = float3(color) * glow * fade * uEnv * uIntensity;   // uEnv = 0 → siyah → kare değişmez
-    return half4(half3(clamp(light, 0.0, 1.0)), 1.0);
+    float g = (core + halo) * fade * uEnv * uIntensity * 1.1;  // ışık şiddeti; uEnv = 0 → 0 → siyah → kare değişmez
+    float3 light = heatRamp(lightCeil(g), float3(color));
+    return half4(half3(light), 1.0);
 }

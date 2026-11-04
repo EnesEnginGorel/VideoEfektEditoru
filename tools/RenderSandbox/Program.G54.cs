@@ -40,6 +40,8 @@ namespace RenderSandbox
             try
             {
                 T28_Parity();
+                T41_Hash();      // G41: hashI12 GPU=CPU bit eşit + dağılım (Program.G41.cs)
+                T41_Parity();    // G41: 5 ışık efektinin parite kapısı (istisnasız)
                 T28_Compositor();
                 T28_Fallback();
                 T28_Threads();

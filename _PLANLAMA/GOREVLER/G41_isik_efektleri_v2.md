@@ -83,9 +83,62 @@ sorunlar, BM'den istekler) ve öğrenciye 3–6 cümle "Ne öğrendik?": neden l
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Durum: ✅ bitti (commit atılmadı). check.ps1 çıkış 0 — 13 sandbox GEÇTİ (son koşu, G33 de çalışırken).**
+
+### Değişen / eklenen dosyalar (G41)
+- `MyProject.Effects\BuiltIn\_prelude.sksl` (yalnız EKLENDİ): `imod`, `hashI12`, `hashI11`, `hashI11u`, `lightCeil`, `heatRamp`, `lightProfile`. `hash12`/`noise2` gövdeleri DEĞİŞMEDİ.
+- `BuiltIn\{flash,lightleak,shockring,sparks,strobe}.sksl` yeniden yazıldı (parametre adları/aralıkları aynı; strobe'a yeni `color` parametresi, varsayılan beyaz).
+- `tools\EffectsSandbox\Program.cs` (TemporaryLimitMs + sözlük SİLİNDİ; Prelude satır-sayısı kontrolü artık sayıyı metinden hesaplar; strobe parametre listesine `color`; `StepG41Light` kaydı), YENİ `Program.G41.cs`, altın kareler: flash, lightleak, shockring, sparks, strobe (YALNIZ bu 5), eski kareler `golden\g41_once\*.png` (şerit kaynağı).
+- `tools\RenderSandbox\Program.G54.cs`: YALNIZ `T28_G54` içine 2 satır (`T41_Hash(); T41_Parity();` çağrısı) — sahiplik tablosu "hash istisna listesi" diyordu; hash istisna listesi zaten metin taramasıydı (`hash12`/`noise2` içeren), yeni efektler `hashI*` kullandığı için istisna listesine hiç girmiyor (sparks zaten girmiyordu). YENİ `Program.G41.cs`.
+- `docs\EFEKT_YAZMA.md`: §6 tabloya yardımcılar + YENİ §12 "Işık efektleri…" (yalnız ekleme). `docs\LISANSLAR.md`: esinlenme notu.
+
+### Sonuçlar
+| Madde | Sonuç |
+|---|---|
+| hashI12 GPU = CPU, 1080p | ✅ fark **0** (hashI11u de 0). bilerek-boz: eski `fract(sin)` hash'i 3 983 910 kanal değeri farklı → düşüyor ✅. Dağılım: ort 0,5008; komşu korelasyon −0,002/−0,003/−0,002 ✅ |
+| SkSL `uint` / `^ << &` | ❌ desteklenmiyor (derleyici: "type 'uint' is not supported", "operator '^' is not allowed") → 2²⁴ altı tam sayı float + `imod` (mod, `x·(1/m)` + iki düzeltme) ile kuruldu |
+| 5 efekt GPU/CPU paritesi (yumuşak girdi) | ✅ istisnasız: flash 0, lightleak 1, shockring 1, sparks 1, strobe 1 (en büyük fark /255; tablo: %TEMP%\RenderSandbox\g41_gpu_cpu_fark.txt). Ayrıntılı (xor) girdide de ≤ 1 |
+| TemporaryLimitMs sparks istisnası | ✅ silindi; sparks gate karesinde (yerel 20 ms) **~79–96 ms** (paralel yük) ≤ 100 |
+| Sıcaklık rampası | ✅ çekirdek en küçük kanal 255; dış kenar (R,G,B)=(88,27,7) turuncu-kırmızı. bilerek-boz: eski tek-ton×gri model düşüyor (çekirdek min kanal 61) |
+| Yumuşak tavan (düz beyaza kesilmiş alan) | ✅ 5 efektin hepsi ≤ %30 (flash %~0–22, diğerleri ~0). bilerek-boz: tavansız düz 1.0 ışık %100 → düşüyor |
+| Eski preset JSON'ları | ✅ 5 efektin eski (v1) preset'i açılıyor ve çiziyor; RenderSandbox G40 flash keyframe testleri (güç 0,1/0,5/1 → G≈25/127/252) değişmeden geçiyor |
+| Önce/sonra şeridi | `%TEMP%\EffectsSandbox\g41_once_sonra.png` (+ `g41_once_<efekt>.png`, `g41_sonra_<efekt>.png`). **Not:** altın kare tepe anının 20–30 ms'inde (320×180) shockring/sparks neredeyse görünmüyor (eski kare de öyle) → şerit en çok flash/lightleak/strobe'da fark gösterir. Efektleri gerçek boyutta görmek için fareyle dene (aşağıdaki liste) |
+
+### Hız ölçümleri (1080p CPU, paralel yükte — BM boş makinede yeniden ölçsün)
+flash ~45 ms, strobe ~36, shockring ~53, lightleak ~85–89, sparks 79–96 (gate karesi). **BİLGİ (BM dikkat): sparks zaman ilerleyince yavaşlıyor:** yerel 0,3 sn ≈ 97–120 ms, 0,6 sn ≈ 115–137 ms (halka büyüdükçe erken eleme azalıyor; eski sparks 0,6 sn'de de ~97 ms'ydi). Kapı yalnız yerel 20 ms'de ölçüyor; ama tam-kare sparks'ta strict 100 ms'yi sonraki karelerde aşıyor. GPU'da sorun yok.
+
+### Önemli bulgular / sapmalar (BM okusun)
+1. **Sparks'ta `hashI12` kullanılmadı, `hashI11u` (tek zar) + altın oran dizisi (Weyl) kullanıldı.** Neden: bu CPU yolunda uniform'a bağlı hesaplar da her pikselde yapılıyor, `imod` ≈ 19 ms/1080p; 3×`hashI12` sparks'ı 970 ms yaptı. (Ayrıca eski sparks zaten `hash12` kullanmıyordu — metin taraması onu "hash'siz" sayıyordu; "kıvılcım hash'i GPU/CPU'da kayıyor" varsayımı sparks için yanlıştı. Gerçek parite sorunları `inversesqrt` ve `atan`'dı: GPU'da ince çizgi kenarında 54–96/255 fark verdi; `sqrt` + 5. derece kendi atan'ımızla 1/255'e indi.)
+2. **CPU hız tuzağı (belgelendi §12):** SkSL fonksiyon PARAMETRESİNE atama (`u = clamp(u,…)`) hızlı yolu bozuyor (5–30× yavaş); ilk `heatRamp` böyle 400–600 ms'ydi.
+3. **Sıcaklık rampası** mix zinciri yerine `min((ton²+0.02)·90u⁴, 1)` (kanal başına kendi hızıyla doyma): 3× ucuz. Soluk tonlar (buz mavisi, krem) beyaza erken varıyor → shockring halkası default'ta beyaz çekirdek + mavi kenar, gövde daha beyaz; ister g/ton ayarı BM/öğrenci kararı.
+4. **Flash sözleşmesi korundu:** RenderSandbox G40 (Program.G40.cs, benim değil) `flash.strength`'i keyframe ile 0→1 sürüyor ve merkez pikselde "güç = beyaza yaklaşma oranı" bekliyor. İlk tasarım (rampa gücü) bunu bozdu → ışık deseni sabit, ölçek `k = güç·zarf` (kodlu renk × k); merkez gücü doğrusal.
+5. Sparks yeni sınırlama: kıvılcım yalnız KENDİ dilimine ait (komşu dilim hesaplanmıyor) + dilim kenarında `4x(1−x)` penceresi → boyut çok büyükse (20 px) küçük yarıçapta kıvılcım dilim genişliğiyle kesilir.
+6. `PreludeLineCount == 31` sabit kontrolü prelude büyüdüğü için "metindeki satır sonu sayısı"na çevrildi (EffectsSandbox Program.cs).
+
+### BM'den istekler
+- Sparks zamana göre yavaşlama (yukarıda): kabul mü, yoksa HeavyByDesign benzeri bir "tam-kare" sınırı mı? Boş makinede 0,3/0,6 sn ölç.
+- G54/G41 hash testi `T28_G54`'e iki satırla bağlandı (Program.G54.cs'te başka değişiklik yok).
+- (İsteğe bağlı) gürültü efektlerini `hashI12`'ye taşıma ayrı iş; `imod` ≈ 19 ms/1080p maliyeti yüzünden `noise2` tabanlılar için ucuz bir yol gerekir.
+
+### `git status --short` (benim dosyalarım; G33'ün dosyaları ve _PLANLAMA ayrı)
+M MyProject.Effects/BuiltIn/{_prelude,flash,lightleak,shockring,sparks,strobe}.sksl · M docs/EFEKT_YAZMA.md · M docs/LISANSLAR.md · M tools/EffectsSandbox/Program.cs · M tools/EffectsSandbox/golden/{flash,lightleak,shockring,sparks?,strobe}.png · ?? tools/EffectsSandbox/Program.G41.cs · ?? tools/EffectsSandbox/golden/g41_once/ · M tools/RenderSandbox/Program.G54.cs · ?? tools/RenderSandbox/Program.G41.cs
+
+### Ne öğrendik? (öğrenciye)
+Işıklar gerçek dünyada toplanır ama ekrandaki sayılar gamma'lı olduğu için doğrudan toplamak orta tonları patlatır: karele (lineere çevir) → topla/screen → karekökle geri kodla. Yumuşak tavan `g/(1+0.5g)` ışığı kesmek yerine kademeli sıkıştırır: küçük değerde değişmez, büyüdükçe 2'ye doyar, bu yüzden "düz beyaz leke" kalmaz. Sıcaklık rampasında her renk kanalı kendi hızıyla doyar: önce kırmızı, sonra yeşil, en son mavi yanar → koyu kırmızı→turuncu→sarı→beyaz; beyaz yalnız çekirdekte. `sin` tabanlı hash'te küçük bir GPU/CPU `sin` farkı büyük çarpanla büyür ve `fract` onu 0–1'e taşıyıp bambaşka sayı yapar; tamsayı değerli float (2²⁴ altı) aritmetiği ise her iki tarafta bit bit aynıdır.
+
+### Gerçek fareyle dene (öğrenci)
+- **Flaş:** zaman çizgisine ekle, Güç 0,3 → 0,85 → 1; merkez beyaz, kenar `Renk`'e (varsayılan krem) dönüyor mu? Koyu sahnede ve açık sahnede bak (flaş kareyi siliyor mu aydınlatıyor mu).
+- **Işık sızıntısı:** varsayılan; kenarlarda koyu kırmızı → turuncu → sarı; beyaz sadece en parlak köşede olmalı. Güç 1,5'e çıkar: patlamadan doyuyor mu?
+- **Şok halkası:** Renk'i turuncu yap: çekirdek beyaz, dış kenar turuncu/kırmızı mı? Kalınlık 18 → 60.
+- **Kıvılcımlar:** varsayılan; her kıvılcım başı beyaz, kuyruğu kızıl çizgi mi? Yerçekimi 0 ↔ 1,5 (iz yere doğru eğiliyor mu); Boyut 5 → 15; zaman çizgisinde ilerlet (tohum aynıyken aynı desen). Dışa aktarmada GPU ve CPU görüntüsü aynı olmalı.
+- **Strobe:** Hız 8 Hz; yeni `Renk`'i turuncu yap: açık karelerde ışık sıcak mı, kare gözle düz beyaza kesilmeden aydınlanıyor mu?
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(BM dolduracak)_
+BM Oturum 13 (2026-11-04): rapor okundu; BM tek başına strict check.ps1 → **EXIT 0, 13 sandbox** (B3 iki görev birlikte). g41_once_sonra.png bakıldı:
+lightleak sıcak rampa + yalnız köşede beyaz ✅, strobe artık düz beyaza kesilmiyor ✅, flash kenarı daha nötr (krem azaldı — öğrenci fareyle karar verir);
+shockring/sparks 20 ms karesinde görünmüyor (beklenen). Hash GPU=CPU 0 fark ✅; parite istisnasız ≤1/255 ✅.
+**Açık:** sparks boş makinede (strict, tek koşu) yerel 0,02 sn 90,7 / 0,3 sn 109,5 / 0,6 sn 128,3 ms → kapı yalnız ilk karede ölçüyor; sonraki karelerde 100'ü aşıyor.
+Öneri G41-b: kapıyı 3 zamanda ölç (en kötüsü ≤100) + sparks'ı ona sığdır (erken eleme/halka sınır kutusu). Öğrenci kararı bekleniyor.
+Bekleyen: öğrenci gerçek fare testi (yukarıdaki liste) → commit.

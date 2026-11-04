@@ -7,20 +7,25 @@
   "blend": "normal",
   "envelope": { "attackMs": 0, "holdMs": 1000, "decayMs": 0, "curve": "linear" }
 }*/
-// Stroboskop: fract(t·hz) her yanıp sönme turunda 0'dan 1'e tırmanan bir testere dişidir.
-// Turun ilk yarısında (fract < 0.5) ışık "açık": görüntüye 'strength' kadar beyaz eklenir; ikinci yarıda görüntü olduğu gibi kalır.
-// Böylece efekt başlar başlamaz ilk flaş gelir ve saniyede 'rate' kez parlama olur (8 Hz, 30 fps'te ≈ 15 açık / 15 kapalı kare).
+// Stroboskop v2 (G41 ışık modeli): fract(t·hz) her tur 0'dan 1'e tırmanan testere dişidir; turun ilk yarısında ışık "açık".
+// Açıkken ışık şiddeti g = güç·zarf·kazanç; yumuşak tavan u = g/(1+0.5g) ile sıkışır, sıcaklık rampası ile renklenir
+// (varsayılan 'Renk' beyaz → nötr gri-beyaz rampa; sıcak bir renk seçersen kıvılcım gibi turuncudan beyaza gider).
+// Karışım lineerdir: kare c², ışık ışık², screen: 1 − (1−kare)(1−ışık), sonra √ ile geri kodlanır → kare patlamaz, yumuşakça aydınlanır.
 uniform shader image;
 uniform float uTime;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float rate;       // @label "Hız (Hz)" @min 1 @max 30 @default 8 @desc "Saniyedeki yanıp sönme sayısı."
-uniform float strength;   // @label "Güç" @min 0 @max 1 @default 0.6 @desc "Açık anında görüntüye eklenen beyazlık."
+uniform float strength;   // @label "Güç" @min 0 @max 1 @default 0.6 @desc "Açık anında görüntüye eklenen ışık miktarı."
+uniform half3 color;      // @color @label "Renk" @default #FFFFFF @desc "Işığın ana tonu; beyaz nötrdür, sıcak renkler ışığa turuncu-sarı sıcaklık verir."
 
 half4 main(float2 p) {
     half4 c = image.eval(p);
     float on = 1.0 - step(0.5, fract(uTime * rate));                   // turun ilk yarısı 1, ikinci yarısı 0
-    float add = strength * on * clamp(uEnv * uIntensity, 0.0, 1.0);    // açıkken eklenecek parlaklık
-    c.rgb = clamp(c.rgb + half(add), half(0.0), half(1.0));
-    return c;
+    float g = strength * on * clamp(uEnv * uIntensity, 0.0, 1.0) * 0.6;   // ışık şiddeti (0.6 güçte ≈ 0.36 → u 0.3: parlak ama düz beyaza kesilmeyen ışık)
+    float3 light = heatRamp(lightCeil(g), float3(color));
+    float3 lc = float3(c.rgb);
+    float3 lin = lc * lc;
+    float3 ll = light * light;
+    return half4(half3(sqrt(1.0 - (1.0 - lin) * (1.0 - ll))), c.a);
 }

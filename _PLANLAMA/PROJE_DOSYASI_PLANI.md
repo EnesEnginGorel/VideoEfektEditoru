@@ -8,7 +8,7 @@ Kaynak: `C:\Users\Gly\Desktop\projelazım\` (yönerge + kapak + F01–F11 .docx)
 - USB: `GPXX_ProjeAdi\00_README_KURULUM.txt, 01_KaynakKod, 02_Database (.bak), 03_SQL_Scripts (01–05), 04_ProjeDosyasi, 05_Sunum (.pptx), 06_Test_Kanitlari, 07_Kurulum`.
   Dikkat: F10'daki klasör adları yönergeden farklı (02_VeriTabani, 04_TestVerileri, 05_ProjeDosyasi, …, 08_Kanitlar) → hocaya hangisi sorulmalı.
 - Yönerge §9'daki form sırası dosya adlarıyla uyuşmuyor (yönergede F07 güvenlik, F08 test, F09 iş planı, F11 sonuç; dosyalarda F07 güvenlik+test, F08 iş planı, F09 sonuç, F10 teslim, F11 jüri) → dosyalar esas, hocaya teyit.
-- Yönerge "2026–2027 Bahar dönemi", kapakta teslim "…/…/2027" → jüri Aralık değil Bahar olabilir: öğrenci teyit etsin (K-031 "Aralık" buna göre güncellenir).
+- Tarih KAPANDI (öğrenci 2026-11-04): proje **Aralık'ta, finalden önce** bitmeli ("bahar" = bahar döneminden önce bitsin). K-031 Aralık geçerli. Formlar/teslim paketi de buna göre Aralık'a sığmalı (öğrenci ne zaman açacağına kendisi karar verir, K-040).
 
 ## Zorunlu güvenlik maddeleri — kodda DURUM (2026-11-04 BM kontrolü)
 | Yönerge maddesi | Durum | Not |

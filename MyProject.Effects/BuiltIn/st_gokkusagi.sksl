@@ -1,0 +1,45 @@
+/*{
+  "schemaVersion": 1,
+  "code": "st_gokkusagi",
+  "name": "Gökkuşağı Işığı",
+  "category": "Işık",
+  "description": "Kadrajın üstünden aşağı sönen, yatayda renk renk kayan yumuşak bir gökkuşağı ışığı bindirir; prizma/lens parıltısı havası verir.",
+  "blend": "screen",
+  "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" },
+  "source": "ShaderToy arşivi: s241_smooth_hsv.txt (\"Smooth HSV\", Inigo Quilez) — arşiv dosyası: C:\\VFX_Referans\\shadertoy\\ham\\s241_smooth_hsv.txt",
+  "license": "MIT",
+  "author": "Copyright © 2014 Inigo Quilez"
+}*/
+// Gökkuşağı ışığı (overlay, blend screen): SİYAH zeminde ışık üretir, motor kareye "screen" ile bindirir:
+//   sonuç = 1 − (1−kare)(1−ışık) → asla beyazı aşmaz. Siyah (ışık 0) = kare değişmez.
+// Kaynak: Inigo Quilez'in "Smooth HSV" ShaderToy'undan (MIT, docs\LISANSLAR.md) yalnız hsv2rgb_smooth() alındı;
+// "iki dönüşümü karşılaştır" kısmı atıldı, yerine kayan ton + üstten sönen parlaklık + güç parametresi kondu.
+// Görsel: ton (hue) soldan sağa gökkuşağı sırasıyla değişir (kırmızı→sarı→yeşil→mavi→mor→kırmızı) ve zamanla kayar;
+// parlaklık kadrajın üst kenarında en yüksek, aşağı doğru söner (üstten vuran prizma ışığı gibi).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float speed;      // @label "Kayma (devir/sn)" @min 0 @max 1 @default 0.1 @desc "Renk şeridinin yatayda saniyede kaç tur kaydığı; 0 = duran gökkuşağı."
+uniform float strength;   // @label "Güç" @min 0 @max 1.5 @default 0.7 @desc "Işığın tepe parlaklığı; 1'in üstü üst kenarı daha çok doyurur."
+uniform float falloff;    // @label "Sönüm" @min 0.5 @max 4 @default 1.5 @desc "Işığın aşağı doğru ne kadar hızlı söndüğü; büyük değerde yalnız üst kenar parlar."
+
+// ShaderToy'dan (Inigo Quilez, MIT): ton h, doygunluk s, parlaklık v (hepsi 0–1) → rgb.
+// Klasik HSV→RGB parça parça doğrusaldır (renk geçişlerinde "köşe" görünür); burada her kanal ayrıca
+// rgb*rgb*(3-2*rgb) ("smoothstep" eğrisi) ile yumuşatılır → geçişler pürüzsüz, gökkuşağı daha doğal.
+float3 hsv2rgb_smooth(float3 c) {
+    float3 rgb = clamp(abs(mod(c.x * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);   // 3 kanal, 120° faz farklı üçgen dalga
+    rgb = rgb * rgb * (3.0 - 2.0 * rgb);                                                          // kübik yumuşatma
+    return c.z * mix(float3(1.0), rgb, c.y);                                                      // doygunluk: 1 = saf renk, 0 = beyaz
+}
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.5);                       // zarf kapalıysa (k = 0) ışık 0 = siyah: kare değişmez
+    if (k <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    float2 uv = p / uResolution;                                        // 0..1, sol üst (0,0), y AŞAĞI
+    float hue = fract(uv.x + uTime * speed);                            // yatayda bir tam gökkuşağı; zamanla kayar
+    float v = pow(clamp(1.0 - uv.y, 0.0, 1.0), falloff);                // üstte 1, aşağıda 0'a sönen parlaklık
+    float3 rgb = hsv2rgb_smooth(float3(hue, 1.0, v));
+    return half4(half3(clamp(rgb * (strength * k), 0.0, 1.0)), 1.0);
+}

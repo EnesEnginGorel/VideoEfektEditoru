@@ -3,22 +3,29 @@
   "code": "sparks",
   "name": "Kıvılcımlar",
   "category": "Işık",
-  "description": "Bir noktadan her yöne saçılıp yerçekimiyle düşen, sönerek kaybolan 48 parlak kıvılcım ekler; çarpma ve patlama anları için.",
+  "description": "Bir noktadan her yöne saçılıp yerçekimiyle düşen 48 parlak kıvılcım: her biri başta beyaz, kuyrukta kızıl bir hareket izi çizer; çarpma ve patlama anları için.",
   "blend": "add",
   "envelope": { "attackMs": 20, "holdMs": 0, "decayMs": 700, "curve": "exp" }
 }*/
-// Kıvılcımlar (overlay, blend add): SİYAH zeminde ışık noktaları üretir, motor kareye "add" ile ekler (sonuç = kare + ışık).
-// Simülasyon YOK, her kare saf formül: kıvılcım i'nin konumu yalnız (i, tohum, zaman)'dan hesaplanır → belirlenimli,
-// istenen ana doğrudan atlanabilir (önceki kareleri bilmeye gerek yok).
-//   konum = merkez + yön · hız · t + yerçekimi · t²   (fizikteki "− g·t²"; ekranda y AŞAĞI pozitif olduğu için + yazılır)
-// 48 kıvılcım çemberi 48 eşit açı dilimine paylaşır: kıvılcım i, i. dilimin ortasından zar(i, uSeed) kadar sapmış yönde,
-// yine zardan gelen hızla uçar; yerçekimi yollarını aşağı büker (parabol). Her kıvılcım küçük parlak bir noktadır:
-// exp(−d²/σ²) (merkezinde 1, σ uzakta ~0.37). Her birinin ömrü farklıdır; ömrünün son yarısında söner.
+// Kıvılcımlar v2 (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye LİNEER "add" ile ekler (sonuç = kare + ışık).
+// Simülasyon YOK, her kare saf formül: kıvılcım k'nin konumu yalnız (k, tohum, zaman)'dan hesaplanır → belirlenimli,
+// istenen ana doğrudan atlanabilir.
+//   konum = merkez + yön · hız · t + yerçekimi · t²   (ekranda y AŞAĞI pozitif olduğu için + yazılır)
+// v2'de kıvılcım nokta değil ÇİZGİDİR: başından kısa bir an (50 ms) önceki konumuna uzanan hareket izi.
+//   • iz, hız yönünde uzar; yerçekimi izi aşağı doğru eğer (teğet kayma = G·u.x · s(2t−s) / iz uzunluğu)
+//   • parlaklık çizgi boyunca: baş 1 → kuyruk ucu 0.15 ("kuyruklu yıldız")
+//   • profil İKİ genişlikli: w² dar çekirdek + 0.2·w geniş sönük hale (w = 1/(1+3(d/σ)²))
+//   • şiddet → yumuşak tavan u = g/(1+0.5g) → sıcaklık rampası: baş beyaz, gövde 'Renk', kuyruk koyu turuncu/kızıl
 //
-// Hız hilesi (öğrenci için): 48 kıvılcımın hepsini her pikselde toplamak 1080p'de ~3 sn/kare sürer. Oysa yerçekimi
-// HERKESİ aynı miktarda aşağı çeker; onu pikselden çıkarınca (q) kıvılcımlar merkezden düz ışınlar üstünde kalır.
-// Pikselin açısı hangi dilimdeyse yalnız O dilimin ve ona en yakın komşu dilimin kıvılcımı pikseli aydınlatabilir
-// (diğerleri en az bir dilim uzakta). 48 yerine 2 kıvılcım hesaplanır; görüntü aynı, iş 24 kat az.
+// Hız hileleri (öğrenci için):
+//  1) 48 kıvılcımın hepsini her pikselde toplamak 1080p'de ~3 sn/kare sürer. Yerçekimi HERKESİ aynı miktarda aşağı çeker;
+//     onu pikselden çıkarınca (q) kıvılcımlar merkezden düz ışınlar üstünde kalır. Pikselin açısı hangi dilimdeyse
+//     (48 eşit açı dilimi) yalnız O dilimin kıvılcımı hesaplanır. Komşu dilimle dikiş izi kalmasın diye her kıvılcım dilimine
+//     bir "pencere" (4x(1−x): dilim kenarında 0) ile bağlıdır: kıvılcım dilimin kenarına yaklaşınca yumuşakça söner.
+//  2) Erken eleme: kıvılcım başları yalnız [0.3·vmax·t, vmax·t] halkasındadır; halka dışındaki pikseller (ekranın çoğu)
+//     aşağıdaki pahalı işlerin hiçbirini yapmaz (if içi atlanır).
+//  3) Rastgelelik: hashI11u (prelude; GPU ve CPU'da birebir aynı tamsayı hash'i) tek zar atar; kıvılcımların konumu, hızı ve ömrü
+//     bu zardan altın oran dizisiyle (Weyl) türer: fract(k·0.618 + s). Komşu kıvılcımlar birbirinden hep uzak kalır.
 uniform shader image;
 uniform float2 uResolution;
 uniform float uTime;
@@ -30,41 +37,58 @@ uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "
 uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Kıvılcımların çıktığı noktanın dikey konumu (0 üst, 1 alt)."
 uniform float speed;     // @label "Hız (ekran/sn)" @min 0.1 @max 3 @default 1.2 @desc "En hızlı kıvılcımın saniyede gittiği yol, kısa kenar cinsinden."
 uniform float gravity;   // @label "Yerçekimi (ekran/sn²)" @min 0 @max 3 @default 0.6 @desc "Kıvılcımları aşağı çeken ivme; 0 = düz çizgide saçılır."
-uniform float size;      // @label "Boyut (px)" @unit px @min 1 @max 20 @default 5 @desc "Bir kıvılcımın parlak noktasının yarıçapı."
-uniform half3 color;     // @color @label "Renk" @default #FFC04A @desc "Kıvılcım rengi; sıcak sarı-turuncu kızgın metal gibi görünür."
-
-// Kıvılcım k'nin (dilim numarası) bu piksele verdiği ışık. f: pikselin açısı (dilim birimi), r: merkeze uzaklığı,
-// vt: en hızlı kıvılcımın aldığı yol, pr2 = 2·uProgress, invSigma2 = 1/σ², sd: tohum.
-float spark(float k, float f, float r, float vt, float pr2, float invSigma2, float sd) {
-    float i = k - 48.0 * floor(k * (1.0 / 48.0));              // dilim numarası 0..47 (çember başa sarar)
-    // Kıvılcım i'nin zarı: altın oran dizisi fract(i·0.618 + tohum). hash12'den ~3 kat ucuz ve 48 açıya eşit dağılır;
-    // ondan fract(h·büyük sayı) ile iki bağımsız görünen sayı daha türetilir (hız, ömür)
-    float h = fract(i * 0.618034 + sd);
-    float delta = (k + 0.2 + 0.6 * h - f) * 0.1308997;        // kıvılcım yönü − piksel yönü (rad; 0.1309 = 2π/48 dilim açısı)
-    float rho = vt * (0.3 + 0.7 * fract(h * 37.719));          // kıvılcımın merkezden uzaklığı (en yavaşı en hızlının %30'u)
-    // kosinüs teoremi: d² = r² + ρ² − 2rρ·cos δ; δ küçük (≤ 1,5 dilim) olduğundan cos δ ≈ 1 − δ²/2
-    float dr = r - rho;
-    float d2 = dr * dr + r * rho * delta * delta;
-    float life = 0.45 + 0.55 * fract(h * 91.137);              // ömür, efekt süresinin oranı (0.45..1)
-    float alive = clamp(2.0 - pr2 / life, 0.0, 1.0);           // ömrünün ilk yarısı 1, ikinci yarısında 0'a iner
-    return exp(-d2 * invSigma2) * alive;                       // küçük parlak nokta: merkezinde 1, σ uzakta ~0.37
-}
+uniform float size;      // @label "Boyut (px)" @unit px @min 1 @max 20 @default 5 @desc "Bir kıvılcımın parlak çizgisinin yarıçapı (kalınlığı)."
+uniform half3 color;     // @color @label "Renk" @default #FFC04A @desc "Kıvılcımın ana tonu; baş beyaza, kuyruk koyu turuncu-kızıla doğru gider."
 
 half4 main(float2 p) {
     float shortSide = min(uResolution.x, uResolution.y);       // "ekran" birimi = kısa kenar
     float t = uTime;
+    float gy = gravity * shortSide;                            // yerçekimi (px/sn²), aşağı yönde
     // Yerçekimi kayması herkes için aynı: pikselden çıkar → q, kıvılcımların "yerçekimsiz" dünyasındaki konum
-    float2 q = p - float2(cx, cy) * uResolution - float2(0.0, gravity * shortSide * t * t);
-    float r = length(q);                                       // q'nun merkeze uzaklığı
-    float f = (atan(q.y, q.x + 1e-6) / 6.2831853 + 0.5) * 48.0;   // açı → 0..48 (hangi dilim, ondalıklı)
-    float k0 = floor(f);
-    float k1 = k0 + (fract(f) < 0.5 ? -1.0 : 1.0);             // pikselin yakın olduğu komşu dilim
-    float invSigma2 = 1.0 / max(size * size, 0.25);
-    float sd = fract(uSeed * 0.0731) * 61.0;                   // tohum: her örnekte başka saçılma deseni
-    float vt = speed * shortSide * t;
-    float pr2 = 2.0 * uProgress;
-    // 48 kıvılcımdan yalnız ikisi bu pikseli aydınlatabilir: kendi dilimininki + komşu dilimdeki
-    float acc = spark(k0, f, r, vt, pr2, invSigma2, sd) + spark(k1, f, r, vt, pr2, invSigma2, sd);
-    half g = half(clamp(acc * uEnv * uIntensity, 0.0, 1.0));  // uEnv = 0 → siyah → kare değişmez
-    return half4(color * g, 1.0);
+    float2 q = p - float2(cx, cy) * uResolution - float2(0.0, gy * t * t);
+    float r = max(sqrt(dot(q, q)), 1e-3);                      // q'nun merkeze uzaklığı (inversesqrt GPU'da ~1e-3 hassas: ince çizgide CPU'dan ayrılır, sqrt tam)
+    float invR = 1.0 / r;
+    float gt = gy * q.x * invR;                                // yerçekiminin teğet bileşeni: G·(−u.y, u.x) = gy·u.x
+    // Açı: atan2 yerine KENDİ çok terimli atan'ımız. Sebep: GPU'nun hazır atan'ı CPU'dan ~1e-3 rad farklı çıkıyor (ölçüldü: 1080p'de
+    // kıvılcım çizgisinin kenarında 54/255 fark); ince çizgi bu farkı büyütür. Bu sürüm yalnız çarpma/toplama/bölme kullanır,
+    // GPU ve CPU'da aynı sonucu verir (hata ~1e-4 rad). Fikir: açıyı ilk sekizlikte (0..π/4) atan(m) çok terimlisiyle bul, sonra aynala.
+    float ax = abs(q.x);
+    float ay = abs(q.y);
+    float m = min(ax, ay) / max(max(ax, ay), 1e-6);            // 0..1: küçük/büyük bileşen (tan açısı, ilk sekizlik)
+    float m2 = m * m;
+    float ang = m * (0.9998660 + m2 * (-0.3302995 + m2 * 0.1801410));   // atan(m), 0..π/4 (5. derece, hata ~1e-4 rad)
+    ang = (ay > ax) ? 1.5707963 - ang : ang;                   // sekizlik düzeltmesi: 0..π/2
+    ang = (q.x < 0.0) ? 3.1415927 - ang : ang;                 // sol yarım: π − ang
+    ang = (q.y < 0.0) ? -ang : ang;                            // y<0 (ekranın üstü): işaret
+    float f = (ang / 6.2831853 + 0.5) * 48.0;                  // açı → 0..48 (hangi dilim, ondalıklı)
+    float k = floor(f);                                        // pikselin dilimi: bu pikseli yalnız O dilimin kıvılcımı aydınlatır
+    float x = f - k;                                           // dilim içindeki konum 0..1
+
+    float vmax = speed * shortSide;                            // en hızlı kıvılcımın hızı (px/sn)
+    float pay = 5.0 * size + 8.0;                              // ışıma payı (px): 5σ ötede hale ~0.001 (görünmez)
+    half3 col = half3(0.0);
+    // Erken eleme: halka dışında hiçbir şey hesaplanmaz
+    if (r < vmax * t + pay && r > 0.3 * vmax * t - vmax * 0.05 - pay) {
+        // Tohum: 61 farklı değer; tek hashI11u zarından üç başlangıç değeri türer
+        float hs = hashI11u(floor(fract(uSeed * 0.0731) * 61.0)) * (1.0 / 4093.0);
+        float c = 0.25 + 0.5 * fract(k * 0.6180339 + hs);                       // kıvılcımın dilim içindeki yeri (0.25..0.75)
+        float vsp = vmax * (0.3 + 0.7 * fract(k * 0.7548777 + hs * 7.31 + 0.31));   // bu kıvılcımın hızı (px/sn)
+        float lifeInv = 2.2222 - 1.2222 * fract(k * 0.5698403 + hs * 13.77 + 0.67); // 1/ömür (1..2.22): ömür = efekt süresinin 0.45..1'i
+        float rho = vsp * t;                                   // başın merkezden uzaklığı
+        float st = min(0.05, t);                               // iz süresi: 50 ms (kıvılcım doğmadan önceki zamana uzanmaz)
+        float iz = max(vsp * st, 1.0);                         // iz uzunluğu (px)
+        float dr = rho - r;                                    // başın pikselden ne kadar ilerisinde olduğu (>0: piksel başın ARKASINDA)
+        float lag = st * (2.0 * t - st);                       // yerçekimi izin eğriliği: s·(2t − s)
+        float invIz = 1.0 / iz;
+        float b = clamp(dr, 0.0, iz);                          // pikselin izin neresinde olduğu (0 baş ... iz = kuyruk ucu)
+        float dd = dr - b;                                     // izin DIŞINDA kalan radyal fark (baştan önde ya da kuyruktan geride)
+        float dt = (x - c) * r * 0.1308997 + b * gt * lag * invIz;   // teğet fark: ışından yay uzunluğu (0.1309 = 2π/48 rad/dilim) + eğilen iz
+        float w = 1.0 / (1.0 + 3.0 * (dd * dd + dt * dt) * (1.0 / max(size * size, 0.25)));   // w = 1/(1+3(d/σ)²), merkezde 1
+        float alive = clamp(2.0 - 2.0 * uProgress * lifeInv, 0.0, 1.0);   // ömrünün ilk yarısı 1, ikinci yarısında 0'a iner
+        float win = 4.0 * x * (1.0 - x);                       // dilim penceresi: kenarlarda 0 → komşu dilimle dikiş izi kalmaz
+        // iki genişlik: w² + 0.2·w; baş parlak, kuyruk sönük; uEnv = 0 → 0 → siyah → kare değişmez
+        float g = (w * w + 0.2 * w) * (1.0 - 0.85 * b * invIz) * win * alive * uEnv * uIntensity * 1.9;
+        col = half3(heatRamp(lightCeil(g), float3(color)));
+    }
+    return half4(col, 1.0);
 }
