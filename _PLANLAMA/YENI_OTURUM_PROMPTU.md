@@ -63,6 +63,7 @@ Bilgisayarım güçlü (RTX 5060 + i7-14650HX); hız kapısı zayıf donanıma g
 3. Sonra sıra önerisi (benim onayımla): **G57-B** (klip/müzik/görsel denetçisi: konum/ölçek/döndürme/kırpma/saydamlık/blend, hız/ses/sönme, maske, hazır animasyonlar,
    Sil; tuval tutamakları; ◆ keyframe ekleme; efekt örneğine `blend` seçimi (MIMARI §9.6); editör denetçisine stil şeridi + 🎲 (C31)) — G57_kontrol_v2.md PROMPT B'nin
    okuma listesini G43 sonrasına göre güncelle (Timeline\*.cs; `SelectedIds`/`SelectByIds`, `SelectedKeyframes`; `SelectedItemId` yalnız efekt)
-   → **G44** yazı/altyazı → G45 analiz → G63 renk anahtarı, G60 modülatör → G51 ‖ G52 (+G58 glow, prosedürel dokular C32) → D (G46, G47, G53).
+   → **G44** yazı/altyazı (+ ardından **G64** editör güvenliği + görünürlük: otomatik kaydetme/kurtarma, önce/sonra perdesi, geçmiş paneli + komut kutusu,
+   zaman kalırsa efekt maliyet rozeti — MIMARI §9.7, EKSIKLER C34–C43; promptu henüz yazılmadı) → G45 analiz → G63 renk anahtarı, G60 modülatör → G51 ‖ G52 (+G58 glow, prosedürel dokular C32) → D (G46, G47, G53).
 4. Bekleyen küçükler: G39-b, G49-b (+ bağıl zaman testi), gürültü efektleri → hashI12, §D cila (GlslImportForm etiketleri, EffectMeta.Author), C19, sparks yeniden tasarımı.
 ```
