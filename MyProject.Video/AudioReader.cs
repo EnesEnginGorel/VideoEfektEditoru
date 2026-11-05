@@ -29,8 +29,25 @@ namespace MyProject.Video
         /// <summary>Test/tanı için: ffmpeg sürecinin kimliği.</summary>
         public int ProcessId { get { return _ffmpeg.Process.Id; } }
 
-        public AudioReader(string path, double startSeconds)
+        private readonly double _tempo = 1.0;
+
+        /// <summary>Okumayı hızlandırma çarpanı (1 = olduğu gibi). Perde korunur (atempo).</summary>
+        public double Tempo { get { return _tempo; } }
+
+        public AudioReader(string path, double startSeconds) : this(path, startSeconds, 1.0)
         {
+        }
+
+        /// <summary>
+        /// tempo ≠ 1 ise ses ffmpeg'in <c>atempo</c> süzgeciyle hızlandırılır/yavaşlatılır: tempo 2 = iki kat hızlı ve yarı süre, AMA perde (ton) aynı kalır
+        /// (atempo sesi küçük parçalara bölüp üst üste bindirerek uzatır/kısaltır; yeniden örnekleme yapmaz). startSeconds KAYNAK dosyadaki yerdir.
+        /// Tek atempo 0,5–2 arasını kabul eder; dışı zincirlenir (4 kat = atempo=2,atempo=2).
+        /// </summary>
+        public AudioReader(string path, double startSeconds, double tempo)
+        {
+            if (tempo <= 0 || double.IsNaN(tempo) || double.IsInfinity(tempo))
+                throw new ArgumentOutOfRangeException("tempo", "Hız çarpanı 0'dan büyük olmalı (verilen: " + tempo.ToString(CultureInfo.InvariantCulture) + ").");
+            _tempo = tempo;
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Video yolu boş olamaz.", "path");
             if (!File.Exists(path)) throw new FileNotFoundException("Video dosyası bulunamadı: " + path, path);
             if (startSeconds < 0 || double.IsNaN(startSeconds) || double.IsInfinity(startSeconds))
@@ -41,9 +58,21 @@ namespace MyProject.Video
             // -ss girişten ÖNCE: hızlı arama; ses paketlerinin hepsi anahtar olduğundan ffmpeg tam o örneğe kırpar.
             string seek = startSeconds > 0 ? "-ss " + startSeconds.ToString("0.######", CultureInfo.InvariantCulture) + " " : "";
             string args = "-nostdin -v error " + seek + "-i " + FfmpegProcess.Quote(path)
-                + " -vn -sn -dn -ac " + Channels + " -ar " + SampleRate + " -f s16le pipe:1";
+                + " -vn -sn -dn" + TempoFilter(tempo) + " -ac " + Channels + " -ar " + SampleRate + " -f s16le pipe:1";
             _ffmpeg = FfmpegProcess.Start(FfmpegLocator.FfmpegPath, args, false, true);
             _stdout = _ffmpeg.Process.StandardOutput.BaseStream;
+        }
+
+        /// <summary>tempo → ffmpeg süzgeç argümanı (" -af atempo=2,atempo=1.5"); tempo 1 ise boş (eski komut satırı aynen).</summary>
+        internal static string TempoFilter(double tempo)
+        {
+            if (Math.Abs(tempo - 1.0) < 1e-9) return "";
+            var parts = new System.Collections.Generic.List<string>();
+            double t = tempo;
+            while (t > 2.0) { parts.Add("atempo=2"); t /= 2.0; }       // tek atempo en çok 2
+            while (t < 0.5) { parts.Add("atempo=0.5"); t *= 2.0; }     // ve en az 0,5
+            parts.Add("atempo=" + t.ToString("0.#########", CultureInfo.InvariantCulture));
+            return " -af " + string.Join(",", parts);
         }
 
         /// <summary>Dosyada en az bir ses akışı var mı (ffprobe). Okunamazsa false: önizleme sessiz sürer.</summary>
@@ -92,7 +121,7 @@ namespace MyProject.Video
             try { total = VideoInfo.ProbeAudioDuration(_path); }
             catch (InvalidDataException) { return null; }
             double read = _bytesRead / (double)(BytesPerFrame * SampleRate);
-            double expected = total.HasValue ? total.Value - StartSeconds : 0;
+            double expected = total.HasValue ? (total.Value - StartSeconds) / _tempo : 0;   // hızlandırılmış okumada çıkış süresi 1/tempo
             if (expected > 0 && read < expected - Math.Max(0.5, expected * 0.05))
                 return "Ses erken bitti: " + read.ToString("0.0", CultureInfo.InvariantCulture) + " sn okundu, beklenen "
                     + expected.ToString("0.0", CultureInfo.InvariantCulture) + " sn (ffmpeg 0 koduyla çıktı); video dosyası kesik olabilir.";

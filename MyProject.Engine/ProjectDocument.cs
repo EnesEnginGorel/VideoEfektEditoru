@@ -123,7 +123,21 @@ namespace MyProject.Engine
         /// <summary>Yalnız yazı izinde dolu.</summary>
         public List<TextItem> Texts { get; set; } = new List<TextItem>();
 
+        /// <summary>
+        /// Ses düzeyi çarpanı 0–2 (G42; yalnız video ve ses izlerinde anlamlı). 1 = olduğu gibi, 0,5 = yarı genlik (−6 dB), 2 = iki kat (+6 dB).
+        /// JSON'a yalnız varsayılandan farklıysa yazılır (eski belge aç-kaydet bayt bayt aynı kalır).
+        /// </summary>
+        public double Volume { get; set; } = 1.0;
+        /// <summary>İz sessiz mi (G42). Varsayılan false; JSON'a yalnız true ise yazılır.</summary>
+        public bool Muted { get; set; }
+        /// <summary>Solo (G42): herhangi bir iz solo ise solo OLMAYAN izler susar. Varsayılan false; JSON'a yalnız true ise yazılır.</summary>
+        public bool Solo { get; set; }
+
         public bool IsClipTrack { get { return Kind == ProjectDocument.VideoKind || Kind == ProjectDocument.AudioKind; } }
+        /// <summary>Ses ayarı (volume/muted/solo) olan iz türü mü: video ve ses.</summary>
+        public bool HasAudioSettings { get { return IsClipTrack; } }
+        /// <summary>İzin ses ayarları varsayılanda mı (1, sessiz değil, solo değil).</summary>
+        public bool AudioSettingsAreDefault { get { return Volume == 1.0 && !Muted && !Solo; } }
     }
 
     public sealed class Marker

@@ -5,7 +5,16 @@
   "category": "Bozulma",
   "description": "Görüntünün ortası büyüteç altındaymış gibi şişer ya da içe doğru büzülür; komik vurgu ve şaşkınlık anları için.",
   "blend": "normal",
-  "envelope": { "attackMs": 60, "holdMs": 200, "decayMs": 300, "curve": "smooth" }
+  "envelope": { "attackMs": 60, "holdMs": 200, "decayMs": 300, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" },
+    { "kind": "radius", "of": "cx,cy", "param": "radius", "label": "Yarıçap" }
+  ],
+  "styles": [
+    { "name": "Komik şişme", "params": { "amount": 0.75, "radius": 0.5 } },
+    { "name": "Büzülme", "params": { "amount": -0.6, "radius": 0.45 } },
+    { "name": "Göz merceği", "params": { "amount": 0.6, "radius": 0.2, "cx": 0.5, "cy": 0.4 } }
+  ]
 }*/
 // Şişirme: R yarıçaplı daire içinde merkezden uzaklık r, r' = R · (r/R)^k ile yer değiştirir; k = 1 − amount · uEnv.
 // (r/R) 0..1 arasında: üs k < 1 iken değer büyür → içteki noktalar dışa itilir, orta büyüteçteki gibi şişer.

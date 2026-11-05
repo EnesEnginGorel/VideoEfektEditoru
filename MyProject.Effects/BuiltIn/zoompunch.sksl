@@ -5,7 +5,13 @@
   "category": "Darbe",
   "description": "Görüntü bir anda merkeze doğru yakınlaşır ve geri çekilir; vuruş ve vurgu anları için.",
   "blend": "normal",
-  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 250, "curve": "exp" }
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 250, "curve": "exp" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "İnce vuruş", "params": { "scale": 0.08 } },
+    { "name": "Sert vuruş", "params": { "scale": 0.3 } },
+    { "name": "Köşe vuruşu", "params": { "scale": 0.2, "cx": 0.25, "cy": 0.3 } }
+  ]
 }*/
 // Zoom vuruşu: p'yi merkeze doğru böldükçe görüntü büyür (içeri zıplama).
 // Her piksel, merkezden daha yakın bir noktanın rengini alır; bölen 1'den büyüdükçe yakınlaşma artar.

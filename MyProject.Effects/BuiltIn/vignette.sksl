@@ -5,7 +5,12 @@
   "category": "Çerçeve",
   "description": "Kenarları ve köşeleri karartarak bakışı kare merkezine toplar.",
   "blend": "normal",
-  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" }
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Hafif", "params": { "strength": 0.4, "radius": 0.95, "softness": 0.6 } },
+    { "name": "Sinematik", "params": { "strength": 0.9, "radius": 0.65, "softness": 0.4 } },
+    { "name": "Tünel", "params": { "strength": 1.6, "radius": 0.4, "softness": 0.2 } }
+  ]
 }*/
 // Vinyet: merkezden uzaklık d bulunur (merkez 0, köşe tam 1). d, 'radius - softness' ile 'radius' arasındayken
 // smoothstep 0'dan 1'e yumuşakça çıkar; bu değer kadar renk karartılır. İçerisi (merkez) hiç etkilenmez.
@@ -13,9 +18,9 @@ uniform shader image;
 uniform float2 uResolution;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float strength;   // @label "Güç" @min 0 @max 2 @default 0.8 @desc "Köşelerin ne kadar kararacağı; 1 ve üstü köşeyi tamamen siyah yapar."
-uniform float radius;     // @label "Yarıçap" @min 0.2 @max 1.5 @default 0.75 @desc "Kararmanın bittiği uzaklık; küçüldükçe karanlık merkeze yaklaşır."
-uniform float softness;   // @label "Yumuşaklık" @min 0.05 @max 1 @default 0.45 @desc "Aydınlıktan karanlığa geçişin genişliği."
+uniform float strength;   // @label "Güç" @min 0 @max 2 @default 0.8 @dice 0.4 1.2 @desc "Köşelerin ne kadar kararacağı; 1 ve üstü köşeyi tamamen siyah yapar."
+uniform float radius;     // @label "Yarıçap" @min 0.2 @max 1.5 @default 0.75 @group advanced @dice 0.5 1.0 @desc "Kararmanın bittiği uzaklık; küçüldükçe karanlık merkeze yaklaşır."
+uniform float softness;   // @label "Yumuşaklık" @min 0.05 @max 1 @default 0.45 @group advanced @dice 0.25 0.7 @desc "Aydınlıktan karanlığa geçişin genişliği."
 
 half4 main(float2 p) {
     half4 c = image.eval(p);

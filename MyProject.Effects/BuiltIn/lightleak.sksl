@@ -3,59 +3,145 @@
   "code": "lightleak",
   "name": "Işık Sızıntısı",
   "category": "Işık",
-  "description": "Kenarlardan içeri sızan, yavaşça kayan sıcak ışık lekeleri ekler: sıcak çekirdek, renkli kenar, geniş sönük hale; nostaljik film ve geçiş anları için.",
+  "description": "Kenarlardan içeri sızan, yavaşça kayan sıcak ışık lekeleri ekler: sıcak çekirdek, renkli kenar, geniş sönük hale; kaynağı, yönü, leke sayısı ve hareketi seçilebilir; nostaljik film ve geçiş anları için.",
   "blend": "screen",
-  "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" }
+  "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "sx", "y": "sy", "label": "Kaynak" },
+    { "kind": "angle", "of": "sx,sy", "param": "dir", "label": "Yön" }
+  ],
+  "styles": [
+    { "name": "Klasik film", "params": { "origin": 0, "blobs": 2, "motion": 0, "speed": 0.15, "strength": 0.9, "color": "#FF8A3D", "color2": "#FFD36B" } },
+    { "name": "Köşe sızıntısı", "params": { "origin": 1, "sx": 0, "sy": 0, "dir": 45, "blobs": 2, "motion": 0, "strength": 1.1 } },
+    { "name": "Gün batımı", "params": { "origin": 1, "sx": 1, "sy": 0.6, "dir": 180, "blobs": 3, "motion": 2, "speed": 0.1, "color": "#FF5E3A", "color2": "#FFB347" } },
+    { "name": "Nefes alan", "params": { "origin": 0, "blobs": 4, "motion": 2, "speed": 0.2, "strength": 1.0 } },
+    { "name": "Soğuk leke", "params": { "origin": 1, "sx": 0.5, "sy": 1, "dir": 270, "blobs": 1, "motion": 1, "strength": 1.2, "color": "#7FB6FF", "color2": "#C8E2FF" } }
+  ]
 }*/
-// Işık sızıntısı v2 (overlay, blend screen): SİYAH zeminde ışık üretir, motor kareye LİNEER "screen" ile bindirir
+// Işık sızıntısı v3 (overlay, blend screen): SİYAH zeminde ışık üretir, motor kareye LİNEER "screen" ile bindirir
 // (sonuç = 1 − (1−kare)(1−ışık) → asla beyazı aşmaz). Siyah (ışık 0) = kare değişmez. Kareyi (image) hiç okumaz.
-// Görsel: iki büyük, bulanık leke kadrajın kenarları boyunca yavaşça gidip gelir; kenarları iki yavaş sinüsle dalgalanır.
+// Görsel: büyük, bulanık lekeler kadrajın kenarları boyunca yavaşça gidip gelir; kenarları iki yavaş sinüsle dalgalanır.
 // Kenarlarda güçlü, merkezde zayıftır (eski film kamerasında gövde aralığından sızan ışık gibi).
+// v3'te seçenekler (varsayılan = eski görünüm, bit bit aynı):
+//   Kaynak  = Otomatik (üst + sol): lekeler üst ve sol kenar boyunca gidip gelir (eski düzen).
+//   Kaynak  = Nokta: ışık (sx, sy) noktasından 'dir' yönünde içeri sızar; leke sayısı kadar leke o doğrultuda yan yana dizilir.
+//   Leke sayısı 1–4: 1.–2. leke eski düzendeki gibi, 3.–4. ek lekeler (alt ve sağ kenar / noktada yan yana).
+//   Hareket = Kay (leke yer değiştirir) · Sabit (yerinde durur) · Nefes al (yerinde durur, parlaklık yavaşça gidip gelir).
 // Işık modeli (G41): her leke İKİ genişlikli: dar çekirdek exp(−4q) + geniş sönük hale 0.3·exp(−q)  (q = leke uzaklığının karesi).
 //   Püf noktası: exp(−4q) = (exp(−q))⁴ → tek exp yeter, çekirdek hale'nin 4. kuvvetidir (ucuz).
-//   İki lekenin şiddeti LİNEER toplanır (g = g1+g2); ana ton iki rengin şiddetle ağırlıklı karışımıdır.
+//   Lekelerin şiddeti LİNEER toplanır (g = g1+g2); ana ton iki rengin şiddetle ağırlıklı karışımıdır (sıra: renk 1, renk 2, renk 1, renk 2).
 //   yumuşak tavan u = g/(1+0.5g) → sıcaklık rampası: çekirdek beyaza, leke gövdesi 'Renk', kenar hale koyu tona (kırmızımsı) gider.
-// Hız notu: gürültü fonksiyonu yerine ucuz gauss tepesi + 2 sinüs (value noise 1080p'de bir leke başına ~90 ms yer).
+// Hız notu: gürültü fonksiyonu yerine ucuz gauss tepesi + 2 sinüs (value noise 1080p'de bir leke başına ~90 ms yer);
+//   3. ve 4. leke yalnız seçilince hesaplanır (varsayılanın hızı değişmez).
 uniform shader image;
 uniform float2 uResolution;
 uniform float uTime;
 uniform float uSeed;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float speed;      // @label "Hız (ekran/sn)" @min 0 @max 1 @default 0.15 @desc "Lekelerin kenar boyunca saniyede kaç ekran kaydığı; küçük değer ağır, rüya gibi akış verir."
-uniform float strength;   // @label "Güç" @min 0 @max 1.5 @default 0.9 @desc "Işığın tepe parlaklığı; 1'in üstü lekelerin içini daha çok doyurur."
+uniform float speed;      // @label "Hız (ekran/sn)" @min 0 @max 1 @default 0.15 @group advanced @dice 0.05 0.4 @desc "Lekelerin kenar boyunca saniyede kaç ekran kaydığı (Nefes al'da: nefes hızı); küçük değer ağır, rüya gibi akış verir."
+uniform float strength;   // @label "Güç" @min 0 @max 1.5 @default 0.9 @dice 0.6 1.3 @desc "Işığın tepe parlaklığı; 1'in üstü lekelerin içini daha çok doyurur."
 uniform half3 color;      // @color @label "Renk 1" @default #FF8A3D @desc "Ana lekenin ana tonu; sıcak turuncu klasik film sızıntısıdır."
-uniform half3 color2;     // @color @label "Renk 2" @default #FFD36B @desc "İkinci lekenin ana tonu; sarı tonlar ışığı daha parlak gösterir."
+uniform half3 color2;     // @color @label "Renk 2" @default #FFD36B @group advanced @desc "İkinci lekenin ana tonu; sarı tonlar ışığı daha parlak gösterir."
+uniform float origin;     // @choice "Otomatik (üst + sol)|Nokta" @label "Kaynak" @default 0 @desc "Otomatik: eski düzen, ışık üst ve sol kenardan sızar. Nokta: ışık Kaynak X/Y noktasından Yön'e doğru sızar."
+uniform float sx;         // @label "Kaynak X" @min 0 @max 1 @default 0 @group advanced @dice 0 1 @desc "Kaynak = Nokta iken ışığın girdiği noktanın yatay konumu (0 sol, 1 sağ); kenarda ya da köşede olabilir."
+uniform float sy;         // @label "Kaynak Y" @min 0 @max 1 @default 0.35 @group advanced @dice 0 1 @desc "Kaynak = Nokta iken ışığın girdiği noktanın dikey konumu (0 üst, 1 alt)."
+uniform float dir;        // @label "Yön (°)" @min 0 @max 360 @default 0 @group advanced @dice 0 360 @desc "Kaynak = Nokta iken ışığın sızma yönü; 0 sağa, 90 aşağı, 180 sola, 270 yukarı (saat yönü)."
+uniform float blobs;      // @int @label "Leke sayısı" @min 1 @max 4 @default 2 @dice 1 4 @desc "Kaç ışık lekesi olacağı (1–4); çok leke daha geniş, çok katmanlı bir sızıntı verir. 3–4 leke AĞIR ayardır: önizleme yavaşlayabilir."
+uniform float motion;     // @choice "Kay|Sabit|Nefes al" @label "Hareket" @default 0 @dice 0 2 @desc "Kay: lekeler yer değiştirir. Sabit: yerinde durur. Nefes al: yerinde durur, parlaklık yavaşça gidip gelir."
+
+// sin(2π·a) için parabol yaklaşımı (a "tur" cinsinden). x = −0.5..0.5; 8x(1−2|x|) a=0.25'te tam 1, a=0'da 0 verir; gerçek sin'den en çok ~%6 sapar.
+// Yön vektörü için sin/cos yerine bunu kullanırız: CPU'da çok ucuz, GPU'da CPU ile aynı sonucu verir (yalnız çarpma/toplama).
+float sin1(float a) {
+    float x = fract(a + 0.5) - 0.5;
+    return 8.0 * x * (1.0 - 2.0 * abs(x));
+}
+
+// Nokta kipinde i. lekenin uzaklığının KARESİ (leke elipsinin içindeki konum). Leke, kaynak noktasından 'dir' doğrultusunda 0.05..0.37 (ekran) uzakta gidip gelir
+// ("boyuna" kayma), leke sayısı arttıkça yanlara dizilir ("enine" kayma). 'boyuna' ve 'enine' pikselin kaynaktan farkının yön ve yöne dik bileşenleridir
+// (HER PİKSEL İÇİN BİR KEZ hesaplanıp tüm lekelere verilir: leke başına yalnız birkaç işlem kalır). Boyuna eksen 0.8 ile, enine 1.6 ile çarpılır → leke yön boyunca UZUN bir elips.
+float leakQ(float along, float across, float s, float sd, float i, float nb) {
+    float tri = abs(fract(s * 0.5 + sd + 0.31 * i) * 2.0 - 1.0);            // 0→1→0 üçgen dalga: lekenin gidip gelmesi
+    float u = (along - (0.05 + 0.32 * tri)) * 0.8;
+    float v = (across - 0.14 * (i - 0.5 * (nb - 1.0))) * 1.6;
+    return u * u + v * v;
+}
 
 half4 main(float2 p) {
     float2 uv = p / uResolution;                               // 0..1
     float aspect = uResolution.x / uResolution.y;
     float sd = fract(uSeed * 0.1031);                          // tohum: lekelerin başlangıç yeri her örnekte farklı
-    float s = uTime * speed;                                   // şimdiye kadar kayılan yol (ekran)
+    float s = uTime * speed;                                   // Kay: şimdiye kadar kayılan yol (ekran)
+    float breath = 1.0;
+    if (motion > 0.5) {                                        // UNIFORM `if` (`?:` iki dalı da hesaplar, sin pahalı): Kay iken hiç çalışmaz
+        s = 0.0;                                               // Sabit / Nefes al: yerinde durur
+        // Nefes al: parlaklık yavaşça gidip gelir (0.85..1.0)
+        if (motion > 1.5) breath = 0.85 + 0.15 * sin(uTime * speed * 12.566371 + sd * 6.2831853);
+    }
 
     // Düşük frekanslı kıvrım: iki sinüsün çarpımı −1..1 arası yumuşak tepeler/çukurlar verir, zamanla kayar → organik kenar
     float n = 0.5 * sin(uv.x * aspect * 4.0 + s * 6.0 + sd * 6.2831853) * sin(uv.y * 3.5 - s * 4.0);
     float2 w = uv + n * 0.18;                                  // bükülmüş konum
 
-    // Leke merkezleri: 1. leke üst kenarda soldan sağa, 2. leke sol-alt kenarda yukarı aşağı gidip gelir ("üçgen dalga")
-    float2 c1 = float2(abs(fract(s * 0.5 + sd) * 2.0 - 1.0), -0.05);
-    float2 c2 = float2(-0.05, abs(fract(s * 0.5 + sd + 0.5) * 2.0 - 1.0));
-    float2 d1 = (w - c1) * float2(aspect * 0.8, 1.6);          // lekeler kenar boyunca uzun (elips)
-    float2 d2 = (w - c2) * float2(aspect * 1.6, 0.8);
-    // iki genişlik: geniş sönük hale e = exp(−q) ve dar parlak çekirdek e⁴
-    float e1 = exp(-dot(d1, d1));
-    float e2 = exp(-dot(d2, d2));
-    float b1 = e1 * e1 * e1 * e1 + 0.3 * e1;
-    float b2 = e2 * e2 * e2 * e2 + 0.3 * e2;
+    // g1 = Renk 1 lekelerinin (1. ve 3.), g2 = Renk 2 lekelerinin (2. ve 4.) toplam şiddeti. Her dal kendi şiddetini doğrudan hesaplar
+    // (ara değişken ve dal sonu birleştirmesi az olsun diye: varsayılan yol 'Otomatik, 2 leke, Kay' ucuz kalmalı).
+    float g1;
+    float g2;
+    if (origin < 0.5) {
+        // Otomatik düzen (eski görünüm): 1. leke üst kenarda soldan sağa, 2. leke sol-alt kenarda yukarı aşağı gidip gelir ("üçgen dalga")
+        float2 c1 = float2(abs(fract(s * 0.5 + sd) * 2.0 - 1.0), -0.05);
+        float2 c2 = float2(-0.05, abs(fract(s * 0.5 + sd + 0.5) * 2.0 - 1.0));
+        float2 d1 = (w - c1) * float2(aspect * 0.8, 1.6);          // lekeler kenar boyunca uzun (elips)
+        float2 d2 = (w - c2) * float2(aspect * 1.6, 0.8);
+        // iki genişlik: geniş sönük hale e = exp(−q) ve dar parlak çekirdek e⁴
+        float e1 = exp(-dot(d1, d1));
+        float e2 = exp(-dot(d2, d2));
+        float b1 = e1 * e1 * e1 * e1 + 0.3 * e1;
+        float b2 = e2 * e2 * e2 * e2 + 0.3 * e2;
+        // Kenar maskesi: kenarda 1, merkezde ~0 (ışık kadrajın dışından sızıyor)
+        float e = 2.0 * min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        float edge = 1.0 - smoothstep(0.2, 0.9, e);
+        float k = edge * strength * uEnv * uIntensity * 0.45 * breath;   // uEnv = 0 → ışık 0 (siyah) → kare aynen kalır
+        g1 = b1 * k;
+        g2 = (blobs < 1.5) ? 0.0 : b2 * k;                         // Otomatik düzende tek leke: 2. leke kapalı
+        if (blobs > 2.5) {
+            // 3. leke alt kenarda, 4. leke sağ kenarda gidip gelir (aynı biçim, öbür iki kenar)
+            float2 c3 = float2(abs(fract(s * 0.5 + sd + 0.25) * 2.0 - 1.0), 1.05);
+            float2 d3 = (w - c3) * float2(aspect * 0.8, 1.6);
+            float e3 = exp(-dot(d3, d3));
+            g1 += (e3 * e3 * e3 * e3 + 0.3 * e3) * k;
+        }
+        if (blobs > 3.5) {
+            float2 c4 = float2(1.05, abs(fract(s * 0.5 + sd + 0.75) * 2.0 - 1.0));
+            float2 d4 = (w - c4) * float2(aspect * 1.6, 0.8);
+            float e4 = exp(-dot(d4, d4));
+            g2 += (e4 * e4 * e4 * e4 + 0.3 * e4) * k;
+        }
+    } else {
+        // Nokta düzeni: lekeler kaynak noktasından yön boyunca dizilir; kenar maskesi yok (kaynak zaten kenarda/köşede olabilir)
+        float2 dirv = float2(sin1(dir * 0.0027777778 + 0.25), sin1(dir * 0.0027777778));   // 0 = sağ, saat yönü (y aşağı); (cos, sin)
+        float2 d0 = (w - float2(sx, sy)) * float2(aspect, 1.0);    // pikselin kaynaktan farkı, ekran ölçeğinde (yatay/dikey eşit uzunluk)
+        float along = dot(d0, dirv);                               // yön boyunca bileşen
+        float across = dot(d0, float2(-dirv.y, dirv.x));           // yöne dik bileşen
+        float k = strength * uEnv * uIntensity * 0.22 * breath;   // 0.22 ≈ 0.45·0.5: Nokta düzeninde kenar maskesi yok, 3–4 leke aynı bölgede üst üste biner; 0.5 ile toplam tepe beyaza yanmaz (Otomatik düzenin 0.45'i eski görünüm, dokunulmaz)
+        float e1 = exp(-leakQ(along, across, s, sd, 0.0, blobs));
+        g1 = (e1 * e1 * e1 * e1 + 0.3 * e1) * k;
+        g2 = 0.0;
+        if (blobs > 1.5) {
+            float e2 = exp(-leakQ(along, across, s, sd, 1.0, blobs));
+            g2 = (e2 * e2 * e2 * e2 + 0.3 * e2) * k;
+        }
+        if (blobs > 2.5) {
+            float e3 = exp(-leakQ(along, across, s, sd, 2.0, blobs));
+            g1 += (e3 * e3 * e3 * e3 + 0.3 * e3) * k;
+        }
+        if (blobs > 3.5) {
+            float e4 = exp(-leakQ(along, across, s, sd, 3.0, blobs));
+            g2 += (e4 * e4 * e4 * e4 + 0.3 * e4) * k;
+        }
+    }
 
-    // Kenar maskesi: kenarda 1, merkezde ~0 (ışık kadrajın dışından sızıyor)
-    float e = 2.0 * min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-    float edge = 1.0 - smoothstep(0.2, 0.9, e);
-
-    float k = edge * strength * uEnv * uIntensity * 0.45;      // uEnv = 0 → ışık 0 (siyah) → kare aynen kalır
-    float g1 = b1 * k;
-    float g2 = b2 * k;
-    float g = g1 + g2;                                         // iki leke şiddeti lineer toplanır
+    float g = g1 + g2;                                         // lekelerin şiddeti lineer toplanır
     float3 tone = (float3(color) * g1 + float3(color2) * g2) / max(g, 1e-4);   // ağırlıklı ana ton
     return half4(half3(heatRamp(lightCeil(g), tone)), 1.0);
 }

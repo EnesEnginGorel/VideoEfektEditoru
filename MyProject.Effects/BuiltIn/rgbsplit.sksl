@@ -5,15 +5,21 @@
   "category": "Renk",
   "description": "Renk kanallarını ayırarak lens/darbe hissi veren kromatik sapma.",
   "blend": "normal",
-  "envelope": { "attackMs": 40, "holdMs": 60, "decayMs": 350, "curve": "smooth" }
+  "envelope": { "attackMs": 40, "holdMs": 60, "decayMs": 350, "curve": "smooth" },
+  "styles": [
+    { "name": "Hafif kenar", "params": { "shift": 4, "angle": 0 } },
+    { "name": "Güçlü yatay", "params": { "shift": 28, "angle": 0 } },
+    { "name": "Dikey", "params": { "shift": 16, "angle": 90 } },
+    { "name": "Çapraz", "params": { "shift": 20, "angle": 45 } }
+  ]
 }*/
 // RGB kayma (kromatik sapma): kırmızı ve mavi kanalı zıt yönlere kaydırır.
 // Görsel: kenarlarda kırmızı/camgöbeği saçaklar; tepe anında 'shift' piksel, uEnv ile toparlanır.
 uniform shader image;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float shift;   // @label "Kayma (px)" @unit px @min 0 @max 60 @default 10 @desc "Kırmızı ve mavi kanalın birbirinden uzaklığı (1080p pikseli)."
-uniform float angle;   // @label "Açı (°)" @min 0 @max 360 @default 0 @desc "Kayma yönü; 0 yatay, 90 dikey."
+uniform float shift;   // @label "Kayma (px)" @unit px @min 0 @max 60 @default 10 @dice 4 28 @desc "Kırmızı ve mavi kanalın birbirinden uzaklığı (1080p pikseli)."
+uniform float angle;   // @label "Açı (°)" @min 0 @max 360 @default 0 @group advanced @dice 0 360 @desc "Kayma yönü; 0 yatay, 90 dikey."
 
 half4 main(float2 p) {
     float s = shift * uEnv * uIntensity;

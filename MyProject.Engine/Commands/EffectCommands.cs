@@ -433,6 +433,20 @@ namespace MyProject.Engine
                 return new JValue(s.ToUpperInvariant());
             }
 
+            // G57-A: seçim parametresi seçenek ADIYLA da verilebilir ("Konfeti"); belgeye sıra numarası yazılır
+            if (param.Choices != null && value != null && value.Type == JTokenType.String)
+            {
+                string optionName = (string)value;
+                int at = Array.FindIndex(param.Choices, o => string.Equals(o, optionName, StringComparison.OrdinalIgnoreCase));
+                if (at < 0)
+                {
+                    c.Err(ErrorCodes.InvalidValue, "'" + optionName + "', '" + param.Name + "' için geçerli bir seçenek değil.",
+                        "seçenekler: " + ChoiceText(param) + (Suggest.Closest(optionName, param.Choices) != null ? " — bunu mu demek istediniz: '" + Suggest.Closest(optionName, param.Choices) + "'?" : ""), path);
+                    return null;
+                }
+                return Suggest.NumToken(at);
+            }
+
             if (value == null || (value.Type != JTokenType.Integer && value.Type != JTokenType.Float))
             {
                 c.Err(ErrorCodes.BadType, "'" + param.Name + "' sayı olmalı, verilen " + Show(value) + ".",
@@ -446,12 +460,122 @@ namespace MyProject.Engine
                     "geçerli aralık " + RangeText(param), path);
                 return null;
             }
+            if (param.IsDiscrete && v != Math.Floor(v))
+            {
+                c.Err(ErrorCodes.InvalidValue, "'" + param.Name + "' tamsayı olmalı, verilen " + Suggest.Num(v) + ".",
+                    param.Choices != null ? "seçenekler: " + ChoiceText(param) : "geçerli aralık " + RangeText(param) + " (yalnız tamsayılar)", path);
+                return null;
+            }
             return Suggest.NumToken(v);
         }
 
         private static string RangeText(EffectParam p)
         {
-            return Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max) + (p.Unit != null ? ", birim " + p.Unit : "");
+            if (p.Choices != null) return Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max) + " (seçim: " + ChoiceText(p) + ")";
+            return Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max) + (p.IsInt ? ", tamsayı" : "") + (p.Unit != null ? ", birim " + p.Unit : "");
+        }
+
+        /// <summary>"0=Kıvılcım, 1=Konfeti, ..." (LLM hem sırayı hem adı kullanabilir).</summary>
+        private static string ChoiceText(EffectParam p)
+        {
+            return string.Join(", ", p.Choices.Select((o, i) => i + "=" + o));
+        }
+
+        // ---------------------------------------------------------------- G57-A: hızlı stil ve zar
+
+        internal static JObject ApplyStyleProps()
+        {
+            return new JObject
+            {
+                ["id"] = S.Str("Efekt öğesinin kimliği, ör. \"fx_3\"."),
+                ["style"] = S.Str("Hızlı stilin adı, ör. \"Altın yağmur\" (efektin stilleri: listEffects → styles). Büyük/küçük harf önemsiz.")
+            };
+        }
+
+        /// <summary>Stilin parametrelerini (ve varsa zarf alanlarını) efekt öğesine yazar. Tek komut = tek geri al adımı.</summary>
+        public static void ApplyStyle(CommandContext c, JObject a, string p)
+        {
+            string id = (string)a["id"];
+            EffectItem item = c.Doc.FindItem(id);
+            if (item == null) { ItemNotFound(c, id, p + ".id"); return; }
+            EffectDescriptor desc = ResolveEffect(c, item.Effect, p + ".id");
+            if (desc == null) return;
+
+            string styleName = (string)a["style"];
+            if (desc.Styles.Count == 0)
+            {
+                c.Err(ErrorCodes.NotFound, "'" + item.Effect + "' efektinin hızlı stili yok.", "stili olan efektleri listEffects çıktısındaki 'styles' alanından görebilirsiniz", p + ".style");
+                return;
+            }
+            EffectStyle style = desc.Styles.FirstOrDefault(s => string.Equals(s.Name, styleName, StringComparison.OrdinalIgnoreCase));
+            if (style == null)
+            {
+                c.Err(ErrorCodes.NotFound, "'" + item.Effect + "' efektinde '" + styleName + "' adlı stil yok.",
+                    Suggest.Hint(styleName, desc.Styles.Select(s => s.Name), "geçerli stiller"), p + ".style");
+                return;
+            }
+
+            // Keyframe'li parametreye stil yazılamaz: hepsini önce denetle, hiçbirini yarım bırakma
+            int errorsBefore = c.Errors.Count;
+            foreach (string name in style.Floats.Keys.Concat(style.Colors.Keys))
+                TimelineCommands.NotAnimated(c, item, "params." + name, p + ".style");
+            if (c.Errors.Count > errorsBefore) return;
+
+            EnvelopeData env = null;
+            if (style.Envelope != null)
+            {
+                env = ResolveEnvelope(c, item.Envelope, style.Envelope, p + ".style");
+                if (env == null) return;
+            }
+            foreach (KeyValuePair<string, double> kv in style.Floats) item.Params[kv.Key] = Suggest.NumToken(kv.Value);
+            foreach (KeyValuePair<string, string> kv in style.Colors) item.Params[kv.Key] = new JValue(kv.Value);
+            if (env != null) item.Envelope = env;
+        }
+
+        internal static JObject RandomizeProps()
+        {
+            return new JObject
+            {
+                ["id"] = S.Str("Efekt öğesinin kimliği, ör. \"fx_3\"."),
+                ["seed"] = S.Int("Zar tohumu, 0..16777215. Aynı tohum aynı değerleri verir. Verilmezse belgeden belirlenimli türetilir (her çağrıda farklı).", 0, 16777215)
+            };
+        }
+
+        /// <summary>
+        /// 🎲 Zar: efektin @dice'lı parametrelerini tohumdan üretilen değerlerle değiştirir ve efekt tohumunu (uSeed) yeniler.
+        /// System.Random yok: değerler ParamDice'ın hash'inden gelir. Keyframe'li parametreler atlanır (uyarı verilir).
+        /// </summary>
+        public static void RandomizeParams(CommandContext c, JObject a, string p)
+        {
+            string id = (string)a["id"];
+            EffectItem item = c.Doc.FindItem(id);
+            if (item == null) { ItemNotFound(c, id, p + ".id"); return; }
+            EffectDescriptor desc = ResolveEffect(c, item.Effect, p + ".id");
+            if (desc == null) return;
+
+            int diceSeed;
+            if (a["seed"] != null) diceSeed = (int)CommandContext.Long(a, "seed");
+            else
+            {
+                // Tohum verilmedi: öğenin şimdiki tohumu + belgenin fx sayacından türet → belirlenimli ve her basışta farklı
+                int fxCounter;
+                c.Doc.IdCounters.TryGetValue("fx", out fxCounter);
+                unchecked { diceSeed = (item.Seed * 31 + fxCounter) & 0xFFFFFF; }
+            }
+
+            Dictionary<string, double> rolled = ParamDice.Roll(desc, diceSeed);
+            if (rolled.Count == 0)
+                c.Warnings.Add("'" + item.Effect + "' efektinin @dice işaretli parametresi yok; yalnız efekt tohumu (uSeed) yenilendi.");
+            foreach (KeyValuePair<string, double> kv in rolled)
+            {
+                if (AnimPaths.IsAnimated(item, "params." + kv.Key))
+                {
+                    c.Warnings.Add("'" + kv.Key + "' keyframe'li olduğu için zar ona dokunmadı.");
+                    continue;
+                }
+                item.Params[kv.Key] = Suggest.NumToken(kv.Value);
+            }
+            item.Seed = ParamDice.SeedFor(diceSeed);
         }
 
         /// <summary>Zarf: base'in üstüne verilen alanlar yazılır, toplam 1..60000 ms denetlenir. Hata varsa null.</summary>

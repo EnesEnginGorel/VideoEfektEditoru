@@ -3,16 +3,32 @@
   "code": "shockring",
   "name": "Şok Halkası",
   "category": "Işık",
-  "description": "Bir noktadan dışa doğru hızla büyüyen parlak bir ışık halkası çizer: beyaz sıcak çekirdek, renkli kenar, geniş sönük hale; patlama, vuruş ve ses dalgası anları için.",
+  "description": "Bir noktadan dışa doğru hızla büyüyen parlak bir ışık halkası çizer: beyaz sıcak çekirdek, renkli kenar, geniş sönük hale; tek, çift ya da dalgalı halka seçilebilir; patlama, vuruş ve ses dalgası anları için.",
   "blend": "add",
-  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 500, "curve": "exp" }
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 500, "curve": "exp" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" },
+    { "kind": "radius", "of": "cx,cy", "param": "rMax", "label": "Yarıçap" }
+  ],
+  "styles": [
+    { "name": "Klasik şok", "params": { "kind": 0, "rMax": 0.6, "width": 18, "color": "#BFE6FF" } },
+    { "name": "Çifte patlama", "params": { "kind": 1, "rMax": 0.75, "width": 14, "color": "#FFD9A0" } },
+    { "name": "Dalgalı enerji", "params": { "kind": 2, "rMax": 0.55, "width": 22, "color": "#9DFFB0" } },
+    { "name": "Büyük şok", "params": { "kind": 0, "rMax": 1.2, "width": 40, "color": "#FFFFFF" }, "envelope": { "decayMs": 700 } },
+    { "name": "Sıcak ateş", "params": { "kind": 1, "rMax": 0.5, "width": 24, "color": "#FF7A2F" } }
+  ]
 }*/
-// Şok halkası v2 (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye LİNEER "add" ile ekler (LinearBlend).
+// Şok halkası v3 (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye LİNEER "add" ile ekler (LinearBlend).
 // Halka yarıçapı r(t) = rMax · uProgress^0.6 → başta çok hızlı açılır, sonra yavaşlar (gerçek şok dalgası gibi).
 // Işık modeli (G41): k = (d − r)/kalınlık halkadan kaç "kalınlık" uzakta olduğumuz.
 //   şiddet g = plato+omuz çekirdek 1/(1+k⁴)  +  geniş hale 0.35/(1+(k/3.5)²)   (iki genişlik: dar parlak çizgi + sönük bulut)
 //   yumuşak tavan u = g/(1+0.5g) → sıcaklık rampası: halkanın tam üstü beyaz, iki yanı 'Renk', uzağı koyu tona iner.
 // Halka büyüdükçe (1 − uProgress) ile söner: dışa giden dalga enerjisini yitirir.
+// v3 çeşitleri (Tek = eski görünüm, bit bit aynı):
+//   Çift     = ilk halkanın ardından ikinci, daha zayıf bir halka (%15 gecikmeli, %70 parlaklıkta) aynı merkezden yayılır.
+//   Dalgalı  = halkanın yarıçapı açıya göre 10 dalga yapar (çiçek/dişli gibi): d' = d + 0.04·r·cos(10θ).
+//             cos(10θ) için atan/cos kullanmıyoruz: (ux,uy) = birim yön, çift açı formülleriyle cos/sin(2θ→5θ) → cos(10θ) = c5² − s5²
+//             (yalnız çarpma/toplama: GPU ve CPU'da aynı sonuç).
 uniform shader image;
 uniform float2 uResolution;
 uniform float uProgress;
@@ -20,21 +36,44 @@ uniform float uEnv;
 uniform float uIntensity;
 uniform float cx;      // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Halkanın çıktığı noktanın yatay konumu (0 sol, 1 sağ)."
 uniform float cy;      // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Halkanın çıktığı noktanın dikey konumu (0 üst, 1 alt)."
-uniform float rMax;    // @label "En büyük yarıçap" @min 0.1 @max 1.5 @default 0.6 @desc "Halkanın sonunda ulaştığı yarıçap, kısa kenarın oranı olarak."
-uniform float width;   // @label "Kalınlık (px)" @unit px @min 2 @max 120 @default 18 @desc "Halkanın çekirdek kalınlığı; hale bunun birkaç katı kadar yayılır."
+uniform float rMax;    // @label "En büyük yarıçap" @min 0.1 @max 1.5 @default 0.6 @dice 0.3 1.1 @desc "Halkanın sonunda ulaştığı yarıçap, kısa kenarın oranı olarak."
+uniform float width;   // @label "Kalınlık (px)" @unit px @min 2 @max 120 @default 18 @group advanced @dice 8 50 @desc "Halkanın çekirdek kalınlığı; hale bunun birkaç katı kadar yayılır."
 uniform half3 color;   // @color @label "Renk" @default #BFE6FF @desc "Halkanın ana tonu; çekirdek beyaza, dış hale koyu tona doğru gider."
+uniform float kind;    // @choice "Tek|Çift|Dalgalı" @label "Çeşit" @default 0 @dice 0 2 @desc "Tek: tek halka. Çift: arkasından ikinci, zayıf bir halka. Dalgalı: kenarı 10 dalgalı çiçek biçimli halka."
 
 half4 main(float2 p) {
     float shortSide = min(uResolution.x, uResolution.y);
     float2 c = float2(cx, cy) * uResolution;                   // merkez piksel olarak
     float d = length(p - c);                                   // pikselin merkeze uzaklığı
     float r = rMax * shortSide * pow(max(uProgress, 0.0), 0.6);   // o anki halka yarıçapı
-    float k = (d - r) / max(width, 0.5);                       // halkadan kaç "kalınlık" uzaktayız
+    float dd = d;                                              // halkaya uzaklığı ölçülen mesafe (Dalgalı'da dalgalanır)
+    if (kind > 1.5) {
+        float2 u = (p - c) / max(d, 1e-3);                     // birim yön (cos θ, sin θ)
+        float c2 = u.x * u.x - u.y * u.y;                      // cos 2θ
+        float s2 = 2.0 * u.x * u.y;                            // sin 2θ
+        float c4 = c2 * c2 - s2 * s2;                          // cos 4θ
+        float s4 = 2.0 * c2 * s2;                              // sin 4θ
+        float c5 = c4 * u.x - s4 * u.y;                        // cos 5θ
+        float s5 = s4 * u.x + c4 * u.y;                        // sin 5θ
+        dd = d + 0.04 * r * (c5 * c5 - s5 * s5);               // cos 10θ: 10 dalga
+    }
+    float k = (dd - r) / max(width, 0.5);                      // halkadan kaç "kalınlık" uzaktayız
     float k2 = k * k;
     float core = 1.0 / (1.0 + 3.0 * k2 * k2);                // plato + omuz: |k|<0.5 ~1, k=1 civarında hızla düşer
     float halo = 0.35 / (1.0 + k2 * (1.0 / 12.25));            // geniş, sönük (3.5 kalınlıkta yarıya iner)
     float fade = 1.0 - clamp(uProgress, 0.0, 1.0);             // dışa gittikçe söner
-    float g = (core + halo) * fade * uEnv * uIntensity * 1.1;  // ışık şiddeti; uEnv = 0 → 0 → siyah → kare değişmez
+    float base = (core + halo) * fade;
+    if (kind > 0.5 && kind < 1.5) {
+        // İkinci halka: %15 gecikmeli başlar, aynı yasayla büyür, %70 parlak
+        float p2 = clamp((uProgress - 0.15) / 0.85, 0.0, 1.0);
+        float r2 = rMax * shortSide * pow(p2, 0.6);
+        float kk = (d - r2) / max(width, 0.5);
+        float kk2 = kk * kk;
+        float core2 = 1.0 / (1.0 + 3.0 * kk2 * kk2);
+        float halo2 = 0.35 / (1.0 + kk2 * (1.0 / 12.25));
+        base += 0.7 * (core2 + halo2) * (1.0 - p2) * (p2 > 0.0 ? 1.0 : 0.0);   // doğmadan önce (p2 = 0) ışık yok
+    }
+    float g = base * uEnv * uIntensity * 1.1;                  // ışık şiddeti; uEnv = 0 → 0 → siyah → kare değişmez
     float3 light = heatRamp(lightCeil(g), float3(color));
     return half4(half3(light), 1.0);
 }

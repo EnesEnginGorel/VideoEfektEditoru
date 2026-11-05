@@ -77,6 +77,18 @@ namespace MyProject.Engine
                 EffectCommands.SetItem,
                 a => a["id"] != null ? "setItem|" + (string)a["id"] : null);
 
+            Add("applyStyle",
+                "Efektin hazır hızlı stillerinden birini uygular: stilin parametreleri (ve varsa zarf alanları) öğeye yazılır, stilde olmayan ayarlar değişmez. " +
+                "Stil adları listEffects çıktısında efektin 'styles' alanındadır. Adı yanlışsa geçerli stiller ve en yakın ad önerilir. Tek geri al adımı.",
+                S.Obj(EffectCommands.ApplyStyleProps(), new[] { "id", "style" }, null),
+                EffectCommands.ApplyStyle, null);
+
+            Add("randomizeParams",
+                "🎲 Zar: efektin @dice işaretli parametrelerini 'güzel aralık' içinde yeni değerlerle değiştirir ve efekt tohumunu (uSeed) yeniler. " +
+                "Aynı tohum aynı değerleri verir (belirlenimli); tohum verilmezse belgeden türetilir. Keyframe'li parametrelere dokunmaz. Tek geri al adımı.",
+                S.Obj(EffectCommands.RandomizeProps(), new[] { "id" }, null),
+                EffectCommands.RandomizeParams, null);
+
             Add("moveItem",
                 "Efekti zincirde başka sıraya taşır. Sıra efekt zincirinin uygulanma sırasıdır (önce bükme sonra renk ≠ tersi).",
                 S.Obj(new JObject

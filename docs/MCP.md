@@ -47,6 +47,10 @@ Claude Desktop'ı yeniden başlat.
 | `check_effect` | `sksl` | Efekt metnini ayrıştırır, derler, 1080p ağırlık tahmini verir (`vfxcli check-effect` ile aynı JSON) |
 | `export_video` | `project, out, height?, audio?, effectsDir?` | mp4 yazar; ilerleme bildirimi (`notifications/progress`) gönderir, iptale uyar (yarım dosya silinir) |
 
+Ses (G42): `apply_commands` içinde `setTrack` — `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` (video/ses izinin düzeyi 0–2, sessiz, solo; `list_commands`'ta kendiliğinden görünür). `export_video` çok klipli projede sesi karıştırıcıyla yazar; keyframe'li hızlı klip susar ve `warnings`'te `AUDIO_SPEED_KEYFRAMED` döner.
+
+Hızlı stil ve zar (G57-A): `apply_commands` içinde `applyStyle` — `{"id":"fx_3","style":"Altın yağmur"}` (stil adları `list_effects` çıktısında efektin `styles` alanındadır; seçim parametreleri `choices`, tamsayılar `isInt`, gelişmiş olanlar `group`, zar aralığı `dice`, ekran noktaları `handles` ile gelir) ve `randomizeParams` — `{"id":"fx_3","seed":12}` (aynı tohum aynı değerler; tek geri al adımı).
+
 Her sonuç: `content[0]` bir satır insan özeti, `content[1]` makinece okunur JSON (`"ok": true/false`), `render_frame`'de `content[2]` PNG görüntü.
 Hatalarda `isError: true` ve `{"ok":false,"errors":[{"code","message","hint","path"}]}` — `vfxcli` ile aynı kodlar (`UNKNOWN_EFFECT`, `OUT_OF_RANGE`…);
 `hint` düzeltmeyi söyler (`"bunu mu demek istediniz: 'shake'?"`), `path` hatalı yeri gösterir (`batch[1].args.effect`).

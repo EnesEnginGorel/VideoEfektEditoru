@@ -5,7 +5,13 @@
   "category": "Bozulma",
   "description": "Suya taş atılmış gibi merkezden dışa yayılan halkalar görüntüyü dalgalandırır; düşüş, büyü ve geçiş anları için.",
   "blend": "normal",
-  "envelope": { "attackMs": 100, "holdMs": 600, "decayMs": 600, "curve": "smooth" }
+  "envelope": { "attackMs": 100, "holdMs": 600, "decayMs": 600, "curve": "smooth" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Sakin su", "params": { "amplitude": 8, "wavelength": 40, "speed": 3 } },
+    { "name": "Büyü dalgası", "params": { "amplitude": 26, "wavelength": 18, "speed": 12 } },
+    { "name": "Damla", "params": { "amplitude": 14, "wavelength": 60, "speed": 8 } }
+  ]
 }*/
 // Su halkası: r = merkeze uzaklık. Her piksel merkezden dışa doğru (yön = (p−c)/r) A · sin(r/λ − ω·t) kadar itilir.
 // sin(r/λ) uzaklığa göre tepe-çukur dizer (halkalar, aralığı 2π·λ ≈ 6.3·λ piksel); −ω·t zamanla bu halkaları dışa yürütür.

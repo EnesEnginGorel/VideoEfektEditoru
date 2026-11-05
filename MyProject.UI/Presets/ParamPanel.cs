@@ -63,7 +63,27 @@ namespace MyProject.UI.Presets
             public ParamRow Row;
         }
 
+        /// <summary>G57-A: seçim parametresi satırı (≤ 4 seçenekte SegmentedTabs, fazlasında RoundComboBox).</summary>
+        private sealed class ChoiceRow
+        {
+            public EffectParam Param;
+            public SegmentedTabs Tabs;
+            public RoundComboBox Combo;
+            public Control Row;
+            public int Index { get { return Tabs != null ? Tabs.SelectedIndex : Combo.SelectedIndex; } }
+        }
+
+        // "Gelişmiş ▸" bölümünün açık/kapalı tercihi: efekt koduna göre oturum boyunca hatırlanır
+        private static readonly Dictionary<string, bool> AdvancedOpenByEffect = new Dictionary<string, bool>();
+
         private readonly ToolTip _tips = new ToolTip();
+        private readonly List<ChoiceRow> _choiceRows = new List<ChoiceRow>();
+        private readonly HashSet<Control> _advancedBlocks = new HashSet<Control>();   // "Gelişmiş" bölümündeki bloklar
+        private readonly HashSet<Control> _collapsed = new HashSet<Control>();        // bunlardan şu an gizli (kapalı) olanlar: yükseklik hesabına girmez
+        private readonly Dictionary<Control, int> _heights = new Dictionary<Control, int>();      // kapatılmadan önceki blok yükseklikleri
+        private readonly StyleStrip _strip = new StyleStrip { Visible = false };
+        private AdvancedToggle _advancedToggle;
+        private bool _showStyles;
         private readonly List<FloatRow> _floatRows = new List<FloatRow>();
         private readonly List<ColorRow> _colorRows = new List<ColorRow>();
         private readonly List<Control> _blocks = new List<Control>();      // şu an panelde olan parametre blokları (görsel sırayla)
@@ -112,6 +132,15 @@ namespace MyProject.UI.Presets
         /// <summary>Kullanıcı bir satıra dokundu (fare basıldı, yazma kipi, tuş): süren gösterim durmalı.</summary>
         public event EventHandler UserInteraction;
 
+        /// <summary>
+        /// G57-A: bir hızlı stil kartına tıklandı (ShowStyles açıkken). Panel stili KENDİ uygulamaz: paneli kullanan yer komut gönderir
+        /// (editörde applyStyle) ya da yerel olarak <see cref="ApplyStyle"/> çağırır (preset düzenleyici).
+        /// </summary>
+        public event EventHandler<StyleRequestedEventArgs> StyleRequested;
+
+        /// <summary>G57-A: 🎲 Zar'a basıldı. Seed her basışta artar (1, 2, 3 …); kullanan yer randomizeParams {seed} gönderir ya da <see cref="RollDice"/> çağırır.</summary>
+        public event EventHandler<DiceRequestedEventArgs> DiceRequested;
+
         public ParamPanel()
         {
             UiTheme.Apply(this);
@@ -120,6 +149,153 @@ namespace MyProject.UI.Presets
 
             BuildEnvelopeCard();
             Controls.Add(_envelopeCard);
+
+            _strip.StyleRequested += (s, e) => { var h = StyleRequested; if (h != null) h(this, e); };
+            _strip.DiceRequested += (s, e) => { var h = DiceRequested; if (h != null) h(this, e); };
+            _strip.SizeChanged += (s, e) => { if (_envelopeShown) UpdateContentSize(); };
+        }
+
+        // ---------------------------------------------------------------- G57-A: seçim, gelişmiş grup, hızlı stil, zar
+
+        /// <summary>
+        /// true: panelin üstünde "Hızlı stiller" şeridi (efektin stilleri + 🎲 Zar) görünür. Varsayılan false: olayları dinleyen bir kullanıcı
+        /// (preset düzenleyici, editör denetçisi) açar; dinleyen yokken tıklanınca hiçbir şey olmayan düğme göstermeyelim. Bind'dan önce ayarlanmalı.
+        /// </summary>
+        public bool ShowStyles
+        {
+            get { return _showStyles; }
+            set
+            {
+                if (_showStyles == value) return;
+                _showStyles = value;
+                _signature = string.Empty;   // sonraki Bind şeridi (kaldırarak ya da ekleyerek) yeniden kursun
+            }
+        }
+
+        /// <summary>Şeritteki stil kartı sayısı (ShowStyles kapalıysa 0).</summary>
+        public int StyleCardCount { get { return _showStyles ? _strip.Cards.Count : 0; } }
+
+        /// <summary>İndeksteki stil kartı (test ve dış kullanım için).</summary>
+        internal StyleCard GetStyleCard(int index) { return _strip.Cards[index]; }
+
+        /// <summary>🎲 Zar düğmesi (yoksa ya da gizliyse null).</summary>
+        public IconButton DiceButton { get { return _showStyles && _strip.DiceButton.Visible && _strip.HasContent ? _strip.DiceButton : null; } }
+
+        /// <summary>Hızlı stil şeridi panelde görünüyor mu?</summary>
+        public bool StyleStripVisible { get { return _showStyles && _strip.HasContent && _strip.Parent == this; } }
+
+        /// <summary>Seçim parametresinin sekmeleri (≤ 4 seçenek; yoksa null).</summary>
+        public SegmentedTabs GetChoiceTabs(string paramName)
+        {
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return r.Tabs;
+            return null;
+        }
+
+        /// <summary>Seçim parametresinin açılır listesi (&gt; 4 seçenek; yoksa null).</summary>
+        public RoundComboBox GetChoiceCombo(string paramName)
+        {
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return r.Combo;
+            return null;
+        }
+
+        /// <summary>Seçim parametresi adları (görsel sırayla).</summary>
+        public List<string> ChoiceParamNames
+        {
+            get
+            {
+                var names = new List<string>();
+                foreach (var r in _choiceRows) names.Add(r.Param.Name);
+                return names;
+            }
+        }
+
+        /// <summary>Bir seçim parametresinin seçili sırası (yoksa -1).</summary>
+        public int GetChoiceIndex(string paramName)
+        {
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return r.Index;
+            return -1;
+        }
+
+        /// <summary>Bir seçim parametresini koddan değiştirir (ValuesChanged tetiklenir, kullanıcı değiştirmiş gibi).</summary>
+        public void SetChoiceIndex(string paramName, int index)
+        {
+            foreach (var r in _choiceRows)
+            {
+                if (r.Param.Name != paramName) continue;
+                if (r.Tabs != null) r.Tabs.SelectedIndex = index; else r.Combo.SelectedIndex = index;
+            }
+        }
+
+        /// <summary>"Gelişmiş ▸" başlık satırı (efektte gelişmiş parametre yoksa null).</summary>
+        public Control AdvancedToggleRow { get { return _advancedToggle; } }
+
+        /// <summary>"Gelişmiş" bölümü açık mı? (Efekt koduna göre oturum boyunca hatırlanır; varsayılan kapalı.)</summary>
+        public bool AdvancedOpen
+        {
+            get { return _descriptor != null && AdvancedOpenByEffect.ContainsKey(_descriptor.Meta.Code) && AdvancedOpenByEffect[_descriptor.Meta.Code]; }
+            set
+            {
+                if (_descriptor == null || _advancedToggle == null) return;
+                AdvancedOpenByEffect[_descriptor.Meta.Code] = value;
+                ApplyAdvancedVisibility();
+            }
+        }
+
+        /// <summary>Gelişmiş bölümündeki parametre adları.</summary>
+        public List<string> AdvancedParamNames
+        {
+            get
+            {
+                var names = new List<string>();
+                if (_descriptor != null) foreach (var p in _descriptor.Params) if (p.Group == "advanced") names.Add(p.Name);
+                return names;
+            }
+        }
+
+        /// <summary>Bir parametre satırı şu an ekranda görünüyor mu? (Gelişmiş kapalıyken o parametreler false.)</summary>
+        public bool IsParamRowShown(string paramName)
+        {
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return !_collapsed.Contains(r.Row);
+            foreach (var r in _colorRows) if (r.Param.Name == paramName) return !_collapsed.Contains(r.Row);
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return !_collapsed.Contains(r.Row);
+            return false;
+        }
+
+        /// <summary>
+        /// Efektin bir hızlı stilini panele YEREL uygular (stilin parametreleri + varsa zarf alanları; diğer ayarlar korunur) ve ValuesChanged tetikler.
+        /// Editör denetçisi bunun yerine applyStyle komutunu gönderir. Stil yoksa false.
+        /// </summary>
+        public bool ApplyStyle(string styleName)
+        {
+            if (_descriptor == null) return false;
+            EffectStyle style = null;
+            foreach (var s in _descriptor.Styles) if (string.Equals(s.Name, styleName, StringComparison.OrdinalIgnoreCase)) style = s;
+            if (style == null) return false;
+            JObject values = GetValues();
+            foreach (var kv in style.Floats) values["params"][kv.Key] = kv.Value;
+            foreach (var kv in style.Colors) values["params"][kv.Key] = kv.Value;
+            if (style.Envelope != null)
+                foreach (var prop in style.Envelope.Properties()) values["envelope"][prop.Name] = prop.Value.DeepClone();
+            Bind(_descriptor, values);
+            OnValuesChanged();
+            return true;
+        }
+
+        /// <summary>🎲 Zar'ı panele YEREL uygular: @dice'lı parametrelere seed'den üretilen değerler yazılır (ParamDice; aynı tohum aynı değerler). ValuesChanged tetiklenir.</summary>
+        public void RollDice(int seed)
+        {
+            if (_descriptor == null) return;
+            JObject values = GetValues();
+            foreach (var kv in ParamDice.Roll(_descriptor, seed)) values["params"][kv.Key] = kv.Value;
+            Bind(_descriptor, values);
+            OnValuesChanged();
+        }
+
+        private string StyleValuesJson(EffectStyle s)
+        {
+            var o = new JObject { ["params"] = s.ParamsJson(_descriptor) };
+            if (s.Envelope != null) o["envelope"] = (JObject)s.Envelope.DeepClone();
+            return o.ToString(Newtonsoft.Json.Formatting.None);
         }
 
         // ---------------------------------------------------------------- Dış yüz
@@ -166,6 +342,7 @@ namespace MyProject.UI.Presets
         {
             foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Scrub.Label;
             foreach (var r in _colorRows) if (r.Param.Name == paramName) return r.Row.LabelText;
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return ((ParamRow)r.Row).LabelText;
             return null;
         }
 
@@ -275,7 +452,7 @@ namespace MyProject.UI.Presets
             get
             {
                 int h = 0;
-                foreach (var b in _blocks) h += b.Height;
+                foreach (var b in _blocks) if (!_collapsed.Contains(b)) h += b.Height;   // kapalı "Gelişmiş" blokları yer tutmaz
                 return h;
             }
         }
@@ -314,7 +491,7 @@ namespace MyProject.UI.Presets
             try
             {
                 string signature = SignatureOf(descriptor);
-                if (signature == _signature && _blocks.Count == descriptor.Params.Count) UpdateRows(pv);   // aynı şema: yerinde güncelle (titreme yok)
+                if (signature == _signature && _blocks.Count > 0) UpdateRows(pv);   // aynı şema: yerinde güncelle (titreme yok)
                 else RebuildRows(descriptor, pv);
 
                 EnvelopeSpec env = pv.Envelope ?? descriptor.Meta.Envelope;
@@ -358,8 +535,9 @@ namespace MyProject.UI.Presets
         public JObject GetValues()
         {
             var ps = new JObject();
-            foreach (var r in _floatRows) ps[r.Param.Name] = (float)r.Scrub.Value;
+            foreach (var r in _floatRows) ps[r.Param.Name] = r.Param.IsInt ? (float)Math.Round(r.Scrub.Value) : (float)r.Scrub.Value;   // adet gibi tamsayılar tam sayı yazılır
             foreach (var r in _colorRows) ps[r.Param.Name] = r.Swatch.Hex;
+            foreach (var r in _choiceRows) ps[r.Param.Name] = r.Index;
 
             var env = new JObject();
             if (_descriptor != null)
@@ -398,7 +576,10 @@ namespace MyProject.UI.Presets
             foreach (var p in d.Params)
                 sb.Append(p.Name).Append('|').Append(p.Type).Append('|').Append(p.Label).Append('|').Append(p.Unit).Append('|')
                   .Append(p.Min.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.Max.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-                  .Append(p.Default.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.DefaultColor).Append(';');
+                  .Append(p.Default.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.DefaultColor).Append('|')
+                  .Append(p.Choices == null ? "" : string.Join("/", p.Choices)).Append('|').Append(p.IsInt).Append('|').Append(p.Group).Append(';');
+            sb.Append(_showStyles ? "styles:" : "nostyles;");
+            foreach (var s in d.Styles) sb.Append(s.Name).Append(',');
             return sb.ToString();
         }
 
@@ -408,21 +589,75 @@ namespace MyProject.UI.Presets
                 r.Scrub.Value = pv.Floats.ContainsKey(r.Param.Name) ? pv.Floats[r.Param.Name] : (float)r.Param.Default;
             foreach (var r in _colorRows)
                 r.Swatch.Color = ColorTranslator.FromHtml(pv.Colors.ContainsKey(r.Param.Name) ? pv.Colors[r.Param.Name] : r.Param.DefaultColor);
+            foreach (var r in _choiceRows)
+            {
+                int idx = ChoiceIndexOf(r.Param, pv.Floats.ContainsKey(r.Param.Name) ? pv.Floats[r.Param.Name] : (float)r.Param.Default);
+                if (r.Tabs != null) r.Tabs.SelectedIndex = idx; else r.Combo.SelectedIndex = idx;
+            }
+        }
+
+        private static int ChoiceIndexOf(EffectParam p, double value)
+        {
+            int idx = (int)Math.Floor(value + 1e-4);
+            return Math.Max(0, Math.Min(p.Choices.Length - 1, idx));
         }
 
         private void RebuildRows(EffectDescriptor descriptor, PresetValues pv)
         {
             ClearRows();
             var built = new List<Control>();
-            foreach (var p in descriptor.Params)
+
+            // 1) Hızlı stiller şeridi (yalnız ShowStyles açıkken ve efektin stili/zarı varsa)
+            if (_showStyles)
             {
-                if (p.Type == "color") built.Add(MakeColorRow(p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor));
-                else built.Add(MakeFloatRow(p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default));
+                _strip.Bind(descriptor, StyleValuesJson);
+                if (_strip.HasContent) built.Add(_strip);
+            }
+            // 2) Çeşit/seçim satırları en üstte (efektin "ne olduğunu" seçer), 3) diğer ana ayarlar, 4) "Gelişmiş" bölümü
+            Func<EffectParam, Control> make = p =>
+            {
+                if (p.Choices != null) return MakeChoiceRow(p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
+                if (p.Type == "color") return MakeColorRow(p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor);
+                return MakeFloatRow(p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
+            };
+            foreach (var p in descriptor.Params) if (p.Group != "advanced" && p.Choices != null) built.Add(make(p));
+            foreach (var p in descriptor.Params) if (p.Group != "advanced" && p.Choices == null) built.Add(make(p));
+            var advanced = new List<EffectParam>();
+            foreach (var p in descriptor.Params) if (p.Group == "advanced") advanced.Add(p);
+            if (advanced.Count > 0)
+            {
+                _advancedToggle = new AdvancedToggle();
+                _advancedToggle.Toggled += (s, e) => { AdvancedOpen = !AdvancedOpen; };
+                built.Add(_advancedToggle);
+                foreach (var p in advanced)
+                {
+                    Control row = make(p);
+                    _advancedBlocks.Add(row);
+                    built.Add(row);
+                }
             }
             _blocks.AddRange(built);
             // Dock = Top: SON eklenen en üstte durur → görsel sıranın tersiyle ekle (zarf kartı daha önce eklendiği için altta kalır)
             for (int i = built.Count - 1; i >= 0; i--) Controls.Add(built[i]);
             _signature = SignatureOf(descriptor);
+            ApplyAdvancedVisibility();
+        }
+
+        /// <summary>"Gelişmiş" bölümündeki bloklar açık/kapalı durumuna göre görünür ya da gizli olur; başlıktaki ok güncellenir.</summary>
+        private void ApplyAdvancedVisibility()
+        {
+            if (_advancedToggle == null) return;
+            bool open = AdvancedOpen;
+            _advancedToggle.Open = open;
+            SuspendLayout();
+            foreach (Control b in _advancedBlocks)
+            {
+                // Gizleme = yükseklik 0 + devre dışı (Visible=false DEĞİL): blok yerleşimde kalır (genişliği hep doğru), ama yer tutmaz, odak almaz.
+                if (open) { if (_collapsed.Remove(b)) b.Height = _heights[b]; b.Enabled = true; }
+                else if (_collapsed.Add(b)) { _heights[b] = b.Height; b.Height = 0; b.Enabled = false; }
+            }
+            ResumeLayout(true);
+            if (_envelopeShown) UpdateContentSize();
         }
 
         private void ClearRows()
@@ -430,11 +665,16 @@ namespace MyProject.UI.Presets
             foreach (var b in _blocks)
             {
                 Controls.Remove(b);
-                b.Dispose();
+                if (b != _strip) b.Dispose();   // şerit kalıcıdır (Bind her seferinde yeniden kurar)
             }
             _blocks.Clear();
             _floatRows.Clear();
             _colorRows.Clear();
+            _choiceRows.Clear();
+            _advancedBlocks.Clear();
+            _collapsed.Clear();
+            _heights.Clear();
+            _advancedToggle = null;
         }
 
         /// <summary>
@@ -464,10 +704,10 @@ namespace MyProject.UI.Presets
                 Label = label,
                 Description = (p.Description ?? string.Empty) + " (varsayılan " + p.Default.ToString("0.###", CultureInfo.InvariantCulture) + ")",
                 Unit = unit,
-                Decimals = range >= 10 ? 2 : 3,
+                Decimals = p.IsInt ? 0 : (range >= 10 ? 2 : 3),
                 Minimum = p.Min,
                 Maximum = Math.Max(p.Min, p.Max),
-                Step = range > 0 ? range / 100.0 : 1,
+                Step = p.IsInt ? 1 : (range > 0 ? range / 100.0 : 1),
                 DefaultValue = p.Default,
                 Enabled = range > 0
             };
@@ -501,6 +741,92 @@ namespace MyProject.UI.Presets
             swatch.ColorChanged += (s, e) => OnValuesChanged();
             _colorRows.Add(new ColorRow { Param = p, Swatch = swatch, Row = row });
             return row;
+        }
+
+        /// <summary>
+        /// Seçim (@choice) satırı: ≤ 4 seçenekte etiket + altında SegmentedTabs (sekmeler), fazlasında etiket + sağda RoundComboBox.
+        /// Seçim sırası (0'dan) parametrenin değeridir.
+        /// </summary>
+        private Control MakeChoiceRow(EffectParam p, float value)
+        {
+            string label = string.IsNullOrEmpty(p.Label) ? p.Name : p.Label;
+            int index = ChoiceIndexOf(p, value);
+            ParamRow row;
+            var cr = new ChoiceRow { Param = p };
+            if (p.Choices.Length <= 4)
+            {
+                var tabs = new SegmentedTabs { AccessibleName = label, Height = UiTheme.ControlHeight };
+                foreach (string c in p.Choices) tabs.Items.Add(c);
+                tabs.SelectedIndex = index;
+                tabs.SelectedIndexChanged += (s, e) => { OnUserInteraction(); OnValuesChanged(); };
+                row = new ParamRow(label, p.Description, null, 0, tabs);
+                cr.Tabs = tabs;
+            }
+            else
+            {
+                var combo = new RoundComboBox { AccessibleName = label };
+                foreach (string c in p.Choices) combo.Items.Add(c);
+                combo.SelectedIndex = index;
+                combo.SelectedIndexChanged += (s, e) => { OnUserInteraction(); OnValuesChanged(); };
+                row = new ParamRow(label, p.Description, combo, 0, null);
+                cr.Combo = combo;
+            }
+            if (!string.IsNullOrEmpty(p.Description)) _tips.SetToolTip(row, p.Description);
+            cr.Row = row;
+            _choiceRows.Add(cr);
+            return row;
+        }
+
+        /// <summary>"Gelişmiş ▸" başlık satırı: tıklayınca gelişmiş parametreler açılır/kapanır. Ok, açıkken ▾ olur.</summary>
+        internal sealed class AdvancedToggle : Control, IThemeAware
+        {
+            private bool _open, _hover, _pressed;
+            public event EventHandler Toggled;
+
+            public AdvancedToggle()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                SetStyle(ControlStyles.StandardClick, false);   // Click'i kendi OnMouseUp'ımız tetikler (gerçek fare yolu)
+                Dock = DockStyle.Top;
+                Height = UiTheme.ControlHeight + UiTheme.Space2;
+                Cursor = Cursors.Hand;
+                TabStop = true;
+                AccessibleName = "Gelişmiş";
+                AccessibleRole = AccessibleRole.PushButton;
+            }
+
+            public bool Open { get { return _open; } set { _open = value; Invalidate(); } }
+            public void ApplyTheme() { Invalidate(); }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; base.OnMouseEnter(e); Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; base.OnMouseLeave(e); Invalidate(); }
+            protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) _pressed = true; base.OnMouseDown(e); }
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                bool fire = _pressed && e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location);
+                _pressed = false;
+                base.OnMouseUp(e);
+                if (fire) { Focus(); var h = Toggled; if (h != null) h(this, EventArgs.Empty); }
+            }
+            protected override bool IsInputKey(Keys keyData) { return keyData == Keys.Enter || keyData == Keys.Space || base.IsInputKey(keyData); }
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; var h = Toggled; if (h != null) h(this, EventArgs.Empty); }
+                base.OnKeyDown(e);
+            }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(RoundRect.ParentBack(this));
+                Color c = _hover || Focused ? UiTheme.Accent : UiTheme.MutedText;
+                TextRenderer.DrawText(g, "Gelişmiş " + (_open ? "▾" : "▸"), UiTheme.BoldFont, new Rectangle(0, 0, Width, UiTheme.ControlHeight), c,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                using (var pen = new Pen(UiTheme.Border))
+                    g.DrawLine(pen, 0, UiTheme.ControlHeight - 1, Width, UiTheme.ControlHeight - 1);
+            }
         }
 
         /// <summary>

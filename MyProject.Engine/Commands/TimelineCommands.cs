@@ -415,6 +415,40 @@ namespace MyProject.Engine
             c.Created.Add(track.Id);
         }
 
+        /// <summary>
+        /// G42: izin ses ayarı. volume 0–2 çarpan (1 = olduğu gibi), muted = iz susar, solo = solo olmayan izler susar.
+        /// Yalnız video ve ses izlerinde; verilmeyen alan değişmez.
+        /// </summary>
+        public static void SetTrack(CommandContext c, JObject a, string p)
+        {
+            Track track = FindTrack(c, (string)a["id"], p + ".id");
+            if (track == null) return;
+            if (!track.HasAudioSettings)
+            {
+                c.Err(ErrorCodes.InvalidValue, "'" + track.Id + "' bir " + track.Kind + " izi: ses ayarı (volume/muted/solo) yok.",
+                    "ses ayarı yalnız video ve ses izlerinde geçerlidir: " + string.Join(", ", c.Doc.Tracks.Where(t => t.HasAudioSettings).Select(t => t.Id)), p + ".id");
+                return;
+            }
+            if (!a.Properties().Any(x => x.Name != "id"))
+            {
+                c.Err(ErrorCodes.MissingArg, "'setTrack' için en az bir alan gerekir.", "şunlardan en az birini verin: volume (0–2), muted (true/false), solo (true/false)", p);
+                return;
+            }
+            if (a["volume"] != null)
+            {
+                double v = CommandContext.Double(a, "volume");
+                if (double.IsNaN(v) || v < 0.0 || v > 2.0)
+                {
+                    c.Err(ErrorCodes.OutOfRange, "'volume' 0..2 aralığında olmalı, verilen " + Suggest.Num(v) + ".",
+                        "geçerli aralık 0..2 (1 = olduğu gibi, 0,5 = −6 dB, 2 = +6 dB)", p + ".volume");
+                    return;
+                }
+                track.Volume = v;
+            }
+            if (a["muted"] != null) track.Muted = (bool)a["muted"];
+            if (a["solo"] != null) track.Solo = (bool)a["solo"];
+        }
+
         public static void MoveTrack(CommandContext c, JObject a, string p)
         {
             Track track = FindTrack(c, (string)a["id"], p + ".id");

@@ -61,6 +61,9 @@ namespace EngineSandbox
                 T29_G50Curves();
                 T30_G50Commands();
                 T31_G50bHold();
+                T_G42_Mixer();
+                T_G42_Track();
+                T_G57_Commands();
             }
             catch (Exception ex)
             {
@@ -126,7 +129,9 @@ namespace EngineSandbox
             "  2. trk_1 effects (2 efekt)\n" +
             "Efekt zinciri (2):\n" +
             "  1. fx_1 shake      3.200–3.540 sn  amplitude=20 frequency=14  int=1 mix=1 seed=48211\n" +
-            "  2. fx_2 flash      3.200–3.483 sn  strength=0.85 color=#FFE0A0  int=0.6 mix=1 seed=7\n" +
+            "  2. fx_2 flash      3.200–3.483 sn  strength=0.85 color=#FFE0A0 shape=0(Tam ekran) cx=0.5 cy=0.5  int=0.6 mix=1 seed=7\n" +
+            "  shake → gelişmiş: frequency · stil: Titrek, Deprem, Yumruk, Hafif el\n" +
+            "  flash → seçim shape=[0=Tam ekran|1=Işınsal|2=Yatay şerit] · gelişmiş: cx, cy · tutamak: point(cx,cy) · stil: Beyaz flaş, Sıcak patlama, Şerit tarama, Yumuşak parıltı\n" +
             "İşaretler (1):\n" +
             "  mk_1 3.200 sn \"vuruş\"";
 
@@ -201,7 +206,7 @@ namespace EngineSandbox
             Section("3) Komut listesi");
             Console.WriteLine(CommandRegistry.ToJson());
             JArray arr = JArray.Parse(CommandRegistry.ToJson());
-            Check("28 komut (9 v1 + 19 şema 2)", arr.Count == 28 && CommandRegistry.All.Count == 28, "sayı " + arr.Count);
+            Check("en az 29 komut (9 v1 + 19 şema 2 + G42 setTrack)", arr.Count >= 29 && CommandRegistry.All.Count == arr.Count, "sayı " + arr.Count);
             bool filled = arr.All(c => !string.IsNullOrWhiteSpace((string)c["description"]) && c["argsSchema"] is JObject && ((JObject)c["argsSchema"]).Count > 0);
             Check("her birinin description ve argsSchema'sı dolu", filled);
             JToken add = arr.First(c => (string)c["name"] == "addEffect");
@@ -210,8 +215,8 @@ namespace EngineSandbox
             Check("addEffect additionalProperties=false", (bool)add["argsSchema"]["additionalProperties"] == false);
             string[] expected = { "setMedia", "addEffect", "removeItem", "setParam", "setItem", "moveItem", "placePack", "addMarker", "removeMarker",
                 "addMedia", "addClip", "moveClip", "trimClip", "splitAt", "setClip", "setTransform", "setCanvas", "setCamera", "setMask",
-                "setKeyframe", "removeKeyframe", "clearKeyframes", "addText", "setText", "groupItems", "ungroup", "addTrack", "moveTrack" };
-            Check("beklenen 28 ad", expected.All(n => arr.Any(c => (string)c["name"] == n)), string.Join(",", expected.Where(n => !arr.Any(c => (string)c["name"] == n))));
+                "setKeyframe", "removeKeyframe", "clearKeyframes", "addText", "setText", "groupItems", "ungroup", "addTrack", "moveTrack", "setTrack" };
+            Check("beklenen 29 ad", expected.All(n => arr.Any(c => (string)c["name"] == n)), string.Join(",", expected.Where(n => !arr.Any(c => (string)c["name"] == n))));
         }
 
         private static void T04_AddEffectDefaults()
@@ -515,7 +520,9 @@ namespace EngineSandbox
                 "  2. trk_1 effects (2 efekt)\n" +
                 "Efekt zinciri (2):\n" +
                 "  1. fx_1 shake      2.000–2.340 sn  amplitude=24 frequency=14  int=1 mix=1 seed=11\n" +
-                "  2. fx_2 flash      2.000–2.283 sn  strength=0.85 color=#FFF2C0  int=1 mix=1 seed=12\n" +
+                "  2. fx_2 flash      2.000–2.283 sn  strength=0.85 color=#FFF2C0 shape=0(Tam ekran) cx=0.5 cy=0.5  int=1 mix=1 seed=12\n" +
+                "  shake → gelişmiş: frequency · stil: Titrek, Deprem, Yumruk, Hafif el\n" +
+                "  flash → seçim shape=[0=Tam ekran|1=Işınsal|2=Yatay şerit] · gelişmiş: cx, cy · tutamak: point(cx,cy) · stil: Beyaz flaş, Sıcak patlama, Şerit tarama, Yumuşak parıltı\n" +
                 "Gruplar (1):\n" +
                 "  gr_1: fx_1, fx_2\n" +
                 "İşaretler (1):\n" +

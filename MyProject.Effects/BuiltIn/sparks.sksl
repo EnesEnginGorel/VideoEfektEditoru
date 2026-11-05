@@ -3,29 +3,47 @@
   "code": "sparks",
   "name": "Kıvılcımlar",
   "category": "Işık",
-  "description": "Bir noktadan her yöne saçılıp yerçekimiyle düşen 48 parlak kıvılcım: her biri başta beyaz, kuyrukta kızıl bir hareket izi çizer; çarpma ve patlama anları için.",
+  "description": "Bir noktadan saçılan parlak parçacıklar: kıvılcım, konfeti, yıldız, kar ya da kor; adet, yayılma açısı ve yön seçilebilir. Kıvılcımlar yerçekimiyle düşer ve kızıl bir iz bırakır; çarpma, kutlama ve patlama anları için.",
   "blend": "add",
-  "envelope": { "attackMs": 20, "holdMs": 0, "decayMs": 700, "curve": "exp" }
+  "envelope": { "attackMs": 20, "holdMs": 0, "decayMs": 700, "curve": "exp" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Kaynak" },
+    { "kind": "angle", "of": "cx,cy", "param": "dir", "label": "Yön" }
+  ],
+  "styles": [
+    { "name": "Kaynak ateşi", "params": { "kind": 0, "count": 40, "speed": 1.6, "gravity": 1.2, "size": 4, "color": "#FFB347", "spread": 360 } },
+    { "name": "Konfeti patlaması", "params": { "kind": 1, "count": 56, "speed": 1.4, "gravity": 1.0, "size": 4, "spread": 360 } },
+    { "name": "Kar yağışı", "params": { "kind": 3, "count": 40, "speed": 2.4, "gravity": 0.5, "size": 3, "cx": 0.5, "cy": 0, "dir": 90, "spread": 170, "color": "#EAF4FF" }, "envelope": { "decayMs": 1400 } },
+    { "name": "Kor yükselişi", "params": { "kind": 4, "count": 36, "speed": 1.8, "gravity": 0.6, "size": 4, "cx": 0.5, "cy": 0.85, "dir": 270, "spread": 140, "color": "#FF7A2F" }, "envelope": { "decayMs": 1100 } },
+    { "name": "Altın yağmur", "params": { "kind": 2, "count": 32, "speed": 1.0, "gravity": 1.2, "size": 4, "cx": 0.5, "cy": 0, "dir": 90, "spread": 160, "color": "#FFD27A" }, "envelope": { "decayMs": 1000 } }
+  ]
 }*/
-// Kıvılcımlar v2 (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye LİNEER "add" ile ekler (sonuç = kare + ışık).
-// Simülasyon YOK, her kare saf formül: kıvılcım k'nin konumu yalnız (k, tohum, zaman)'dan hesaplanır → belirlenimli,
+// Kıvılcımlar v3 (overlay, blend add): SİYAH zeminde ışık üretir, motor kareye LİNEER "add" ile ekler (sonuç = kare + ışık).
+// Simülasyon YOK, her kare saf formül: parçacık k'nin konumu yalnız (k, tohum, zaman)'dan hesaplanır → belirlenimli,
 // istenen ana doğrudan atlanabilir.
 //   konum = merkez + yön · hız · t + yerçekimi · t²   (ekranda y AŞAĞI pozitif olduğu için + yazılır)
-// v2'de kıvılcım nokta değil ÇİZGİDİR: başından kısa bir an (50 ms) önceki konumuna uzanan hareket izi.
-//   • iz, hız yönünde uzar; yerçekimi izi aşağı doğru eğer (teğet kayma = G·u.x · s(2t−s) / iz uzunluğu)
-//   • parlaklık çizgi boyunca: baş 1 → kuyruk ucu 0.15 ("kuyruklu yıldız")
-//   • profil İKİ genişlikli: w² dar çekirdek + 0.2·w geniş sönük hale (w = 1/(1+3(d/σ)²))
-//   • şiddet → yumuşak tavan u = g/(1+0.5g) → sıcaklık rampası: baş beyaz, gövde 'Renk', kuyruk koyu turuncu/kızıl
 //
-// Hız hileleri (öğrenci için):
-//  1) 48 kıvılcımın hepsini her pikselde toplamak 1080p'de ~3 sn/kare sürer. Yerçekimi HERKESİ aynı miktarda aşağı çeker;
-//     onu pikselden çıkarınca (q) kıvılcımlar merkezden düz ışınlar üstünde kalır. Pikselin açısı hangi dilimdeyse
-//     (48 eşit açı dilimi) yalnız O dilimin kıvılcımı hesaplanır. Komşu dilimle dikiş izi kalmasın diye her kıvılcım dilimine
-//     bir "pencere" (4x(1−x): dilim kenarında 0) ile bağlıdır: kıvılcım dilimin kenarına yaklaşınca yumuşakça söner.
-//  2) Erken eleme: kıvılcım başları yalnız [0.3·vmax·t, vmax·t] halkasındadır; halka dışındaki pikseller (ekranın çoğu)
-//     aşağıdaki pahalı işlerin hiçbirini yapmaz (if içi atlanır).
-//  3) Rastgelelik: hashI11u (prelude; GPU ve CPU'da birebir aynı tamsayı hash'i) tek zar atar; kıvılcımların konumu, hızı ve ömrü
-//     bu zardan altın oran dizisiyle (Weyl) türer: fract(k·0.618 + s). Komşu kıvılcımlar birbirinden hep uzak kalır.
+// Çeşitler ('kind'):
+//   Kıvılcım — hız yönünde kısa (50 ms) bir iz çizen parlak çizgi; baş beyaz, kuyruk kızıl.
+//   Konfeti  — kendi etrafında dönen küçük renkli dikdörtgenler; renk tohumdan, 5 renkli palet.
+//   Yıldız   — 4 kollu, yavaş dönen parıltı (+ biçimi).
+//   Kar      — yavaş düşen yumuşak noktalar (yerçekimi küçük, hız düşük).
+//   Kor      — yukarı yükselen (yerçekimi ters), titreyerek sönen turuncu noktalar.
+//
+// HIZ DERSİ (ölçüldü; bu sürümde 1080p'de en kötü zamanda ~100 ms altı):
+//  1) Bu Skia CPU yolunda VERİYE bağlı `if` (ör. "bu piksel halkanın içinde mi?") hiçbir işi ATLATMAZ: iki dal da her piksel için
+//     çalışır, `if` yalnız sonucu maskeler. Atlatan tek şey UNIFORM koşuldur (ör. `kind < 0.5`): yalnız seçilen çeşidin kodu çalışır.
+//     Bu yüzden çeşitler uniform `if` ile ayrıldı; "erken eleme" yerine hesabın KENDİSİ az tutuldu.
+//  2) Dilim yöntemi (G41): 48 parçacığın hepsini her pikselde toplamak 1080p'de ~3 sn/kare sürer. Yerçekimi HERKESİ aynı miktarda
+//     aşağı çeker; onu pikselden çıkarınca (q) parçacıklar merkezden düz ışınlar üstünde kalır. Pikselin açısı hangi dilimdeyse
+//     (Adet kadar eşit açı dilimi) yalnız O dilimin parçacığı hesaplanır — Adet 8 de olsa 64 de olsa pikselin işi aynı: döngü YOK.
+//     Komşu dilimle dikiş izi kalmasın diye her parçacık dilimine bir "pencere" (4x(1−x): dilim kenarında 0) ile bağlıdır.
+//  3) DENORMAL tuzağı: sıcaklık rampası u⁴ kullanır. Parçacıktan ~700 px uzaktaki bir pikselde g ≈ 1e-10 olur, u⁴ ≈ 1e-40 → float'ın
+//     en küçük normal sayısının (1e-38) ALTI ("denormal"). İşlemci denormal aritmetikte 10–100 kat yavaşlar (ölçüldü: 1500 ms'lik
+//     zarfta 1,3 sn/kare!). Çare: rampaya girmeden g'yi 0.04'e kırp (u⁴·90 = 0.0002 → zaten siyaha yuvarlanır), sonra g < 0.04 olanı siyah yap.
+//  4) Rastgelelik: tek tohum sayısı (hs) ve dilim numarasından altın oran dizisiyle (Weyl) türer: fract(k·0.618 + s).
+//     Komşu parçacıklar birbirinden hep uzak kalır. Döndürme için sin/cos yerine KENDİ parabol yaklaşımımız (sin1): yalnız çarpma,
+//     GPU ve CPU'da aynı sonuç.
 uniform shader image;
 uniform float2 uResolution;
 uniform float uTime;
@@ -33,62 +51,132 @@ uniform float uProgress;
 uniform float uSeed;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Kıvılcımların çıktığı noktanın yatay konumu (0 sol, 1 sağ)."
-uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Kıvılcımların çıktığı noktanın dikey konumu (0 üst, 1 alt)."
-uniform float speed;     // @label "Hız (ekran/sn)" @min 0.1 @max 3 @default 1.2 @desc "En hızlı kıvılcımın saniyede gittiği yol, kısa kenar cinsinden."
-uniform float gravity;   // @label "Yerçekimi (ekran/sn²)" @min 0 @max 3 @default 0.6 @desc "Kıvılcımları aşağı çeken ivme; 0 = düz çizgide saçılır."
-uniform float size;      // @label "Boyut (px)" @unit px @min 1 @max 20 @default 5 @desc "Bir kıvılcımın parlak çizgisinin yarıçapı (kalınlığı)."
-uniform half3 color;     // @color @label "Renk" @default #FFC04A @desc "Kıvılcımın ana tonu; baş beyaza, kuyruk koyu turuncu-kızıla doğru gider."
+uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @dice 0.2 0.8 @desc "Parçacıkların çıktığı noktanın yatay konumu (0 sol, 1 sağ)."
+uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @dice 0.2 0.8 @desc "Parçacıkların çıktığı noktanın dikey konumu (0 üst, 1 alt)."
+uniform float speed;     // @label "Hız (ekran/sn)" @min 0.1 @max 3 @default 1.2 @dice 0.6 2 @desc "En hızlı parçacığın saniyede gittiği yol, kısa kenar cinsinden (çeşide göre ölçeklenir: kar ve kor daha yavaştır)."
+uniform float gravity;   // @label "Yerçekimi (ekran/sn²)" @min 0 @max 3 @default 0.6 @group advanced @dice 0.2 1.5 @desc "Parçacıkları aşağı çeken ivme; 0 = düz çizgide saçılır (kor yukarı yükselir, kar yavaş düşer)."
+uniform float size;      // @label "Boyut (px)" @unit px @min 1 @max 20 @default 5 @dice 3 9 @desc "Bir parçacığın yarıçapı (kalınlığı); konfeti ve yıldızda şeklin ölçeği."
+uniform half3 color;     // @color @label "Renk" @default #FFC04A @desc "Parçacığın ana tonu; baş beyaza, kuyruk koyu turuncu-kızıla doğru gider (konfetide renkler paletten gelir)."
+uniform float kind;      // @choice "Kıvılcım|Konfeti|Yıldız|Kar|Kor" @label "Çeşit" @default 0 @dice 0 4 @desc "Parçacığın türü: kıvılcım (izli çizgi), konfeti (dönen renkli dikdörtgen), yıldız (4 kollu parıltı), kar (yumuşak nokta), kor (yükselen ember)."
+uniform float count;     // @int @label "Adet" @min 8 @max 64 @default 48 @dice 16 64 @desc "Kaç parçacık çıkacağı (8–64). Çok adet yoğun bir patlama verir; hız değişmez."
+uniform float spread;    // @label "Yayılma (°)" @min 10 @max 360 @default 360 @group advanced @dice 120 360 @desc "Parçacıkların saçıldığı açı genişliği; 360 her yöne, küçük değer dar bir huzme (Yön'e doğru)."
+uniform float dir;       // @label "Yön (°)" @min 0 @max 360 @default 0 @group advanced @dice 0 360 @desc "Huzmenin ortası; 0 sağa, 90 aşağı, 180 sola, 270 yukarı (saat yönü). Yayılma 360 iken etkisiz."
+uniform float life;      // @label "Ömür" @min 0.3 @max 1.5 @default 1 @group advanced @dice 0.6 1.3 @desc "Parçacıkların ne kadar yaşadığı; 1 = efektin süresinin yarısından tamamına, küçük değer erken söner."
+
+// sin(2π·a) için parabol yaklaşımı (a "tur" cinsinden: 1 = tam tur). x = −0.5..0.5; 8x(1−2|x|) a=0.25'te tam 1, a=0'da 0 verir.
+// Gerçek sin'den en çok ~%6 sapar — dönen konfeti/yıldız için gözle fark edilmez; sin/cos'a göre çok ucuz ve GPU = CPU.
+float sin1(float a) {
+    float x = fract(a + 0.5) - 0.5;
+    return 8.0 * x * (1.0 - 2.0 * abs(x));
+}
+
+// Renk tonu (0..1) → doygun RGB: kırmızı → sarı → yeşil → camgöbeği → mavi → mor → kırmızı
+float3 hue2rgb(float h) {
+    return clamp(abs(fract(h + float3(0.0, 0.6666667, 0.3333333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+}
 
 half4 main(float2 p) {
     float shortSide = min(uResolution.x, uResolution.y);       // "ekran" birimi = kısa kenar
     float t = uTime;
-    float gy = gravity * shortSide;                            // yerçekimi (px/sn²), aşağı yönde
-    // Yerçekimi kayması herkes için aynı: pikselden çıkar → q, kıvılcımların "yerçekimsiz" dünyasındaki konum
+    // Çeşide göre hız / yerçekimi / boyut ölçeği (UNIFORM koşul: yalnız seçilen dal çalışır).
+    // Kıvılcım 1, Konfeti 0.8, Yıldız 0.7, Kar 0.22, Kor 0.35; kor'un yerçekimi ters (yukarı yükselir)
+    float spdK = 1.0;
+    float grvK = 1.0;
+    if (kind > 3.5) { spdK = 0.35; grvK = -0.5; }
+    else if (kind > 2.5) { spdK = 0.22; grvK = 0.25; }
+    else if (kind > 1.5) { spdK = 0.7; grvK = 0.4; }
+    else if (kind > 0.5) { spdK = 0.8; grvK = 1.3; }
+
+    float gy = gravity * grvK * shortSide;                     // yerçekimi (px/sn²), aşağı yönde (kor'da yukarı)
+    // Yerçekimi kayması herkes için aynı: pikselden çıkar → q, parçacıkların "yerçekimsiz" dünyasındaki konum
     float2 q = p - float2(cx, cy) * uResolution - float2(0.0, gy * t * t);
     float r = max(sqrt(dot(q, q)), 1e-3);                      // q'nun merkeze uzaklığı (inversesqrt GPU'da ~1e-3 hassas: ince çizgide CPU'dan ayrılır, sqrt tam)
-    float invR = 1.0 / r;
-    float gt = gy * q.x * invR;                                // yerçekiminin teğet bileşeni: G·(−u.y, u.x) = gy·u.x
     // Açı: atan2 yerine KENDİ çok terimli atan'ımız. Sebep: GPU'nun hazır atan'ı CPU'dan ~1e-3 rad farklı çıkıyor (ölçüldü: 1080p'de
-    // kıvılcım çizgisinin kenarında 54/255 fark); ince çizgi bu farkı büyütür. Bu sürüm yalnız çarpma/toplama/bölme kullanır,
+    // çizginin kenarında 54/255 fark); ince çizgi bu farkı büyütür. Bu sürüm yalnız çarpma/toplama/bölme kullanır,
     // GPU ve CPU'da aynı sonucu verir (hata ~1e-4 rad). Fikir: açıyı ilk sekizlikte (0..π/4) atan(m) çok terimlisiyle bul, sonra aynala.
     float ax = abs(q.x);
     float ay = abs(q.y);
     float m = min(ax, ay) / max(max(ax, ay), 1e-6);            // 0..1: küçük/büyük bileşen (tan açısı, ilk sekizlik)
     float m2 = m * m;
-    float ang = m * (0.9998660 + m2 * (-0.3302995 + m2 * 0.1801410));   // atan(m), 0..π/4 (5. derece, hata ~1e-4 rad)
+    float ang = m * (0.9998660 + m2 * (-0.3302995 + m2 * (0.1801410 + m2 * (-0.0851330 + m2 * 0.0208351))));   // atan(m), 0..π/4 (9. derece çok terimli, hata ~1e-5 rad; eski 5. derece sürüm m=1 (45°) çevresinde 0.06 rad saparak köşegenlerde dikiş bırakıyordu)
     ang = (ay > ax) ? 1.5707963 - ang : ang;                   // sekizlik düzeltmesi: 0..π/2
     ang = (q.x < 0.0) ? 3.1415927 - ang : ang;                 // sol yarım: π − ang
     ang = (q.y < 0.0) ? -ang : ang;                            // y<0 (ekranın üstü): işaret
-    float f = (ang / 6.2831853 + 0.5) * 48.0;                  // açı → 0..48 (hangi dilim, ondalıklı)
-    float k = floor(f);                                        // pikselin dilimi: bu pikseli yalnız O dilimin kıvılcımı aydınlatır
+    // Yöne göre açı: (−π, π] aralığına sar. Yön = 0 iken olduğu gibi.
+    float rel = ang;
+    if (dir > 0.0) {                                           // UNIFORM koşul: yön 0 iken bu iş hiç çalışmaz
+        rel = ang - dir * 0.017453293;                         // Yöne göre açı: (−π, π] aralığına sar
+        rel += (rel < -3.1415927) ? 6.2831853 : 0.0;
+    }
+    float spreadR = spread * 0.017453293;                      // huzmenin açısal genişliği (radyan)
+    float perSlice = spreadR / count;                          // bir dilimin açısı (radyan)
+    float f = rel / perSlice + 0.5 * count;                    // açı → 0..Adet (hangi dilim, ondalıklı): (rel/spreadR + 0.5)·Adet
+    float k = floor(f);                                        // pikselin dilimi: bu pikseli yalnız O dilimin parçacığı aydınlatır
     float x = f - k;                                           // dilim içindeki konum 0..1
 
-    float vmax = speed * shortSide;                            // en hızlı kıvılcımın hızı (px/sn)
-    float pay = 5.0 * size + 8.0;                              // ışıma payı (px): 5σ ötede hale ~0.001 (görünmez)
+    // Tohum: 4093 farklı değer; tek sayıdan altın oranla parçacığın başlangıç değerleri türer
+    float hs = fract(fract(uSeed * 0.000244140625) * 2531.4 + 0.37);   // tohumun 4096 ile bölümünden kalanı: uSeed·(1/4096) kayıpsız (2 kuvveti), fract = kalan/4096; ×2531 (=4096·0.618) → komşu tohumlar çok farklı
+    float vmax = speed * spdK * shortSide;                     // en hızlı parçacığın hızı (px/sn)
+    float c = 0.25 + 0.5 * fract(k * 0.6180339 + hs);          // parçacığın dilim içindeki yeri (0.25..0.75)
+    float vsp = vmax * (0.3 + 0.7 * fract(k * 0.7548777 + hs * 7.31 + 0.31));   // bu parçacığın hızı (px/sn)
+    float lifeInv = (2.2222 - 1.2222 * fract(k * 0.5698403 + hs * 13.77 + 0.67)) * (1.0 / life);   // 1/ömür: ömür = efekt süresinin 0.45..1'i (× Ömür)
+    float alive = clamp(2.0 - 2.0 * uProgress * lifeInv, 0.0, 1.0);   // ömrünün ilk yarısı 1, ikinci yarısında 0'a iner
+    float dr = vsp * t - r;                                    // başın pikselden ne kadar ilerisinde olduğu (>0: piksel başın ARKASINDA)
+    float win = 4.0 * x * (1.0 - x);                           // dilim penceresi: kenarlarda 0 → komşu dilimle dikiş izi kalmaz
+    float amp = win * alive * uEnv * uIntensity;               // bu parçacığın o anki genel gücü; uEnv = 0 → 0 → siyah → kare değişmez
+    // Huzmenin dışındaki piksel (f < 0 ya da f ≥ Adet): ışık çarpanı 0. Tam dairede (Yayılma 360) bu satır hiç çalışmaz (UNIFORM koşul).
+    if (spread < 359.5) amp *= (f >= 0.0 && f < count) ? 1.0 : 0.0;
+    float dtRay = (x - c) * r * perSlice;                      // ışından yay uzunluğu (px): pikselin parçacığın çizgisinden yan uzaklığı
+
     half3 col = half3(0.0);
-    // Erken eleme: halka dışında hiçbir şey hesaplanmaz
-    if (r < vmax * t + pay && r > 0.3 * vmax * t - vmax * 0.05 - pay) {
-        // Tohum: 61 farklı değer; tek hashI11u zarından üç başlangıç değeri türer
-        float hs = hashI11u(floor(fract(uSeed * 0.0731) * 61.0)) * (1.0 / 4093.0);
-        float c = 0.25 + 0.5 * fract(k * 0.6180339 + hs);                       // kıvılcımın dilim içindeki yeri (0.25..0.75)
-        float vsp = vmax * (0.3 + 0.7 * fract(k * 0.7548777 + hs * 7.31 + 0.31));   // bu kıvılcımın hızı (px/sn)
-        float lifeInv = 2.2222 - 1.2222 * fract(k * 0.5698403 + hs * 13.77 + 0.67); // 1/ömür (1..2.22): ömür = efekt süresinin 0.45..1'i
-        float rho = vsp * t;                                   // başın merkezden uzaklığı
-        float st = min(0.05, t);                               // iz süresi: 50 ms (kıvılcım doğmadan önceki zamana uzanmaz)
+    if (kind < 0.5) {
+        // KIVILCIM: iz = başın 50 ms önceki konumuna uzanan DÜZ çizgi (doğmadan önceki zamana uzanmaz). Parçacık yerçekimiyle düşer (q'daki kayma),
+        // ama iz çizgisi eğrilmez: eğrilik terimi piksel başına ~15 ms tutuyordu, 50 ms'lik izde eğrilik gözle zaten çok küçüktü.
+        float st = min(0.05, t);
         float iz = max(vsp * st, 1.0);                         // iz uzunluğu (px)
-        float dr = rho - r;                                    // başın pikselden ne kadar ilerisinde olduğu (>0: piksel başın ARKASINDA)
-        float lag = st * (2.0 * t - st);                       // yerçekimi izin eğriliği: s·(2t − s)
-        float invIz = 1.0 / iz;
         float b = clamp(dr, 0.0, iz);                          // pikselin izin neresinde olduğu (0 baş ... iz = kuyruk ucu)
+        float bf = b / iz;                                     // aynı şey 0..1 oranı (0 baş, 1 kuyruk ucu)
         float dd = dr - b;                                     // izin DIŞINDA kalan radyal fark (baştan önde ya da kuyruktan geride)
-        float dt = (x - c) * r * 0.1308997 + b * gt * lag * invIz;   // teğet fark: ışından yay uzunluğu (0.1309 = 2π/48 rad/dilim) + eğilen iz
-        float w = 1.0 / (1.0 + 3.0 * (dd * dd + dt * dt) * (1.0 / max(size * size, 0.25)));   // w = 1/(1+3(d/σ)²), merkezde 1
-        float alive = clamp(2.0 - 2.0 * uProgress * lifeInv, 0.0, 1.0);   // ömrünün ilk yarısı 1, ikinci yarısında 0'a iner
-        float win = 4.0 * x * (1.0 - x);                       // dilim penceresi: kenarlarda 0 → komşu dilimle dikiş izi kalmaz
-        // iki genişlik: w² + 0.2·w; baş parlak, kuyruk sönük; uEnv = 0 → 0 → siyah → kare değişmez
-        float g = (w * w + 0.2 * w) * (1.0 - 0.85 * b * invIz) * win * alive * uEnv * uIntensity * 1.9;
-        col = half3(heatRamp(lightCeil(g), float3(color)));
+        float dt = dtRay;                                      // teğet fark: yalnız ışından yan uzaklık (iz düz)
+        float s2 = size * size;                                // boyut en az 1 px (@min 1; 480p'de ~0.44) → s2 > 0, bölme güvenli
+        float w = s2 / (s2 + 3.0 * (dd * dd + dt * dt));       // w = 1/(1+3(d/σ)²), merkezde 1; iki genişlik: w² + 0.2·w; baş parlak, kuyruk sönük
+        float g = (w * w + 0.2 * w) * (1.0 - 0.85 * bf) * amp * 1.9;
+        col = (g > 0.04) ? half3(heatRamp(lightCeil(max(g, 0.04)), float3(color))) : half3(0.0);
+    } else if (kind < 1.5) {
+        // KONFETİ: parçacık kendi etrafında döner (dönme hızı parçacığa göre değişir); (u,v) = parçacığa göre döndürülmüş piksel
+        float a = k * 0.334 + t * (0.65 + 0.95 * fract(k * 0.3819660 + hs * 3.7));   // dönme (tur)
+        float cs = sin1(a + 0.25);
+        float sn = sin1(a);
+        float u = cs * (-dr) - sn * dtRay;
+        float v = sn * (-dr) + cs * dtRay;
+        float sd = max(abs(u) - 1.6 * size, abs(v) - 0.8 * size);        // dikdörtgen (3.2×1.6 · boyut) işaretli uzaklığı: < 0 içeride
+        float g = clamp(0.5 - sd, 0.0, 1.0) * amp * 1.8;                // 1 piksellik yumuşak kenar; ×1.8: ekleme karışımında koyu zeminde net renk kalsın
+        float3 pal = hue2rgb(floor(fract(k * 0.3819660 + hs * 5.7) * 5.0) * 0.2 + 0.02);   // 5 renkli palet
+        col = (g > 0.02) ? half3(pal * g) : half3(0.0);
+    } else if (kind < 2.5) {
+        // YILDIZ: 4 kollu parıltı. (A,B) = kolların eksenlerine göre uzaklık (m ile ölçekli). A·B küçükse kolun üstündeyiz → parlak;
+        // 1/(1 + 25·A·B + 2(A²+B²)): merkezde 1, kolda yavaş, kolların arasında hızlı söner
+        float a = k * 0.2 + t * 0.19;                                    // yavaş dönme (tur)
+        float cs = sin1(a + 0.25);
+        float sn = sin1(a);
+        float mm = size * 2.4;
+        float A = abs(cs * (-dr) - sn * dtRay) / mm;
+        float B = abs(sn * (-dr) + cs * dtRay) / mm;
+        float glow = 1.0 / (1.0 + 25.0 * A * B + 2.0 * (A * A + B * B));
+        float g = glow * glow * amp * 1.6;
+        col = (g > 0.04) ? half3(heatRamp(lightCeil(max(g, 0.04)), float3(color))) : half3(0.0);
+    } else if (kind < 3.5) {
+        // KAR: yumuşak, sönük bir nokta (iz yok); renk doğrudan 'Renk' (sıcaklık rampası yok: beyaz kar kızarmasın)
+        float s2 = max(size * size * 1.5, 0.25);
+        float w = s2 / (s2 + 3.0 * (dr * dr + dtRay * dtRay));
+        float g = w * amp * 1.2;
+        col = (g > 0.03) ? half3(float3(color) * min(lightCeil(g), 1.0)) : half3(0.0);
+    } else {
+        // KOR: kıvılcım gibi sıcak nokta ama titreyerek söner: parlaklık 0.7..1 arası hızlı salınır (parçacığa göre faz)
+        float s2 = size * size;                                // boyut en az 1 px (@min 1; 480p'de ~0.44) → s2 > 0, bölme güvenli
+        float w = s2 / (s2 + 3.0 * (dr * dr + dtRay * dtRay));
+        float g = (w * w + 0.2 * w) * amp * (0.85 + 0.15 * sin1(t * 3.5 + k * 0.6)) * 1.7;
+        col = (g > 0.04) ? half3(heatRamp(lightCeil(max(g, 0.04)), float3(color))) : half3(0.0);
     }
     return half4(col, 1.0);
 }

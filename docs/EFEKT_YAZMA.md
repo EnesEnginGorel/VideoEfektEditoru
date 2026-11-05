@@ -188,8 +188,12 @@ uniform half3 color;   // @color @label "Renk" @default #FFF2C0 @desc "Flaşın 
 | `@desc "..."` | Bir cümle açıklama — **mutlaka yaz**, LLM'ler ve kullanıcı bundan anlar | boş |
 | `@unit px` | Değer **1080p pikseli**; motor shader'a vermeden `uScale` ile çarpar | ölçeklenmez |
 | `@color` | `half3`/`float3` renk seçici, `@default #RRGGBB`; shader'a 0–1 aralığında gelir | — |
+| `@choice "A\|B\|C"` | **Seçim** (G57): `float` uniform, değer = seçenek sırası (0'dan). Aralık kendiliğinden 0..n−1; `@min`/`@max` yazılıp çelişirse hata. `@default` sıra ya da seçenek adı. Ayrıntı: §13 | — |
+| `@int` | **Tamsayı** (G57): kaydırıcı 1'er adım atar (adet gibi). Shader yine `float` görür; motor aşağı yuvarlayarak verir. `@min`/`@max`/`@default` tamsayı olmalı | ondalık |
+| `@group advanced` | **Gelişmiş** (G57): parametre denetçide "Gelişmiş ▸" bölümünde durur (kapalı başlar) | ana ayar |
+| `@dice 0.2 0.8` | **Zar aralığı** (G57): 🎲 Zar bu parametre için bu aralıktan değer üretir (`@min`/`@max` içinde olmalı) | zar dokunmaz |
 
-Desteklenen tipler: `float` (kaydırıcı), `@color` ile `half3`/`float3`. Diğerleri (int, float2 …) şimdilik hata verir.
+Desteklenen tipler: `float` (kaydırıcı; `@int` ile tamsayı, `@choice` ile seçim), `@color` ile `half3`/`float3`. Diğerleri (`int`, `float2` …) şimdilik hata verir: tamsayı için `uniform float` + `@int` yaz (§13).
 
 ## 6. Hazır yardımcılar (her efektin başına otomatik eklenir — yeniden tanımlama)
 
@@ -279,7 +283,7 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `lightleak` | Işık Sızıntısı | (screen) Kenarlardan sızan, yavaşça kayan sıcak turuncu-sarı ışık lekeleri ekler. |
 | `shockring` | Şok Halkası | (add) Bir noktadan dışa doğru büyüyüp sönen parlak ışık halkası çizer. |
 | `speedlines` | Hız Çizgileri | (add) Merkezden kenarlara titreşen ince beyaz radyal çizgiler ekler. |
-| `sparks` | Kıvılcımlar | (add) Bir noktadan saçılıp yerçekimiyle düşen, sönen 48 kıvılcım ekler. |
+| `sparks` | Kıvılcımlar | (add) Bir noktadan saçılan kıvılcım, konfeti, yıldız, kar ya da kor ekler (Çeşit, Adet 8–64, Yayılma/Yön; bkz. §13). |
 | `rotshake` | Dönme Sarsıntısı | Görüntü merkezinin etrafında hızla sağa sola döner gibi sallanır; yumruk ve çarpma anları için. |
 | `bounce` | Kamera Sekmesi | Görüntü yaya bağlıymış gibi yukarı aşağı sekip durulur; iniş ve düşme anları için. |
 | `squash` | Ezilme-Uzama | Görüntü yana genişlerken boyu kısalır (ya da tersi), sonra lastik gibi sekerek düzelir; çizgi film vuruşları için. |
@@ -339,3 +343,89 @@ efektte `hashI12` kullan (gürültü efektlerinin taşınması ayrı iş).
 - **Piksel merkezine örnekle (K-039):** ızgara/hücre kullanan her hesapta hücre merkezini `(floor(p/b) + 0.5) * b` olarak al; piksel hücrenin tam kenarında
   durursa GPU ile CPU farklı hücreyi seçmesin.
 - Dik rampa (`u⁴`) küçük konum hatasını büyütür; yeni rampa/profil yazarken GPU/CPU paritesini (RenderSandbox 28) mutlaka çalıştır.
+
+## 13. Çeşit, adet, tutamak, hızlı stil, zar (G57-A · biçim v3)
+
+Eski efektler değişmeden çalışır; v3 yalnızca **ek** etiketler ve üst bilgi alanlarıdır. Hepsi `EffectDescriptor.Parse` ile doğrulanır; her hata Türkçe, geçerli değerleri ve
+"bunu mu demek istediniz" önerisini içerir.
+
+### 13.1 `@choice` — çeşit / seçim
+
+```glsl
+uniform float kind;   // @choice "Kıvılcım|Konfeti|Yıldız|Kar|Kor" @label "Çeşit" @default 0 @dice 0 4 @desc "Parçacığın türü."
+```
+- Değer **0'dan başlayan sıra**dır (Konfeti = 1). `@min`/`@max` yazma: 0 ve n−1 kendiliğinden atanır; yazarsan ve çelişirse hata. 2–16 seçenek; adlar eşsiz.
+- Panelde ≤ 4 seçenek **sekme** (SegmentedTabs), daha fazlası **açılır liste**. Seçim parametreleri panelin en üstünde durur.
+- Shader'da `if (kind < 0.5) {…} else if (kind < 1.5) {…}` diye ayır. **Hız:** koşul yalnız *uniform*'a bağlıysa (`kind`, `count`, …) Skia CPU yolu seçilmeyen dalı hiç çalıştırmaz;
+  piksele bağlı bir `if` (ör. "halkanın içinde miyim?") işi atlatmaz, yalnız sonucu maskeler (bkz. `sparks.sksl` başındaki "HIZ DERSİ").
+- **Keyframe:** seçim ve `@int` parametrelerinin ara değerleri **aşağı yuvarlanır** (`Floor(v + 1e-4)`; 2,7 → 2): anahtarlar arası geçiş `step` gibi basamaklıdır, "yarım çeşit" olmaz.
+  Bu yuvarlama tek yerde yapılır (`EffectParam.Quantize`, `EffectChain` shader'a vermeden önce), böylece önizleme, dışa aktarma ve GPU aynı sonucu verir.
+- Komutlarda seçim sayıyla ya da **seçenek adıyla** verilebilir: `setParam {"name":"kind","value":"Konfeti"}`.
+
+### 13.2 `@int` — tamsayı (adet)
+
+```glsl
+uniform float count;  // @int @label "Adet" @min 8 @max 64 @default 48 @dice 16 64 @desc "Kaç parçacık (8–64)."
+```
+SkSL (ES2) döngü sınırının **sabit** olmasını ister: `for (int i = 0; i < n; i++)` içindeki `n` uniform olamaz. Adet kadar dönen bir efekt yazacaksan:
+**sabit üst sınırla (`@max`) dön, `count`'tan sonrasında katkıyı kes**:
+
+```glsl
+float sum = 0.0;
+for (int i = 0; i < 64; i++) {                 // sabit sınır = @max
+    float on = (float(i) < count) ? 1.0 : 0.0;  // count'tan sonrası katkı vermez
+    sum += on * parcacik(i);
+}
+```
+Neden önemli: CPU'da döngü **her zaman 64 tur** döner (kesmek turu atlatmaz), yani **hız kapısı en büyük adette ölçülür** (1080p ≤ 100 ms, çok örnekli efektlerde ≤ 250 ms).
+`sparks` döngüsüz kalır: pikselin açısı hangi dilimdeyse yalnız o dilimin parçacığını hesaplar (dilim sayısı = Adet), bu yüzden Adet 8 de olsa 64 de olsa maliyet aynıdır.
+
+### 13.3 `@group advanced` ve `@dice`
+
+- `@group advanced`: ana 2–5 ayar görünür kalır, kalanı "Gelişmiş ▸" altına iner (kapalı başlar; açık/kapalı tercihi efekt koduna göre oturum boyunca hatırlanır). Yalnız `advanced` geçerlidir.
+- `@dice min max`: 🎲 Zar'ın bu parametre için kullanacağı **"güzel aralık"**. Zar `System.Random` kullanmaz: değer, **zar tohumu + parametre adı**ndan türeyen bir tamsayı karıştırıcıdan (`ParamDice`) gelir;
+  aynı tohum → aynı değerler. Ondalık parametre 3 haneye yuvarlanır; `@int`/`@choice` en yakın tamsayıya. `@dice`'sız parametreye (ve renge) zar **dokunmaz**. Zar ayrıca efektin tohumunu (`uSeed`) yeniler.
+
+### 13.4 Üst bilgide `handles` — ekranda tutulup sürüklenen noktalar
+
+```json
+"handles": [
+  { "kind": "point",  "x": "cx", "y": "cy", "label": "Kaynak" },
+  { "kind": "radius", "of": "cx,cy", "param": "rMax", "label": "Yarıçap" },
+  { "kind": "angle",  "of": "cx,cy", "param": "dir",  "label": "Yön" }
+]
+```
+| `kind` | Anlamı | Birim |
+|---|---|---|
+| `point` | tuvalde nokta; `x`, `y` = iki parametre | 0–1, sol üst (0,0), **y aşağı** |
+| `radius` | `of` noktasından uzaklık = `param` | parametrenin kendi birimi (`@unit px` ise 1080p pikseli, yoksa kısa kenara oran) |
+| `angle` | `of` noktasından yön = `param` | derece, 0 = sağ, **saat yönü** |
+
+Tutamağın andığı parametreler var olmalı ve **sürekli** (ondalık) sayı olmalı: renk, seçim, tamsayı olamaz. Bilinmeyen tür: `bilinmeyen tutamak türü 'pont' — bunu mu demek istediniz: 'point'?`.
+Tutamakları tuvalde çizen/sürükleyen arayüz G57-B'dir; bu tanım yalnız sözleşmedir (sürükleme sonucu `setParam` / `setKeyframe` komutudur).
+
+### 13.5 Üst bilgide `styles` — hızlı stiller
+
+```json
+"styles": [
+  { "name": "Altın yağmur", "params": { "kind": 2, "count": 32, "speed": 1.0, "color": "#FFD27A" }, "envelope": { "decayMs": 1000 } },
+  { "name": "Kar yağışı",   "params": { "kind": "Kar", "count": 40 } }
+]
+```
+- Stil = **adı olan parametre takımı** (+ isteğe bağlı kısmi zarf). Yazılmayan parametreler uygulanınca değişmez. Seçim parametresi sayıyla ya da seçenek adıyla yazılır.
+- 3–6 stil önerilir (en çok 8). Adlar Türkçe ve eşsiz (büyük/küçük harf duyarsız). Aralık dışı değer, tanımsız parametre, kesirli tamsayı, bozuk renk/eğri → hata.
+- Uygulamak: panelde kart tıklaması ya da `applyStyle {"id":"fx_3","style":"Altın yağmur"}` (tek geri al adımı; adı yanlışsa geçerli stiller + öneri).
+- Zar: `randomizeParams {"id":"fx_3","seed":12}` (yalnız `@dice`'lı parametreler + `uSeed`; tohum verilmezse belgeden türetilir: her çağrıda farklı ama belirlenimli).
+- `listEffects` / `vfxcli catalog` çıktısı bu alanları taşır: parametrede `choices`, `isInt`, `group`, `dice`; efektte `handles`, `styles`. `vfxcli describe` zincirdeki v3 özellikli efektlerin altına
+  `sparks → seçim kind=[0=Kıvılcım|1=Konfeti|…] · tamsayı count=8..64 · gelişmiş: … · tutamak: … · stil: …` satırı ekler.
+
+### 13.6 İlk parti
+
+| Efekt | Yeni |
+|---|---|
+| `sparks` | Çeşit: Kıvılcım · Konfeti · Yıldız · Kar · Kor; Adet 8–64; Yayılma + Yön (huzme); Ömür; 5 stil. Hız düzeltmesi: bkz. `sparks.sksl` "HIZ DERSİ" |
+| `lightleak` | Kaynak (Otomatik üst+sol = eski görünüm, bit bit aynı · Nokta), Yön, Leke sayısı 1–4, Hareket (Kay · Sabit · Nefes al). **Ağır ayar:** 3–4 leke (özellikle Nokta kaynağıyla) 1080p CPU'da 100 ms'i aşar; bilerek seçilen pahalı ayardır, sandbox kapısı 250 ms. Varsayılan (2 leke) 100 ms içindedir |
+| `shockring` | Çeşit Tek (eski görünüm) · Çift · Dalgalı; merkez + yarıçap tutamağı |
+| `flash` | Şekil Tam ekran (eski görünüm) · Işınsal · Yatay şerit; merkez noktası |
+| `zoomblur` `swirl` `bulge` `ripple` `zoompunch` `squash` | Yalnız `handles` + 3 stil (gövde aynı) |
+| `shake` `rgbsplit` `vhs` `colorgrade` `blockglitch` `vignette` | Yalnız `styles` + `@group advanced` + `@dice` (gövde aynı) |

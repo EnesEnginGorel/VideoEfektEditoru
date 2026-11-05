@@ -5,7 +5,16 @@
   "category": "Bozulma",
   "description": "Görüntünün ortası lavabo suyu gibi kendi etrafında burkulur; hipnoz, baş dönmesi ve geçişler için.",
   "blend": "normal",
-  "envelope": { "attackMs": 200, "holdMs": 400, "decayMs": 400, "curve": "smooth" }
+  "envelope": { "attackMs": 200, "holdMs": 400, "decayMs": 400, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" },
+    { "kind": "radius", "of": "cx,cy", "param": "radius", "label": "Yarıçap" }
+  ],
+  "styles": [
+    { "name": "Hafif burgu", "params": { "strength": 1.2, "radius": 0.35 } },
+    { "name": "Hipnoz", "params": { "strength": 6, "radius": 0.7 } },
+    { "name": "Ters girdap", "params": { "strength": -4, "radius": 0.5 } }
+  ]
 }*/
 // Girdap: R yarıçaplı daire içindeki her piksel, merkez etrafında güç · (1 − r/R)² radyan döndürülür.
 // Merkezde (r = 0) dönme en büyük, dairenin kenarında (r = R) sıfır: içi çok, dışı az döner, düz çizgiler spirale kıvrılır.

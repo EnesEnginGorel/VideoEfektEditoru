@@ -5,7 +5,12 @@
   "category": "Doku",
   "description": "Eski video kaset görüntüsü: satırlar hafifçe yana titrer, renkler kenarlara taşar, gren ve alt kenarda bozuk bir bant belirir.",
   "blend": "normal",
-  "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" }
+  "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Eski kaset", "params": { "jitter": 5, "bleed": 7, "noise": 0.15 } },
+    { "name": "Temiz kopya", "params": { "jitter": 1, "bleed": 2, "noise": 0.03 } },
+    { "name": "Bozuk bant", "params": { "jitter": 12, "bleed": 14, "noise": 0.3 } }
+  ]
 }*/
 // VHS: dört kusur üst üste konur, hepsi uEnv·uIntensity ile büyür (0'da görüntü değişmez).
 //  1) Satır titremesi: farklı hızlarda kayan iki sin dalgasının çarpımı her satıra düzensiz ama pürüzsüz bir yatay kayma verir → kenarlar dalgalı titrer.
@@ -20,9 +25,9 @@ uniform float uSeed;
 uniform float uScale;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float jitter;   // @label "Titreme (px)" @unit px @min 0 @max 20 @default 3 @desc "Satırların yana titreme genliği."
-uniform float bleed;    // @label "Renk Kanaması (px)" @unit px @min 0 @max 20 @default 4 @desc "Kırmızı ve mavi kanalın yana taşma uzaklığı."
-uniform float noise;    // @label "Gren" @min 0 @max 0.5 @default 0.08 @desc "Görüntü üzerindeki karlı gürültünün şiddeti."
+uniform float jitter;   // @label "Titreme (px)" @unit px @min 0 @max 20 @default 3 @dice 1 8 @desc "Satırların yana titreme genliği."
+uniform float bleed;    // @label "Renk Kanaması (px)" @unit px @min 0 @max 20 @default 4 @group advanced @dice 2 10 @desc "Kırmızı ve mavi kanalın yana taşma uzaklığı."
+uniform float noise;    // @label "Gren" @min 0 @max 0.5 @default 0.08 @group advanced @dice 0.04 0.2 @desc "Görüntü üzerindeki karlı gürültünün şiddeti."
 
 half4 main(float2 p) {
     float pw = clamp(uEnv * uIntensity, 0.0, 1.0);

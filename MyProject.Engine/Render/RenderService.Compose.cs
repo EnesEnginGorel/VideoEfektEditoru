@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using MyProject.Engine.Audio;
 using MyProject.Video;
 
 namespace MyProject.Engine.Render
@@ -11,8 +12,87 @@ namespace MyProject.Engine.Render
     // Basit belge (Compositor.IsSimple) eski yoldan gider ve çıktısı bayt bayt aynıdır.
     public static partial class RenderService
     {
-        /// <summary>Ses karıştırıcı (G42) gelene kadar çok klipli projede ses yazılmaz; kullanıcı bilgilendirilir.</summary>
-        public const string AudioNotExportedMessage = "Kesilmiş/çok klipli projede ses henüz dışa aktarılmıyor (ses karıştırıcı sonraki sürümde).";
+        /// <summary>Ses (G42 karıştırıcıyla) yine de yazılamadıysa (ör. karışmış ses dosyası oluşturulamadı) uyarının başı; nedeni sonuna eklenir.</summary>
+        public const string AudioNotExportedMessage = "Ses dışa aktarılamadı, çıktı sessiz kaldı.";
+
+        /// <summary>
+        /// Ses karıştırıcı gerekir mi? Compositor'la çizilen (çok klip, ses klibi…) projede evet. Basit projede (tek video klibi) kaynağın sesi
+        /// bayt bayt AYNEN kopyalanır (eski yol) — ta ki izde/klipte ses ayarı (iz düzeyi, sessiz, solo, klip düzeyi, sönme) varsayılandan farklı olana kadar:
+        /// o zaman kopya o ayarları yok sayardı, karıştırıcı devreye girer.
+        /// </summary>
+        public static bool AudioNeedsMixer(ProjectDocument doc)
+        {
+            if (UsesCompositor(doc)) return true;
+            foreach (Track t in doc.Tracks)
+            {
+                if (t.HasAudioSettings && !t.AudioSettingsAreDefault) return true;
+                foreach (ClipItem c in t.Clips)
+                    if (c.Volume != 1.0 || c.FadeInMs != 0 || c.FadeOutMs != 0 || c.Animations.ContainsKey("volume")) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Karıştırılacak ses var mı (bilinmeyen hasAudio'yu kaynağa sorar).</summary>
+        internal static bool HasMixableAudio(ProjectDocument doc, IAudioSource source)
+        {
+            foreach (Track t in doc.Tracks)
+            {
+                if (!t.HasAudioSettings) continue;
+                foreach (ClipItem c in t.Clips)
+                {
+                    if (c.IsImage) continue;
+                    MediaRef m = doc.FindMedia(c.Media);
+                    if (m != null && source.HasAudio(m)) return true;
+                }
+            }
+            return false;
+        }
+
+        private sealed class ScaledProgress : IProgress<double>
+        {
+            private readonly IProgress<double> _inner;
+            private readonly double _offset, _span;
+            public ScaledProgress(IProgress<double> inner, double offset, double span) { _inner = inner; _offset = offset; _span = span; }
+            public void Report(double value) { _inner.Report(_offset + _span * value); }
+        }
+
+        /// <summary>Geçici dosya: Dispose'da (iptal ve hata dahil) silinir.</summary>
+        private sealed class TempFileGuard : IDisposable
+        {
+            private readonly string _path;
+            public TempFileGuard(string path) { _path = path; }
+            public void Dispose()
+            {
+                try { if (_path != null && System.IO.File.Exists(_path)) System.IO.File.Delete(_path); }
+                catch (System.IO.IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        /// <summary>
+        /// Projenin sesini karıştırıp geçici WAV'a yazar (FrameWriter bunu ses kaynağı olarak alır). Ses yoksa/yazılamadıysa null ve gerekirse uyarı.
+        /// Süre: video kare sayısının süresine ya da proje süresine kadar (hangisi uzunsa) sessizlikle doldurulur: FrameWriter'ın -shortest'i görüntüyü kesmesin.
+        /// </summary>
+        private static string MixAudioToTemp(ProjectDocument doc, ExportOptions opt, FrameRate fps, long videoFrames, long durationMs,
+            IProgress<double> audioProgress, CancellationToken ct, ExportResult result)
+        {
+            IAudioSource source = opt.AudioSource ?? new FfmpegAudioSource();
+            if (!HasMixableAudio(doc, source)) return null;
+
+            long byDuration = durationMs * AudioMixer.SamplesPerMs;
+            long byFrames = (videoFrames * fps.Den * AudioMixer.SampleRate + fps.Num - 1) / fps.Num;   // video süresi, yukarı yuvarlı
+            long totalFrames = Math.Max(byDuration, byFrames);
+            string wav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vfx_mix_" + Guid.NewGuid().ToString("N") + ".wav");
+            AudioMixdownResult mix = AudioMixdown.WriteWav(doc, source, wav, totalFrames, ct, audioProgress);
+            foreach (EngineError w in mix.Warnings) result.Warnings.Add(w);
+            if (mix.Path == null)
+            {
+                result.Warnings.Add(new EngineError(ErrorCodes.AudioNotExported, AudioNotExportedMessage + " " + mix.Error,
+                    "ffmpeg ve geçici klasör (" + System.IO.Path.GetTempPath() + ") yazılabilir mi kontrol edin", "tracks"));
+                return null;
+            }
+            return mix.Path;
+        }
 
         /// <summary>Belge Compositor ile mi çizilir? Basit değilse ve çizilecek bir şey (medya ya da klip) varsa evet.</summary>
         public static bool UsesCompositor(ProjectDocument doc)
@@ -32,19 +112,6 @@ namespace MyProject.Engine.Render
         private static IEnumerable<EngineError> FatalPrepareErrors(IEnumerable<EngineError> errors)
         {
             return errors.Where(e => e.Code == ErrorCodes.NotFound || e.Code == ErrorCodes.InvalidValue && e.Path == "fps");
-        }
-
-        private static bool HasAnyAudio(ProjectDocument doc)
-        {
-            foreach (Track t in doc.Tracks)
-                foreach (ClipItem c in t.Clips)
-                {
-                    MediaRef m = doc.FindMedia(c.Media);
-                    if (m == null) continue;
-                    if (m.Kind == MediaRef.AudioKind) return true;
-                    if (m.Kind == MediaRef.VideoKind && m.HasAudio != false) return true;
-                }
-            return false;
         }
 
         private static RenderFrameResult RenderComposedFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight)
@@ -120,12 +187,18 @@ namespace MyProject.Engine.Render
                 // İki tampon döngüden ÖNCE bir kez ayrılır (kare başına new byte[] yok)
                 byte[] outBuf = new byte[size.Width * size.Height * 4];
 
-                // Ses (ara çözüm, G42'ye kadar): çok klipli projede ses yazılmaz, kullanıcı bilgilendirilir
-                if (opt.IncludeAudio && HasAnyAudio(doc))
-                    result.Warnings.Add(new EngineError(ErrorCodes.AudioNotExported, AudioNotExportedMessage,
-                        "şimdilik sesli çıktı için projeyi tek klip olarak (kesmeden) dışa aktarın", "tracks"));
+                // Ses (G42): karıştırıcı bütün klipleri ve izleri sese çevirip geçici WAV'a yazar; FrameWriter onu aac olarak ekler.
+                // Ses yoksa/yazılamadıysa wav null: eski davranış (sessiz çıktı) + gerekirse uyarı.
+                string wav = null;
+                if (opt.IncludeAudio)
+                {
+                    if (progress != null) progress.Report(0.0);
+                    wav = MixAudioToTemp(doc, opt, fps, expected, duration, progress == null ? null : new ScaledProgress(progress, 0.0, 0.1), ct, result);
+                    if (wav != null && progress != null) progress = new ScaledProgress(progress, 0.1, 0.9);   // kalan %90 görüntü
+                }
 
-                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, null, opt.Crf))
+                using (var audioTemp = new TempFileGuard(wav))
+                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, wav, opt.Crf))
                 {
                     double lastReported = -1;
                     long lastReportTicks = -1;

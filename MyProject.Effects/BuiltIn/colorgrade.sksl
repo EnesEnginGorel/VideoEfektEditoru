@@ -5,7 +5,13 @@
   "category": "Renk",
   "description": "Parlaklığı, kontrastı ve renk doygunluğunu ayarlar; zarf süresince yumuşakça devreye girer ve çıkar.",
   "blend": "normal",
-  "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" }
+  "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" },
+  "styles": [
+    { "name": "Canlı", "params": { "brightness": 0.05, "contrast": 1.2, "saturation": 1.5 } },
+    { "name": "Soluk film", "params": { "brightness": 0.08, "contrast": 0.85, "saturation": 0.6 } },
+    { "name": "Sinematik", "params": { "brightness": -0.03, "contrast": 1.35, "saturation": 0.9 } },
+    { "name": "Siyah beyaz", "params": { "brightness": 0, "contrast": 1.2, "saturation": 0 } }
+  ]
 }*/
 // Renk düzeltme: üç klasik ayar tek adımda.
 //  - kontrast: renkleri gri orta noktadan (0.5) uzağa iter; koyular koyulaşır, açıklar açılır.
@@ -14,9 +20,9 @@
 uniform shader image;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float brightness;   // @label "Parlaklık" @min -0.5 @max 0.5 @default 0.05 @desc "Tüm renklere eklenen miktar; eksi değer karartır."
-uniform float contrast;     // @label "Kontrast" @min 0 @max 2 @default 1.15 @desc "1 = değişmez; büyükse koyu ile açık arasındaki fark artar."
-uniform float saturation;   // @label "Doygunluk" @min 0 @max 2 @default 1.2 @desc "0 = siyah-beyaz, 1 = değişmez, 2 = çok canlı renkler."
+uniform float brightness;   // @label "Parlaklık" @min -0.5 @max 0.5 @default 0.05 @dice -0.1 0.15 @desc "Tüm renklere eklenen miktar; eksi değer karartır."
+uniform float contrast;     // @label "Kontrast" @min 0 @max 2 @default 1.15 @dice 0.9 1.4 @desc "1 = değişmez; büyükse koyu ile açık arasındaki fark artar."
+uniform float saturation;   // @label "Doygunluk" @min 0 @max 2 @default 1.2 @group advanced @dice 0.7 1.5 @desc "0 = siyah-beyaz, 1 = değişmez, 2 = çok canlı renkler."
 
 half4 main(float2 p) {
     half4 c = image.eval(p);

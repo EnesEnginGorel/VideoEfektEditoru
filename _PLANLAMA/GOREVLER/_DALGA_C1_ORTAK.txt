@@ -1,0 +1,39 @@
+(BM notu: bu blok Dalga C1 promptlarının (G43, G44) ikisinin de okuduğu ortak dosyadır; değiştirirsen ikisine de haber ver.)
+
+## Ortak kurallar (C:\Proje\_PLANLAMA klasörünü OKUMA; yalnız kendi görev dosyandaki "WORKER RAPORU"nu yazacaksın)
+- Önce C:\Proje\CLAUDE.md'yi baştan sona oku (kod kuralları, katmanlar, tuzaklar, test düzeni). Bu dosyayla çelişirse bu dosya, görev promptun bununla çelişirse prompt geçerlidir.
+- AYNI ANDA 1 worker daha aynı klasörde çalışıyor (Dalga C1: G43 zaman çizgisi v2, G44 yazı izi + kelime altyazı). Dosya sahipliği aşağıdaki tabloda.
+  Başkasının dosyasına DOKUNMA. "Ortak" dosyalarda yalnız EKLE (başkasının satırını değiştirme/silme) ve her düzenlemeden HEMEN ÖNCE dosyayı yeniden oku.
+- Derleme öteki worker'ın yarım değişikliği yüzünden kırılırsa (hata senin dosyanda değilse): 2–3 dk bekle, yeniden dene; onu düzeltmeye kalkma, raporda yaz.
+  Kendi projeni ayrı derleyebilirsin: `dotnet build <proje.csproj>`.
+- check.ps1'i yalnız işin sonunda çalıştır. Paralel koşular ortak %TEMP% klasörleri ve aynı anda ffmpeg yüzünden sahte KALDI verebilir: KALDI görürsen
+  ilgili sandbox'ı tek başına yeniden çalıştır (`dotnet run --project tools\<Ad>Sandbox --no-build`) ve raporda belirt. Hız uyarıları (strict değil) kapı değildir.
+  Hız ölçümlerin öteki worker çalışırken alınır: raporda "paralel yükte" diye işaretle (BM boş makinede yeniden ölçer).
+  Bilinen kırılgan testler: PresetUiSandbox 13e (küçük resim zamanlaması); EditorUiSandbox G49-5 "Kaydet gerçek tık" (imlecin fiziksel yeri) ve G49 "bağıl zaman"
+  (gece yarısına yakın koşuda "2 saat önce" → "dün") — tek başına geçiyorsa sahte say, raporda yaz.
+- MyProject.UI.exe açıksa KAPATMA (öğrencinin olabilir); derleme kilitlenirse `-p:OutDir=<scratch>` ile derle ve raporda yaz.
+- git commit ATMA. git stash / checkout / reset / clean / restore YAPMA.
+- Bilerek-boz kuralı: yazdığın her yeni kontrol grubunda en az bir "bilerek-boz" kontrolü olsun (bilinen KÖTÜ girdi kontrolden DÜŞMELİ, bilinen İYİ
+  GEÇMELİ). Çıktıda adı "bilerek-boz:" ile başlasın.
+- Eski davranış korunur: promptunda AÇIKÇA izin verilenler dışında bütün altın kareler ve eski proje/preset JSON'ları DEĞİŞMEDEN geçer/açılır ve bayt bayt aynı kaydedilir.
+  Yeni JSON alanları yalnız varsayılandan farklıysa yazılır. İzin dışı bir şeyi değiştirmen gerekiyorsa DUR, raporda "BM'den istek" yaz.
+- Belirlenimlilik: render yolunda `System.Random` yok; aynı girdi + ayar → bayt bayt aynı kare.
+- Hız kapısı (CLAUDE.md): CPU 1080p ≤ 100 ms/kare. Arayüz: zaman çizgisi çizimi ≤ 16 ms (60 öğeli projede), sürükleme sırasında takılma yok.
+- Telif: internetten kod KOPYALAMA. Algoritma bilgisi serbest; kod kendi yazımımız. Yazı tipi gibi dosyalar yalnız promptta adı geçen açık lisansla (OFL) ve lisans metniyle.
+- Arayüz işinde onayı PNG ile ver: `tools\Shared\ScreenCapture` ile koyu + açık temada `screen_*.png`. GL kontrolü PrintWindow'da siyah çıkar → sandbox'ta `PreviewBackend = Cpu`.
+  Tıklama/sürükleme testleri GERÇEK fare yolundan (WM_ mesajı ya da SendInput); PerformClick RoundButton'da çift Click'i gizledi (CLAUDE.md/öğrenci dersi).
+  Ekran kilitliyse ve gerçek fare yolu yoksa testi BİLGİ ile atla ve raporda "BM kilitsiz makinede koşsun" yaz (sahte GEÇTİ yazma).
+- Arayüz kuralları CLAUDE.md "Arayüz (WinForms)" bölümü: renk/yazı/boşluk yalnız UiTheme'den, kit kontrolleri, form iş mantığı içermez (her eylem = EditorSession komutu ya da Batch).
+- Kod yorumları Türkçe; formül/çizim matematiğinde formülün GÖZLE ne yaptığını anlat (öğrenci öğreniyor; öğrenci shader/GLSL bilmiyor, sıfırdan anlat).
+  Hatalar anlaşılır Türkçe + geçerli değerler + "bunu mu demek istediniz".
+
+## Dosya sahipliği (Dalga C1)
+| Görev | Yalnız o yazar |
+|---|---|
+| G43 zaman çizgisi v2 | MyProject.UI\Editor\Timeline\ (hepsi; yeni dosyalara bölebilirsin: TrackHeaderView, ClipStripCache, TimelineHitTest …), MyProject.UI\Editor\EditorForm.cs (yalnız: "Medya ekle" düğmesi, Explorer'dan sürükle-bırak, zaman çizgisi yerleşimi/yüksekliği, kısayol tuşları S/Del/Ctrl+D), MyProject.Video\MediaStrips.cs (yalnız EKLE: medya başına önbellek/aşırı yükleme), MyProject.Engine\Commands\TimelineCommands.cs + CommandRegistry.Timeline.cs (yalnız EKLE: gerekirse `moveKeyframe`, `trimItem` gibi yeni komutlar; eskilerin davranışı DEĞİŞMEZ), YENİ tools\EditorUiSandbox\Program.G43.cs (+ G43Tests.cs), YENİ tools\EngineSandbox\Program.G43.cs |
+| G44 yazı izi + kelime altyazı | MyProject.Engine\Render\Compositor.cs (yalnız yazı izi çizimi + IsSimple'a "yazı varsa basit değil") + YENİ MyProject.Engine\Render\TextRenderer.cs (+ Render\Gpu\ altında yazı için gerekiyorsa yalnız EKLE), MyProject.Engine\Model\ProjectModel.cs (yalnız TextItem + yeni yazı sınıfları), MyProject.Engine\ProjectDocument.Json.cs (yalnız yazı okuma/yazma), YENİ MyProject.Engine\Commands\TextCommands.cs + CommandRegistry.Text.cs (yeni yazı komutları; mevcut addText/setText TimelineCommands'ta ise yalnız oradaki o iki metodun içi G44'ündür, G43 onlara dokunmaz), YENİ MyProject.Engine\Fonts\ (OFL yazı tipleri + OFL.txt; csproj'da kopyalama/gömme), YENİ MyProject.UI\Editor\Text\ (TextInspector, TextStyleStrip …), MyProject.UI\Editor\EditorForm.cs (yalnız: "Yazı ekle" düğmesi + seçili öğe tx_ ise TextInspector'ı gösterme), docs\LISANSLAR.md (yalnız yazı tipi bölümü EKLE), YENİ tools\RenderSandbox\Program.G44.cs, YENİ tools\EngineSandbox\Program.G44.cs, YENİ tools\EditorUiSandbox\Program.G44.cs, tools\RenderSandbox\golden\ altında YENİ g44_*.png altın kareler (eskiler değişmez) |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | MyProject.UI\Editor\EditorForm.cs (yukarıdaki bölümler; araç şeridine iki ayrı düğme — birbirinin satırına dokunma), MyProject.Engine\Commands\CommandRegistry.cs (yalnız yeni kayıt/partial çağrı satırları), docs\PROJE_BICIMI.md (G43: §7'ye yeni komut satırı; G44: §3 "Yazı" maddesinin YERİNE yeni yazı bölümü + §7'ye yazı komutları + §8'e yazı çizimi), docs\VFXCLI.md, docs\MCP.md, tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), MyProject.UI\UiTheme.cs (yeni belirteç), *.csproj (yalnız yeni Compile/Content satırları) |
+- Burada adı geçmeyen dosyaya (README.md, CLAUDE.md, check.ps1, BuiltIn efektleri, MyProject.Effects\, Engine\Audio\, Preview\, RenderService*.cs, MyProject.UI\Editor\ItemInspector.cs, PreviewView.cs,
+  AudioMixerPanel.cs, Presets\, giriş formları, PasswordHasher/AuthService/CurrentSession, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek" olarak yaz.
+- Public imzalar korunur: `TimelineView` public üyeleri (EditorUiSandbox eski testleri kullanır), `EditorSession`, `Compositor` public üyeleri, `RenderService.*`. Yeni seçenekler aşırı yükleme ya da özellik olarak eklenir.
+- Tuval üstünde tutup sürükleme (klip/yazı konumu, ölçek, dönme) ve klip/katman denetçisi bu dalgada YOK (G57-B yapacak). Denetçideki ◆ düğmeleri de G57-B'nin.

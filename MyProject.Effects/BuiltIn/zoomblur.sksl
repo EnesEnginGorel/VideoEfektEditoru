@@ -5,7 +5,13 @@
   "category": "Darbe",
   "description": "Görüntü merkezden dışa doğru çizgiler halinde bulanıklaşır, hızla ileri atılmış hissi verir; hız ve vuruş anları için.",
   "blend": "normal",
-  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 400, "curve": "exp" }
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 400, "curve": "exp" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Hafif hız", "params": { "strength": 0.06 } },
+    { "name": "Güçlü patlama", "params": { "strength": 0.25 } },
+    { "name": "Köşeden fırlama", "params": { "strength": 0.18, "cx": 0.15, "cy": 0.85 } }
+  ]
 }*/
 // Zoom bulanıklığı: pikselden merkeze uzanan çizgi üzerinde 12 örnek alıp ortalar.
 // Örnek i: c + (p − c) · (1 − i/11 · s · uEnv). i = 0 pikselin kendisi, i = 11 merkeze s oranında yaklaşmış nokta.

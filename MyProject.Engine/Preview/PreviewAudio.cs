@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using MyProject.Engine.Audio;
 using MyProject.Video;
 
 namespace MyProject.Engine
@@ -25,6 +26,16 @@ namespace MyProject.Engine
         private float _volume = 0.8f;
         private bool _muted;
         private int _starts;
+
+        // G42: karıştırıcıdan beslenme (çok klipli proje). Dosya yerine AudioMixer'ın verdiği örnekler çalınır; çıkış ve ses saati aynıdır.
+        private AudioMixer _mixer;
+        private Func<ProjectDocument> _docProvider;
+        private long _mixStartSample;
+        private readonly float[] _mixBuf = new float[MixFrames * 2];
+        private const int MixFrames = 2400;   // 50 ms: waveOut tamponuyla aynı boy
+        // Çıkış kuyruğunda en çok bu kadar önceden karıştırılmış ses bekler (100 ms): ses düzeyi/solo değişikliği çalma sırasına
+        // bu kadar gecikmeyle girer (waveOut'un 5×50 ms'lik tam kuyruğu ~250 ms olurdu). Kuyruk bunun altına inince hemen yenisi karıştırılır.
+        private const int MixQueueAheadFrames = 4800;
 
         public PreviewAudio(Func<IAudioOutput> factory)
         {
@@ -60,6 +71,22 @@ namespace MyProject.Engine
         public bool Start(string path, double startSeconds)
         {
             Stop();
+            if (!PrepareOutput()) return false;
+            try { _reader = new AudioReader(path, startSeconds); }
+            catch (Exception) { _reader = null; return false; }   // ses okunamadı: sessiz sür (görüntü etkilenmez)
+
+            _cancel = false;
+            _ended = false;
+            _lastProblem = null;
+            _feeder = new Thread(Feed) { IsBackground = true, Name = "PreviewAudio" };
+            _feeder.Start();
+            Interlocked.Increment(ref _starts);
+            return true;
+        }
+
+        /// <summary>Ses aygıtını (ilk kullanımda) açar ve sıfırlar. Açılamazsa false (bir kez bilgi mesajı; bu oynatıcı ömrü boyunca bir daha denenmez).</summary>
+        private bool PrepareOutput()
+        {
             if (_factory == null || _unavailable) return false;
             if (_output == null)
             {
@@ -78,26 +105,47 @@ namespace MyProject.Engine
             }
             _output.Volume = _muted ? 0f : _volume;
             _output.Reset();
-            try { _reader = new AudioReader(path, startSeconds); }
-            catch (Exception) { _reader = null; return false; }   // ses okunamadı: sessiz sür (görüntü etkilenmez)
+            return true;
+        }
 
+        /// <summary>
+        /// Karıştırıcıdan beslenen çalma (G42): startMs proje zamanından başlar. Belge her blokta docProvider'dan yeniden okunur
+        /// (kaydırıcı sürüklemesi birkaç yüz ms içinde duyulur; paylaşılan DEĞİŞEBİLİR durum yok, belge değişmez bir anlık görüntüdür).
+        /// Ses yolu açılamazsa false: görüntü kendi saatiyle oynar.
+        /// </summary>
+        public bool StartMixed(IAudioSource source, Func<ProjectDocument> docProvider, long startMs)
+        {
+            Stop();
+            if (!PrepareOutput()) return false;
+            _mixer = new AudioMixer(source);
+            _mixer.WarningAdded += w => { var h = Warning; if (h != null) h(w.Message); };
+            _docProvider = docProvider;
+            _mixStartSample = Math.Max(0, startMs) * AudioMixer.SamplesPerMs;
             _cancel = false;
             _ended = false;
             _lastProblem = null;
-            _feeder = new Thread(Feed) { IsBackground = true, Name = "PreviewAudio" };
+            _feeder = new Thread(FeedMixed) { IsBackground = true, Name = "PreviewAudioMix" };
             _feeder.Start();
             Interlocked.Increment(ref _starts);
             return true;
         }
 
+        /// <summary>Karıştırıcının uyarısı (ör. keyframe'li hızda klip sessiz). BESLEYİCİ iş parçacığında tetiklenir.</summary>
+        public event Action<string> Warning;
+
+        /// <summary>Karıştırıcının son bloğunun ölçümleri (karıştırıcı çalmıyorsa null).</summary>
+        public AudioLevels Levels { get { AudioMixer m = _mixer; return m == null ? null : m.Levels; } }
+
         public void Stop()
         {
             if (_feeder == null) return;
             _cancel = true;
-            _reader.Cancel();          // bekleyen Read'i çözer
+            if (_reader != null) _reader.Cancel();          // bekleyen Read'i çözer
+            if (_mixer != null) _mixer.Cancel();            // karıştırıcıdaki bekleyen ffmpeg okumalarını çözer
             if (!_feeder.Join(2000)) { /* takılan besleyici arka plan iş parçacığıdır; süreç kapanınca biter */ }
-            _reader.Dispose();
-            _reader = null;
+            if (_reader != null) { _reader.Dispose(); _reader = null; }
+            if (_mixer != null) { _mixer.Dispose(); _mixer = null; }
+            _docProvider = null;
             _feeder = null;
             _output.Reset();           // kuyruktaki ses hemen kesilsin, sayaç 0
         }
@@ -143,6 +191,41 @@ namespace MyProject.Engine
                         var handler = Problem;
                         if (handler != null) handler(problem);
                     }
+                }
+            }
+            catch (Exception) { /* ses hatası görüntüyü durdurmaz: saat Stopwatch'a döner */ }
+            _ended = true;
+        }
+
+        /// <summary>Karıştırıcı besleyicisi: her blokta belgenin SON anlık görüntüsünü okur, 50 ms'lik bloğu karıştırır, s16'ya çevirip çıkışa yazar.</summary>
+        private void FeedMixed()
+        {
+            long sample = _mixStartSample;
+            AudioMixer mixer = _mixer;
+            long written = 0;
+            try
+            {
+                while (!_cancel)
+                {
+                    // Kuyruk yeterince doluysa bekle. Çalınan örnek sayısı hiç ilerlemediyse (başlangıç dolumu ya da aygıt konum vermiyor)
+                    // beklemeden yaz: Write kuyruk dolunca kendisi bekletir, kilitlenme olmaz.
+                    long played = _output.PlayedFrames;
+                    while (!_cancel && played > 0 && written - played > MixQueueAheadFrames)
+                    {
+                        Thread.Sleep(5);
+                        played = _output.PlayedFrames;
+                    }
+                    if (_cancel) break;
+                    ProjectDocument doc = _docProvider == null ? null : _docProvider();
+                    if (doc == null) break;
+                    long total = Timeline.ProjectDurationMs(doc) * AudioMixer.SamplesPerMs;
+                    if (sample >= total) break;                       // proje bitti
+                    int n = (int)Math.Min(MixFrames, total - sample);
+                    mixer.RenderSamples(doc, sample, n, _mixBuf);
+                    AudioMixdown.ToS16(_mixBuf, n * 2, _chunk);
+                    if (!_output.Write(_chunk, n * AudioReader.BytesPerFrame, () => _cancel)) break;
+                    sample += n;
+                    written += n;
                 }
             }
             catch (Exception) { /* ses hatası görüntüyü durdurmaz: saat Stopwatch'a döner */ }

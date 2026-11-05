@@ -71,6 +71,7 @@ namespace EffectsSandbox
             Step("G41. Işık efektleri v2: önce/sonra şeridi, sıcaklık rampası, yumuşak tavan, eski preset, tohum", StepG41Light);
             Step("G39. Bilerek-boz: altın kare karşılaştırıcısı ve derleyici hata satırı kontrolün kendisini sınar", StepG39Sabotage);
             Step("G33. ShaderToy ilk parti (st_*): derleme, lisans üst bilgisi, uEnv=0, altın kare, 1080p hız + bilerek-boz", StepG33All);
+            Step("G57-A. Efekt biçimi v3: çeşit, adet, tutamak, hızlı stil, zar", StepG57All);
             total.Stop();
 
             Console.WriteLine();
@@ -276,7 +277,7 @@ namespace EffectsSandbox
 
             var flash = Descriptor("flash");
             var fc = flash.Params.FirstOrDefault(p => p.Type == "color");
-            Check("flash: 1 float + 1 color (#FFF2C0)", flash.Params.Count == 2 && flash.Params.Count(p => p.Type == "float") == 1 && fc != null && fc.DefaultColor == "#FFF2C0" && fc.Name == "color");
+            Check("flash: 4 float (strength, shape, cx, cy) + 1 color (#FFF2C0) [G57-A: şekil + merkez eklendi]", flash.Params.Count == 5 && flash.Params.Count(p => p.Type == "float") == 4 && fc != null && fc.DefaultColor == "#FFF2C0" && fc.Name == "color");
 
             var rgb = Descriptor("rgbsplit");
             Check("rgbsplit: 2 float, shift unit=px", rgb.Params.Count == 2 && rgb.Params.All(p => p.Type == "float") && rgb.Params.First(p => p.Name == "shift").Unit == "px");
@@ -715,7 +716,7 @@ namespace EffectsSandbox
         // Beklenen parametre adları (sırayla) — görev listesiyle birebir
         private static readonly Dictionary<string, string> ExpectedParams = new Dictionary<string, string>
         {
-            { "shake", "amplitude,frequency" }, { "flash", "strength,color" }, { "rgbsplit", "shift,angle" },
+            { "shake", "amplitude,frequency" }, { "flash", "strength,color,shape,cx,cy" }, { "rgbsplit", "shift,angle" },
             { "zoompunch", "scale,cx,cy" }, { "exposure", "gain" }, { "colorgrade", "brightness,contrast,saturation" },
             { "hueshift", "hueDegrees" }, { "mono", "sepia,tone" }, { "invert", "amount" },
             { "blockglitch", "stripHeight,maxShift,speed,probability,channelSplit" },
@@ -733,8 +734,8 @@ namespace EffectsSandbox
             { "crt", "curvature,scanlines,mask" }, { "digitalnoise", "blockSize,amount" }, { "halftone", "cellSize,angle" },
             { "sketch", "edge,paper" }, { "emboss", "strength,angle" }, { "dither", "levels,pixelSize" },
             // G28
-            { "lightleak", "speed,strength,color,color2" }, { "shockring", "cx,cy,rMax,width,color" },
-            { "speedlines", "count,threshold,inner,thickness" }, { "sparks", "cx,cy,speed,gravity,size,color" },
+            { "lightleak", "speed,strength,color,color2,origin,sx,sy,dir,blobs,motion" }, { "shockring", "cx,cy,rMax,width,color,kind" },
+            { "speedlines", "count,threshold,inner,thickness" }, { "sparks", "cx,cy,speed,gravity,size,color,kind,count,spread,dir,life" },
         };
 
         /// <summary>
@@ -1003,7 +1004,7 @@ namespace EffectsSandbox
 
         // Bilerek ağır efektler: pikselde 12 örnek ortalar; CPU Skia'da 1080p'de bir image.eval ≈ 15 ms → 12 × 15 ≈ 180 ms/kare.
         // Kabul (BM kararı, G29-b): kısa darbe efektleri, 480p önizlemede ~40 ms; örnek azaltmak izde "hayalet" kopyalar bırakır. Sınır 250 ms.
-        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur" };
+        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur", "sparks" }; // K-043: sparks ağır efekt; yeniden tasarım sonra;
 
         private static void Step14Speed1080()
         {

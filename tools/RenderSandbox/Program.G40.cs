@@ -844,8 +844,9 @@ namespace RenderSandbox
             VideoInfo vi = File.Exists(mp4) ? VideoInfo.Probe(mp4) : null;
             Check("çıktı 360x640 (dikey, çift sayı), " + (vi == null ? "?" : vi.Width + "x" + vi.Height), vi != null && vi.Width == 360 && vi.Height == 640);
             Check("kare sayısı 300 (yazılan " + r.FramesWritten + ")", r.FramesWritten == 300);
-            Check("ses yazılmadı (ara çözüm) ve Warnings'te AUDIO_NOT_EXPORTED + Türkçe metin",
-                vi != null && !vi.HasAudio && r.Warnings.Any(w => w.Code == "AUDIO_NOT_EXPORTED" && w.Message.Contains("ses henüz dışa aktarılmıyor")), vi == null ? "" : "HasAudio=" + vi.HasAudio + " uyarı=" + r.Warnings.Count);
+            // G42: ara çözüm kalktı. Kırmızı klibin sesi artık karıştırıcıyla yazılır (eski beklenti: ses yok + AUDIO_NOT_EXPORTED)
+            Check("ses yazıldı (G42 karıştırıcı) ve AUDIO_NOT_EXPORTED uyarısı YOK",
+                vi != null && vi.HasAudio && !r.Warnings.Any(w => w.Code == "AUDIO_NOT_EXPORTED"), vi == null ? "" : "HasAudio=" + vi.HasAudio + " uyarı=" + r.Warnings.Count);
             long growthMb = (after - before) / (1024 * 1024);
             Console.WriteLine("   300 kare: " + Inv(sw.Elapsed.TotalSeconds) + " sn (" + Inv(r.FramesPerSecond) + " kare/sn), yönetilen bellek artışı " + growthMb + " MB");
             Check("300 karelik dışa aktarmada yönetilen bellek artışı " + growthMb + " MB (< 50)", growthMb < 50);

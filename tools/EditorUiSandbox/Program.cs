@@ -120,6 +120,10 @@ namespace EditorUiSandbox
                 {
                     RunG50bTests(landscape);   // hızlı yineleme (yalnız G50-b); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G42_ONLY") == "1")
+                {
+                    RunG42Tests(landscape);   // hızlı yineleme (yalnız G42); check.ps1 bu değişkeni kurmaz
+                }
                 else if (Environment.GetEnvironmentVariable("G54_ONLY") == "1")
                 {
                     RunG54Tests(landscape);   // hızlı yineleme (yalnız G54); check.ps1 bu değişkeni kurmaz
@@ -143,6 +147,7 @@ namespace EditorUiSandbox
                     RunG54Tests(landscape);
                     RunG50Tests(landscape);
                     RunG50bTests(landscape);
+                    RunG42Tests(landscape);
                 }
             }
             catch (Exception ex)
@@ -721,8 +726,8 @@ namespace EditorUiSandbox
             Application.DoEvents();
             Check("SelectedItemId = fx_2 (" + form.EffectList.SelectedItemId + ")", form.EffectList.SelectedItemId == "fx_2");
             Check("başlık 'fx_2' içeriyor: " + form.Inspector.TitleText, form.Inspector.TitleText.Contains("fx_2"));
-            Check("ParamPanel 2 satır: strength + color (" + form.Inspector.ParamPanel.FloatRowCount + " float, " + form.Inspector.ParamPanel.ColorRowCount + " renk)",
-                form.Inspector.ParamPanel.FloatRowCount == 1 && form.Inspector.ParamPanel.ColorRowCount == 1 && form.Inspector.ParamPanel.GetNumeric("strength") != null);
+            Check("ParamPanel: strength, cx, cy (float) + color + shape (G57-A seçim satırı) (" + form.Inspector.ParamPanel.FloatRowCount + " float, " + form.Inspector.ParamPanel.ColorRowCount + " renk)",
+                form.Inspector.ParamPanel.FloatRowCount == 3 && form.Inspector.ParamPanel.ColorRowCount == 1 && form.Inspector.ParamPanel.ChoiceParamNames.Count == 1 && form.Inspector.ParamPanel.GetNumeric("strength") != null);
 
             Section("16) 20 tiklik sürükleme = tek Geri Al, panel yeniden kurulmadı");
             MyProject.UI.Controls.ScrubSlider num = form.Inspector.ParamPanel.GetNumeric("strength");

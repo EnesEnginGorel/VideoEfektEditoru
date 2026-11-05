@@ -59,7 +59,13 @@ namespace MyProject.Engine
                 foreach (EffectItem i in t.Items) items.Add(EffectJson(i));
                 foreach (ClipItem c in t.Clips) items.Add(ClipJson(c));
                 foreach (TextItem x in t.Texts) items.Add(TextJson(x));
-                tracks.Add(new JObject { ["id"] = t.Id, ["kind"] = t.Kind, ["items"] = items });
+                var tj = new JObject { ["id"] = t.Id, ["kind"] = t.Kind };
+                // G42: iz ses ayarları yalnız varsayılandan farklıysa yazılır (eski belge aç-kaydet bayt bayt aynı)
+                if (t.Volume != 1.0) tj["volume"] = t.Volume;
+                if (t.Muted) tj["muted"] = true;
+                if (t.Solo) tj["solo"] = true;
+                tj["items"] = items;
+                tracks.Add(tj);
             }
             root["tracks"] = tracks;
 
@@ -391,6 +397,20 @@ namespace MyProject.Engine
                         kindOk = Array.IndexOf(TrackKinds, kind) >= 0;
                         if (!kindOk)
                             _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen iz türü: '" + kind + "'.", Suggest.Hint(kind, TrackKinds, "geçerli türler"), tp + ".kind"));
+                    }
+                    if (kindOk && (to["volume"] != null || to["muted"] != null || to["solo"] != null))
+                    {
+                        if (kind != VideoKind && kind != AudioKind)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + tp + "' izinde (" + kind + ") ses ayarı (volume/muted/solo) olamaz.",
+                                "ses ayarı yalnız \"video\" ve \"audio\" izlerinde geçerlidir", tp));
+                        else
+                        {
+                            double vol;
+                            bool flag;
+                            if (ReadDouble(to, "volume", tp + ".volume", _errs, 0.0, 2.0, 1.0, out vol)) track.Volume = vol;
+                            if (ReadBool(to, "muted", tp + ".muted", out flag)) track.Muted = flag;
+                            if (ReadBool(to, "solo", tp + ".solo", out flag)) track.Solo = flag;
+                        }
                     }
                     var itemsArr = to["items"] as JArray;
                     if (itemsArr == null)

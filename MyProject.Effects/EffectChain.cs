@@ -183,6 +183,7 @@ namespace MyProject.Effects
                 {
                     float v;
                     if (!inst.Values.Floats.TryGetValue(p.Name, out v)) v = (float)p.Default;
+                    v = (float)p.Quantize(v);          // G57-A: @int/@choice → aşağı yuvarla (keyframe ara değeri 2,7 → 2)
                     if (p.Unit == "px") v *= scale;   // 12 px (1080p) → 480p'de 5,33 px: görüntüye oranı aynı kalır
                     fx.SetFloat(p.Name, v);
                 }

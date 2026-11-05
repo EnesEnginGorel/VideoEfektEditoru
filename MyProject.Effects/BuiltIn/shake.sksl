@@ -5,7 +5,7 @@
   "category": "Darbe",
   "description": "Görüntüyü sönümlü bir titreşimle sarsar; darbe ve patlama anları için.",
   "blend": "normal",
-  "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 300, "curve": "exp" }
+  "envelope": { "attackMs": 40, "holdMs": 0, "decayMs": 300, "curve": "exp" }, "styles": [ { "name": "Titrek", "params": { "amplitude": 5, "frequency": 28 } }, { "name": "Deprem", "params": { "amplitude": 40, "frequency": 8 } }, { "name": "Yumruk", "params": { "amplitude": 22, "frequency": 18 } }, { "name": "Hafif el", "params": { "amplitude": 3, "frequency": 6 } } ]
 }*/
 // Shake (sarsıntı): görüntüyü zarfla sönen bir titreşimle kaydırır.
 // Görsel: tepe anında görüntü 'amplitude' piksel kadar sağa-sola/yukarı-aşağı titrer, uEnv düştükçe durulur.
@@ -14,8 +14,8 @@ uniform float2 uResolution;
 uniform float uTime;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 80 @default 12 @desc "Tepe anındaki en büyük kayma (1080p pikseli)."
-uniform float frequency;   // @label "Frekans (Hz)" @min 1 @max 40 @default 14 @desc "Saniyedeki salınım sayısı; yüksek = sert titreme."
+uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 80 @default 12 @dice 4 40 @desc "Tepe anındaki en büyük kayma (1080p pikseli)."
+uniform float frequency;   // @label "Frekans (Hz)" @min 1 @max 40 @default 14 @group advanced @dice 6 24 @desc "Saniyedeki salınım sayısı; yüksek = sert titreme."
 
 half4 main(float2 p) {
     float a = amplitude * uEnv * uIntensity;

@@ -38,6 +38,10 @@ vfxcli describe proje.vfxproj
 vfxcli frame proje.vfxproj --at 1033 --out kare.png
 vfxcli render proje.vfxproj --out cikti.mp4 --height 360
 ```
+Ses ayarı (G42): `{"command":"setTrack","args":{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}}` — iz düzeyi (0–2), sessiz, solo; `vfxcli render` çok klipli projede sesi karıştırıcıyla yazar.
+Hızlı stil ve zar (G57-A): `{"command":"applyStyle","args":{"id":"fx_3","style":"Altın yağmur"}}` — efektin hazır stilini uygular (stil adları `vfxcli catalog` çıktısında efektin `styles` alanındadır; adı yanlışsa geçerli stiller + "bunu mu demek istediniz" döner);
+`{"command":"randomizeParams","args":{"id":"fx_3","seed":12}}` — 🎲 Zar: `@dice`'lı parametrelere ve efekt tohumuna aynı tohumda aynı değerleri verir (`seed` verilmezse belgeden türetilir). İkisi de tek geri al adımıdır. Seçim parametreleri sayıyla ya da adla verilir: `"kind":"Konfeti"`.
+
 Saat 1033 ms 30 fps'te 31. karedir (zaman kare numarasından hesaplanır). Komut ve efekt listesi için `vfxcli commands` / `vfxcli catalog`.
 
 ## Proje dosyası = API

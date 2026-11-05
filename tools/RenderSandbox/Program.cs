@@ -57,6 +57,7 @@ namespace RenderSandbox
             {
                 // Geliştirme kolaylığı: RENDERSANDBOX_ONLY=G54 yalnız G54 grubunu koşar (check.ps1 bunu ayarlamaz: hepsi koşar)
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G54") { T28_G54(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G42") { T_G42_Render(); T_G42_MixSpeed(); T_G42_PreviewLatency(); goto Summary; }
                 Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 T01_EmptyDoc(m);
                 T02_Determinism(m);
@@ -86,6 +87,9 @@ namespace RenderSandbox
                 T26_FastPathAndPreview(m);
                 T27_LinearBeforeAfter();
                 T28_G54();
+                T_G42_Render();
+                T_G42_MixSpeed();
+                T_G42_PreviewLatency();
             }
             catch (Exception ex)
             {
@@ -656,7 +660,7 @@ namespace RenderSandbox
 
             CliResult c = Cli("commands");
             JArray ca = SafeParseArray(c.Out);
-            Check("commands → geçerli JSON dizi, 28 komut", c.Code == 0 && ca != null && ca.Count == 28, ca == null ? c.Out : ca.Count.ToString());
+            Check("commands → geçerli JSON dizi, en az 29 komut (G42: setTrack)", c.Code == 0 && ca != null && ca.Count >= 29, ca == null ? c.Out : ca.Count.ToString());
 
             string fxDir = System.IO.Path.Combine(_dir, "cli_fx");
             Directory.CreateDirectory(fxDir);

@@ -28,6 +28,10 @@ namespace MyProject.Effects
         /// <summary>Dosyanın tamamı (üst bilgi dahil) — derlenen metin budur, hata satırları dosya satırlarıdır.</summary>
         public string Sksl { get; set; }
         public List<EffectParam> Params { get; set; } = new List<EffectParam>();
+        /// <summary>Üst bilgideki "handles": önizlemede sürüklenebilir noktalar (nokta/yarıçap/açı). Yoksa boş liste.</summary>
+        public List<EffectHandle> Handles { get; set; } = new List<EffectHandle>();
+        /// <summary>Üst bilgideki "styles": hızlı stil kartları. Yoksa boş liste.</summary>
+        public List<EffectStyle> Styles { get; set; } = new List<EffectStyle>();
 
         private static readonly Regex HeaderRegex = new Regex(@"\A\s*/\*\s*(\{.*?\})\s*\*/", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex UniformRegex = new Regex(@"^\s*uniform\s+(\w+)\s+(\w+)\s*;\s*(//(.*))?$", RegexOptions.Compiled);
@@ -35,7 +39,10 @@ namespace MyProject.Effects
         // @etiket + isteğe bağlı değer: "tırnaklı metin" ya da boşluksuz sözcük (sonraki @etiketi değer saymaz)
         private static readonly Regex TagRegex = new Regex("@(\\w+)(?:\\s+(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s@\"]+))?", RegexOptions.Compiled);
 
-        private static readonly string[] KnownTags = { "label", "min", "max", "default", "desc", "unit", "color" };
+        private static readonly string[] KnownTags = { "label", "min", "max", "default", "desc", "unit", "color", "choice", "int", "group", "dice" };
+        // @dice <min> <max>: iki sayı (TagRegex tek değer okuduğu için ayrı desen)
+        private static readonly Regex DiceRegex = new Regex(@"@dice\s+([^\s@]+)\s+([^\s@]+)", RegexOptions.Compiled);
+        private static readonly string[] KnownGroups = { "advanced" };
         // normal: efekt kareyi değiştirir; add/screen/multiply: efektin çıktısı (siyah zeminde ışık/renk) kareye bindirilir (EffectChain.ApplyOne)
         private static readonly string[] KnownBlends = { "normal", "add", "screen", "multiply" };
 
@@ -55,12 +62,22 @@ namespace MyProject.Effects
                 return result;
             }
 
-            var meta = ParseHeader(m.Groups[1].Value, LineOf(sksl, m.Groups[1].Index), result.Errors);
+            JObject headerObject;
+            var meta = ParseHeader(m.Groups[1].Value, LineOf(sksl, m.Groups[1].Index), result.Errors, out headerObject);
             var parameters = ParseParams(sksl, m.Index + m.Length, result.Errors);
+
+            // G57-A: handles ve styles parametrelere başvurur, bu yüzden parametrelerden sonra denetlenir
+            List<EffectHandle> handles = new List<EffectHandle>();
+            List<EffectStyle> styles = new List<EffectStyle>();
+            if (headerObject != null && meta != null)
+            {
+                handles = EffectHandle.Parse(headerObject["handles"], parameters, result.Errors);
+                styles = EffectStyle.Parse(headerObject["styles"], parameters, meta.Envelope, result.Errors);
+            }
 
             if (result.Errors.Count == 0)
             {
-                result.Descriptor = new EffectDescriptor { Meta = meta, Sksl = sksl, Params = parameters };
+                result.Descriptor = new EffectDescriptor { Meta = meta, Sksl = sksl, Params = parameters, Handles = handles, Styles = styles };
             }
             return result;
         }
@@ -75,9 +92,9 @@ namespace MyProject.Effects
 
         // ---------- Üst bilgi ----------
 
-        private static EffectMeta ParseHeader(string json, int jsonStartLine, List<string> errors)
+        private static EffectMeta ParseHeader(string json, int jsonStartLine, List<string> errors, out JObject o)
         {
-            JObject o;
+            o = null;
             try
             {
                 using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
@@ -300,7 +317,7 @@ namespace MyProject.Effects
                         errors.Add(prefix + "'" + name + "' için @default \"" + dc + "\" geçerli bir renk değil. Biçim: #RRGGBB (ör. #FFF2C0).");
                     else p.DefaultColor = dc.ToUpperInvariant();
                 }
-                foreach (string bad in new[] { "min", "max" })
+                foreach (string bad in new[] { "min", "max", "choice", "int" })
                     if (tags.ContainsKey(bad)) errors.Add(prefix + "'" + name + "' renk parametresinde @" + bad + " anlamsız; kaldırın.");
             }
             else
@@ -308,20 +325,100 @@ namespace MyProject.Effects
                 p.Type = "float";
                 p.Min = 0; p.Max = 1;
                 double d;
-                if (tags.ContainsKey("min") && ReadNumber(tags["min"], "min", name, prefix, errors, out d)) p.Min = d;
-                if (tags.ContainsKey("max") && ReadNumber(tags["max"], "max", name, prefix, errors, out d)) p.Max = d;
-                if (p.Min > p.Max)
-                    errors.Add(prefix + "'" + name + "' için @min (" + TextHelp.Num(p.Min) + ") @max'tan (" + TextHelp.Num(p.Max) + ") büyük olamaz.");
-                p.Default = p.Min;
-                if (tags.ContainsKey("default") && ReadNumber(tags["default"], "default", name, prefix, errors, out d))
+                bool isChoice = tags.ContainsKey("choice");
+                bool isInt = tags.ContainsKey("int");
+
+                if (isChoice && isInt)
+                    errors.Add(prefix + "'" + name + "' hem @choice hem @int işaretli; seçim zaten tamsayı sırasıdır, @int'i kaldırın.");
+                if (isChoice)
                 {
-                    p.Default = d;
-                    if (d < p.Min || d > p.Max)
-                        errors.Add(prefix + "'" + name + "' için @default (" + TextHelp.Num(d) + ") @min..@max aralığının (" + TextHelp.Num(p.Min) + ".." + TextHelp.Num(p.Max) + ") dışında.");
+                    // Seçim: değer = 0'dan başlayan sıra; aralık seçenek sayısından kendiliğinden gelir
+                    string raw = tags["choice"];
+                    string[] opts = raw == null ? new string[0] : raw.Split('|').Select(s => s.Trim()).ToArray();
+                    if (raw == null || opts.Length < 2 || opts.Any(s => s.Length == 0))
+                        errors.Add(prefix + "'" + name + "' için @choice en az iki seçenek ister, '|' ile ayrılmış ve tırnaklı: @choice \"Kıvılcım|Konfeti|Yıldız\" (boş seçenek olamaz).");
+                    else if (opts.Length > MaxChoices)
+                        errors.Add(prefix + "'" + name + "' için @choice en çok " + MaxChoices + " seçenek alabilir, " + opts.Length + " verilmiş.");
+                    else if (opts.Distinct(StringComparer.OrdinalIgnoreCase).Count() != opts.Length)
+                        errors.Add(prefix + "'" + name + "' için @choice seçenek adları eşsiz olmalı: " + string.Join(" | ", opts) + ".");
+                    else
+                    {
+                        p.Choices = opts;
+                        p.Min = 0; p.Max = opts.Length - 1;
+                        if (tags.ContainsKey("min") && ReadNumber(tags["min"], "min", name, prefix, errors, out d) && d != 0)
+                            errors.Add(prefix + "'" + name + "' @choice ile @min çelişiyor: seçimde en küçük değer her zaman 0'dır (@min " + TextHelp.Num(d) + " kaldırılmalı).");
+                        if (tags.ContainsKey("max") && ReadNumber(tags["max"], "max", name, prefix, errors, out d) && d != opts.Length - 1)
+                            errors.Add(prefix + "'" + name + "' @choice ile @max çelişiyor: " + opts.Length + " seçenekle en büyük değer " + (opts.Length - 1) + " olmalı (@max " + TextHelp.Num(d) + " kaldırılmalı).");
+                    }
+                }
+                else
+                {
+                    p.IsInt = isInt;
+                    if (tags.ContainsKey("min") && ReadNumber(tags["min"], "min", name, prefix, errors, out d)) p.Min = d;
+                    if (tags.ContainsKey("max") && ReadNumber(tags["max"], "max", name, prefix, errors, out d)) p.Max = d;
+                    if (p.Min > p.Max)
+                        errors.Add(prefix + "'" + name + "' için @min (" + TextHelp.Num(p.Min) + ") @max'tan (" + TextHelp.Num(p.Max) + ") büyük olamaz.");
+                    if (isInt)
+                        foreach (var kv in new[] { new KeyValuePair<string, double>("min", p.Min), new KeyValuePair<string, double>("max", p.Max) })
+                            if (tags.ContainsKey(kv.Key) && kv.Value != Math.Floor(kv.Value))
+                                errors.Add(prefix + "'" + name + "' @int işaretli; @" + kv.Key + " tamsayı olmalı (verilen " + TextHelp.Num(kv.Value) + ").");
+                }
+
+                p.Default = p.Min;
+                if (tags.ContainsKey("default"))
+                {
+                    string dt = tags["default"];
+                    int byName = -1;
+                    if (p.Choices != null && dt != null) byName = Array.FindIndex(p.Choices, c => string.Equals(c, dt, StringComparison.OrdinalIgnoreCase));
+                    if (byName >= 0) p.Default = byName;   // @default Konfeti → sıra numarası
+                    else if (ReadNumber(dt, "default", name, prefix, errors, out d))
+                    {
+                        p.Default = d;
+                        if (d < p.Min || d > p.Max)
+                            errors.Add(prefix + "'" + name + "' için @default (" + TextHelp.Num(d) + ") @min..@max aralığının (" + TextHelp.Num(p.Min) + ".." + TextHelp.Num(p.Max) + ") dışında.");
+                        else if ((p.IsInt || p.Choices != null) && d != Math.Floor(d))
+                            errors.Add(prefix + "'" + name + "' " + (p.Choices != null ? "@choice" : "@int") + " işaretli; @default tamsayı olmalı (verilen " + TextHelp.Num(d) + ")" +
+                                       (p.Choices != null ? ", seçenek sırası 0.." + (p.Choices.Length - 1) + " ya da seçenek adı." : "."));
+                    }
+                }
+            }
+
+            // @group
+            if (tags.TryGetValue("group", out v))
+            {
+                if (v == null || !KnownGroups.Contains(v))
+                    errors.Add(prefix + "'" + name + "' için @group değeri '" + v + "' geçersiz. Geçerli: " + string.Join(", ", KnownGroups) + " (örn. @group advanced → denetçide \"Gelişmiş\" altında).");
+                else p.Group = v;
+            }
+
+            // @dice min max
+            if (tags.ContainsKey("dice"))
+            {
+                Match dm = DiceRegex.Match(comment);
+                double lo, hi;
+                if (isColor) errors.Add(prefix + "'" + name + "' renk parametresinde @dice desteklenmez; renk için hızlı stil kullanın.");
+                else if (!dm.Success ||
+                         !ReadNumber(dm.Groups[1].Value, "dice", name, prefix, errors, out lo) ||
+                         !ReadNumber(dm.Groups[2].Value, "dice", name, prefix, errors, out hi))
+                {
+                    if (!dm.Success) errors.Add(prefix + "'" + name + "' için @dice iki sayı bekler: @dice 0.2 0.8 (en küçük ve en büyük).");
+                }
+                else
+                {
+                    lo = double.Parse(dm.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture);
+                    hi = double.Parse(dm.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture);
+                    if (lo > hi) errors.Add(prefix + "'" + name + "' için @dice en küçüğü (" + TextHelp.Num(lo) + ") en büyüğünden (" + TextHelp.Num(hi) + ") büyük olamaz.");
+                    else if (lo < p.Min || hi > p.Max)
+                        errors.Add(prefix + "'" + name + "' için @dice aralığı (" + TextHelp.Num(lo) + ".." + TextHelp.Num(hi) + ") @min..@max'ın (" + TextHelp.Num(p.Min) + ".." + TextHelp.Num(p.Max) + ") dışına taşıyor.");
+                    else if (p.IsDiscrete && Math.Ceiling(lo - 1e-9) > Math.Floor(hi + 1e-9))
+                        errors.Add(prefix + "'" + name + "' tamsayı/seçim parametresi; @dice aralığında (" + TextHelp.Num(lo) + ".." + TextHelp.Num(hi) + ") hiç tamsayı yok.");
+                    else { p.HasDice = true; p.DiceMin = lo; p.DiceMax = hi; }
                 }
             }
             return errors.Count == before ? p : null;
         }
+
+        private const int MaxChoices = 16;
 
         private static bool ReadNumber(string text, string tag, string name, string prefix, List<string> errors, out double value)
         {
@@ -380,9 +477,16 @@ namespace MyProject.Effects
                     if (p.Unit != null) po["unit"] = p.Unit;
                 }
                 po["description"] = p.Description;
+                // G57-A: yeni alanlar yalnız doluysa yazılır (eski efektlerin dökümü değişmez)
+                if (p.Choices != null) po["choices"] = new JArray(p.Choices);
+                if (p.IsInt) po["isInt"] = true;
+                if (p.Group != null) po["group"] = p.Group;
+                if (p.HasDice) po["dice"] = new JArray(p.DiceMin, p.DiceMax);
                 arr.Add(po);
             }
             o["params"] = arr;
+            if (Handles.Count > 0) o["handles"] = new JArray(Handles.Select(h => (JToken)h.ToJson()));
+            if (Styles.Count > 0) o["styles"] = new JArray(Styles.Select(s => (JToken)s.ToJson(this)));
             return o.ToString(Formatting.Indented);
         }
     }

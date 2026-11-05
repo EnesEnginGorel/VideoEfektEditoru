@@ -86,6 +86,13 @@ namespace MyProject.Engine
                 }
             }
 
+            // G57-A: zincirdeki efektlerin v3 özellikleri (seçim, tamsayı, gelişmiş grup, tutamak, hızlı stil). Eski efektlerde satır çıkmaz.
+            foreach (string code in items.Select(x => x.Effect).Distinct())
+            {
+                string traits = EffectTraits(effects.Resolve(code));
+                if (traits.Length > 0) sb.Append("\n  ").Append(code).Append(" → ").Append(traits);
+            }
+
             var animated = new List<string>();
             foreach (EffectItem e in doc.AllEffectItems()) AddAnimated(animated, e.Id, e);
             foreach (Track t in doc.Tracks)
@@ -145,7 +152,36 @@ namespace MyProject.Engine
             EffectDescriptor d = effects.Resolve(it.Effect);
             IEnumerable<string> names = d != null ? d.Params.Select(p => p.Name).Where(n => it.Params[n] != null)
                                                   : it.Params.Properties().Select(p => p.Name);
-            return string.Join(" ", names.Select(n => n + "=" + (AnimPaths.IsAnimated(it, "params." + n) ? "keyframe" : Suggest.TokenText(it.Params[n]))));
+            return string.Join(" ", names.Select(n => n + "=" + (AnimPaths.IsAnimated(it, "params." + n) ? "keyframe" : ParamValueText(d, n, it.Params[n]))));
+        }
+
+        /// <summary>"seçim kind=[0=Kıvılcım|1=Konfeti] · tamsayı count=8..64 · gelişmiş: spread · tutamak: point(cx,cy) · stil: Kaynak ateşi, Kar yağışı"; hiçbiri yoksa boş.</summary>
+        private static string EffectTraits(EffectDescriptor d)
+        {
+            if (d == null) return "";
+            var parts = new List<string>();
+            foreach (EffectParam p in d.Params.Where(x => x.Choices != null))
+                parts.Add("seçim " + p.Name + "=[" + string.Join("|", p.Choices.Select((o, i) => i + "=" + o)) + "]");
+            foreach (EffectParam p in d.Params.Where(x => x.IsInt))
+                parts.Add("tamsayı " + p.Name + "=" + Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max));
+            var adv = d.Params.Where(x => x.Group == "advanced").Select(x => x.Name).ToList();
+            if (adv.Count > 0) parts.Add("gelişmiş: " + string.Join(", ", adv));
+            if (d.Handles.Count > 0)
+                parts.Add("tutamak: " + string.Join(", ", d.Handles.Select(h => h.Kind == EffectHandle.Point ? "point(" + h.X + "," + h.Y + ")" : h.Kind + "(" + h.Param + ")")));
+            if (d.Styles.Count > 0) parts.Add("stil: " + string.Join(", ", d.Styles.Select(s => s.Name)));
+            return string.Join(" · ", parts);
+        }
+
+        /// <summary>Seçim parametresi "1(Konfeti)" diye yazılır (sıra + ad: LLM ikisini de görür); gerisi olduğu gibi.</summary>
+        private static string ParamValueText(EffectDescriptor d, string name, JToken value)
+        {
+            EffectParam p = d == null ? null : d.Params.FirstOrDefault(x => x.Name == name);
+            if (p != null && p.Choices != null && value != null && (value.Type == JTokenType.Integer || value.Type == JTokenType.Float))
+            {
+                int idx = (int)System.Math.Floor((double)value + 1e-4);
+                if (idx >= 0 && idx < p.Choices.Length) return idx + "(" + p.Choices[idx] + ")";
+            }
+            return Suggest.TokenText(value);
         }
     }
 }

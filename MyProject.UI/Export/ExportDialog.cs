@@ -252,7 +252,7 @@ namespace MyProject.UI.Export
             else if (result.Ok)
             {
                 UpdateProgress(1.0);
-                SetStatus("Bitti: " + path + " (" + FormatSize(path) + ", " + ExportEta.Format(_stopwatch.Elapsed) + ")");
+                SetStatus("Bitti: " + path + " (" + FormatSize(path) + ", " + ExportEta.Format(_stopwatch.Elapsed) + ")" + DescribeWarnings(result));
             }
             else
             {
@@ -508,6 +508,17 @@ namespace MyProject.UI.Export
                 sb.AppendLine("Dışa aktarma başarısız:");
                 foreach (EngineError e in result.Errors) sb.AppendLine("• " + ErrorLine(e));
             }
+            return sb.ToString().TrimEnd();
+        }
+
+        /// <summary>Başarılı dışa aktarmanın uyarıları (ör. keyframe'li hızda klip sessiz, kesik ses kaynağı); yoksa boş. G42.</summary>
+        private static string DescribeWarnings(ExportResult result)
+        {
+            if (result.Warnings.Count == 0) return "";
+            var sb = new StringBuilder();
+            sb.AppendLine();
+            sb.AppendLine("Uyarılar:");
+            foreach (EngineError w in result.Warnings) sb.AppendLine("• " + ErrorLine(w));
             return sb.ToString().TrimEnd();
         }
 

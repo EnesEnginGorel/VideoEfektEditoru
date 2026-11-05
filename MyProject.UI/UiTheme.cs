@@ -253,6 +253,10 @@ namespace MyProject.UI
         public const int Space4 = 16;
         public const int Space5 = 24;
 
+        // G57-A: hızlı stil kartı (küçük resim 96×54, 16:9)
+        public const int StyleCardWidth = 96;
+        public const int StyleCardImageHeight = 54;
+
         // Kontrol kitinin kendi ölçüleri
         public const int FocusRingWidth = 2;          // klavye odağı halkası kalınlığı
         public const int FocusRingGap = 2;            // halka ile kontrol arası boşluk
@@ -285,6 +289,13 @@ namespace MyProject.UI
         public const int TimeStripHeight = 56;
         public const int TimeStripBarHeight = 12;
         public const float SelectedCardBorderWidth = 2f;     // seçili preset kartının Accent kenarı
+
+        // Ses karıştırıcı paneli (G42)
+        public const int MeterHeight = 10;                   // tepe göstergesi çubuğunun yüksekliği
+        public const int MeterDecayMs = 300;                 // tepe göstergesi tam ölçekten sıfıra bu sürede söner
+        public const int MeterPollMs = 33;                   // göstergeler oynarken ~30 kez/sn yenilenir
+        public const double MeterFloorDb = -60.0;            // göstergenin en altı (dB)
+        public const int MixerPanelWidth = 280;              // Ses panelinin genişliği
 
         // Preset kartları (G14): küçük resim 16:9; canlı önizleme küçük resmin iki katı
         public const int ThumbWidth = 160;

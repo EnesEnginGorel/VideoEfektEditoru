@@ -331,3 +331,4 @@ _(G57-A worker, 2026-11-05; check.ps1 çıkış 0, 13 sandbox GEÇTİ, strict de
 - Stil küçük resimleri: sparks kartlarında kıvılcım artık seçiliyor (Kaynak ateşi belirgin, diğerleri soluk ama görünür) ✅.
 - EditorUiSandbox G49 "bağıl zaman" KALDI: koşu 00:1x'te → "2 saat önce" dünkü tarihe düşüp "dün" yazıyor = **G49 testinin gece yarısı hatası** (B4'ten değil) → küçük iş G49-b'ye.
 - Karar bekleyen (öğrenci): sparks `HeavyByDesign`'a (250) mı alınsın, yoksa sparks'ın atan/dilim yapısı sonra ayrı bir işle mi ucuzlatılsın?
+- **Son adım (K-043, BM/öğrenci kararı):** sparks `HeavyByDesign`'a eklendi (EffectsSandbox/Program.cs, tek satır) ve Program.G57.cs sparks varsayılan "4 zamanın en kötüsü" kapısı 100 → 250 yapıldı (sparks ağır efekt; yeniden tasarım sonra). sparks.sksl'ye dokunulmadı.

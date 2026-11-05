@@ -206,6 +206,7 @@ namespace PresetUiSandbox
             RunPanelChecks(shake);
             RunG50Checks(shake);
             RunG50bChecks(shake);
+            RunG57Checks();
 
             // 4. Türkçe kültür
             var oldCulture = Thread.CurrentThread.CurrentCulture;

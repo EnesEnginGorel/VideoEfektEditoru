@@ -211,6 +211,19 @@ namespace MyProject.Engine
                 S.Obj(new JObject { ["kind"] = S.Enum("İz türü.", ProjectDocument.TrackKinds) }, new[] { "kind" }, null),
                 TimelineCommands.AddTrack, null);
 
+            Add("setTrack",
+                "Video ya da ses izinin ses ayarı: volume (0–2 çarpan, 1 = olduğu gibi, 0,5 = −6 dB), muted (iz susar), solo (solo olmayan izler susar). Verilmeyen alan değişmez. Klip düzeyi ses için setClip.",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Video ya da ses izinin kimliği, ör. \"trk_a1\"."),
+                    ["volume"] = S.Num("İz ses düzeyi çarpanı (0..2; 1 = olduğu gibi).", 0.0, 2.0),
+                    ["muted"] = new JObject { ["type"] = "boolean", ["description"] = "true = iz sessiz." },
+                    ["solo"] = new JObject { ["type"] = "boolean", ["description"] = "true = yalnız solo izler duyulur." }
+                }, new[] { "id" }, null),
+                TimelineCommands.SetTrack,
+                // Yalnız ses düzeyi sürüklemesi birleşir; Sessiz/Solo tıklaması her zaman kendi geri al adımıdır
+                a => a["id"] != null && a["volume"] != null && a["muted"] == null && a["solo"] == null ? "setTrack|" + (string)a["id"] + "|volume" : null);
+
             Add("moveTrack",
                 "İzi listede başka sıraya taşır (0 = en alttaki). Sıra çizim sırasıdır: üstteki iz alttakinin üstüne çizilir, effects izi yalnız altındakileri etkiler.",
                 S.Obj(new JObject

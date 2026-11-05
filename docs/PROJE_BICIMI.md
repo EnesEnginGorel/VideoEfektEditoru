@@ -35,7 +35,7 @@ kimliğiyle (`fx_1`, `cl_2`) başvurulur ve **kimlik asla yeniden verilmez** (si
         "transform": { "x": 0.5, "y": 0.5, "scale": 1, "rotationDeg": 0, "flipH": false, "flipV": false, "opacity": 1, "crop": { "l": 0, "t": 0, "r": 0, "b": 0 } },
         "volume": 1, "fadeInMs": 0, "fadeOutMs": 0, "effects": [], "mask": null } ] },
     { "id": "trk_1", "kind": "effects", "items": [ /* EffectItem'lar, bkz. §4 */ ] },
-    { "id": "trk_a1", "kind": "audio", "items": [
+    { "id": "trk_a1", "kind": "audio", "volume": 0.8, "items": [   /* volume/muted/solo yalnız varsayılandan farklıysa yazılır, bkz. §3 */
       { "id": "cl_2", "media": "md_2", "startMs": 0, "inMs": 0, "outMs": 30000, "speed": 1, "volume": 0.6, "fadeInMs": 0, "fadeOutMs": 500 } ] },
     { "id": "trk_t1", "kind": "text", "items": [
       { "id": "tx_1", "text": "Merhaba", "startMs": 0, "durationMs": 2000,
@@ -58,6 +58,8 @@ C# tarafı: JSON'da her iz türü `items` taşır; C#'ta `Track.Items` (effects,
 - **Klip** (`ClipItem`): kaynağın `[inMs, outMs)` aralığı zaman çizgisinde `startMs`'ten başlar. Video, ses ve görüntü aynı sınıf. **Görüntü klibinde `inMs/outMs` yok, `durationMs` var.**
   Ses klibinde `transform`, `effects`, `mask` yok. Aynı izde klipler (ve yazılar) **üst üste binemez**.
   Klip süresi (zaman çizgisinde) = kaynağın `outMs`'ine ulaşma anı; sabit hızda `(outMs − inMs) / speed`.
+- **İz ses ayarı** (`volume`, `muted`, `solo`; G42): **yalnız `video` ve `audio` izinde**. `volume` 0–2 çarpan (varsayılan 1; 0,5 = −6 dB, 2 = +6 dB; keyframe YOK), `muted` (iz susar), `solo` (bir iz solo ise solo olmayanlar susar; sessiz + solo aynı izdeyse sessiz kazanır).
+  **Yalnız varsayılandan farklıysa yazılır** (eski belge aç-kaydet bayt bayt aynı). Başka izde verilirse belge açılmaz (hata + geçerli türler). Komut: `setTrack`.
 - **`effects` (klip içinde)**: yalnız o klibe uygulanan efektler; aynı `EffectItem` biçimi, `fx` sayacını paylaşır; `startMs`'leri **klibin başına göredir** (klip taşınınca efektler de gider).
 - **`transform`**: `x,y` merkezin tuvaldeki yeri (0–1), `scale` 1 = tuvale sığacak boy, `rotationDeg` saat yönü, `opacity` 0–1, `crop` kenarlardan kesilen oran (`l+r < 1`, `t+b < 1`). Yazıda `flipH/flipV/crop` yok.
 - **Yazı** (`TextItem`): `text` düz metin (`{…}` yer tutucuları olduğu gibi saklanır), `style` serbest nesne (şimdilik doğrulanmaz).
@@ -158,6 +160,7 @@ Güncel liste ve şema: `vfxcli commands`. Yeni komutlar:
 | `addText` / `setText` | `{"text":"Merhaba","startMs":0,"durationMs":2000}` / `{"id":"tx_1","text":"Selam"}` |
 | `groupItems` / `ungroup` | `{"ids":["fx_1","tx_1"],"label":"kombo"}` / `{"id":"gr_1"}` |
 | `addTrack` / `moveTrack` | `{"kind":"audio"}` / `{"id":"trk_a3","index":0}` (0 = en alt) |
+| `setTrack` | `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` — iz ses ayarı (yalnız video/ses izi; verilmeyen alan değişmez; `volume` sürüklemesi tek geri al adımı) |
 
 ### `splitAt` kuralı
 Klip `atMs`'te ikiye bölünür (kesim zaman çizgisi anıdır; kaynakta kesim = `SourceMs(atMs)`, en yakın ms). Sol parça eski kimliği, sağ parça yeni `cl_N` kimliğini alır.
@@ -186,7 +189,26 @@ Keyframe'li her sayı öğenin yerel zamanında okunur; efekt parametresi = keyf
 
 **Hızlı yol:** tek video klibi (0'dan medya sonuna, hız 1, varsayılan dönüşüm, tuval = medya boyutu, kamera varsayılan, keyframe/maske/klip efekti yok, videonun üstünde tek effects izi) eski yolla çizilir (bayt bayt aynı) ve kaynağın sesi kopyalanır.
 
-**Ses (ara çözüm, G42'ye kadar):** basit olmayan projede dışa aktarmada ses yazılmaz ve `Warnings`'e `AUDIO_NOT_EXPORTED` ("Kesilmiş/çok klipli projede ses henüz dışa aktarılmıyor…") eklenir; önizleme sessizdir. Dışa aktarma süresi `Timeline.ProjectDurationMs`.
+### Ses (G42: `AudioMixer`)
+Çok klipli projede ses **karıştırıcıdan** gelir (`MyProject.Engine\Audio`): UI ve ffmpeg süreci bilmeyen çekirdek; kaynak `IAudioSource` arkasındadır (gerçeği ffmpeg, testte sentetik sinüs).
+Karıştırılan: ses izlerindeki klipler + `hasAudio` ≠ `false` olan video klipleri (`hasAudio` bilinmiyorsa kaynak bir kez ffprobe ile sorar, belgeye YAZILMAZ). Görüntü klibi ve yazı sessizdir.
+
+**Kazanç çarpımı** (her örnek için): `klip volume` (keyframe'li olabilir, klibin yerel zamanında) × `sönme` (fadeIn/fadeOut, eğri `smooth`) × `iz volume` × (iz `muted` ise 0) × (herhangi bir iz `solo` ise ve bu iz solo değilse 0) × ana ses (1).
+Kazanç her örnekte değil **1 ms'lik düğümlerde** hesaplanır, aralarında doğrusal geçilir (basamak = cızırtı olmasın). Sönme eğrisi `smooth`: kulak ses düzeyini logaritmik duyar, doğrusal sönme ucu çok hızlı/çabuk bitmiş duyurur; smooth ucunda sakin, ortasında dengelidir.
+`volume 0,5` = −6,02 dB (genlik yarı; "yarı yüksek" değil), `volume 2` = +6,02 dB. **Toplama sırası sabittir** (iz sırası, sonra klip sırası): aynı belge = bayt bayt aynı PCM.
+
+**Hız:** kaynak zamanı `Timeline.SourceMs` ile aynıdır (hız integrali). Sabit hız ≠ 1 → ffmpeg `atempo` (perde korunur; 0,5–2 dışı zincirlenir: 4× = `atempo=2,atempo=2`). **Keyframe'li hız → o klibin sesi susar** ve `AUDIO_SPEED_KEYFRAMED` uyarısı verilir ("Hızı değişen (keyframe'li) klipte ses henüz çalınmıyor; sabit hız verin ya da sesi ayrı ses klibi olarak ekleyin."); görüntü bozulmaz.
+
+**Sınırlayıcı** (ana çıkış, sert kırpma YOK): önce kazanç azaltma (tepe 0,89 = −1 dBFS'yi aşarsa ses tümüyle o oranda kısılır; 0,3 ms'de iner, 100 ms'de açılır; dalganın şekli korunur), sonra yumuşak tavan `|x| ≤ 0,89 → aynen`, üstü `0,89 + 0,109·tanh((|x|−0,89)/0,109)` (çıkış ≤ 0,999). Dizinin altındaki ses hiç kısılmamışsa bit bit aynen geçer. Sert kırpma dalgayı kare dalgaya yaklaştırır; tek harmonikler "çatırtı" diye duyulur.
+
+**Dışa aktarma:** basit proje (tek video klibi, iz/klip ses ayarı varsayılan) kaynağın sesini bayt bayt kopyalar (eski yol). Aksi halde karıştırıcı sesi `%TEMP%fx_mix_*.wav.part` → doğrulama → `.wav` (48 kHz s16 stereo) olarak yazar, `FrameWriter` bunu aac 192k ekler, WAV silinir (iptalde de). Ses süresi `Timeline.ProjectDurationMs` (en az video süresi; kısa ses sessizlikle doldurulur: `-shortest` görüntüyü kesmesin).
+Basit projede iz/klip ses ayarı (düzey, sessiz, solo, sönme) varsayılandan farklıysa kopya o ayarları yok sayardı: karıştırıcı devreye girer.
+**Uyarılar** (`ExportResult.Warnings`, ExportDialog'da gösterilir): `AUDIO_SPEED_KEYFRAMED`; kesik/bozuk ya da açılamayan kaynak → `MEDIA_DECODE_WARNING` ("'cl_2' klibinin sesi okunamadı, klip sessiz: …"; o klip susar, karıştırma ve dışa aktarma sürer); `AUDIO_NOT_EXPORTED` yalnız karışmış ses dosyası gerçekten yazılamadıysa (çıktı sessiz kalır).
+
+**Önizleme:** basit projede eski yol (dosyadan). Aksi halde `PreviewAudio` karıştırıcıdan beslenir (aynı waveOut çıkışı ve ses saati); besleyici her 50 ms'lik blokta belgenin son anlık görüntüsünü okur, çıkış kuyruğunu ≤ 100 ms dolu tutar (ses düzeyi değişikliği ≲ 150–200 ms'de duyulur); klipler başlamadan 1 sn önce kaynakları açılır (klip sınırında kesinti olmasın). Atlamada karıştırıcı yeniden başlar (≤ 150 ms).
+Ölçümler (`PreviewPlayer.AudioLevels`): iz başına ve ana çıkış tepesi, sınırlama durumu — Ses panelinin göstergeleri bunu okur.
+
+Dışa aktarma süresi `Timeline.ProjectDurationMs`.
 
 ### GPU (Skia OpenGL, G54)
 - **Arka uç:** `RenderBackend = Cpu | Gpu | Auto`. **Kütüphane varsayılanı Cpu** (sandbox, `vfxcli`, MCP, küçük resim: belirlenimli). GPU'yu yalnız arayüz ister: editör önizlemesi (`Auto`), dışa aktarma (`Auto`; "Tam doğru (CPU)" işaretliyse `Cpu`), `vfxcli render --gpu`.

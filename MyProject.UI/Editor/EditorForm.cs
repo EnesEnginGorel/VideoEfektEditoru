@@ -43,6 +43,8 @@ namespace MyProject.UI.Editor
         private readonly IconButton _undoButton = new IconButton { Glyph = IconGlyphs.Undo, ToolTipText = "Geri al (Ctrl+Z)" };
         private readonly IconButton _redoButton = new IconButton { Glyph = IconGlyphs.Redo, ToolTipText = "Yinele (Ctrl+Y)" };
         private readonly RoundButton _pngButton = new RoundButton { Text = "Kareyi PNG Kaydet…", Kind = ButtonKind.Ghost };
+        private readonly IconButton _audioButton = new IconButton { Glyph = IconGlyphs.Volume, ToolTipText = "Ses karıştırıcı: iz düzeyi, sessiz, solo" };
+        private readonly AudioMixerPanel _mixerPanel = new AudioMixerPanel { Dock = DockStyle.Right, Visible = false };
         private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
         private readonly RoundButton _exportButton = new RoundButton { Text = "Video olarak dışa aktar…", Kind = ButtonKind.Primary };
         private readonly ToolTip _toolTip = new ToolTip();
@@ -144,6 +146,8 @@ namespace MyProject.UI.Editor
             _effectList.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs, library);
             _effectList.StatusChanged += (text, isError) => ShowStatus(text, isError);
             _inspector.Attach(Session, effects, library, ShowStatus);
+            _mixerPanel.Attach(Session, Player, (text, isError) => ShowStatus(text, isError));
+            _audioButton.Click += (s, e) => ToggleMixerPanel();
             _inspector.AttachPreview(Player, () => _transport.PlayheadMs, SeekToMs);   // "Göster" süpürmesi yalnız önizlemeye yazar
             _inspector.PresetSaved += (s, e) => { _effectList.ReloadPresets(); _libraryPanel.Reload(); };
             _libraryPanel.Attach(effects, library, _thumbs);
@@ -220,6 +224,16 @@ namespace MyProject.UI.Editor
         public TransportBar Transport { get { return _transport; } }
         public TimelineView Timeline { get { return _timeline; } }
         public IconButton UndoButton { get { return _undoButton; } }
+        /// <summary>Araç şeridindeki Ses düğmesi (G42): ses karıştırıcı panelini açar/kapatır.</summary>
+        public IconButton AudioButton { get { return _audioButton; } }
+        /// <summary>Ses karıştırıcı paneli (G42; başta kapalı).</summary>
+        public AudioMixerPanel MixerPanel { get { return _mixerPanel; } }
+        /// <summary>Ses panelini aç/kapat (düğmenin Checked durumu panelle birlikte gider).</summary>
+        public void ToggleMixerPanel()
+        {
+            _mixerPanel.Visible = !_mixerPanel.Visible;
+            _audioButton.Checked = _mixerPanel.Visible;
+        }
         public IconButton RedoButton { get { return _redoButton; } }
         /// <summary>Üst araç şeridindeki tema düğmesi (metin: şimdiki temanın adı).</summary>
         public Button ThemeButton { get { return _themeButton; } }
@@ -298,6 +312,7 @@ namespace MyProject.UI.Editor
             var rightSplitter = NewSplitter(DockStyle.Right, UiTheme.SidePanelWidth / 2);
             var upper = new Panel { Dock = DockStyle.Fill };
             upper.Controls.Add(center);
+            upper.Controls.Add(_mixerPanel);   // sağ panelin hemen solunda; başta gizli, Ses düğmesi açar
             upper.Controls.Add(rightSplitter);
             upper.Controls.Add(rightPanel);
             upper.Controls.Add(leftSplitter);
@@ -357,7 +372,7 @@ namespace MyProject.UI.Editor
                 Dock = DockStyle.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
-            foreach (RoundButton b in new[] { _projectButton, _nameButton, _openButton, _saveButton, _undoButton, _redoButton, _pngButton })
+            foreach (RoundButton b in new[] { _projectButton, _nameButton, _openButton, _saveButton, _undoButton, _redoButton, _pngButton, _audioButton })
             {
                 b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
                 left.Controls.Add(b);

@@ -74,6 +74,10 @@ namespace MyProject.UI.Presets
             _debounceTimer.Tick += (s, e) => { _debounceTimer.Stop(); RequestPreview(); };
             _frameTimer.Tick += (s, e) => ShowNextFrame();
             _panel.ValuesChanged += (s, e) => SchedulePreview();
+            // G57-A: hızlı stiller + zar. Preset düzenleyicide komut yok: panel değerleri YEREL uygulanır (editörde bunlar applyStyle / randomizeParams komutudur)
+            _panel.ShowStyles = true;
+            _panel.StyleRequested += (s, e) => _panel.ApplyStyle(e.StyleName);
+            _panel.DiceRequested += (s, e) => _panel.RollDice(e.Seed);
 
             _loading = true;
             foreach (var e in _library.GetEffects()) _effectBox.Items.Add(new EffectItem { Definition = e });

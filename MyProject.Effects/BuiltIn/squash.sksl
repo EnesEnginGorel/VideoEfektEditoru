@@ -5,7 +5,13 @@
   "category": "Darbe",
   "description": "Görüntü yana genişlerken boyu kısalır (ya da tersi), sonra lastik gibi sekerek düzelir; çizgi film vuruşları için.",
   "blend": "normal",
-  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 300, "curve": "bounce" }
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 300, "curve": "bounce" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Hafif ezilme", "params": { "amount": 0.08 } },
+    { "name": "Çizgi film", "params": { "amount": 0.3 } },
+    { "name": "Uzama", "params": { "amount": -0.25 } }
+  ]
 }*/
 // Ezilme-uzama (animasyonun "squash & stretch" ilkesi): x yönünde s kat büyüt, y yönünde 1/s kat küçült.
 // s · (1/s) = 1 olduğu için alan (hacim) korunur: görüntü şişmez, yalnız biçimi değişir.

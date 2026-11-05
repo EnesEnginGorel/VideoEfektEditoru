@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using MyProject.Engine.Audio;
 using MyProject.Engine.Render;
 using MyProject.Video;
 
@@ -48,6 +49,8 @@ namespace MyProject.Engine
         /// (testte hoparlör çalmasın, gerçek zamanlı tüketim ölçülebilsin). Uygulama/sandbox başında bir kez atanır.
         /// </summary>
         public static Func<IAudioOutput> DefaultAudioOutput = () => new WaveOutAudioOutput();
+        /// <summary>Çok klipli/ayarlı projede sesi karıştıran kaynağın üreticisi (G42). Varsayılan ffmpeg; sandbox sentetik kaynak verebilir.</summary>
+        public static Func<IAudioSource> DefaultAudioSource = () => new FfmpegAudioSource();
 
         private readonly IEffectSource _effects;
         private readonly Thread _thread;
@@ -117,6 +120,10 @@ namespace MyProject.Engine
         private readonly PreviewAudio _audio;
         private bool? _mediaHasAudio;       // ilk Oynat'ta bir kez ffprobe ile öğrenilir (sessiz videoda ses yolu hiç açılmaz)
         private bool _clockIsAudio;         // bu oynatmada saat sesten mi geliyor
+        // G42: karıştırıcı kipi. _mixDoc besleyici iş parçacığının her blokta okuduğu SON anlık görüntüdür (değişmez nesne; yalnız referans değişir).
+        private volatile ProjectDocument _mixDoc;
+        private bool _audioMixedMode;       // bu oynatmanın sesi karıştırıcıdan mı geliyor
+        private IAudioSource _mixSource;
         private double _lastAudioSec;
         private long _lastAudioChangeTicks;
 
@@ -142,6 +149,7 @@ namespace MyProject.Engine
             else _cpuInfo = "CPU (GPU bağlamı kuruluyor…)";
             _audio = new PreviewAudio(audioOutput);
             _audio.Unavailable += msg => { var h = AudioNotice; if (h != null) h(this, new PreviewErrorEventArgs(msg, null)); };
+            _audio.Warning += msg => { var h = AudioNotice; if (h != null) h(this, new PreviewErrorEventArgs(msg, null)); };
             _thread = new Thread(Run) { IsBackground = true, Name = "PreviewRender" };
             _thread.Start();
         }
@@ -201,6 +209,11 @@ namespace MyProject.Engine
         public long AudioClockMs { get { return Interlocked.Read(ref _audioClockMs); } }
         /// <summary>Ses yolu kaç kez başlatıldı (sessiz videoda 0 kalmalı).</summary>
         public int AudioStarts { get { return _audio.Starts; } }
+        /// <summary>
+        /// Karıştırıcının son bloğunun tepe ölçümleri (iz başına + ana çıkış); karıştırıcı çalmıyorsa null. Başka iş parçacığından okunabilir.
+        /// Ölçüm, çıkış kuyruğundaki ses kadar (~250 ms) çalmadan ÖNCEDİR.
+        /// </summary>
+        public AudioLevels AudioLevels { get { return _audio.Levels; } }
 
         // ---------------------------------------------------------------- UI'dan çağrılan (kuyruğa atan) metotlar
 
@@ -479,6 +492,9 @@ namespace MyProject.Engine
         {
             if (snapshot == null) return;
             _doc = snapshot;
+            _mixDoc = snapshot;   // oynayan karıştırıcı bir sonraki bloğunda bunu okur (ses düzeyi kaydırıcısı birkaç yüz ms içinde duyulur)
+            if (_playing && !_compMode && RenderService.AudioNeedsMixer(snapshot) != _audioMixedMode)
+                StartClock(Interlocked.Read(ref _currentFrame));   // sessiz/solo/düzey ayarı ilk kez geldi (ya da kalktı): ses yolu değişir
             if (RenderService.UsesCompositor(snapshot)) { EnterComposition(snapshot); return; }
             if (_compMode) LeaveComposition();
             RenderPrepareResult prep = _renderer.Prepare(snapshot);
@@ -526,6 +542,24 @@ namespace MyProject.Engine
             _playStartTicks = Stopwatch.GetTimestamp();
             _clockIsAudio = false;
             Interlocked.Exchange(ref _audioClockMs, -1);
+            _audioMixedMode = false;
+
+            // G42: çok klipli / ses ayarlı projede ses karıştırıcıdan gelir (dosya tek kaynak değildir)
+            ProjectDocument mixDoc = _mixDoc;
+            if (mixDoc != null && RenderService.AudioNeedsMixer(mixDoc))
+            {
+                _audioMixedMode = true;
+                if (_mixSource == null) _mixSource = DefaultAudioSource();
+                if (RenderService.HasMixableAudio(mixDoc, _mixSource)
+                    && _audio.StartMixed(_mixSource, () => _mixDoc, (long)Math.Round(TimeMap.MsOfFrame(_fps, frame))))
+                {
+                    _clockIsAudio = true;
+                    _lastAudioSec = 0;
+                    _lastAudioChangeTicks = Stopwatch.GetTimestamp();
+                }
+                return;
+            }
+
             if (_mediaHasAudio == null) _mediaHasAudio = AudioReader.HasAudioStream(_mediaPath);
             if (_mediaHasAudio == true && _audio.Start(_mediaPath, TimeMap.MsOfFrame(_fps, frame) / 1000.0))
             {
@@ -632,7 +666,7 @@ namespace MyProject.Engine
 
         /// <summary>
         /// Belge basit değil: tuval boyutu ve süre belgeden gelir, kareyi Compositor çizer (önizleme 480p tuval; dışa aktarma ile aynı kod).
-        /// Ses bu kipte yoktur (ses karıştırıcı G42); oynatma saati Stopwatch'tur.
+        /// Ses karıştırıcıdan gelir (G42, StartClock); ses yoksa oynatma saati Stopwatch'tur.
         /// </summary>
         private void EnterComposition(ProjectDocument snapshot)
         {

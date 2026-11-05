@@ -5,7 +5,12 @@
   "category": "Bozulma",
   "description": "Görüntünün yatay şeritleri rastgele yana kayar ve kırmızı/mavi kanallar ayrışır; bozuk sinyal görünümü.",
   "blend": "normal",
-  "envelope": { "attackMs": 33, "holdMs": 200, "decayMs": 150, "curve": "linear" }
+  "envelope": { "attackMs": 33, "holdMs": 200, "decayMs": 150, "curve": "linear" },
+  "styles": [
+    { "name": "Hafif parazit", "params": { "stripHeight": 24, "maxShift": 25, "probability": 0.2, "channelSplit": 3 } },
+    { "name": "Yayın hatası", "params": { "stripHeight": 60, "maxShift": 120, "probability": 0.5, "channelSplit": 14 } },
+    { "name": "İnce şerit", "params": { "stripHeight": 8, "maxShift": 40, "speed": 20, "probability": 0.4, "channelSplit": 6 } }
+  ]
 }*/
 // Blok glitch: görüntü yatay şeritlere bölünür. Her şerit, her "desen adımında" zar atar:
 // zar 'probability'den küçükse şerit yana kayar ve R/G/B kanalları biraz farklı yerlerden okunur (renk ayrışması).
@@ -15,11 +20,11 @@ uniform float uTime;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float uSeed;
-uniform float stripHeight;   // @label "Şerit Yüksekliği (px)" @unit px @min 4 @max 200 @default 40 @desc "Her glitch şeridinin yüksekliği."
-uniform float maxShift;      // @label "En Büyük Kayma (px)" @unit px @min 0 @max 200 @default 60 @desc "Şeritlerin yana kayabileceği en büyük uzaklık."
-uniform float speed;         // @label "Hız (desen/sn)" @min 1 @max 30 @default 12 @desc "Saniyede kaç kez yeni bir glitch deseni çıkar."
-uniform float probability;   // @label "Olasılık" @min 0 @max 1 @default 0.35 @desc "Bir şeridin kayma olasılığı; 1 = hepsi kayar."
-uniform float channelSplit;  // @label "Kanal Ayrışması (px)" @unit px @min 0 @max 40 @default 8 @desc "Kayan şeritte kırmızı ve mavi kanalın birbirinden uzaklığı."
+uniform float stripHeight;   // @label "Şerit Yüksekliği (px)" @unit px @min 4 @max 200 @default 40 @group advanced @dice 10 80 @desc "Her glitch şeridinin yüksekliği."
+uniform float maxShift;      // @label "En Büyük Kayma (px)" @unit px @min 0 @max 200 @default 60 @dice 20 120 @desc "Şeritlerin yana kayabileceği en büyük uzaklık."
+uniform float speed;         // @label "Hız (desen/sn)" @min 1 @max 30 @default 12 @group advanced @dice 6 24 @desc "Saniyede kaç kez yeni bir glitch deseni çıkar."
+uniform float probability;   // @label "Olasılık" @min 0 @max 1 @default 0.35 @dice 0.15 0.6 @desc "Bir şeridin kayma olasılığı; 1 = hepsi kayar."
+uniform float channelSplit;  // @label "Kanal Ayrışması (px)" @unit px @min 0 @max 40 @default 8 @group advanced @dice 2 20 @desc "Kayan şeritte kırmızı ve mavi kanalın birbirinden uzaklığı."
 
 half4 main(float2 p) {
     float strip = floor(p.y / stripHeight);       // bu piksel kaçıncı şeritte

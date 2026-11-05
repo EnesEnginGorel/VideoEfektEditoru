@@ -29,6 +29,8 @@ namespace MyProject.Engine.Render
         public int Crf { get; set; } = 18;
         /// <summary>Çizim arka ucu. Varsayılan Cpu: vfxcli, MCP ve sandbox'lar değişmeden CPU'da, bayt bayt belirlenimli çizer. Arayüz Auto verir.</summary>
         public RenderBackend Backend { get; set; } = RenderBackend.Cpu;
+        /// <summary>Ses karıştırıcının kaynağı (G42). Varsayılan null = ffmpeg (FfmpegAudioSource); testte sentetik kaynak verilebilir.</summary>
+        public MyProject.Engine.Audio.IAudioSource AudioSource { get; set; }
     }
 
     public sealed class ExportResult
@@ -212,10 +214,22 @@ namespace MyProject.Engine.Render
                 long expected = Math.Max(1, TimeMap.FrameAtMs(fps, doc.Media.DurationMs));
                 string audio = opt.IncludeAudio ? doc.Media.Path : null;
 
+                // G42: basit projede de iz/klip ses ayarı (düzey, sessiz, solo, sönme) varsa kaynağı KOPYALAMAK onları yok sayardı: karıştırıcı devreye girer.
+                // Ayar yoksa eski yol aynen (kaynağın sesi bayt bayt kopyalanır).
+                string mixedWav = null;
+                if (opt.IncludeAudio && AudioNeedsMixer(doc))
+                {
+                    long durationMs = Timeline.ProjectDurationMs(doc);
+                    mixedWav = MixAudioToTemp(doc, opt, fps, expected, durationMs, progress == null ? null : new ScaledProgress(progress, 0.0, 0.1), ct, result);
+                    audio = mixedWav;   // null = karıştırılacak ses yok / yazılamadı: sessiz çıktı (+ uyarı)
+                    if (mixedWav != null && progress != null) progress = new ScaledProgress(progress, 0.1, 0.9);
+                }
+
                 // İki tampon döngüden ÖNCE bir kez ayrılır (1080p kare 8,3 MB; kare başına ayırmak büyük nesne yığınını parçalar)
                 byte[] inBuf = new byte[size.Width * size.Height * 4];
                 byte[] outBuf = new byte[inBuf.Length];
 
+                using (var audioTemp = new TempFileGuard(mixedWav))
                 using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, 0, "bt709"))
                 using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, audio, opt.Crf))
                 {
