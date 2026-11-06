@@ -70,7 +70,7 @@ namespace MyProject.BLL
                 return DataResult<string>.Fail("Bu e-posta adresiyle kayıtlı bir kullanıcı zaten mevcut.");
 
             // 4. Politika uyumlu rastgele geçici parola üretimi (Kılavuz Madde 7)
-            string temporaryPassword = TemporaryPasswordGenerator.Generate(10);
+            string temporaryPassword = TemporaryPasswordGenerator.Generate(SecurityPolicy.TemporaryPasswordLength);
 
             // 5. PBKDF2 ile hash'leme (Kılavuz Madde 5)
             var hashResult = PasswordHasher.HashPassword(temporaryPassword);
@@ -85,6 +85,7 @@ namespace MyProject.BLL
                 PasswordHash = hashResult.Hash,
                 PasswordSalt = hashResult.Salt,
                 PasswordIterations = hashResult.Iterations,
+                PasswordAlgorithm = hashResult.Algorithm,
                 RoleId = roleId,
                 IsActive = true,
                 MustChangePassword = true,
@@ -171,6 +172,7 @@ namespace MyProject.BLL
                 PasswordHash = hashResult.Hash,
                 PasswordSalt = hashResult.Salt,
                 PasswordIterations = hashResult.Iterations,
+                PasswordAlgorithm = hashResult.Algorithm,
                 RoleId = userRole.RoleId,
                 IsActive = true,
                 MustChangePassword = false, // parolayı kullanıcı kendisi seçti
@@ -212,12 +214,27 @@ namespace MyProject.BLL
             return _roleRepo.GetRoles();
         }
 
+        private const string LastAdminMessage = "Sistemde en az bir etkin yönetici kalmalıdır.";
+
+        private static bool IsAdminRole(string roleName)
+        {
+            return string.Equals(roleName, "Admin", StringComparison.OrdinalIgnoreCase);
+        }
+
         public Result SetUserActive(int userId, bool isActive)
         {
             _authz.EnsureAdmin();
 
             if (CurrentSession.UserId == userId && !isActive)
                 return Result.Fail("Kendi yönetici hesabınızı pasif yapamazsınız.");
+
+            // Yönerge §4.5: sistemde en az bir etkin yönetici kalmalı
+            if (!isActive)
+            {
+                var target = _userRepo.GetById(userId);
+                if (target != null && target.IsActive && IsAdminRole(target.RoleName) && _userRepo.CountActiveAdmins() <= 1)
+                    return Result.Fail(LastAdminMessage);
+            }
 
             bool success = _userRepo.SetActive(userId, isActive);
             if (success)
@@ -241,6 +258,15 @@ namespace MyProject.BLL
                     return Result.Fail("Roles tablosunda \"Admin\" rolü bulunamadı; rol değiştirilemedi.");
                 if (newRoleId != adminRole.RoleId)
                     return Result.Fail("Kendi yönetici rolünüzü değiştiremezsiniz.");
+            }
+
+            // Yönerge §4.5: son etkin yönetici başka role düşürülemez
+            var targetUser = _userRepo.GetById(userId);
+            if (targetUser != null && targetUser.IsActive && IsAdminRole(targetUser.RoleName) && _userRepo.CountActiveAdmins() <= 1)
+            {
+                Role newRole = _roleRepo.GetRoles().FirstOrDefault(r => r.RoleId == newRoleId);
+                if (newRole == null || !IsAdminRole(newRole.RoleName))
+                    return Result.Fail(LastAdminMessage);
             }
 
             bool success = _userRepo.UpdateRole(userId, newRoleId);

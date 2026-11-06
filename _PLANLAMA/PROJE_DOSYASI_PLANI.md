@@ -30,6 +30,13 @@ Kaynak: `C:\Users\Gly\Desktop\projelazım\` (yönerge + kapak + F01–F11 .docx)
 | SQL dosyaları 01–05 + .bak + 00_README_KURULUM | YOK | bugün CreateDatabase/CreateEffectTables/CreateProjectTables |
 | GitHub deposu + anlamlı commit | YOK | `git remote` boş; commit yazarı "Otonom Yonetici" → öğrencinin adıyla |
 | Session.cs adı | FARKLI | bizde CurrentSession (formda açıklanır) |
+| (2026-11-06 ek okuma) §4.3 ilk girişte e-posta doğrulama KODU (10 dk, deneme sınırlı, hash) tamamlanmadan korumalı işlem yok | YOK (aramada bulunmadı) | |
+| §4.5 son etkin Admin silinemez/pasifleştirilemez + yetkisiz girişim audit | KONTROL ET (aramada bulunmadı) | |
+| §4.2 HashAlgorithm alanı | YOK | yalnız PasswordIterations var |
+| §4.8 IP bazlı ek sınır | YOK | masaüstünde makine adı/yerel IP ile anlamı sınırlı → formda açıkla |
+| §4.9 uyarıda "Oturumu uzat" / "Çıkış yap" | YOK | SEC-10 ile birlikte |
+
+Not (2026-11-06): yönerge başlığı "2026–2027 **Bahar** Dönemi", kapak teslim "…/…/2027". §1.2 GP numaraları **önceden atanmış konular** → öğrencinin GP konusu "Video Efekt Editörü" ile aynı mı, teyit. §7.1 uçtan uca iş akışı şart: bizde video aç → efekt/preset/kombo → kaydet → dışa aktar.
 
 **Öğrenci kararı (2026-11-04, K-040): ŞİMDİ YAPILMAYACAK, rafta.** "Ben ne zaman istersem o zaman düşünerek yazarız." BM kendiliğinden görev açmaz, hatırlatmaz; öğrenci isteyince bu tablo + aşağıdaki görüşle başlanır.
 - Kurulumda otomatik Admin/User hesabı → **öğrenci: bizde olmaz** ("video editörüyüz"). Formda gerekçesiyle "uygulanmadı" yazılacak (ya da hocaya sorulacak).

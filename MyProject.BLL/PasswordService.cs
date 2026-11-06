@@ -56,7 +56,7 @@ namespace MyProject.BLL
                 if (string.IsNullOrWhiteSpace(currentPassword))
                     return Result.Fail("Mevcut parola boş bırakılamaz.");
 
-                int currentIter = user.PasswordIterations ?? PasswordHasher.DefaultIterations;
+                int currentIter = user.PasswordIterations ?? PasswordHasher.LegacyIterations;
                 if (!PasswordHasher.Verify(currentPassword, user.PasswordHash, user.PasswordSalt, currentIter))
                 {
                     return Result.Fail("Mevcut parolanızı yanlış girdiniz.");
@@ -76,7 +76,7 @@ namespace MyProject.BLL
             }
 
             // 5. Yeni parola mevcut parola ile aynı mı? (Kılavuz Madde 9)
-            int userIter = user.PasswordIterations ?? PasswordHasher.DefaultIterations;
+            int userIter = user.PasswordIterations ?? PasswordHasher.LegacyIterations;
             if (PasswordHasher.Verify(newPassword, user.PasswordHash, user.PasswordSalt, userIter))
             {
                 return Result.Fail("Yeni parola mevcut parola ile aynı olamaz.");
@@ -86,7 +86,7 @@ namespace MyProject.BLL
             var histories = _historyRepo.GetTop3HistoriesByUserId(userId);
             foreach (var hist in histories)
             {
-                int hIter = hist.PasswordIterations ?? PasswordHasher.DefaultIterations;
+                int hIter = hist.PasswordIterations ?? PasswordHasher.LegacyIterations;
                 if (PasswordHasher.Verify(newPassword, hist.PasswordHash, hist.PasswordSalt, hIter))
                 {
                     return Result.Fail("Yeni parola, daha önce kullandığınız son 3 geçmiş parola ile aynı olamaz! Lütfen farklı bir parola belirleyiniz.");

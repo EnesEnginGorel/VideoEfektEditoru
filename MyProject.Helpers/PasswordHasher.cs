@@ -8,16 +8,22 @@ namespace MyProject.Helpers
         public string Hash { get; set; } = string.Empty;
         public string Salt { get; set; } = string.Empty;
         public int Iterations { get; set; }
+        /// <summary>Türetme algoritması adı (PasswordHasher.AlgorithmName).</summary>
+        public string Algorithm { get; set; } = PasswordHasher.AlgorithmName;
     }
 
     /// <summary>
     /// Kılavuz Madde 5 ve 16'ya göre:
-    /// PBKDF2 (Rfc2898DeriveBytes), 100.000 iterasyon, 16-byte benzersiz salt ve sabit zamanlı doğrulama.
+    /// PBKDF2-HMAC-SHA256 (Windows CNG; yoksa Rfc2898DeriveBytes), 600.000 iterasyon (G55, yönerge §4.2), 16-byte benzersiz salt ve sabit zamanlı doğrulama.
     /// MD5, SHA-1 veya düz SHA-256 kullanılmaz.
     /// </summary>
     public static class PasswordHasher
     {
-        public const int DefaultIterations = 100000;
+        public const int DefaultIterations = 600000;
+        /// <summary>Veritabanındaki PasswordAlgorithm sütununun değeri (NULL = eski kayıt = aynı algoritma).</summary>
+        public const string AlgorithmName = "PBKDF2-HMAC-SHA256";
+        /// <summary>PasswordIterations sütunu NULL olan en eski kayıtlar bu iterasyonla üretilmişti.</summary>
+        public const int LegacyIterations = 100000;
         private const int SaltSize = 16;
         private const int KeySize = 32;
 
@@ -31,16 +37,14 @@ namespace MyProject.Helpers
                 rng.GetBytes(salt);
             }
 
-            using (var pbkdf2 = new Rfc2898DeriveBytes(password, salt, iterations, HashAlgorithmName.SHA256))
+            byte[] hash = Pbkdf2Native.DeriveSha256(password, salt, iterations, KeySize);
+            return new PasswordHashResult
             {
-                byte[] hash = pbkdf2.GetBytes(KeySize);
-                return new PasswordHashResult
-                {
-                    Hash = Convert.ToBase64String(hash),
-                    Salt = Convert.ToBase64String(salt),
-                    Iterations = iterations
-                };
-            }
+                Hash = Convert.ToBase64String(hash),
+                Salt = Convert.ToBase64String(salt),
+                Iterations = iterations,
+                Algorithm = AlgorithmName
+            };
         }
 
         public static bool Verify(string password, string storedHash, string storedSalt, int iterations = DefaultIterations)
@@ -55,11 +59,8 @@ namespace MyProject.Helpers
 
                 int iter = iterations > 0 ? iterations : DefaultIterations;
 
-                using (var pbkdf2 = new Rfc2898DeriveBytes(password, salt, iter, HashAlgorithmName.SHA256))
-                {
-                    byte[] actualHash = pbkdf2.GetBytes(expectedHash.Length);
-                    return FixedTimeEquals(actualHash, expectedHash);
-                }
+                byte[] actualHash = Pbkdf2Native.DeriveSha256(password, salt, iter, expectedHash.Length);
+                return FixedTimeEquals(actualHash, expectedHash);
             }
             catch
             {

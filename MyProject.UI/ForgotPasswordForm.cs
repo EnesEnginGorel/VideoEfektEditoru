@@ -48,7 +48,7 @@ namespace MyProject.UI
                 if (!string.IsNullOrEmpty(_lastGeneratedToken))
                 {
                     MessageBox.Show(
-                        $"Öğrenci / Hoca Sunum Demosu:\n\nÜretilen 32-Byte Reset Token (15 Dk Geçerli):\n{_lastGeneratedToken}\n\n(Bu token veritabanında SHA-256 hash'i olarak saklanmaktadır ve C:\\Proje\\SentEmails klasörüne e-posta olarak da yazılmıştır.)",
+                        $"Öğrenci / Hoca Sunum Demosu:\n\nÜretilen 32-Byte Reset Token (15 Dk Geçerli):\n{_lastGeneratedToken}\n\n(Bu token veritabanında SHA-256 hash'i olarak saklanmaktadır ve {EmailService.LogFolder} klasörüne e-posta olarak da yazılmıştır.)",
                         "Güvenlik Tokenı Oluşturuldu",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information

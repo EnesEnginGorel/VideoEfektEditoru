@@ -25,6 +25,21 @@ namespace MyProject.DAL
             DbConnectionFactory.ExecuteNonQuery(query, parameters, trans);
         }
 
+        /// <summary>
+        /// Talep sınırı (yönerge §4.8): kullanıcının son <paramref name="seconds"/> saniyede oluşturulmuş token sayısı
+        /// (kullanılmış/geçersiz kılınmış olanlar dahil). Süre DB saatiyle (SYSDATETIME) ölçülür.
+        /// </summary>
+        public int CountRecentTokens(int userId, int seconds)
+        {
+            object r = DbConnectionFactory.ExecuteScalar(
+                "SELECT COUNT(*) FROM PasswordResetTokens WHERE UserId = @UserId AND CreatedAt >= DATEADD(SECOND, -@Seconds, SYSDATETIME())",
+                new[] {
+                    new SqlParameter("@UserId", SqlDbType.Int) { Value = userId },
+                    new SqlParameter("@Seconds", SqlDbType.Int) { Value = seconds }
+                });
+            return Convert.ToInt32(r);
+        }
+
         public PasswordResetToken GetValidTokenByHash(string tokenHash)
         {
             if (string.IsNullOrWhiteSpace(tokenHash)) return null;

@@ -8,17 +8,18 @@ namespace MyProject.DAL
 {
     public class PasswordHistoryRepository
     {
-        public void AddHistory(int userId, string hash, string salt, int iterations, SqlTransaction trans = null)
+        public void AddHistory(int userId, string hash, string salt, int iterations, SqlTransaction trans = null, string algorithm = "PBKDF2-HMAC-SHA256")
         {
             string query = @"
-                INSERT INTO PasswordHistories (UserId, PasswordHash, PasswordSalt, PasswordIterations, CreatedAt)
-                VALUES (@UserId, @Hash, @Salt, @Iterations, SYSDATETIME());";
+                INSERT INTO PasswordHistories (UserId, PasswordHash, PasswordSalt, PasswordIterations, PasswordAlgorithm, CreatedAt)
+                VALUES (@UserId, @Hash, @Salt, @Iterations, @Algorithm, SYSDATETIME());";
 
             var parameters = new[] {
                 new SqlParameter("@UserId", SqlDbType.Int) { Value = userId },
                 new SqlParameter("@Hash", SqlDbType.NVarChar, 500) { Value = hash },
                 new SqlParameter("@Salt", SqlDbType.NVarChar, 500) { Value = salt },
-                new SqlParameter("@Iterations", SqlDbType.Int) { Value = iterations }
+                new SqlParameter("@Iterations", SqlDbType.Int) { Value = iterations },
+                new SqlParameter("@Algorithm", SqlDbType.NVarChar, 40) { Value = (object)algorithm ?? DBNull.Value }
             };
 
             DbConnectionFactory.ExecuteNonQuery(query, parameters, trans);
@@ -28,7 +29,7 @@ namespace MyProject.DAL
         {
             var list = new List<PasswordHistory>();
             string query = @"
-                SELECT TOP 3 PasswordHistoryId, UserId, PasswordHash, PasswordSalt, PasswordIterations, CreatedAt
+                SELECT TOP 3 PasswordHistoryId, UserId, PasswordHash, PasswordSalt, PasswordIterations, PasswordAlgorithm, CreatedAt
                 FROM PasswordHistories
                 WHERE UserId = @UserId
                 ORDER BY CreatedAt DESC";
@@ -46,6 +47,7 @@ namespace MyProject.DAL
                     PasswordHash = row["PasswordHash"].ToString(),
                     PasswordSalt = row["PasswordSalt"] == DBNull.Value ? null : row["PasswordSalt"].ToString(),
                     PasswordIterations = row["PasswordIterations"] == DBNull.Value ? (int?)null : Convert.ToInt32(row["PasswordIterations"]),
+                    PasswordAlgorithm = row["PasswordAlgorithm"] == DBNull.Value ? null : row["PasswordAlgorithm"].ToString(),
                     CreatedAt = Convert.ToDateTime(row["CreatedAt"])
                 });
             }

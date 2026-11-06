@@ -51,10 +51,21 @@ namespace MyProject.BLL
 
             var user = _userRepo.GetByEmail(email.Trim());
 
-            // Kılavuz Madde 10 ve 15: Kullanıcı var/yok bilgisi ifşa edilmemeli
+            // Kılavuz Madde 10 ve 15: Kullanıcı var/yok bilgisi ifşa edilmemeli → her durumda AYNI genel mesaj (yönerge §4.8).
             if (user == null || !user.IsActive)
             {
-                return DataResult<string>.Ok(string.Empty, "Hesap mevcutsa parola sıfırlama bağlantısı gönderildi.");
+                return DataResult<string>.Ok(string.Empty, SecurityPolicy.ResetRequestedMessage);
+            }
+
+            // Talep sınırı (yönerge §4.8): aynı hesap için son 60 sn'de ≥ 1, 15 dk'da ≥ 3 ya da 24 sa'te ≥ 10 token varsa
+            // yeni token ÜRETİLMEZ, e-posta GÖNDERİLMEZ; kullanıcıya yine aynı genel mesaj döner. Sayım DB saatiyle.
+            // (IP bazlı sınır masaüstü uygulamada anlamlı değil: tüm istekler aynı makineden gelir.)
+            if (_tokenRepo.CountRecentTokens(user.UserId, SecurityPolicy.ResetWindow1Seconds) >= SecurityPolicy.ResetWindow1Max
+                || _tokenRepo.CountRecentTokens(user.UserId, SecurityPolicy.ResetWindow2Seconds) >= SecurityPolicy.ResetWindow2Max
+                || _tokenRepo.CountRecentTokens(user.UserId, SecurityPolicy.ResetWindow3Seconds) >= SecurityPolicy.ResetWindow3Max)
+            {
+                _audit.Log(user.UserId, "RESET_RATE_LIMITED", "Parola sıfırlama talebi sıklık sınırına takıldı; yeni token üretilmedi.");
+                return DataResult<string>.Ok(string.Empty, SecurityPolicy.ResetRequestedMessage);
             }
 
             // 32-byte rastgele token üretimi ve SHA-256 hash'i (Kılavuz Madde 10)
@@ -73,7 +84,19 @@ namespace MyProject.BLL
 
             _audit.Log(user.UserId, "RESET_REQUESTED", "Parola sıfırlama talebi oluşturuldu ve token iletildi.");
 
-            return DataResult<string>.Ok(rawToken, "Hesap mevcutsa parola sıfırlama bağlantısı gönderildi.");
+            return DataResult<string>.Ok(rawToken, SecurityPolicy.ResetRequestedMessage);
+        }
+
+        /// <summary>
+        /// Parola değişti bildirimi (yönerge §4.7). Hata sıfırlamayı bozmaz; UI iş parçacığını kilitlememek için Task.Run ile, en çok 10 sn beklenir.
+        /// </summary>
+        private void SendChangedNotice(string email)
+        {
+            try
+            {
+                Task.Run(() => _emailService.SendPasswordChangedNoticeAsync(email)).Wait(10000);
+            }
+            catch { }
         }
 
         public Result ResetPasswordWithToken(string rawToken, string newPassword, string newPasswordConfirm)
@@ -127,7 +150,7 @@ namespace MyProject.BLL
             }
 
             // Mevcut parola ile aynı olamaz
-            int userIter = user.PasswordIterations ?? PasswordHasher.DefaultIterations;
+            int userIter = user.PasswordIterations ?? PasswordHasher.LegacyIterations;
             if (PasswordHasher.Verify(newPassword, user.PasswordHash, user.PasswordSalt, userIter))
             {
                 return Result.Fail("Yeni parola mevcut parola ile aynı olamaz.");
@@ -136,7 +159,7 @@ namespace MyProject.BLL
             // Son 3 şifre geçmişi kontrolü
             foreach (var hist in histories)
             {
-                int hIter = hist.PasswordIterations ?? PasswordHasher.DefaultIterations;
+                int hIter = hist.PasswordIterations ?? PasswordHasher.LegacyIterations;
                 if (PasswordHasher.Verify(newPassword, hist.PasswordHash, hist.PasswordSalt, hIter))
                 {
                     return Result.Fail("Yeni parola, daha önce kullandığınız son 3 geçmiş parola ile aynı olamaz!");
@@ -177,6 +200,7 @@ namespace MyProject.BLL
                             _audit.Log(user.UserId, "PASSWORD_RESET", "Parola reset token ile başarıyla yenilendi.", trans);
 
                             trans.Commit();
+                            SendChangedNotice(user.Email);
                             return Result.Ok("Parolanız başarıyla sıfırlandı. Yeni parolanızla giriş yapabilirsiniz.");
                         }
                         catch (Exception ex)

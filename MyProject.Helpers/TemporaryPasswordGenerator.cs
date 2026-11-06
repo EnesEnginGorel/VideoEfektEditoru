@@ -16,9 +16,9 @@ namespace MyProject.Helpers
         private const string Digits = "23456789";               // Benzer rakamlar (0, 1) çıkarıldı
         private const string Special = "!@#$%*?";
 
-        public static string Generate(int length = 10)
+        public static string Generate(int length = SecurityPolicy.TemporaryPasswordLength)
         {
-            if (length < 8) length = 8;
+            if (length < SecurityPolicy.TemporaryPasswordLength) length = SecurityPolicy.TemporaryPasswordLength; // yönerge §4.6: en az 12
 
             while (true)
             {

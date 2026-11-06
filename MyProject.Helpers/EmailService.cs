@@ -11,6 +11,8 @@ namespace MyProject.Helpers
     {
         Task SendTemporaryPasswordAsync(string to, string temporaryPassword);
         Task SendPasswordResetLinkAsync(string to, string resetToken);
+        /// <summary>Parola token ile değiştirildikten sonra bilgilendirme (yönerge §4.7).</summary>
+        Task SendPasswordChangedNoticeAsync(string to);
     }
 
     /// <summary>
@@ -21,7 +23,23 @@ namespace MyProject.Helpers
     /// </summary>
     public class EmailService : IEmailService
     {
-        private static readonly string LogFolder = @"C:\Proje\SentEmails";
+        /// <summary>
+        /// Gönderilen postaların yazıldığı klasör (yönerge §10.3: geliştiriciye özgü mutlak yol yok).
+        /// App.config "SentEmailsFolder" varsa o; yoksa %LOCALAPPDATA%\VideoEfektEditoru\SentEmails.
+        /// </summary>
+        public static string LogFolder
+        {
+            get
+            {
+                try
+                {
+                    string configured = ConfigurationManager.AppSettings["SentEmailsFolder"];
+                    if (!string.IsNullOrWhiteSpace(configured)) return Environment.ExpandEnvironmentVariables(configured.Trim());
+                }
+                catch { }
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VideoEfektEditoru", "SentEmails");
+            }
+        }
 
         public static string LastSentEmail { get; private set; } = string.Empty;
         public static string LastSentToken { get; private set; } = string.Empty;
@@ -66,6 +84,16 @@ Eğer bu talebi siz yapmadıysanız bu mesajı dikkate almayınız.";
             await DeliverEmailAsync(to, subject, body);
         }
 
+        public async Task SendPasswordChangedNoticeAsync(string to)
+        {
+            string subject = "Parolanız Değiştirildi";
+            string body = @"Sayın Kullanıcı,
+
+Parolanız değiştirildi; bu işlemi siz yapmadıysanız yöneticiye başvurun.";
+
+            await DeliverEmailAsync(to, subject, body);
+        }
+
         private async Task DeliverEmailAsync(string to, string subject, string body)
         {
             // 1. Simülasyon / Test dosyasına kaydet (Sunum sırasında hocaya göstermek için)
@@ -76,7 +104,7 @@ Eğer bu talebi siz yapmadıysanız bu mesajı dikkate almayınız.";
                     Directory.CreateDirectory(LogFolder);
                 }
 
-                string fileName = $"Email_{DateTime.Now:yyyyMMdd_HHmmss}_{to.Replace("@", "_").Replace(".", "_")}.txt";
+                string fileName = $"Email_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{to.Replace("@", "_").Replace(".", "_")}.txt";
                 string fullPath = Path.Combine(LogFolder, fileName);
                 string fileContent = $"Tarih: {DateTime.Now}\nAlıcı: {to}\nKonu: {subject}\n\nİçerik:\n{body}\n----------------------------------";
                 File.WriteAllText(fullPath, fileContent);
