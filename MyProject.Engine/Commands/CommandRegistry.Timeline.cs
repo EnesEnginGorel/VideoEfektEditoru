@@ -5,6 +5,11 @@ namespace MyProject.Engine
     // Şema 2 komutları (G37): medya havuzu, klip, iz, yazı, grup, tuval, kamera, dönüşüm, maske, keyframe. Biçim: docs\PROJE_BICIMI.md.
     public static partial class CommandRegistry
     {
+        private static JObject BoolSchema(string description)
+        {
+            return new JObject { ["type"] = "boolean", ["description"] = description };
+        }
+
         private static void AddTimelineCommands()
         {
             Add("addMedia",
@@ -52,7 +57,8 @@ namespace MyProject.Engine
                     ["id"] = S.Str("Klip kimliği."),
                     ["inMs"] = S.Int("Yeni kaynak başlangıcı, ms.", 0),
                     ["outMs"] = S.Int("Yeni kaynak bitişi (dahil değil), ms.", 1),
-                    ["durationMs"] = S.Int("Yalnız görüntü klibi: yeni süre, ms.", 1)
+                    ["durationMs"] = S.Int("Yalnız görüntü klibi: yeni süre, ms.", 1),
+                    ["keepContentAnimation"] = BoolSchema("Baş kırpmada (inMs değişirken) klibin keyframe'leri ve klip içi efektleri kaynak içeriğe göre yerinde kalsın (yerel zamanları kayar). Varsayılan false = anahtarlar dokunulmaz. Çağıran, startMs'i aynı kadar (Δkaynak/hız) kaydırmak için ayrıca moveClip yollar.")
                 }, new[] { "id" }, null),
                 TimelineCommands.TrimClip,
                 a => a["id"] != null ? "trimClip|" + (string)a["id"] : null);
@@ -223,6 +229,22 @@ namespace MyProject.Engine
                 TimelineCommands.SetTrack,
                 // Yalnız ses düzeyi sürüklemesi birleşir; Sessiz/Solo tıklaması her zaman kendi geri al adımıdır
                 a => a["id"] != null && a["volume"] != null && a["muted"] == null && a["solo"] == null ? "setTrack|" + (string)a["id"] + "|volume" : null);
+
+            Add("removeTrack",
+                "Boş izi siler. Doluysa hata (önce öğelerini removeItem ile silin); belgedeki son efekt izi silinmez.",
+                S.Obj(new JObject { ["id"] = S.Str("İz kimliği, ör. \"trk_a2\".") }, new[] { "id" }, null),
+                TimelineCommands.RemoveTrack, null);
+
+            Add("moveKeyframe",
+                "Anahtarı zamanda taşır; değer ve eğri korunur. 'path' verilmezse o anda (fromMs) anahtarı olan bütün yollar birlikte taşınır. Hedef ms'de aynı yolda anahtar varsa hata. Zamanlar öğenin kendi başlangıcına göredir (kamerada proje başından).",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Öğe kimliği (fx_/cl_/tx_) ya da \"camera\"."),
+                    ["path"] = S.Str("İsteğe bağlı alan yolu; yoksa fromMs'deki bütün yollar."),
+                    ["fromMs"] = S.Int("Taşınacak anahtarın şimdiki anı, ms.", 0),
+                    ["toMs"] = S.Int("Yeni an, ms.", 0)
+                }, new[] { "id", "fromMs", "toMs" }, null),
+                TimelineCommands.MoveKeyframe, null);
 
             Add("moveTrack",
                 "İzi listede başka sıraya taşır (0 = en alttaki). Sıra çizim sırasıdır: üstteki iz alttakinin üstüne çizilir, effects izi yalnız altındakileri etkiler.",

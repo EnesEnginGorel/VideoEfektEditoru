@@ -106,6 +106,8 @@ namespace EditorUiSandbox
             MediaImporter.CacheDirectory = Path.Combine(_dir, "cache");
             // Tema düğmesi/SetTheme ayarı KAYDEDER: kullanıcının gerçek ayar dosyasına dokunulmasın (ThemeUiSandbox ile aynı yöntem)
             MyProject.UI.Settings.UserSettings.PathOverride = Path.Combine(_dir, "settings.json");
+            MyProject.UI.Editor.ShortcutMap.SettingsPathOverride = Path.Combine(_dir, "shortcuts.json");   // G43-b: gerçek %APPDATA% dosyasına dokunma
+            try { File.Delete(MyProject.UI.Editor.ShortcutMap.SettingsPath); } catch (IOException) { }
             // Otomatik kayıtlar da test klasörüne (kullanıcının gerçek kurtarma dosyalarına dokunulmasın)
             ProjectController.AutosaveDirectoryOverride = Path.Combine(_dir, "autosave");
             MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
@@ -148,6 +150,7 @@ namespace EditorUiSandbox
                     RunG50Tests(landscape);
                     RunG50bTests(landscape);
                     RunG42Tests(landscape);
+                    RunG43Tests(landscape);
                 }
             }
             catch (Exception ex)

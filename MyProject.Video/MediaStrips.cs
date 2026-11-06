@@ -268,6 +268,17 @@ namespace MyProject.Video
             });
         }
 
+        /// <summary>
+        /// G43: ses dosyasının süresi (ms) — "Medya ekle" ses klibi için. Ses akışı yoksa ya da okunamıyorsa null.
+        /// (ffprobe, ses akışının kendi süresi; kapsayıcı süresi değil.)
+        /// </summary>
+        public static long? ProbeAudioDurationMs(string path)
+        {
+            CheckPath(path);
+            double? seconds = VideoInfo.ProbeAudioDuration(path);
+            return seconds.HasValue && seconds.Value > 0 ? (long?)Math.Round(seconds.Value * 1000.0) : null;
+        }
+
         // ---------------------------------------------------------------- Yardımcılar
 
         private static void CheckPath(string path)

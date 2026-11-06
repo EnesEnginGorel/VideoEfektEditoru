@@ -296,4 +296,7 @@ TimelineEvents     TimelineEventId, ProjectId FK, PackId FK, StartMs INT
     görünüp gerçekte TextBox'ın altında kalıyordu). Görsel onay için `tools\Shared\ScreenCapture` (PrintWindow PW_RENDERFULLCONTENT) ile `screen_*.png`'ye bak;
     CopyFromScreen bu oturumda pencereyi göremedi (masaüstünü yakaladı).
   - Paralel 2–3 worker'ın check.ps1 KALDI'ları çoğunlukla ortak %TEMP%/ffmpeg çakışması: karar her zaman BM'nin tek başına strict koşusu.
+  - **(2026-11-06, G43-c) Arayüz görevinde "temel davranış listesi" yaz:** G43 promptu özellikleri saydı ama fare gezinmesini (tekerlek yönü, orta tuş, görünür yakınlaştırma,
+    otomatik kaydırma), sağ tık menülerinin tamlığını ve kopyala/yapıştırı saymadı; testler sentetik olayla geçti, öğrenci "fareyle kontrolüm yok" dedi. Her UI promptunda CapCut/Premiere'in
+    o ekrandaki temel davranışlarını tek tek yaz + "ekranda nerede görünür" sütunu.
   - Worker oturum sınırına takılırsa yarım değişiklik ağaçta kalır: aynı oturuma "kaldığın yerden devam, önce git status" mesajı yeterli (G25).

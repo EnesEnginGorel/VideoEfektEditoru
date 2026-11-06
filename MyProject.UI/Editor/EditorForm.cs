@@ -43,8 +43,17 @@ namespace MyProject.UI.Editor
         private readonly IconButton _undoButton = new IconButton { Glyph = IconGlyphs.Undo, ToolTipText = "Geri al (Ctrl+Z)" };
         private readonly IconButton _redoButton = new IconButton { Glyph = IconGlyphs.Redo, ToolTipText = "Yinele (Ctrl+Y)" };
         private readonly RoundButton _pngButton = new RoundButton { Text = "Kareyi PNG Kaydet…", Kind = ButtonKind.Ghost };
-        private readonly IconButton _audioButton = new IconButton { Glyph = IconGlyphs.Volume, ToolTipText = "Ses karıştırıcı: iz düzeyi, sessiz, solo" };
+        // G43-b: düzenleme şeridi oynatıcının ALTINDA, yazılı düğmeler (üst çubukta artık simge-düğme yok). İpuçları kısayolu yazar (ShortcutMap).
+        private readonly EditStripButton _audioButton = new EditStripButton { Text = "Ses" };
         private readonly AudioMixerPanel _mixerPanel = new AudioMixerPanel { Dock = DockStyle.Right, Visible = false };
+        // G43: zaman çizgisi araçları (birincil değil: ekranda tek birincil düğme Dışa Aktar)
+        private readonly EditStripButton _addMediaButton = new EditStripButton { Text = "Medya ekle" };
+        private readonly EditStripButton _splitButton = new EditStripButton { Text = "Böl" };
+        private readonly EditStripButton _deleteButton = new EditStripButton { Text = "Sil" };
+        private readonly EditStripButton _fitButton = new EditStripButton { Text = "Sığdır" };
+        private readonly EditStripButton _shortcutsButton = new EditStripButton { Text = "Kısayollar…" };
+        private readonly FlowLayoutPanel _editStrip = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        private readonly ShortcutMap _shortcuts;
         private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
         private readonly RoundButton _exportButton = new RoundButton { Text = "Video olarak dışa aktar…", Kind = ButtonKind.Primary };
         private readonly ToolTip _toolTip = new ToolTip();
@@ -136,7 +145,12 @@ namespace MyProject.UI.Editor
             Player = new PreviewPlayer(effects, PreviewPlayer.DefaultAudioOutput, PreviewBackend);   // GPU varsa GPU (G54), yoksa/hatada CPU
             _thumbs = new ThumbnailRenderer(effects);   // kütüphane kartlarının küçük resimleri; form kapanınca bırakılır
 
+            _shortcuts = ShortcutMap.Load();   // kullanıcının shortcuts.json'u (yoksa varsayılanlar; bozuksa varsayılan + uyarı)
+            _timeline.Shortcuts = _shortcuts;
+            _shortcuts.Changed += (s, e) => UpdateShortcutTips();
             BuildLayout();
+            UpdateShortcutTips();
+            if (_shortcuts.LoadWarning != null) ShowStatus(_shortcuts.LoadWarning, true);
             ApplyShellTheme();
             UiTheme.Apply(this);
             UiTheme.ThemeChanged += OnThemeChanged;
@@ -162,6 +176,12 @@ namespace MyProject.UI.Editor
             _timeline.SelectedItemChanged += (s, e) => _effectList.SelectById(_timeline.SelectedItemId);
             _effectList.SelectedItemChanged += (s, e) => _timeline.SelectById(_effectList.SelectedItemId);
             _timeline.DropRequested += (s, e) => PlaceFromLibrary(e.Data, e.AtMs, e.Lane);
+            _timeline.FilesDropped += async (s, e) => await OnTimelineFilesDroppedAsync(e);
+            _addMediaButton.Click += async (s, e) => await PickAndAddMediaAsync();
+            _splitButton.Click += (s, e) => _timeline.SplitSelectedAtPlayhead();
+            _deleteButton.Click += (s, e) => { if (!_timeline.DeleteSelection()) ShowStatus("Silmek için zaman çizgisinde bir öğe (ya da keyframe) seçin.", true); };
+            _fitButton.Click += (s, e) => _timeline.FitToProject();
+            _shortcutsButton.Click += (s, e) => OpenShortcutsDialog();
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
@@ -225,7 +245,7 @@ namespace MyProject.UI.Editor
         public TimelineView Timeline { get { return _timeline; } }
         public IconButton UndoButton { get { return _undoButton; } }
         /// <summary>Araç şeridindeki Ses düğmesi (G42): ses karıştırıcı panelini açar/kapatır.</summary>
-        public IconButton AudioButton { get { return _audioButton; } }
+        public EditStripButton AudioButton { get { return _audioButton; } }
         /// <summary>Ses karıştırıcı paneli (G42; başta kapalı).</summary>
         public AudioMixerPanel MixerPanel { get { return _mixerPanel; } }
         /// <summary>Ses panelini aç/kapat (düğmenin Checked durumu panelle birlikte gider).</summary>
@@ -303,6 +323,8 @@ namespace MyProject.UI.Editor
             var center = new Panel { Dock = DockStyle.Fill };
             center.Controls.Add(previewHost);
             center.Controls.Add(_transport);
+            BuildEditStrip();
+            center.Controls.Add(_editStrip);   // sonradan eklenen kenar en dışta: oynatma çubuğunun HEMEN ALTINDA
 
             // Üst bölge: sol kütüphane | orta | sağ sekmeler. Dock sırası: Fill ilk eklenir, sonradan eklenen kenar önce yer alır;
             // her Splitter, boyutlandırdığı panelin hemen içinde durur.
@@ -320,7 +342,7 @@ namespace MyProject.UI.Editor
 
             // Alt: zaman çizgisi tam genişlik; Splitter ile yüksekliği ayarlanır
             _timeline.Dock = DockStyle.Bottom;
-            _timeline.Height = UiTheme.RowHeight * 8;
+            _timeline.Height = UiTheme.RowHeight * 11;   // çok izli: birkaç iz görünür, fazlası dikey kayar
             var timelineSplitter = NewSplitter(DockStyle.Bottom, UiTheme.RowHeight * 4);
 
             Controls.Add(upper);
@@ -372,7 +394,7 @@ namespace MyProject.UI.Editor
                 Dock = DockStyle.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
-            foreach (RoundButton b in new[] { _projectButton, _nameButton, _openButton, _saveButton, _undoButton, _redoButton, _pngButton, _audioButton })
+            foreach (RoundButton b in new[] { _projectButton, _nameButton, _openButton, _saveButton, _undoButton, _redoButton, _pngButton })
             {
                 b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
                 left.Controls.Add(b);
@@ -388,6 +410,50 @@ namespace MyProject.UI.Editor
             right.Controls.Add(_exportButton);
             _toolbar.Controls.Add(left);
             _toolbar.Controls.Add(right);
+        }
+
+        /// <summary>Düzenleme şeridi: Medya ekle · Böl · Sil · Sığdır · Ses · Kısayollar… (hepsi ikincil; birincil düğme sayısı artmaz).</summary>
+        private void BuildEditStrip()
+        {
+            _editStrip.Height = UiTheme.ControlHeight + UiTheme.Space2 * 2;
+            _editStrip.BackColor = UiTheme.Surface;
+            _editStrip.Padding = new Padding(UiTheme.Space2, UiTheme.Space2, UiTheme.Space2, UiTheme.Space2);
+            var names = new[]
+            {
+                new KeyValuePair<EditStripButton, string>(_addMediaButton, "Medya ekle"),
+                new KeyValuePair<EditStripButton, string>(_splitButton, "Böl"),
+                new KeyValuePair<EditStripButton, string>(_deleteButton, "Sil"),
+                new KeyValuePair<EditStripButton, string>(_fitButton, "Sığdır"),
+                new KeyValuePair<EditStripButton, string>(_audioButton, "Ses"),
+                new KeyValuePair<EditStripButton, string>(_shortcutsButton, "Kısayollar…")
+            };
+            foreach (var kv in names)
+            {
+                EditStripButton b = kv.Key;
+                b.AccessibleName = kv.Value;
+                b.Size = new System.Drawing.Size(ButtonWidthFor(kv.Value), UiTheme.ControlHeight);
+                b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
+                _editStrip.Controls.Add(b);
+            }
+            _audioButton.Margin = new Padding(UiTheme.Space4, 0, UiTheme.Space1, 0);   // zaman çizgisi düğmeleri ile panel düğmeleri arasında ayrım
+        }
+
+        /// <summary>Düğme ipuçları kısayol tablosundan (kullanıcı kısayolu değiştirince yenilenir).</summary>
+        private void UpdateShortcutTips()
+        {
+            _toolTip.SetToolTip(_addMediaButton, _shortcuts.TipFor(ShortcutMap.AddMedia, "Medya ekle: video, ses ya da görsel oynatma kafasına eklenir"));
+            _toolTip.SetToolTip(_splitButton, _shortcuts.TipFor(ShortcutMap.Split, "Böl: seçili klibi (seçim yoksa kafa altındakini) oynatma kafasında ikiye böler"));
+            _toolTip.SetToolTip(_deleteButton, _shortcuts.TipFor(ShortcutMap.Delete, "Sil: seçili öğe(ler)i siler") + "; dalgalı sil " + _shortcuts.Describe(ShortcutMap.RippleDelete) + " (sağdakiler boşluk kadar sola kayar)");
+            _toolTip.SetToolTip(_fitButton, _shortcuts.TipFor(ShortcutMap.Fit, "Sığdır: tüm projeyi zaman çizgisine sığdırır"));
+            _toolTip.SetToolTip(_audioButton, "Ses karıştırıcı: iz düzeyi, sessiz, solo");
+            _toolTip.SetToolTip(_shortcutsButton, "Kısayol listesi; istediğiniz tuşu değiştirebilirsiniz");
+        }
+
+        /// <summary>"Kısayollar…": kısayol listesi penceresi (her değişiklik anında shortcuts.json'a yazılır).</summary>
+        public void OpenShortcutsDialog()
+        {
+            using (var dlg = new ShortcutsDialog(_shortcuts))
+                dlg.ShowDialog(this);
         }
 
         private static int ButtonWidthFor(string text)
@@ -549,6 +615,12 @@ namespace MyProject.UI.Editor
             _inspector.Enabled = idle;
             _transport.Enabled = idle;
             _timeline.Enabled = idle;
+            _addMediaButton.Enabled = idle;
+            _splitButton.Enabled = idle;
+            _deleteButton.Enabled = idle;
+            _fitButton.Enabled = idle;
+            _shortcutsButton.Enabled = idle;
+            _audioButton.Enabled = idle;
             // Üst üste bindirmek yerine biri gösterilir (SKControl'ün üstüne çizilen etiket yazdırma/ekran görüntüsünde kayboluyordu)
             bool noVideo = Session.Document.Media == null;
             _emptyView.Visible = noVideo;
@@ -818,6 +890,99 @@ namespace MyProject.UI.Editor
             Player.Seek(TimeMap.FrameAtMs(_transport.Fps, ms));
         }
 
+        // ---------------------------------------------------------------- Medya ekle (G43): video, ses, görsel
+
+        public EditStripButton AddMediaButton { get { return _addMediaButton; } }
+        public EditStripButton SplitButton { get { return _splitButton; } }
+        public EditStripButton DeleteButton { get { return _deleteButton; } }
+        public EditStripButton FitButton { get { return _fitButton; } }
+        public EditStripButton ShortcutsButton { get { return _shortcutsButton; } }
+        /// <summary>Oynatıcının altındaki düzenleme şeridi (test/tanı için).</summary>
+        public Control EditStrip { get { return _editStrip; } }
+        /// <summary>Kısayol tablosu (kullanıcı dosyasından yüklenmiş; zaman çizgisiyle paylaşılır).</summary>
+        public ShortcutMap Shortcuts { get { return _shortcuts; } }
+
+        private async Task PickAndAddMediaAsync()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Medya ekle";
+                dlg.Multiselect = true;
+                string video = string.Join(";", MediaFileKinds.VideoExtensions.Select(x => "*" + x));
+                string audio = string.Join(";", MediaFileKinds.AudioExtensions.Select(x => "*" + x));
+                string image = string.Join(";", MediaFileKinds.ImageExtensions.Select(x => "*" + x));
+                dlg.Filter = "Medya dosyaları|" + video + ";" + audio + ";" + image + "|Video|" + video + "|Ses|" + audio + "|Görsel|" + image + "|Tüm dosyalar|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                await AddMediaFilesAsync(dlg.FileNames, _transport.PlayheadMs, null);
+            }
+        }
+
+        /// <summary>Zaman çizgisine Explorer'dan bırakma: proje dosyası = Aç; öteki dosyalar bırakılan ana/satıra eklenir.</summary>
+        private async Task OnTimelineFilesDroppedAsync(TimelineFilesDropEventArgs e)
+        {
+            if (e.Files == null || e.Files.Length == 0) return;
+            if (e.Files.Length == 1 && string.Equals(Path.GetExtension(e.Files[0]), ProjectController.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                string project = e.Files[0];
+                await RunProjectActionAsync(() => Project.OpenPathAsync(project));
+                return;
+            }
+            await AddMediaFilesAsync(e.Files, e.AtMs, e.TrackId);
+        }
+
+        /// <summary>
+        /// Medya dosyalarını sırayla zaman çizgisine koyar: ilki 'atMs'te, her biri öncekinin bittiği yerde (ardışık).
+        /// Her dosya TEK Batch = tek geri al adımı. Video: bugünkü içe aktarma yolu (çalışma kopyası, ilerleme + İptal); projede hiç video yoksa
+        /// ilk video "Video aç" gibi davranır. Görsel/ses kopyalanmaz. Hata fırlatmaz: durum çubuğuna yazar.
+        /// </summary>
+        public async Task AddMediaFilesAsync(IList<string> files, long atMs, string trackHint)
+        {
+            if (_importing || files == null) return;
+            long cursor = Math.Max(0, atMs);
+            foreach (string path in files)
+            {
+                if (IsDisposed) return;
+                string name = Path.GetFileName(path);
+                string kind = MediaFileKinds.KindOf(path);
+                if (kind == null)
+                {
+                    ShowStatus("'" + name + "' eklenemedi: dosya türü tanınmadı. Desteklenenler — " + MediaFileKinds.SupportedText() + ".", true);
+                    continue;
+                }
+                if (!File.Exists(path)) { ShowStatus("'" + name + "' bulunamadı.", true); continue; }
+
+                ProbedMedia media;
+                if (kind == MediaRef.VideoKind)
+                {
+                    if (Session.Document.Media == null)
+                    {
+                        await OpenVideoAsync(path);   // ilk video: bugünkü "Video aç" (tuval videonun boyutu)
+                        cursor = Math.Max(cursor, MyProject.Engine.Timeline.ProjectDurationMs(Session.Document));
+                        continue;
+                    }
+                    ImportResult imported = await ImportWithProgressAsync(path);
+                    if (imported == null || IsDisposed) return;   // iptal ya da hata: içe aktarıcı durum çubuğuna yazdı
+                    media = MediaAdder.FromImport(imported, path);
+                }
+                else
+                {
+                    string error = MediaAdder.Probe(path, out media);
+                    if (error != null) { ShowStatus(error, true); continue; }
+                }
+
+                long length;
+                string trackId;
+                JArray commands = MediaAdder.BuildAdd(Session.Document, media, cursor, trackHint, out length, out trackId);
+                CommandResult result = Session.ExecuteBatch(commands);
+                if (!result.Ok) { ShowStatus(EffectListView.ErrorText(result), true); return; }
+                string clipId = result.CreatedIds.LastOrDefault();
+                if (clipId != null) _timeline.SelectById(clipId);
+                ShowStatus(media.DisplayName + " eklendi (" + clipId + ", " + Seconds(cursor) + " sn'de" + (trackId == null ? ", yeni iz" : ", " + trackId) + ").", false);
+                cursor += length;
+                trackHint = null;   // sonraki dosya ilk dosyanın bittiği yerde, uygun boş iz aranır
+            }
+        }
+
         // ---------------------------------------------------------------- Video aç
 
         private async Task PickAndOpenAsync()
@@ -1081,13 +1246,52 @@ namespace MyProject.UI.Editor
                 if (keyData == (Keys.Control | Keys.O)) { OpenProjectFromUi(); return true; }
                 if (keyData == (Keys.Control | Keys.S)) { Project.Save(); return true; }
                 if (keyData == (Keys.Control | Keys.Shift | Keys.S)) { Project.SaveAs(); return true; }
-                if (keyData == (Keys.Control | Keys.Z)) { _undoButton.PerformClick(); return true; }
-                if (keyData == (Keys.Control | Keys.Y)) { _redoButton.PerformClick(); return true; }
                 if (keyData == (Keys.Control | Keys.E)) { _exportButton.PerformClick(); return true; }
                 if (keyData == Keys.Escape && _inspector.StopSweep()) return true;   // süren "Göster"i durdur
-                if (_transport.HandleKey(keyData)) return true;
+
+                // Düzenleme kısayolları TEK tablodan (ShortcutMap; kullanıcı değiştirebilir). Geri al/yinele yazı kutusundayken de çalışır
+                // (eski davranış); öteki hepsi yazı kutusunda DEĞİLKEN (tek harf yazıya gitsin).
+                string action = _shortcuts.Resolve(keyData);
+                if (action != null)
+                {
+                    bool typing = IsTypingFocused();
+                    if (action == ShortcutMap.Undo) { _undoButton.PerformClick(); return true; }
+                    if (action == ShortcutMap.Redo) { _redoButton.PerformClick(); return true; }
+                    if (!typing && RunShortcut(action)) return true;
+                }
+                // J/K/L/F: oynatıcının sabit tuşları (tabloda yok)
+                Keys code = keyData & Keys.KeyCode;
+                if ((keyData & Keys.Modifiers) == 0 && (code == Keys.J || code == Keys.K || code == Keys.L || code == Keys.F) && _transport.HandleKey(keyData)) return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>Kısayol eylemini çalıştırır; işlendiyse true (tuş tüketilir).</summary>
+        private bool RunShortcut(string action)
+        {
+            ShortcutAction def = ShortcutMap.Find(action);
+            if (def != null && def.TimelineScoped) return _timeline.RunShortcutAction(action);
+            int oneSecond = (int)Math.Round(_transport.Fps.Value);
+            switch (action)
+            {
+                case ShortcutMap.PlayPause: return _transport.HandleKey(Keys.Space);
+                case ShortcutMap.StepBack: return _transport.HandleKey(Keys.Left);
+                case ShortcutMap.StepForward: return _transport.HandleKey(Keys.Right);
+                case ShortcutMap.StepSecondBack: Player.StepFrames(-oneSecond); return true;
+                case ShortcutMap.StepSecondForward: Player.StepFrames(oneSecond); return true;
+                case ShortcutMap.GoStart: return _transport.HandleKey(Keys.Home);
+                case ShortcutMap.GoEnd: return _transport.HandleKey(Keys.End);
+                case ShortcutMap.AddMedia: _addMediaButton.PerformClick(); return true;
+            }
+            return false;
+        }
+
+        /// <summary>Yazı kutusunda mı (kısayol tuşları yazıya gitsin)?</summary>
+        private bool IsTypingFocused()
+        {
+            Control active = ActiveControl;
+            while (active is ContainerControl && ((ContainerControl)active).ActiveControl != null) active = ((ContainerControl)active).ActiveControl;
+            return active is TextBoxBase || active is ComboBox || active is NumericUpDown || active is NumberBox || active is RoundInputBox || active is ScrubSlider;
         }
 
         private const int WM_SYSCOMMAND = 0x0112;

@@ -147,7 +147,7 @@ Güncel liste ve şema: `vfxcli commands`. Yeni komutlar:
 | `addMedia` | `{"path":"C:\\v\\a.mp4","durationMs":10000,"width":1920,"height":1080}` → `md_N` |
 | `addClip` | `{"media":"md_1","startMs":0,"inMs":1000,"outMs":9000}` (`track` yoksa yeni iz) → `cl_N` |
 | `moveClip` | `{"id":"cl_2","startMs":5000}` (binerse OVERLAP + en yakın boş yer) |
-| `trimClip` | `{"id":"cl_2","outMs":6000}` |
+| `trimClip` | `{"id":"cl_2","outMs":6000}` · baş kırpmada `{"id":"cl_2","inMs":1000,"keepContentAnimation":true}` (G43-b): klibin keyframe'leri ve klip içi efektleri kaynak içeriğe göre yerinde kalır (yerel zamanları Δkaynak/hız kadar −kayar; 0'ın soluna düşenler `splitAt` kuralıyla sınırda tek anahtara iner, tümüyle kırpılan klip efekti silinir, sınırı aşanın kalan kısmı 0'dan başlar; sola uzatmada +kayar). Varsayılan `false` = eski davranış (anahtarlar dokunulmaz). Hızı anahtarlı klipte hata. `startMs`'i çağıran ayrıca `moveClip` ile kaydırır |
 | `splitAt` | `{"id":"cl_1","atMs":3000}` — sol eski kimlik, sağ yeni kimlik |
 | `removeItem` | `{"id":"cl_2"}` (efekt, klip, yazı, grup) |
 | `setClip` | `{"id":"cl_1","speed":2,"volume":0.6,"fadeInMs":200}` |
@@ -161,6 +161,8 @@ Güncel liste ve şema: `vfxcli commands`. Yeni komutlar:
 | `groupItems` / `ungroup` | `{"ids":["fx_1","tx_1"],"label":"kombo"}` / `{"id":"gr_1"}` |
 | `addTrack` / `moveTrack` | `{"kind":"audio"}` / `{"id":"trk_a3","index":0}` (0 = en alt) |
 | `setTrack` | `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` — iz ses ayarı (yalnız video/ses izi; verilmeyen alan değişmez; `volume` sürüklemesi tek geri al adımı) |
+| `removeTrack` | `{"id":"trk_a2"}` — YALNIZ boş iz silinir (doluysa hata + "önce removeItem"); belgedeki son efekt izi silinmez (G43) |
+| `moveKeyframe` | `{"id":"cl_2","fromMs":600,"toMs":800}` — anahtarı zamanda taşır, değer ve eğri korunur; `path` verilmezse o andaki BÜTÜN yollar (zaman çizgisindeki elmas); hedefte aynı yolda anahtar varsa hata; kamerada proje başından (G43) |
 
 ### `splitAt` kuralı
 Klip `atMs`'te ikiye bölünür (kesim zaman çizgisi anıdır; kaynakta kesim = `SourceMs(atMs)`, en yakın ms). Sol parça eski kimliği, sağ parça yeni `cl_N` kimliğini alır.

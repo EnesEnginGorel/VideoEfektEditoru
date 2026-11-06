@@ -15,9 +15,9 @@ namespace MyProject.Engine
     internal static class TimelineCommands
     {
         private static readonly Regex ColorRegex = new Regex(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
-        private static readonly string[] VideoExt = { ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v" };
-        private static readonly string[] AudioExt = { ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac", ".opus" };
-        private static readonly string[] ImageExt = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp" };
+        internal static readonly string[] VideoExt = { ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v" };
+        internal static readonly string[] AudioExt = { ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac", ".opus" };
+        internal static readonly string[] ImageExt = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp" };
         internal const long DefaultImageMs = 3000;
 
         // Hazır en-boy oranları, 1080 tabanlı (kısa kenar 1080)
@@ -201,10 +201,59 @@ namespace MyProject.Engine
             long inMs = a["inMs"] != null ? CommandContext.Long(a, "inMs") : clip.InMs;
             long outMs = a["outMs"] != null ? CommandContext.Long(a, "outMs") : clip.OutMs;
             if (!CheckSourceRange(c, c.Doc.FindMedia(clip.Media), inMs, outMs, p)) return;
+            bool keep = a["keepContentAnimation"] != null && (bool)a["keepContentAnimation"];
+            long shift = 0;   // baş kırpmada klibin başlangıcının zaman çizgisinde kayacağı ms (yalnız keepContentAnimation)
+            if (keep && inMs != clip.InMs)
+            {
+                if (clip.Animations.ContainsKey("speed") && clip.Animations["speed"].Count > 0)
+                {
+                    c.Err(ErrorCodes.InvalidValue, "Hızı anahtarlı klipte baş kırpılırken animasyon içerikle taşınamaz (hız integrali başa bağlı).",
+                        "önce hız anahtarlarını silin ya da 'keepContentAnimation' vermeyin", p + ".keepContentAnimation");
+                    return;
+                }
+                // Gözle: kaynaktan Δkaynak ms atlanırsa klip zaman çizgisinde Δkaynak/hız ms sağa başlar; animasyon bu kadar sola kayar ki içerikle aynı karede kalsın.
+                shift = (long)Math.Round((inMs - clip.InMs) / clip.Speed, MidpointRounding.AwayFromZero);
+            }
             long oldIn = clip.InMs, oldOut = clip.OutMs;
             clip.InMs = inMs;
             clip.OutMs = outMs;
-            if (!CheckFree(c, track, clip.StartMs, Timeline.ClipLengthMs(clip), clip.Id, p + ".outMs")) { clip.InMs = oldIn; clip.OutMs = oldOut; }
+            if (!CheckFree(c, track, clip.StartMs, Timeline.ClipLengthMs(clip), clip.Id, p + ".outMs")) { clip.InMs = oldIn; clip.OutMs = oldOut; return; }
+            if (shift != 0) ShiftClipAnimation(c, clip, shift);
+        }
+
+        /// <summary>
+        /// Baş kırpmada klibin yerel zamanı shift ms kadar "sola" kayar (shift &gt; 0: kırpma; shift &lt; 0: sola uzatma). Klibin kendi anahtarları −shift ms taşınır;
+        /// 0'ın soluna düşenler splitAt kuralıyla sınırda tek anahtara indirgenir (sınırdaki değer korunur). Klip içi efektlerin başlangıcı aynı kadar kayar;
+        /// tümüyle sol tarafta kalanlar silinir, sınırı aşanların kalan kısmı tutulur. Efektin kendi anahtarları efektin başına göredir: yalnız kesilince bölünür.
+        /// </summary>
+        private static void ShiftClipAnimation(CommandContext c, ClipItem clip, long shift)
+        {
+            foreach (var kv in clip.Animations.ToList())
+            {
+                if (kv.Value.Count == 0) continue;
+                if (shift < 0 || kv.Value[0].TMs >= shift)
+                {
+                    // tümü sınırın sağında (ya da sola uzatma): hepsi aynı miktar kayar, ilk değer öncesini dolduruyor
+                    foreach (Keyframe k in kv.Value) k.TMs -= shift;
+                    continue;
+                }
+                List<Keyframe> l, r;
+                Animatable.Split(kv.Value, shift, out l, out r);
+                clip.Animations[kv.Key] = r;
+                AnimPaths.SetBase(clip, kv.Key, r[0].V);
+            }
+            if (clip.Effects == null) return;
+            foreach (EffectItem e in clip.Effects.ToList())
+            {
+                if (shift < 0) { e.StartMs -= shift; continue; }
+                long eEnd = e.StartMs + e.Envelope.TotalMs;
+                int at = clip.Effects.IndexOf(e);
+                if (eEnd <= shift) { clip.Effects.RemoveAt(at); continue; }      // tümüyle kırpılan kısımda kaldı
+                if (e.StartMs >= shift) { e.StartMs -= shift; continue; }          // tümüyle sağda: yalnız kayar
+                EffectItem cut = SplitEffect(c, e, shift - e.StartMs);             // sınırı aşıyor: kalan kısım 0'dan başlar
+                cut.Id = e.Id;
+                clip.Effects[at] = cut;
+            }
         }
 
         /// <summary>
@@ -447,6 +496,30 @@ namespace MyProject.Engine
             }
             if (a["muted"] != null) track.Muted = (bool)a["muted"];
             if (a["solo"] != null) track.Solo = (bool)a["solo"];
+        }
+
+        /// <summary>
+        /// G43: BOŞ izi siler (doluysa anlaşılır hata: önce öğeleri silin). Belgedeki SON efekt izi silinmez
+        /// (addEffect gibi komutların varsayılan hedefi o izdir).
+        /// </summary>
+        public static void RemoveTrack(CommandContext c, JObject a, string p)
+        {
+            Track track = FindTrack(c, (string)a["id"], p + ".id");
+            if (track == null) return;
+            var ids = track.Items.Select(i => i.Id).Concat(track.Clips.Select(i => i.Id)).Concat(track.Texts.Select(i => i.Id)).ToList();
+            if (ids.Count > 0)
+            {
+                c.Err(ErrorCodes.InvalidValue, "'" + track.Id + "' izi boş değil (" + ids.Count + " öğe): yalnız boş iz silinir.",
+                    "önce öğelerini silin: " + string.Join(", ", ids.Take(5).Select(i => "removeItem {\"id\":\"" + i + "\"}")) + (ids.Count > 5 ? " …" : ""), p + ".id");
+                return;
+            }
+            if (track.Kind == ProjectDocument.EffectsKind && c.Doc.Tracks.Count(t => t.Kind == ProjectDocument.EffectsKind) == 1)
+            {
+                c.Err(ErrorCodes.InvalidValue, "'" + track.Id + "' belgedeki son efekt izi: silinemez.",
+                    "efekt komutları (addEffect…) bu izi kullanır; başka bir efekt izi eklerseniz bu silinebilir (addTrack {\"kind\":\"effects\"})", p + ".id");
+                return;
+            }
+            c.Doc.Tracks.Remove(track);
         }
 
         public static void MoveTrack(CommandContext c, JObject a, string p)
@@ -764,6 +837,62 @@ namespace MyProject.Engine
             if (path == "speed" && !CheckSpeedChange(c, (ClipItem)owner, p + ".path")) owner.Animations[path] = keys;
         }
 
+        /// <summary>
+        /// G43: anahtarı zamanda taşır (değer ve eğri korunur). 'path' verilmezse o anda (fromMs) anahtarı olan BÜTÜN yollar birlikte taşınır
+        /// (zaman çizgisindeki elmas = aynı ms'deki tüm yollar). Hedef ms'de aynı yolda başka anahtar varsa hata (sessizce üstüne yazmaz).
+        /// </summary>
+        public static void MoveKeyframe(CommandContext c, JObject a, string p)
+        {
+            string id = (string)a["id"];
+            IAnimatable owner = c.Doc.FindAnimatable(id);
+            if (owner == null)
+            {
+                var ids = c.Doc.AllEffectItems().Select(i => i.Id).Concat(c.Doc.Tracks.SelectMany(t => t.Clips).Select(x => x.Id))
+                    .Concat(c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id)).Concat(new[] { CameraData.Id });
+                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli öğe bulunamadı.", Suggest.Hint(id, ids, "keyframe alabilen öğeler"), p + ".id");
+                return;
+            }
+            long from = CommandContext.Long(a, "fromMs");
+            long to = CommandContext.Long(a, "toMs");
+            if (from == to) { c.Err(ErrorCodes.InvalidValue, "'fromMs' ile 'toMs' aynı (" + from + "): taşınacak bir şey yok.", "farklı bir 'toMs' verin", p + ".toMs"); return; }
+
+            List<string> paths;
+            if (a["path"] != null)
+            {
+                string path = (string)a["path"];
+                if (owner is CameraData && path.StartsWith("camera.", StringComparison.Ordinal)) path = path.Substring(7);
+                paths = new List<string> { path };
+            }
+            else paths = AnimPaths.AnimatedPaths(owner).Where(x => owner.Animations[x].Any(k => k.TMs == from)).ToList();
+
+            if (paths.Count == 0 || paths.Any(x => !owner.Animations.ContainsKey(x) || owner.Animations[x].All(k => k.TMs != from)))
+            {
+                var times = owner.Animations.Values.SelectMany(l => l).Select(k => k.TMs).Distinct().OrderBy(x => x).ToList();
+                c.Err(ErrorCodes.NotFound, "'" + id + "' öğesinde " + from + " ms'de" + (a["path"] != null ? " '" + (string)a["path"] + "' yolunda" : "") + " anahtar yok.",
+                    times.Count == 0 ? "öğede hiç keyframe yok (önce setKeyframe)" : "anahtarı olan anlar (ms): " + string.Join(", ", times), p + ".fromMs");
+                return;
+            }
+            if (to < 0) { c.Err(ErrorCodes.OutOfRange, "'toMs' 0 ya da büyük olmalı (öğenin başına göre), verilen " + to + ".", "geçerli aralık 0..", p + ".toMs"); return; }
+            foreach (string path in paths)
+                if (owner.Animations[path].Any(k => k.TMs == to))
+                {
+                    c.Err(ErrorCodes.InvalidValue, "'" + path + "' yolunda " + to + " ms'de zaten bir anahtar var.",
+                        "başka bir an seçin ya da önce o anahtarı silin: removeKeyframe {\"id\":\"" + id + "\",\"path\":\"" + path + "\",\"tMs\":" + to + "}", p + ".toMs");
+                    return;
+                }
+
+            var before = paths.ToDictionary(x => x, x => owner.Animations[x].Select(k => k.Clone()).ToList());
+            foreach (string path in paths)
+            {
+                List<Keyframe> keys = owner.Animations[path];
+                keys.First(k => k.TMs == from).TMs = to;
+                keys.Sort((x, y) => x.TMs.CompareTo(y.TMs));
+                AnimPaths.SetBase(owner, path, keys[0].V);   // taban değer = ilk anahtar (ilk anahtar değişmiş olabilir)
+            }
+            if (paths.Contains("speed") && !CheckSpeedChange(c, (ClipItem)owner, p + ".toMs"))
+                foreach (string path in paths) { owner.Animations[path] = before[path]; AnimPaths.SetBase(owner, path, before[path][0].V); }
+        }
+
         private static bool ResolveTarget(CommandContext c, JObject a, string p, out IAnimatable owner, out string path)
         {
             string id = (string)a["id"];
@@ -907,6 +1036,25 @@ namespace MyProject.Engine
         private static IEnumerable<string> GroupableIds(ProjectDocument doc)
         {
             return doc.AllEffectItems().Select(i => i.Id).Concat(doc.Tracks.SelectMany(t => t.Clips).Select(x => x.Id)).Concat(doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id));
+        }
+    }
+
+    /// <summary>
+    /// G43: medya dosyası türleri (arayüz sürükle-bırak / "Medya ekle" için). Tek tanım Engine'dedir: addMedia'nın uzantıdan tür bulması ile aynı listeler.
+    /// </summary>
+    public static class MediaFileKinds
+    {
+        /// <summary>"video" | "audio" | "image" ya da uzantı tanınmıyorsa null.</summary>
+        public static string KindOf(string path) { return TimelineCommands.KindFromExtension(path); }
+
+        public static string[] VideoExtensions { get { return (string[])TimelineCommands.VideoExt.Clone(); } }
+        public static string[] AudioExtensions { get { return (string[])TimelineCommands.AudioExt.Clone(); } }
+        public static string[] ImageExtensions { get { return (string[])TimelineCommands.ImageExt.Clone(); } }
+
+        /// <summary>Anlaşılır hata metni için: tüm desteklenen uzantılar.</summary>
+        public static string SupportedText()
+        {
+            return "video: " + string.Join(" ", TimelineCommands.VideoExt) + "; ses: " + string.Join(" ", TimelineCommands.AudioExt) + "; görüntü: " + string.Join(" ", TimelineCommands.ImageExt);
         }
     }
 }

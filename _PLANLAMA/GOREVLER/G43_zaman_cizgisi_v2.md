@@ -207,6 +207,69 @@ Uygulama açılıyor: `MyProject.UI.exe` 6 sn açık kaldı, "Kullanıcı Giriş
 7. Seçili klibin alt kenarındaki **◆ elmasları**: üstüne gel (ipucu), tıkla (kafa oraya), sürükle (anahtar zamanda kayar, değer aynı), **Del** (anahtar silinir, klip kalır). Kamera anahtarları cetvelin altında ince satırda.
 8. İz başlığında **Sessiz / Solo**; başlığı yukarı-aşağı sürükleyip izin sırasını değiştir; boş izde **Sil**; başlıkta sağ tık → iz ekle. **Ctrl+D** (kopyala), **Del** (sil), **Ctrl+tekerlek** / **Sığdır** / **+ −** (yakınlaştır).
 
+### G43-b
+**Durum: G43-b TAMAM (7/7 madde).** G43'ü devralan ikinci worker (Sonnet), 2026-11-06. `git commit` ATMADIM. Aynı anda G55 güvenlik worker'ı çalışıyordu (kendi dosyaları; ona dokunmadım). `check.ps1` G55'in SecuritySandbox'ı dahil **14 sandbox GEÇTİ, çıkış 0** (EditorUiSandbox 713 kontrol, EngineSandbox 498, TimelineSandbox 82 — eski, DEĞİŞMEDEN geçti).
+
+**Değişen / yeni dosyalar (yalnız G43 sahipliği):**
+- Engine: `MyProject.Engine\Commands\TimelineCommands.cs` (`TrimClip` + `ShiftClipAnimation`: `keepContentAnimation`), `CommandRegistry.Timeline.cs` (şema alanı + `BoolSchema`). Varsayılan `false` = eski davranış.
+- UI YENİ: `Editor\ShortcutMap.cs` (kısayol tablosu + `shortcuts.json`), `Editor\ShortcutsDialog.cs` ("Kısayollar…" penceresi), `Editor\EditStripButton.cs` (şerit düğmesi), `Editor\Timeline\TimelineView.Shortcuts.cs` (kısayol eylemleri, dalgalı sil, Q/W, sesi ayır).
+- UI DEĞİŞTİ: `EditorForm.cs` (şerit oynatıcının altında, `ProcessCmdKey` artık tablodan, üst çubuktan simge-düğmeler kalktı), `Timeline\TimelineView.{cs,Layout,Paint,Mouse,Actions}.cs` (ses bölümü, iz adları, soluk elmas + ipucu, `ResizeCommands` ayrıştırması, kısayol bağlama, sağ tık menüsü).
+- Test/docs: `tools\EngineSandbox\Program.G43b.cs` (+Program.cs'e 1 satır), `tools\EditorUiSandbox\G43bTests.cs` (+Program.G43.cs'e `G43bAll(p)`, Program.cs'e 2 satır: `ShortcutMap.SettingsPathOverride` test klasörüne + eski dosyayı sil; eski G43 testlerinden 3 kontrol yeni sıraya göre güncellendi), `docs\{PROJE_BICIMI,VFXCLI,MCP}.md` (yalnız ekleme).
+
+| # | Madde | Durum |
+|---|---|---|
+| 1 | Düzenleme şeridi oynatıcının HEMEN ALTINDA (TransportBar'ın altı, zaman çizgisinin üstü), yazılı düğmeler: **Medya ekle · Böl · Sil · Sığdır · Ses · Kısayollar…**; üst çubukta +, ✂, 🔍, ses simgesi yok; hepsi ikincil (birincil sayısı artmadı); ipuçlarında kısayol yazıyor ("Böl (S, Ctrl+B)"). Ses düğmesi panel açıkken vurgu çerçevesi (`EditStripButton.Checked`; AudioMixerPanel'e dokunulmadı) | ✅ |
+| 2 | **Sil** düğmesi + Del; **Dalgalı sil** Shift+Del / sağ tık (sil + aynı izdeki sağdakileri boşluk kadar sola kaydır, tek Batch); **Sesi ayır** sağ tık (video klibinde): aynı medya/in-out/hız/startMs/ses düzeyi ile ses klibi — aralıkta boş ses izi yoksa Batch içinde `addTrack audio` — ve video klibinin `volume` 0'ı, tek Batch | ✅ |
+| 3 | Ses izleri ekranda EN ALTTA, görüntü izlerinden "SES İZLERİ" bandı + vurgu çizgisiyle ayrı; yeni ses izi hep en altta (ses bölümü belge sırasıyla); başlık sürüklemesi izi yalnız KENDİ bölümünde taşır (belge sırası değişmez, yalnız ekran) | ✅ |
+| 4 | `ShortcutMap` (eylem kimliği → tuş, tek yerde; 24 eylem; varsayılanlar istenen listeyle aynı), kullanıcı değişikliği `%APPDATA%\VideoEfektEditoru\shortcuts.json` (`schemaVersion`; yalnız varsayılandan farklılar; fark yoksa dosya silinir; bozuk dosya uygulamayı düşürmez → varsayılan + durum çubuğunda uyarı). "Kısayollar…" diyaloğu (kit + UiTheme): liste, Değiştir → tuşa bas, çakışmada "X zaten 'Böl' için; değiştirilsin mi?" (Değiştir/Vazgeç), sabit tuşlar (Ctrl+S/O/E, Tab, Enter…) reddedilir, "Varsayılana dön". Q/W = baştan/sondan kafaya kadar kırp. Yazı kutusu odaktayken tek tuşlar çalışmaz (Ctrl+Z/Y eskisi gibi her zaman çalışır) | ✅ |
+| 5 | Anahtarı olan HER öğede soluk elmas (seçiliyken tam renk, düzenleme yalnız seçili öğede); tek seçili anahtarsız öğenin altında "Keyframe yok — denetçideki ◆ ile eklenecek (yakında)" ipucu | ✅ |
+| 6 | Baş kırpmada animasyon içerikle kalır: `trimClip keepContentAnimation:true` (arayüz hep gönderir). Klip anahtarları −Δ kayar, 0'ın soluna düşenler `splitAt` kuralıyla sınırda tek anahtara iner (sınır değeri + taban değer korunur); klip içi efektler: tümüyle kırpılan silinir, sınırı aşanın kalanı 0'dan başlar (kimlik korunur), sağdakiler kayar; sola uzatmada +Δ. Hız ≠ 1'de Δ = Δkaynak/hız. Hızı anahtarlı klipte hata | ✅ |
+| 7 | İz adları "Video 1 / Video 2 / Müzik 1 / Yazı 1 / Efektler" (türe göre belge sırası; birden çok efekt izinde "Efektler 2"), altında küçük gri dosya adı (kısaltılır; yazı izinde metnin başı), ipucunda okunur ad + tam dosya adı + iz kimliği | ✅ |
+
+**Testler:** EngineSandbox "G43-b" 4 grup (keepContentAnimation: eski davranış bilerek-boz, anahtar sınırı, uzatma, hız 2, hız anahtarlı = hata, yanlış tür; klip içi efektler; dalgalı sil Batch + yanlış sıra bilerek-boz; sesi ayır Batch). EditorUiSandbox "G43b/1–9" (GERÇEK fare yolu: şerit düğmeleri `G42Click` = WM_LBUTTON, zaman çizgisinde pencere mesajı; tuşlar `ProcessCmdKey`): şerit konumu/yazı/ipucu, Sil + Del + Shift+Del + çoklu + efekt, Sesi ayır (yeni iz, tek geri al, görsel klipte red), ses en altta + ses izi sürükleme + "görüntü bölümüne geçemez" bilerek-boz'ları, kısayol: varsayılanlar, Ctrl+B, Q/W, diyalogla X atama + json içeriği + yeni tuşla Böl + eski tuş bölmez, çakışma uyarısı (Vazgeç/Evet), sabit tuş reddi, Varsayılana dön (dosya silinir), dosyadan yükleme, bozuk json, yazı kutusu odakta S bölmez, Ctrl+G/Ctrl+Shift+G/Esc; soluk elmas piksel kontrolü + ipucu (seçimsiz/çoklu bilerek-boz), baş kırpmada anahtar içerikle kalır (tek geri al; bayraksız eski yol bilerek-boz; sola uzatma), iz adları.
+**Ekran görüntüleri:** `%TEMP%\EditorUiSandbox\screen_g43b_dark.png` / `screen_g43b_light.png` (gerçek pencere: şerit, ses bölümü, soluk elmaslar; bu koşuda CopyFromScreen yerine PrintWindow'a düştü ama içerik doğru, baktım) + `g43b_timeline_*.png` + `g43b_shortcuts_*.png` (Kısayollar penceresi).
+**Ölçümler (paralel yükte — G55 ve başka süreçler açıktı; BM boş makinede yeniden ölçsün):** 61 öğe tam `OnPaint` 2,7 ms (hedef ≤ 16); şerit+dalga 2,0 ms. Uygulama açıldı (`MyProject.UI.exe` 6 sn açık kaldı, "Kullanıcı Girişi"; kendi sürecimi kapattım). Eski EditorUiSandbox ilk koşuda 2 sahte KALDI verdi (ModernSlider Ctrl+tekerlek ve G42 ekran görüntüsü; ekran/pencere durumuna bağlı) — ikinci ve check.ps1 koşusunda geçti.
+
+**`git status --short` (benim dosyalarım; BLL/DAL/Helpers/Database/Login… satırları G55'in):**
+```
+ M MyProject.Engine/Commands/{CommandRegistry.Timeline,TimelineCommands}.cs
+ M MyProject.UI/Editor/EditorForm.cs
+ M MyProject.UI/Editor/Timeline/TimelineView.cs  (+ .Layout/.Paint/.Mouse/.Actions: G43'ten beri '??')
+?? MyProject.UI/Editor/{ShortcutMap,ShortcutsDialog,EditStripButton}.cs
+?? MyProject.UI/Editor/Timeline/TimelineView.Shortcuts.cs
+?? tools/EditorUiSandbox/G43bTests.cs   ?? tools/EngineSandbox/Program.G43b.cs
+ M tools/EditorUiSandbox/{Program,Program.G43}.cs   M tools/EngineSandbox/Program.cs
+ M docs/{MCP,PROJE_BICIMI,VFXCLI}.md
+```
+
+**Sorunlar / tahmin yürüttüğüm noktalar:**
+1. **Kısayol tablosu:** Boşluk/←/→/Shift+←→/Home/End/Ctrl+Z/Y da tabloda (istendiği gibi). Shift+←/→ artık **1 saniye** (eskiden TransportBar'da 10 kare; TransportBar.HandleKey'e dokunmadım, form tabloyu ÖNCE çözer). J/K/L/F oynatıcının sabit tuşu olarak kaldı (tabloda yok). Ctrl+S/O/E/Shift+S de sabit.
+2. Bir eylemin tuşunu değiştirmek o eylemin TÜM eski tuşlarını siler (Böl: S + Ctrl+B → tek yeni tuş). "Varsayılana dön" yalnız hepsini sıfırlar (eylem başına sıfırlama motorda `Reset(id)` olarak var, diyalogda düğmesi yok).
+3. Dalgalı silmede kayan miktar = silinenin, öğenin başından ÖNCEKİ kısmı (üst üste binen efektlerde birleşim bir kez sayılır). Kombo üyeleri tek tek kayar (grup olarak değil).
+4. Sesi ayır: hızı ya da ses düzeyi anahtarlı klipte anlaşılır hatayla reddedilir; ayrılan ses klibine klibin kendi ses düzeyi/hız/sönme kopyalanır, keyframe/efekt kopyalanmaz.
+5. Baş kırpmada UI'nin hesapladığı `startMs` ile motorun `Δkaynak/hız` yuvarlaması hız ≠ 1'de en çok ±1 ms ayrışabilir (hız 1'de birebir). Görüntü klibi ve yazı için `keepContentAnimation` yok (inMs yok; anahtarlar yerinde kalır — eski davranış).
+6. Ses izi satırı 36 → 52 px (başlıkta ad + dosya adı + Sessiz/Solo sığsın). Ses izleri ekranda belge sırasıyla (yeni iz en altta) — görüntü izlerinin tersi; ikisini farklı yaptım çünkü "yeni ses izi en altta" isteniyordu.
+7. İpucu "Keyframe yok…" çubuğun altına tüm satırlardan sonra çizilir (altındaki satırın üstüne biner, geçici). Tek seçimde ve sürükleme yokken görünür.
+8. `ShortcutMap.SettingsPathOverride` test kancası: sandbox gerçek `%APPDATA%` dosyasına dokunmaz.
+
+**BM'den istekler:** (a) boş makinede `VFX_PERF_STRICT=1 check.ps1`; (b) öğrenci gerçek fareyle şerit düğmelerini, Kısayollar penceresini (tuş yakalama), Sesi ayır'ı denesin; (c) karar: kombo üyeleri dalgalı silmede grup olarak kaysın mı; eylem başına "Varsayılana dön" düğmesi gerekir mi.
+
+**Gerçek fareyle dene (her birinde Ctrl+Z):**
+1. Oynatıcının altındaki şeritte **Medya ekle / Böl / Sil / Sığdır / Ses / Kısayollar…** düğmelerinin yazılı olduğunu gör; üzerine gelince ipucunda kısayol yazar. **Ses** panelin açıkken çerçeveli görünür.
+2. Bir klip seç → **Sil** (ya da Del). Ctrl+Z. Aynı izde iki klip varken soldakini seç → **Shift+Del**: sağdaki sola kayar. Ctrl+Z.
+3. Videoya sağ tık → **Sesi ayır**: altta yeni ses izinde ses klibi belirir, video sessizleşir. Ctrl+Z.
+4. Müzik izleri en altta ("SES İZLERİ" bandının altında); yeni ses izi ekle → en alta gelir; başlığı sürükle (yalnız ses bölümünde taşınır).
+5. **Kısayollar…** → Böl'ün **Değiştir**'ine bas, X'e bas → artık X böler. Sil'e X vermeyi dene → çakışma uyarısı. **Varsayılana dön**.
+6. Kafayı klibin ortasına getir: **Q** (baştan kırp), **W** (sondan kırp). Ctrl+Z.
+7. Keyframe'li klibin sol kenarını sağa çek: anahtarlar ◆ içerikle birlikte kalır (animasyon kaymaz). Seçili olmayan keyframe'li öğelerde soluk ◆'ler; anahtarsız bir klibi seçince altında "Keyframe yok" ipucu.
+8. İz başlıklarında "Video 1 / Müzik 1 / Yazı 1" + altında dosya adı; başlığın üstüne gelince tam ad + iz kimliği.
+
+**Ne öğrendik?**
+- **Keyframe zamanı öğeye göre yereldir:** klibin anahtarı "klibin başından kaç ms". Başı kırpınca klip başlangıcı Δ ms sağa gider; anahtarlar aynı kalsaydı içerikten Δ ms "geç" kalırdı. Bu yüzden yerel zamanları Δ kadar geri çekeriz (`t_yeni = t_eski − Δ`). 0'ın soluna düşen anahtarları atmak yerine sınırdaki değeri (o andaki değer) yeni ilk anahtar yaparız: animasyon klibin başında yarım kalmasın.
+- **Kaynak zamanı ↔ zaman çizgisi zamanı:** hız 2 ise kaynakta 2000 ms atlamak zaman çizgisinde yalnız 1000 ms yer kaplar: Δ = Δkaynak / hız.
+- **Ekran sırası ≠ belge sırası:** belgede iz listesi çizim sırasıdır; ama ses izleri görüntüye girmez, o yüzden sadece ekranda altta gösteririz. "Gösterim" ile "veri" ayrı tutulunca belge biçimi değişmez.
+- **Kısayol tablosu tek yerde:** eylem adı → tuş sözlüğü; kod "S'ye basıldı mı?" yerine "tuş hangi eylem?" diye sorar. Böylece kullanıcı tuşu değiştirince kodun hiçbir yeri değişmez. Ayar kullanıcıya özel olduğu için veritabanına değil `%APPDATA%` altındaki json dosyasına yazılır ve yalnız varsayılandan farklılar kaydedilir.
+
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
@@ -217,6 +280,13 @@ _(2026-11-05, BM)_
 - Kabul: SelectedItemId yalnız efekt + yeni `SelectedIds` (G57-B okuma listesine), kırpmada kare ızgarası, her hareketin ayrı Batch adımı.
 
 ---
+
+### BM İNCELEMESİ — G43-b (2026-11-06)
+- Eski G43 oturumu bulunamadı → yeni worker local_81fd0acd-96d1-401c-97a0-6513bf395872 devraldı. BM strict tek başına: EditorUiSandbox, EngineSandbox, TimelineSandbox GEÇTİ
+  (tek KALDI G55'in SecuritySandbox hızı, güç kısması — G55 incelemesinde, düzeltildi).
+- screen_g43b_dark/light bakıldı: şerit oynatıcının altında yazılı 6 düğme, "SES İZLERİ" bandı en altta, iz adları Video 1/2 · Yazı 1 · Efektler · Müzik 1 + gri dosya adı.
+- Worker'ın kararları (öğrenciye sorulabilir): Shift+←/→ artık 1 sn (eskiden 10 kare); dalgalı silmede kombo üyeleri tek tek kayar; eylem başına "Varsayılana dön" yok.
+- Öğrenci fare denemesi bekliyor → commit (G43 + G43-b).
 
 ## G43-b DÜZELTME TURU (öğrencinin fare denemesi, 2026-11-05) — worker'a SendMessage ile gider
 Öğrencinin sözleri: "Yukarıda değil, oynatıcının altında play tuşları var ya, ses butonu falan orada olmalı; + işareti çok belirsiz, 'Medya ekle' olsun, silme tuşu da ekle…
@@ -245,4 +315,55 @@ Kısayollar da olmalı, mantıklı şekilde (silme, kırpma, kesme); kullanıcı
 Testler: EditorUiSandbox'a G43-b grubu (gerçek fare yolu: şerit düğmeleri, Sil/dalgalı sil, Sesi ayır, ses izi en altta, kısayol değiştirip yeni tuşla Böl + json'a yazıldı +
 çakışma uyarısı, soluk elmaslar, baş kırpmada anahtar içerikle kaldı; bilerek-boz: keepContentAnimation false iken eski davranış), EngineSandbox (trimClip keepContentAnimation,
 dalgalı silme Batch'i, Sesi ayır Batch'i). Yeni ekran görüntüleri `screen_g43b_dark/light.png`. check.ps1 çıkış 0. Rapor: "WORKER RAPORU" altına "### G43-b" ekle. Commit yok.
+
+---
+
+## G43-c DÜZELTME TURU (öğrencinin G43-b fare denemesi, 2026-11-06) — G43-b oturumuna (local_81fd0acd-96d1-401c-97a0-6513bf395872) SendMessage ile gider
+Öğrencinin sözleri: "İzlemeyi küçültmüşsün; bunu play'in, ses tuşunun yanına ekleyebilirdin. Sil'de sil simgesi, Böl'de böl simgesi, Medya ekle '+ Medya' olabilir. Keyframe de orada
+olmalı, ekleme falan. Alttaki katmanlar daha iyi olabilir: fare ile neredeyse kontrolüm yok — kaydırma, yakınlaştırma, uzaklaştırma, aşağı inme, yukarı çıkma. Böl'de ekstra özellikler
+olabilir: sağdan kes, soldan kes (sağı ya da solu tamamen siler). Olması gereken bir sürü şey var ama yok. Güzelleştir, eksik olanları ekleyelim."
+BM kod bulgusu: tekerlek yalnız dikey çubuk görünürken iz kaydırıyor, yoksa HİÇBİR ŞEY yapmıyor; yatay = Shift+tekerlek, yakınlaştırma = Ctrl+tekerlek (ekranda hiçbir yerde yazmıyor);
+dokunmatik yüzey yatay kaydırması (WM_MOUSEHWHEEL) ve orta tuşla sürükleme yok; görünür yakınlaştırma denetimi yok; Q/W yalnız kısayol (menüde/düğmede yok); Ctrl+C/X/V yok.
+Kural: her madde ekranda YAZILI ya da simgeli bir yerde görünür (C31/C33 dersi); her eylem komut/Batch, her biri tek Ctrl+Z.
+
+1. **Ayrı şerit satırı kalkar, önizleme eski yüksekliğine döner.** Düzenleme araçları oynatma satırına (TransportBar ile AYNI satır; EditorForm yerleşimiyle yan yana ya da TransportBar'a
+   public "araç yuvası" ekleyerek): `[⏮ ▶ ⏭] | [✂ Böl ▾] [🗑 Sil ▾] [◆ Keyframe] [◀◆] [◆▶] [＋ Medya] … [Ses] [🔊 ━━] [⛶]`.
+   Simge + kısa metin (Segoe Fluent/MDL2 glifleri; mevcut IconButton/EditStripButton kalıbı). Dar pencerede (< 1100 px) metin gizlenir, yalnız simge + ipucu.
+   "Sığdır" ve "Kısayollar…" yakınlaştırma çubuğuna (madde 4) taşınır. Birincil düğme sayısı artmaz.
+2. **Böl ▾ (bölünmüş düğme: gövde = Böl, ok = menü):** Böl (S) · **Solu sil** — kafanın solunu at (Q) · **Sağı sil** — kafanın sağını at (W) · **Tüm izlerde böl** (Shift+S: kafanın
+   kestiği bütün klipler/yazılar, tek Batch). Kilitli izler (madde 6) atlanır. Seçim yoksa kafanın altındaki en üstteki klip.
+   **Sil ▾:** Sil (Del) · Dalgalı sil (Shift+Del) · **Boşluğu kapat** (kafanın bulunduğu boşluğu seçili/en üstteki izde kapat; sağdakiler sola, tek Batch).
+3. **◆ Keyframe (seçili tek öğe, kafanın anında):** o anda anahtar varsa kaldır, yoksa ekle (`setKeyframe` / `removeKeyframe`, tek Batch). Eklenen yollar: video/görsel klip ve yazı →
+   `transform.x, transform.y, transform.scale, transform.rotationDeg, transform.opacity`; ses klibi → `volume`; efekt → `intensity`. Değer = o andaki hesaplanmış değer (görüntü değişmez).
+   Düğme durumu: kafada anahtar varsa dolu ◆ (vurgu), yoksa boş ◇; öğe seçili değilse ya da kafa öğenin dışındaysa gri + ipucu nedenini söyler. **◀◆ / ◆▶** önceki/sonraki anahtara kafayı
+   götürür. Kısayollar (ShortcutMap'e): K = ekle/kaldır, Alt+← / Alt+→ = önceki/sonraki. İpucuna değerin nasıl değiştirileceğini yaz: bugün efekt parametre panelinde kaydırıcı oynatınca
+   kafadaki anahtar güncelleniyorsa onu yaz; güncellenmiyorsa "Değeri değiştirmek: denetçi, yakında (G57-B)" yaz (kodda kontrol et, tahmin etme; raporda belirt).
+4. **Fareyle gezinme (zaman çizgisi):**
+   - Tekerlek = **yatay** (zamanda ileri/geri, adım = görünür sürenin %10'u) · Shift+tekerlek = **dikey** (izler) · Ctrl+tekerlek = yakınlaştır (fare altındaki an sabit, bugünkü) ·
+     Alt+tekerlek = iz yüksekliği. Dokunmatik yüzeyde iki parmak yatay (WM_MOUSEHWHEEL) = yatay. Kısayollar penceresinde "Fare tekerleği: Zamanda kaydır (varsayılan) / İzlerde kaydır"
+     seçimi (shortcuts.json'a `wheelMode`; "İzlerde" seçilirse tekerlek dikey, Shift+tekerlek yatay).
+   - **Orta tuşla sürükle** = her yöne kaydır (el imleci). Boşlukta **tıkla (sürüklemeden)** = kafa oraya + seçimi bırak (CapCut); boşlukta sürükle = dikdörtgen seçim (bugünkü).
+   - **Görünür yakınlaştırma çubuğu** zaman çizgisinin sağ altında (yatay kaydırma çubuğuyla aynı satır): `[🧲 Yakala] [−] ━━●━━ [+] [⤢ Sığdır] [⌨ Kısayollar]` — kaydırıcı logaritmik
+     (en yakın: 1 sn ekranı doldurur … en uzak: tüm proje + %10). 🧲 yakalamayı aç/kapa (durum kalıcı, settings.json; Alt basılıyken geçici ters).
+   - Kaydırma çubukları kalın ve tutulabilir: en az 10 px (UiTheme belirteci), üzerine gelince 14 px; dikey çubuk izler taşınca hep görünür.
+   - **Otomatik kaydırma:** sürüklerken (klip, kenar, dikdörtgen, elmas, kafa) fare görünür alanın kenarına 24 px yaklaşınca o yöne kayar (hız kenara yakınlıkla artar). Oynatırken kafa takibi bugünkü gibi.
+   - **İz yüksekliği:** iz başlığının alt kenarından sürükle (imleç ↕; en az 28, en çok 120 px), çift tık = varsayılan. Belgeye yazılmaz (settings.json, iz kimliğine göre değil türe göre).
+5. **Kes / Kopyala / Yapıştır:** Ctrl+X / Ctrl+C / Ctrl+V (ShortcutMap'e). Uygulama içi pano (Windows panosu değil): seçili öğelerin JSON'u; yapıştırma kafaya, aynı izlere (yoksa uygun yeni iz),
+   göreli zamanlar korunur, tek Batch; çakışmada en yakın boş yer (bugünkü bırakma kuralı). Yapıştırma TAM kopyadır (keyframe, maske, klip efektleri dahil; Ctrl+D'den farkı bu — ipucunda yaz).
+6. **İz kilidi ve gizleme (iz başlığında Sessiz/Solo'nun yanında simge düğmeler):** 🔒 Kilit — kilitli izde öğe seçilir ama taşınamaz/kırpılamaz/silinemez/bölünemez (motor `TRACK_LOCKED`
+   hatası + arayüzde çizgili soluk desen); 👁 Gizle (yalnız görüntü izleri) — iz önizlemede ve dışa aktarmada çizilmez. Motor: `setTrack`'e `locked`, `hidden` (bool; yalnız true iken JSON'a yazılır →
+   eski projeler bayt bayt aynı); Compositor gizli izi atlar; öğe değiştiren komutlar kilitli izde reddeder (okuma/seçim serbest). docs\PROJE_BICIMI.md, VFXCLI.md, MCP.md'ye ekle.
+   (G44 henüz başlamadı: Compositor.cs'e bu iş için dokunabilirsin, yalnız gizli iz atlama.)
+7. **Sağ tık menüleri tam:** klipte: Kes / Kopyala / Yapıştır · Böl / Solu sil / Sağı sil · Sil / Dalgalı sil · Keyframe ekle/kaldır · Hız ▸ 0,5× / 1× / 1,5× / 2× (`setClip` speed) ·
+   Sesi ayır · Sessize al (ses 0 ↔ önceki) · Çoğalt · Kombo yap / çıkar · Oynatma kafasına taşı. Boş alanda: Yapıştır · Boşluğu kapat · İz ekle ▸. İz başlığında: Kilitle · Gizle · Sessiz · Solo ·
+   İz ekle ▸ · Bu boş izi sil. Menü maddelerinde kısayol sağda yazar (`ShortcutKeyDisplayString`, ShortcutMap'ten); menüler tema renginde (koyu temada beyaz menü OLMAZ; ToolStrip renderer UiTheme'den).
+8. **Güzelleştirme (UiTheme belirteçleri, sayıyla):** klip etiketi klip genişliğine kırpılır + "…" (taşma yok; ses klibinde de); fare üstündeki klip 1 px açık kenarlık, seçili klip 2 px vurgu
+   kenarlığı; iz başlığı simgeleri hizalı (▶ video, T yazı, fx efekt, ♪ ses), başlık genişliği iz adını kesmeyecek kadar (gerekirse 140 px — eski TimelineSandbox x=120 testini güncelle, raporda yaz);
+   cetvelde yakınlaştırmaya göre ara çentikler (etiketler arası en az 60 px); kafa tutamağı 12 px ve sürüklenebilir; boş efekt izindeki ipucu soluk (MutedText). Durum çubuğu mesajı
+   pencereye sığmazsa tek satır + "…" ve ipucunda tamamı.
+Testler: EditorUiSandbox G43-c grubu GERÇEK fare yolu (WM_MOUSEWHEEL / WM_MOUSEHWHEEL / WM_MBUTTON / WM_LBUTTON): tekerlek yatay + Shift dikey + Ctrl yakınlaştırma (fare altı sabit) + `wheelMode`
+değişince dikey; orta tuş kaydırma; boşluk tıkı kafayı taşır; yakınlaştırma kaydırıcısı + Sığdır; otomatik kaydırma; iz yüksekliği sürükleme; Böl▾ dört madde + Sil▾ üç madde (her biri tek geri al);
+◆ ekle/kaldır + ◀◆ ◆▶; Ctrl+C/V göreli zamanla + Ctrl+X; kilitli izde taşıma/silme/bölme reddi + bilerek-boz (kilitsiz geçer); sağ tık menü madde listeleri; önizleme yüksekliği G43 öncesine eşit
+(± 4 px). EngineSandbox: setTrack locked/hidden + TRACK_LOCKED + gizli iz piksel karşılaştırması (aynı kare gizli/açık) + eski proje bayt aynı. Eski TimelineSandbox, G43 ve G43-b testleri geçer.
+Ekran görüntüleri: `screen_g43c_dark/light.png` (tam pencere) + açık Böl▾ menüsü PNG'si. check.ps1 çıkış 0. Rapor: "WORKER RAPORU" altına "### G43-c" ekle. Commit yok.
 

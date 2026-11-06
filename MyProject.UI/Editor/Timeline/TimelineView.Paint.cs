@@ -1,0 +1,688 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using MyProject.Effects;
+using MyProject.Engine;
+using MyProject.UI.Controls;
+using MyProject.Video;
+
+namespace MyProject.UI.Editor
+{
+    // Çizim. Kural: OnPaint hiçbir şeyi yüklemez/çevirmez; yalnız hazır Bitmap'leri ve belgeyi çizer (60 öğede ≤ 16 ms hedefi).
+    public partial class TimelineView
+    {
+        /// <summary>Seçili olmayan öğedeki elmasın saydamlığı (0–255): görünür ama baskın değil.</summary>
+        internal const int FaintDiamondAlpha = 140;
+        private const TextFormatFlags LeftText = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+        /// <summary>"0:03.0" biçimi (dakika:saniye.onda).</summary>
+        public static string FormatTime(long ms)
+        {
+            if (ms < 0) ms = 0;
+            return (ms / 60000).ToString(CultureInfo.InvariantCulture) + ":" + ((ms % 60000) / 1000).ToString("00", CultureInfo.InvariantCulture)
+                + "." + ((ms % 1000) / 100).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private long TickStepMs()
+        {
+            foreach (long s in TickStepsMs)
+                if (s * _pps / 1000.0 >= MinTickPixels) return s;
+            return TickStepsMs[TickStepsMs.Length - 1];
+        }
+
+        // Renkler: mevcut belirteçlerden türetilir (iki temada da çalışır)
+        private static Color AudioBarColor { get { return UiTheme.Blend(UiTheme.Success, UiTheme.TimelineVideoBar, 0.55); } }
+        private static Color ImageBarColor { get { return UiTheme.Blend(UiTheme.Warning, UiTheme.TimelineVideoBar, 0.55); } }
+        private static Color TextBarColor { get { return UiTheme.Blend(UiTheme.Accent, UiTheme.TimelineVideoBar, 0.5); } }
+        private static Color WaveColor { get { return UiTheme.Blend(UiTheme.Accent, UiTheme.TimelineRuler, 0.2); } }
+
+        private static Color GroupColor(int index)
+        {
+            Color[] palette = { UiTheme.Warning, UiTheme.Success, UiTheme.Accent, UiTheme.Danger, UiTheme.TimelineMarker };
+            return palette[index % palette.Length];
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(UiTheme.TimelineBackground);
+            if (_session == null) return;
+            EnsureLayout();
+
+            int cw = CanvasWidth;
+            int left = ContentLeft;
+            long step = TickStepMs();
+            long firstTick = (_scrollMs / step) * step;
+            Rectangle area = new Rectangle(left, HeaderHeight, Math.Max(0, cw - left), ViewHeight);
+
+            Rectangle dirty = e.ClipRectangle;   // yalnız yeniden çizilmesi istenen bölge: dışındaki satırlar atlanır
+            g.SetClip(area);
+            foreach (RowInfo row in _rows)
+            {
+                int top = AbsY(row.Top);
+                if (top + row.Height < HeaderHeight || top > CanvasHeight || top + row.Height < dirty.Top || top > dirty.Bottom) continue;
+                DrawRowBackground(g, row, left, cw);
+            }
+            using (var gridPen = new Pen(UiTheme.TimelineGrid))
+                for (long t = firstTick; XAtMs(t) < cw; t += step)
+                {
+                    int x = XAtMs(t);
+                    if (x >= left) g.DrawLine(gridPen, x, HeaderHeight, x, CanvasHeight);
+                }
+            using (var markerPen = new Pen(UiTheme.TimelineMarker))
+                foreach (Marker m in _session.Document.Markers)
+                {
+                    int x = XAtMs(m.AtMs);
+                    g.DrawLine(markerPen, x, HeaderHeight, x, CanvasHeight);
+                }
+
+            foreach (RowInfo row in _rows)
+            {
+                int top = AbsY(row.Top);
+                if (top + row.Height < HeaderHeight || top > CanvasHeight || top + row.Height < dirty.Top || top > dirty.Bottom) continue;
+                DrawRowItems(g, row, cw);
+            }
+
+            DrawGhosts(g, cw);
+            DrawKeyframeHint(g, cw);
+            g.ResetClip();
+
+            DrawHeaderColumn(g);
+            DrawHeader(g, cw, firstTick, step);
+            DrawPlayhead(g, cw, CanvasHeight);
+        }
+
+        // ---------------------------------------------------------------- Satır zeminleri
+
+        private void DrawRowBackground(Graphics g, RowInfo row, int left, int cw)
+        {
+            int top = AbsY(row.Top);
+            if (row.IsCamera)
+            {
+                using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, left, top, cw - left, row.Height);
+                return;
+            }
+            if (row.Track.Kind == ProjectDocument.EffectsKind)
+            {
+                int lanes = Math.Max(1, row.Track.Items.Count);
+                for (int i = 0; i < lanes; i++)
+                    using (var b = new SolidBrush(i % 2 == 0 ? UiTheme.TimelineLane : UiTheme.TimelineLaneAlt))
+                        g.FillRectangle(b, left, top + i * LaneHeight, cw - left, LaneHeight);
+                return;
+            }
+            if (row.StartsAudioSection)
+            {
+                // görüntü izleri ile ses izleri arasındaki ayırıcı bant
+                using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, left, top - SectionGapHeight, cw - left, SectionGapHeight);
+                using (var pen = new Pen(UiTheme.Accent, 2f)) g.DrawLine(pen, left, top - 1, cw, top - 1);
+            }
+            using (var b = new SolidBrush(row.Index % 2 == 0 ? UiTheme.TimelineLane : UiTheme.TimelineLaneAlt))
+                g.FillRectangle(b, left, top, cw - left, row.Height);
+            using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, left, top + row.Height - 1, cw, top + row.Height - 1);
+        }
+
+        private void DrawRowItems(Graphics g, RowInfo row, int cw)
+        {
+            ProjectDocument doc = _session.Document;
+            if (row.IsCamera)
+            {
+                foreach (DiamondInfo d in TimelineItems.Diamonds(doc.Camera))
+                    DrawDiamond(g, CameraDiamondCenter(row, d.TMs), IsDiamondSelected(CameraData.Id, d.TMs), false);
+                return;
+            }
+            Track t = row.Track;
+            bool dim = IsDimmed(t);
+            switch (t.Kind)
+            {
+                case ProjectDocument.EffectsKind:
+                    if (t.Items.Count == 0)
+                        TextRenderer.DrawText(g, "Soldaki kütüphaneden bir efekti buraya sürükleyin ya da çift tıklayın.", UiTheme.BodyFont,
+                            new Rectangle(ContentLeft + UiTheme.Gap, AbsY(row.Top), cw - ContentLeft - UiTheme.Gap * 2, LaneHeight), UiTheme.TimelineRulerText,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    for (int i = 0; i < t.Items.Count; i++)
+                    {
+                        ItemInfo it = ItemInfo.ForEffect(t, i, t.Items[i]);
+                        Rectangle r = BarRect(it);
+                        if (r.Right < ContentLeft || r.Left > cw || r.Bottom < HeaderHeight || r.Top > CanvasHeight) continue;
+                        DrawEffectBar(g, it, r, cw);
+                    }
+                    break;
+
+                case ProjectDocument.VideoKind:
+                case ProjectDocument.AudioKind:
+                    foreach (ClipItem c in t.Clips)
+                    {
+                        ItemInfo it = ItemInfo.ForClip(doc, t, c);
+                        Rectangle r = BarRect(it);
+                        if (r.Right < ContentLeft || r.Left > cw) continue;
+                        if (it.Kind == ItemKind.AudioClip) DrawAudioClip(g, it, r, cw);
+                        else DrawVisualClip(g, it, r, row, cw);
+                        if (dim) DrawDimOverlay(g, HitRect(it, row));
+                        DrawItemDecor(g, it, r, cw);
+                    }
+                    break;
+
+                case ProjectDocument.TextKind:
+                    foreach (TextItem x in t.Texts)
+                    {
+                        ItemInfo it = ItemInfo.ForText(t, x);
+                        Rectangle r = BarRect(it);
+                        if (r.Right < ContentLeft || r.Left > cw) continue;
+                        FillBar(g, r, TextBarColor);
+                        Rectangle tr = new Rectangle(Math.Max(r.Left, ContentLeft) + UiTheme.SmallGap, r.Top, Math.Max(0, Math.Min(r.Right, cw) - Math.Max(r.Left, ContentLeft) - UiTheme.SmallGap), r.Height);
+                        TextRenderer.DrawText(g, Clip30(x.Text), UiTheme.BodyFont, tr, UiTheme.TimelineBarText, LeftText);
+                        DrawItemDecor(g, it, r, cw);
+                    }
+                    break;
+            }
+        }
+
+        private bool IsDimmed(Track t)
+        {
+            if (!t.HasAudioSettings) return false;
+            if (t.Muted) return true;
+            return !t.Solo && _session.Document.Tracks.Any(x => x.Solo);
+        }
+
+        private void DrawDimOverlay(Graphics g, Rectangle r)
+        {
+            using (var b = new SolidBrush(Color.FromArgb(150, UiTheme.TimelineBackground))) g.FillRectangle(b, r);
+        }
+
+        private static void FillBar(Graphics g, Rectangle r, Color fill)
+        {
+            SmoothingMode old = g.SmoothingMode;
+            RoundRect.Smooth(g);
+            RoundRect.Fill(g, r, UiTheme.RadiusSmall, fill);
+            g.SmoothingMode = old;
+        }
+
+        // ---------------------------------------------------------------- Efekt çubuğu (eski çizim)
+
+        private void DrawEffectBar(Graphics g, ItemInfo it, Rectangle r, int canvasWidth)
+        {
+            EffectItem item = it.Effect;
+            EffectDescriptor d = _effects != null ? _effects.Resolve(item.Effect) : null;
+            Color fill = UiTheme.CategoryColor(d != null ? d.Meta.Category : null);
+            string name = d != null ? d.Meta.Name : item.Effect;
+            if (!string.IsNullOrEmpty(item.Label)) name += " · " + item.Label;
+
+            // Yuvarlak köşeli çubuk (RadiusSmall); köşe yarıçapı çubuk alçaksa yüksekliğin yarısıyla sınırlanır
+            FillBar(g, r, fill);
+
+            // zarf eğrisi: öğrenci uEnv'in şeklini görsün (0..1 → çubuk yüksekliğinin %70'i)
+            if (item.Envelope != null && item.Envelope.TotalMs > 0)
+            {
+                EnvelopeSpec spec = item.Envelope.ToSpec();
+                double curveH = r.Height * 0.7;
+                int x0 = Math.Max(r.Left, ContentLeft);
+                int x1 = Math.Min(r.Right, canvasWidth);
+                var pts = new List<PointF>();
+                for (int x = x0; x <= x1; x += 2)
+                {
+                    double tMs = (x - r.Left) * 1000.0 / _pps;
+                    float y = (float)(r.Bottom - 2 - Math.Max(0.0, Math.Min(EnvelopeSpec.MaxValue, spec.Evaluate(Math.Min(tMs, spec.TotalMs - 0.001)))) * curveH);   // [0, 1,25] dışına çıkmaz
+                    pts.Add(new PointF(x, y));
+                }
+                if (pts.Count >= 2)
+                {
+                    // Çizgi çubuğun YUVARLAK gövdesine kırpılır (köşeden dışarı taşmasın); kırpma yolu 1 px içeride:
+                    // kırpmanın kenarı yumuşatılmaz, dolgunun yumuşak kenar pikselleri çizgiyle boyanmasın.
+                    GraphicsState saved = g.Save();
+                    using (GraphicsPath body = RoundRect.Path(RoundRect.Inset(r, 1f), Math.Max(0f, UiTheme.RadiusSmall - 1f)))
+                    {
+                        g.SetClip(body, CombineMode.Intersect);
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        using (var pen = new Pen(UiTheme.TimelineBarText)) g.DrawLines(pen, pts.ToArray());
+                    }
+                    g.Restore(saved);
+                }
+            }
+
+            Rectangle textRect = new Rectangle(Math.Max(r.Left, ContentLeft) + UiTheme.SmallGap, r.Top, Math.Max(0, Math.Min(r.Right, canvasWidth) - Math.Max(r.Left, ContentLeft) - UiTheme.SmallGap), UiTheme.RowHeight / 2);
+            TextRenderer.DrawText(g, name, UiTheme.BodyFont, textRect, UiTheme.TimelineBarText, LeftText);
+            DrawItemDecor(g, it, r, canvasWidth);
+        }
+
+        // ---------------------------------------------------------------- Ortak süsler: kombo çizgisi, rozet, seçim, tutamak, elmas
+
+        private void DrawItemDecor(Graphics g, ItemInfo it, Rectangle r, int cw)
+        {
+            ProjectDocument doc = _session.Document;
+            float corner = Math.Min(UiTheme.RadiusSmall, r.Height / 2f);
+
+            // kombo üyeleri: aynı renkli ince alt çizgi; paketten gelen ama grupsuz efekt eski sarı çizgiyi korur
+            int gi = doc.Groups.FindIndex(x => x.Items.Contains(it.Id));
+            if (gi >= 0)
+                using (var pen = new Pen(GroupColor(gi), 2f)) g.DrawLine(pen, r.Left + corner, r.Bottom - 2, r.Right - corner, r.Bottom - 2);
+            else if (it.Effect != null && it.Effect.SourcePackId.HasValue)
+                using (var pen = new Pen(UiTheme.TimelinePackLine, 2f)) g.DrawLine(pen, r.Left + corner, r.Bottom - 2, r.Right - corner, r.Bottom - 2);
+
+            // hız rozeti: "2×"; hız anahtarlıysa "~×"
+            if (it.Clip != null && !it.Clip.IsImage)
+            {
+                bool keyed = it.Clip.Animations.ContainsKey("speed");
+                if (keyed || Math.Abs(it.Clip.Speed - 1.0) > 1e-9)
+                {
+                    string txt = keyed ? "~×" : it.Clip.Speed.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+                    Size ts = TextRenderer.MeasureText(txt, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    int bx = Math.Min(r.Right, ContentLeft + (CanvasWidth - ContentLeft)) - ts.Width - UiTheme.SmallGap * 2;
+                    if (bx > r.Left)
+                    {
+                        Rectangle badge = new Rectangle(bx, r.Top + UiTheme.SmallGap / 2, ts.Width + UiTheme.SmallGap, ts.Height);
+                        FillBar(g, badge, Color.FromArgb(200, UiTheme.TimelineRuler));
+                        TextRenderer.DrawText(g, txt, UiTheme.CaptionFont, badge, UiTheme.TimelineBarText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    }
+                }
+            }
+
+            bool selected = IsSelected(it.Id);
+            if (selected)
+            {
+                SmoothingMode old = g.SmoothingMode;
+                RoundRect.Smooth(g);
+                RoundRect.Stroke(g, r, UiTheme.RadiusSmall, UiTheme.Accent, UiTheme.SelectedCardBorderWidth + 1f);
+                g.SmoothingMode = old;
+            }
+
+            // kenar tutamakları (C23): seçili ya da üzerine gelinen çubuğun İKİ yanında
+            if (selected || it.Id == _hoverId)
+            {
+                int zone = Math.Max(2, Math.Min(HandleWidth, r.Width / 3));
+                using (var b = new SolidBrush(UiTheme.Accent))
+                {
+                    int hh = Math.Max(4, r.Height - UiTheme.SmallGap * 2);
+                    int hy = r.Top + (r.Height - hh) / 2;
+                    g.FillRectangle(b, r.Left, hy, zone, hh);
+                    g.FillRectangle(b, r.Right - zone, hy, zone, hh);
+                }
+            }
+
+            // keyframe elmasları: anahtarı olan HER öğede görünür (G43-b: "keyframe nerede?"). Seçili değilse soluk ve yalnız gösterir;
+            // seçiliyken tam renk ve tıklanıp sürüklenir (düzenleme yalnız seçili öğede).
+            if (it.Anim != null && it.Anim.Animations.Count > 0)
+                foreach (DiamondInfo d in TimelineItems.Diamonds(it.Anim))
+                    DrawDiamond(g, DiamondCenter(it, d.TMs), selected && IsDiamondSelected(it.Id, d.TMs), true, !selected);
+        }
+
+        /// <summary>
+        /// Tek öğe seçiliyken ve hiç anahtarı yoksa çubuğun hemen altında ince ipucu. Tüm satırlardan SONRA çizilir
+        /// (alttaki satırın çubuğu yazıyı örtmesin).
+        /// </summary>
+        private void DrawKeyframeHint(Graphics g, int cw)
+        {
+            ItemInfo it = KeyframeHintItem();
+            if (it == null) return;
+            Rectangle r = BarRect(it);
+            if (r.Bottom < HeaderHeight || r.Top > CanvasHeight) return;
+            const string text = "Keyframe yok — denetçideki ◆ ile eklenecek (yakında)";
+            Size ts = TextRenderer.MeasureText(text, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            int x = Math.Max(ContentLeft + UiTheme.SmallGap, r.Left);
+            Rectangle pill = new Rectangle(x, r.Bottom + 1, Math.Min(ts.Width + UiTheme.Gap, Math.Max(0, cw - x - UiTheme.SmallGap)), ts.Height);
+            if (pill.Width <= UiTheme.Gap) return;
+            FillBar(g, pill, Color.FromArgb(230, UiTheme.TimelineRuler));
+            TextRenderer.DrawText(g, text, UiTheme.CaptionFont, pill, UiTheme.TimelineRulerText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
+        /// <summary>İpucunun gösterileceği öğe: TEK öğe seçili, sürükleme yok ve hiç anahtarı yok; yoksa null.</summary>
+        private ItemInfo KeyframeHintItem()
+        {
+            if (_session == null || _selected.Count != 1 || _mode != DragMode.None) return null;
+            ItemInfo it = FindInfo(_selected[0]);
+            return it == null || it.Anim == null || it.Anim.Animations.Count > 0 ? null : it;
+        }
+
+        /// <summary>Test için: "Keyframe yok — denetçideki ◆ ile eklenecek" ipucu şu an çubuğun altında görünüyor mu?</summary>
+        public bool KeyframeHintVisible { get { return KeyframeHintItem() != null; } }
+
+        private bool IsDiamondSelected(string ownerId, long tMs)
+        {
+            foreach (DiamondRef d in _selectedDiamonds) if (d.OwnerId == ownerId && d.TMs == tMs) return true;
+            return false;
+        }
+
+        private void DrawDiamond(Graphics g, Point c, bool selected, bool onBar, bool faint = false)
+        {
+            if (c.X < ContentLeft - DiamondHalf || c.X > CanvasWidth + DiamondHalf) return;
+            var pts = new[] { new Point(c.X, c.Y - DiamondHalf), new Point(c.X + DiamondHalf, c.Y), new Point(c.X, c.Y + DiamondHalf), new Point(c.X - DiamondHalf, c.Y) };
+            SmoothingMode old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // çubuğun üstünde beyaz (renkli zeminde okunur); kamera satırında (açık/koyu ruler zemini) temanın yazı rengi
+            Color fill = selected ? UiTheme.Accent : onBar ? UiTheme.TimelineBarText : UiTheme.TimelineRulerText;
+            Color edge = selected ? UiTheme.TimelineBarText : onBar ? Color.FromArgb(160, 0, 0, 0) : UiTheme.TimelineRuler;
+            if (faint) { fill = Color.FromArgb(FaintDiamondAlpha, fill); edge = Color.FromArgb(FaintDiamondAlpha / 2, edge); }
+            using (var b = new SolidBrush(fill))
+                g.FillPolygon(b, pts);
+            using (var pen = new Pen(edge, 1f))
+                g.DrawPolygon(pen, pts);
+            g.SmoothingMode = old;
+        }
+
+        // ---------------------------------------------------------------- Video / görüntü klibi
+
+        /// <summary>
+        /// Video klibi: küçük resimler klibin başından kesintisiz döşenir. Her döşemeye, ORTASININ KAYNAK zamanına en yakın kare konur
+        /// (kırpılmış klip kaynağın doğru kısmını, hızlı klip daha seyrek kareyi gösterir). Altında klibin kendi dalga formu.
+        /// Görüntü klibinde tek küçük resim tekrarlanır.
+        /// </summary>
+        private void DrawVisualClip(Graphics g, ItemInfo it, Rectangle bar, RowInfo row, int cw)
+        {
+            ProjectDocument doc = _session.Document;
+            ClipItem clip = it.Clip;
+            MediaRef media = doc.FindMedia(clip.Media);
+            MediaStripEntry entry = EntryOf(media);
+            bool image = it.Kind == ItemKind.ImageClip;
+            Color fill = image ? ImageBarColor : UiTheme.TimelineVideoBar;
+            FillBar(g, bar, fill);
+
+            string file = media == null || string.IsNullOrEmpty(media.Path) ? "video"
+                : ReferenceEquals(media, doc.Media) && !string.IsNullOrEmpty(MediaDisplayName) ? MediaDisplayName
+                : Path.GetFileName(media.SourcePath ?? media.Path);
+            int visLeft = Math.Max(bar.Left, ContentLeft), visRight = Math.Min(bar.Right, cw);
+
+            if (entry != null && entry.Thumbs != null && entry.Thumbs.Count > 0 && visRight > visLeft)
+            {
+                Region oldClip = g.Clip;
+                g.SetClip(Rectangle.Intersect(bar, new Rectangle(ContentLeft, bar.Top, cw - ContentLeft, bar.Height)), CombineMode.Intersect);
+                int tw = entry.Thumbs[0].Width, th = entry.Thumbs[0].Height;
+                int ty = bar.Top + (bar.Height - th) / 2;
+                int first = bar.Left < ContentLeft ? (ContentLeft - bar.Left) / tw : 0;       // görünür alanın solundaki döşemeler atlanır
+                bool constantSpeed = !clip.Animations.ContainsKey("speed");
+                for (int k = first; ; k++)
+                {
+                    int x = bar.Left + k * tw;
+                    if (x >= visRight) break;
+                    int idx = 0;
+                    if (!image && entry.ThumbIntervalMs > 0)
+                    {
+                        double localMs = (k * tw + tw / 2.0) * 1000.0 / _pps;        // döşemenin ortası klibin kaçıncı ms'sinde
+                        double srcMs = constantSpeed ? clip.InMs + localMs * clip.Speed : Timeline.SourceMs(clip, clip.StartMs + (long)localMs);
+                        idx = (int)Math.Round(srcMs / entry.ThumbIntervalMs);         // n. kare n·aralık anını gösterir
+                        idx = Math.Max(0, Math.Min(entry.Thumbs.Count - 1, idx));
+                    }
+                    g.DrawImage(entry.Thumbs[idx], x, ty, tw, th);                    // önceden ölçeklenmiş: çizimde ölçekleme yok
+                }
+                g.Clip = oldClip;
+                oldClip.Dispose();
+
+                // Dosya adı küçük resimlerin üstünde de okunsun: klip renginde küçük hap
+                Size ts = TextRenderer.MeasureText(file, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                int pillW = Math.Min(ts.Width + UiTheme.Gap, Math.Max(0, visRight - visLeft - UiTheme.SmallGap * 2));
+                if (pillW > UiTheme.Gap)
+                {
+                    Rectangle pill = new Rectangle(visLeft + UiTheme.SmallGap, bar.Top + UiTheme.SmallGap, pillW, ts.Height);
+                    FillBar(g, pill, fill);
+                    TextRenderer.DrawText(g, file, UiTheme.CaptionFont, pill, UiTheme.TimelineBarText, LeftText | TextFormatFlags.HorizontalCenter);
+                }
+            }
+            else
+            {
+                Rectangle tr = new Rectangle(visLeft + UiTheme.SmallGap, bar.Top, Math.Max(0, visRight - visLeft - UiTheme.SmallGap), bar.Height);
+                string state = entry != null && entry.Loading ? "küçük resimler hazırlanıyor…" : entry != null && entry.Error != null ? "küçük resimler yüklenemedi" : null;
+                if (state == null) TextRenderer.DrawText(g, file, UiTheme.BodyFont, tr, UiTheme.TimelineBarText, LeftText);
+                else
+                {
+                    // ad üstte, durum altında ince yazı
+                    Rectangle upper = new Rectangle(tr.X, tr.Y, tr.Width, tr.Height / 2);
+                    Rectangle lower = new Rectangle(tr.X, tr.Y + tr.Height / 2, tr.Width, tr.Height - tr.Height / 2);
+                    TextRenderer.DrawText(g, file, UiTheme.BodyFont, upper, UiTheme.TimelineBarText, LeftText);
+                    TextRenderer.DrawText(g, state, UiTheme.CaptionFont, lower, UiTheme.TimelineBarText, LeftText);
+                }
+            }
+
+            if (row.HasAudioPart && !image) DrawClipWave(g, it, WaveRect(it, row), entry, media, cw, true);
+        }
+
+        // ---------------------------------------------------------------- Ses klibi + dalga formu
+
+        private void DrawAudioClip(Graphics g, ItemInfo it, Rectangle bar, int cw)
+        {
+            ProjectDocument doc = _session.Document;
+            MediaRef media = doc.FindMedia(it.Clip.Media);
+            MediaStripEntry entry = EntryOf(media);
+            FillBar(g, bar, AudioBarColor);
+            DrawClipWave(g, it, bar, entry, media, cw, false);
+            string file = media == null || string.IsNullOrEmpty(media.Path) ? "ses" : Path.GetFileName(media.SourcePath ?? media.Path);
+            int visLeft = Math.Max(bar.Left, ContentLeft), visRight = Math.Min(bar.Right, cw);
+            Rectangle tr = new Rectangle(visLeft + UiTheme.SmallGap, bar.Top, Math.Max(0, visRight - visLeft - UiTheme.SmallGap), UiTheme.RowHeight / 2 + 1);
+            TextRenderer.DrawText(g, file, UiTheme.CaptionFont, tr, UiTheme.TimelineBarText, LeftText);
+        }
+
+        /// <summary>
+        /// Klibin dalga formu: her piksel sütunu için o sütunun KAYNAK zaman aralığındaki en büyük tepe, ortadan yukarı-aşağı simetrik çizgi.
+        /// Tepe kullanılır çünkü vuruş (davul, alkış) kısa ve sivridir: ortalama alınırsa çevresindeki sessizlikle karışıp kaybolur.
+        /// Kırpılmış/hızlı klipte sütunun kaynak zamanı klibin in/out'una ve hızına göre bulunur.
+        /// </summary>
+        private void DrawClipWave(Graphics g, ItemInfo it, Rectangle r, MediaStripEntry entry, MediaRef media, int cw, bool ownBackground)
+        {
+            if (r.Height < 4 || r.Width < 1) return;
+            int visLeft = Math.Max(r.Left, ContentLeft), visRight = Math.Min(r.Right, cw);
+            if (visRight <= visLeft) return;
+            if (ownBackground)
+            {
+                // videonun ses bölümü: koyu zemin (küçük resim şeridinden ayrışsın)
+                using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, visLeft, r.Top, visRight - visLeft, r.Height);
+                using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, visLeft, r.Top, visRight, r.Top);
+            }
+            Rectangle textRect = new Rectangle(visLeft + UiTheme.SmallGap, r.Top, Math.Max(0, visRight - visLeft - UiTheme.SmallGap), r.Height);
+            Waveform wave = entry != null ? entry.Wave : null;
+            if (wave == null)
+            {
+                string state = entry != null && entry.Loading ? "ses dalga formu hazırlanıyor…" : entry != null && entry.Error != null ? "ses okunamadı" : null;
+                if (state != null) TextRenderer.DrawText(g, state, UiTheme.CaptionFont, textRect, UiTheme.TimelineRulerText, LeftText);
+                return;
+            }
+            float[] peaks = wave.Peaks;
+            if (peaks.Length == 0)
+            {
+                TextRenderer.DrawText(g, "ses yok", UiTheme.CaptionFont, textRect, UiTheme.TimelineRulerText, LeftText);
+                return;
+            }
+
+            ClipItem clip = it.Clip;
+            bool constantSpeed = !clip.Animations.ContainsKey("speed");
+            int mid = r.Top + r.Height / 2;
+            double half = (r.Height - UiTheme.SmallGap) / 2.0;
+            using (var midPen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(midPen, visLeft, mid, visRight, mid);
+            using (var pen = new Pen(WaveColor))
+                for (int x = visLeft; x < visRight; x++)
+                {
+                    double l0 = (x - r.Left) * 1000.0 / _pps, l1 = (x + 1 - r.Left) * 1000.0 / _pps;     // sütunun klip içindeki ms aralığı
+                    double s0, s1;
+                    if (constantSpeed) { s0 = clip.InMs + l0 * clip.Speed; s1 = clip.InMs + l1 * clip.Speed; }
+                    else { s0 = Timeline.SourceMs(clip, clip.StartMs + (long)l0); s1 = Timeline.SourceMs(clip, clip.StartMs + (long)l1); }
+                    int b0 = (int)Math.Floor(s0 / 1000.0 * wave.BucketsPerSecond);
+                    int b1 = Math.Max(b0 + 1, (int)Math.Ceiling(s1 / 1000.0 * wave.BucketsPerSecond));
+                    if (b0 >= peaks.Length) break;
+                    if (b1 > peaks.Length) b1 = peaks.Length;
+                    float peak = 0;
+                    for (int b = Math.Max(0, b0); b < b1; b++) if (peaks[b] > peak) peak = peaks[b];
+                    int len = (int)Math.Round(peak * half);                 // tepe 1 = bölümün yarı yüksekliği
+                    if (len > 0) g.DrawLine(pen, x, mid - len, x, mid + len);
+                }
+        }
+
+        // ---------------------------------------------------------------- Hayaletler ve rehberler
+
+        private void DrawGhosts(Graphics g, int cw)
+        {
+            if (_mode != DragMode.None && _dragStarted)
+            {
+                foreach (GhostItem gh in _ghosts)
+                {
+                    RowInfo row = gh.Row;
+                    if (row == null) continue;
+                    Rectangle r = RectAt(row, gh.Kind, gh.Lane, gh.Start, gh.Length);
+                    Color c = gh.Ok ? UiTheme.TimelineGhost : UiTheme.Danger;
+                    using (var pen = new Pen(c, 2f) { DashStyle = DashStyle.Dash }) g.DrawRectangle(pen, r);
+                }
+                if (_mode == DragMode.Marquee)
+                {
+                    Rectangle mr = MarqueeRect();
+                    using (var b = new SolidBrush(Color.FromArgb(40, UiTheme.Accent))) g.FillRectangle(b, mr);
+                    using (var pen = new Pen(UiTheme.Accent) { DashStyle = DashStyle.Dash }) g.DrawRectangle(pen, mr);
+                }
+                if (_mode == DragMode.Diamond)
+                    foreach (DiamondRef d in _selectedDiamonds)
+                    {
+                        long to = Math.Max(0, d.TMs + _diamondDeltaMs);
+                        if (d.OwnerId == CameraData.Id)
+                        {
+                            RowInfo cam = _rows.FirstOrDefault(r => r.IsCamera);
+                            if (cam != null) DrawDiamondGhost(g, CameraDiamondCenter(cam, to));
+                        }
+                        else
+                        {
+                            ItemInfo it = FindInfo(d.OwnerId);
+                            if (it != null) DrawDiamondGhost(g, DiamondCenter(it, to));
+                        }
+                    }
+                if (_mode == DragMode.TrackReorder && _reorderLineY >= 0)
+                    using (var pen = new Pen(UiTheme.Accent, 3f)) g.DrawLine(pen, 0, _reorderLineY, cw, _reorderLineY);
+            }
+            if (_guideMs >= 0)
+                using (var pen = new Pen(UiTheme.TimelineSnapGuide))
+                {
+                    int x = XAtMs(_guideMs);
+                    g.DrawLine(pen, x, HeaderHeight, x, CanvasHeight);
+                }
+            if (_dropActive)
+                using (var pen = new Pen(UiTheme.TimelineGhost, 2f) { DashStyle = DashStyle.Dash })
+                {
+                    int x = XAtMs(_dropMs);
+                    g.DrawLine(pen, x, HeaderHeight, x, CanvasHeight);
+                    RowInfo row = _dropRow;
+                    if (row != null)
+                    {
+                        int y = AbsY(row.Top) + (row.Track != null && row.Track.Kind == ProjectDocument.EffectsKind ? _dropLane * LaneHeight : 0);
+                        int h = row.Track != null && row.Track.Kind == ProjectDocument.EffectsKind ? LaneHeight : row.MainHeight;
+                        g.DrawRectangle(pen, x, y + UiTheme.SmallGap / 2, UiTheme.ButtonWidth, h - UiTheme.SmallGap);
+                    }
+                }
+        }
+
+        private void DrawDiamondGhost(Graphics g, Point c)
+        {
+            var pts = new[] { new Point(c.X, c.Y - DiamondHalf), new Point(c.X + DiamondHalf, c.Y), new Point(c.X, c.Y + DiamondHalf), new Point(c.X - DiamondHalf, c.Y) };
+            using (var pen = new Pen(UiTheme.TimelineGhost, 2f)) g.DrawPolygon(pen, pts);
+        }
+
+        // ---------------------------------------------------------------- İz başlığı sütunu
+
+        private void DrawHeaderColumn(Graphics g)
+        {
+            ProjectDocument doc = _session.Document;
+            Rectangle col = new Rectangle(0, HeaderHeight, ContentLeft, ViewHeight);
+            g.SetClip(col);
+            using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, col);
+            foreach (RowInfo row in _rows)
+            {
+                Rectangle h = HeaderRect(row);
+                if (h.Bottom < HeaderHeight || h.Top > CanvasHeight) continue;
+                if (row.StartsAudioSection)
+                {
+                    Rectangle band = new Rectangle(0, h.Top - SectionGapHeight, ContentLeft, SectionGapHeight);
+                    using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, band);
+                    using (var pen = new Pen(UiTheme.Accent, 2f)) g.DrawLine(pen, 0, h.Top - 1, ContentLeft, h.Top - 1);
+                    TextRenderer.DrawText(g, "SES İZLERİ", UiTheme.CaptionFont, new Rectangle(UiTheme.SmallGap * 2, band.Top, ContentLeft, band.Height - 2), UiTheme.TimelineRulerText, LeftText);
+                }
+                using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, 0, h.Bottom - 1, ContentLeft, h.Bottom - 1);
+                if (row.IsCamera)
+                {
+                    TextRenderer.DrawText(g, "Kamera", UiTheme.CaptionFont, new Rectangle(UiTheme.SmallGap * 2, h.Top, ContentLeft, h.Height), UiTheme.TimelineRulerText, LeftText);
+                    continue;
+                }
+                Track t = row.Track;
+                // tür simgesi (harf) + ad; altında iz kimliği (soluk)
+                string glyph = t.Kind == ProjectDocument.VideoKind ? "▶" : t.Kind == ProjectDocument.AudioKind ? "♪" : t.Kind == ProjectDocument.TextKind ? "T" : "fx";
+                Rectangle line1 = new Rectangle(UiTheme.SmallGap * 2, h.Top + UiTheme.SmallGap / 2, ContentLeft - UiTheme.SmallGap * 3, UiTheme.RowHeight / 2 + 1);
+                TextRenderer.DrawText(g, glyph + "  " + TrackName(t), UiTheme.BodyFont, line1, UiTheme.Text, LeftText);
+                // adın altında küçük gri dosya adı (kısaltılır; tamamı ipucunda). Boş izde dosya yok: iz kimliği.
+                string sub = TrackSubtitle(t) ?? (t.Kind == ProjectDocument.EffectsKind ? null : t.Id);
+                if (sub != null)
+                {
+                    Rectangle line2 = new Rectangle(UiTheme.SmallGap * 2, line1.Bottom - 2, ContentLeft - UiTheme.SmallGap * 3, UiTheme.RowHeight / 2);
+                    TextRenderer.DrawText(g, sub, UiTheme.CaptionFont, line2, UiTheme.TimelineRulerText, LeftText);
+                }
+                if (t.HasAudioSettings)
+                {
+                    DrawHeaderButton(g, HeaderButton(row, HeaderPart.Mute), "Sessiz", t.Muted);
+                    DrawHeaderButton(g, HeaderButton(row, HeaderPart.Solo), "Solo", t.Solo);
+                }
+                Rectangle del = HeaderButton(row, HeaderPart.Delete);
+                if (!del.IsEmpty) DrawHeaderButton(g, del, "Sil", false);
+            }
+            // sürükleyip sıralama göstergesi başlıkta da görünsün
+            g.ResetClip();
+            using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, ContentLeft - 1, HeaderHeight, ContentLeft - 1, CanvasHeight);
+        }
+
+        private void DrawHeaderButton(Graphics g, Rectangle r, string text, bool active)
+        {
+            if (r.IsEmpty) return;
+            Color fill = active ? UiTheme.Accent : UiTheme.Blend(UiTheme.TimelineRuler, UiTheme.TimelineGrid, 0.5);
+            Color fore = active ? UiTheme.AccentText : UiTheme.TimelineRulerText;
+            FillBar(g, r, fill);
+            TextRenderer.DrawText(g, text, UiTheme.CaptionFont, r, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
+        // ---------------------------------------------------------------- Cetvel, işaretler, oynatma kafası
+
+        private void DrawHeader(Graphics g, int cw, long firstTick, long step)
+        {
+            using (var b = new SolidBrush(UiTheme.TimelineRuler)) g.FillRectangle(b, 0, 0, cw, HeaderHeight);
+            g.SetClip(new Rectangle(ContentLeft, 0, Math.Max(0, cw - ContentLeft), HeaderHeight));
+            using (var pen = new Pen(UiTheme.TimelineGrid))
+            {
+                for (long t = firstTick; XAtMs(t) < cw; t += step)
+                {
+                    int x = XAtMs(t);
+                    g.DrawLine(pen, x, UiTheme.RowHeight - UiTheme.Gap, x, UiTheme.RowHeight);
+                    TextRenderer.DrawText(g, FormatTime(t), UiTheme.BodyFont, new Rectangle(x + 2, 0, (int)(step * _pps / 1000.0), UiTheme.RowHeight - UiTheme.SmallGap),
+                        UiTheme.TimelineRulerText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                }
+            }
+            // işaret bayrakları
+            foreach (Marker m in _session.Document.Markers)
+            {
+                int x = XAtMs(m.AtMs);
+                if (x < ContentLeft - UiTheme.ButtonWidth || x > cw) continue;
+                using (var b = new SolidBrush(UiTheme.TimelineMarker))
+                using (var pen = new Pen(UiTheme.TimelineMarker))
+                {
+                    g.DrawLine(pen, x, UiTheme.RowHeight, x, HeaderHeight);
+                    g.FillPolygon(b, new[]
+                    {
+                        new Point(x, UiTheme.RowHeight + 1),
+                        new Point(x + UiTheme.Gap, UiTheme.RowHeight + UiTheme.Gap / 2 + 1),
+                        new Point(x, UiTheme.RowHeight + UiTheme.Gap + 1)
+                    });
+                }
+                string label = string.IsNullOrEmpty(m.Label) ? m.Id : m.Label;
+                TextRenderer.DrawText(g, label, UiTheme.BodyFont, new Rectangle(x + UiTheme.Gap + 2, UiTheme.RowHeight, UiTheme.ButtonWidth, UiTheme.RowHeight),
+                    UiTheme.TimelineMarker, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            }
+            g.ResetClip();
+            using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, 0, HeaderHeight - 1, cw, HeaderHeight - 1);
+        }
+
+        private void DrawPlayhead(Graphics g, int cw, int bottom)
+        {
+            int x = XAtMs(PlayheadNow);
+            if (x < ContentLeft || x >= cw) return;
+            // Oynatma kafası: Danger renkli 2 px çizgi + cetvelin üstünde yuvarlak tutamak (iki temada da aynı rol)
+            SmoothingMode oldMode = g.SmoothingMode;
+            RoundRect.Smooth(g);
+            using (var pen = new Pen(UiTheme.Danger, 2f)) g.DrawLine(pen, x, 0, x, bottom);
+            float d = UiTheme.PlayheadHandleSize;
+            using (var b = new SolidBrush(UiTheme.Danger))
+                g.FillEllipse(b, x - d / 2f, 1f, d, d);
+            g.SmoothingMode = oldMode;
+        }
+    }
+}

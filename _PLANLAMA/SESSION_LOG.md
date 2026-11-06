@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-11-06 · BM · Oturum 14 — G55 güvenlik ‖ G43-b
+- Eski G43 oturumu (local_5820e8eb…) listede YOK → G43-b yeni worker'la. HDR fikri → EKSIKLER C44. Yönerge + F01–F03 okundu; yeni eksikler PROJE_DOSYASI_PLANI.md'de.
+- BM ölçümü: PBKDF2 600k Rfc2898 1.291 ms, CNG BCryptDeriveKeyPBKDF2 115 ms (çıktı eşit). Öğrenci: zaman aşımı YOK (editörde saatlerce çalışılır), başlangıç hesapları EVET.
+- Öğrenci "G55 + G43-b başlat": **G55** local_c0439d82-3669-47db-8017-82a81f919561 ‖ **G43-b** local_81fd0acd-96d1-401c-97a0-6513bf395872 (ikisi claude-sonnet-5-5, medium, C:\Proje, worktree yok; get_session doğrulandı).
+- İkisi bitti. BM strict: tek KALDI SecuritySandbox hız (güç kısması, B-006) → BM 2 satır test düzeltmesi → 102 ms GEÇTİ. PNG'ler bakıldı. İncelemeler görev dosyalarında. Öğrenci fare denemesi bekliyor.
+- Öğrenci G43-b'yi fareyle denedi (ekran görüntüsü) → **G43-c** yazıldı (G43 dosyasının sonu): araçlar play satırına simgeli, Böl▾/Sil▾ (solu/sağı sil), ◆ Keyframe + ◀◆ ◆▶,
+  fareyle gezinme (tekerlek yatay, orta tuş, yakınlaştırma çubuğu, otomatik kaydırma, iz yüksekliği), Ctrl+X/C/V, iz kilidi/gizleme, tam sağ tık menüleri, güzelleştirme. GÖNDERİLMEDİ.
+- Öğrenci: "commitle, denemedim ama kaydet; G43-b/G43-c'yi devam deyince yaparız" → G55 ve G43+G43-b ayrı commit (fare denemesi YAPILMADI, commit mesajında yazıyor).
+- **DEVAM:** öğrenci "devam" deyince G43-c'yi G43-b oturumuna (local_81fd0acd-96d1-401c-97a0-6513bf395872) SendMessage ile gönder (metin: G43 dosyası "G43-c DÜZELTME TURU").
+  Bekleyen: G55 fare denemesi (raporun 7 adımı), F01 taslağı (öğrenci bilgileri), hocaya zaman aşımı sorusu. Sonra G57-B → G44 → G64.
+- **Devam (eski):** bitince BM strict tek başına + PNG'ler + öğrenci fare → commit (G43 + G43-b, G55 ayrı). Sonra F01 taslağı (öğrenci bilgilerini verecek: GP no, şube, no, ad, dönem).
+
+---
+
 ## 2026-11-04 · BM · Oturum 13 — B2 incelemesi, G50-b başladı
 - B4 BAŞLADI (2026-11-04): G42 ses karıştırıcı (local_0ba4fb12…, GOREVLER\G42_ses_karistirici.md) ‖ G57-A efekt biçimi v3 (local_613d909b…); ortak + sahiplik _DALGA_B4_ORTAK.txt. İkisi Sonnet/medium doğrulandı. Bitince inceleme: rapor + diff + BM strict + PNG'ler (g57a_cesitler/stiller, screen_g42/g57a) + sparks 4 zamanda boş makinede + öğrenci fare → commit.
 - B4 İNCELEME (2026-11-04): iki worker bitti. İlk iki strict koşu geçersizdi (yetim `find.exe` diski tarıyordu + Unity/Epic; değişmeyen efektler 2× yavaş) → öğrenci onayıyla find kapatıldı, temiz koşu. G42 temiz (EditorUi G49-5 gerçek-tık KALDI tek başına geçti → kırılgan). G57-A doğruluk tam; hız ❌: sparks varsayılan 117 ms, **lightleak varsayılan 105 ms (G41'de 85–89 → gerileme)**, lightleak 4 leke 138 / Nokta 207. İnceleme notları G42 ve G57 dosyalarında. **Devam:** öğrenci yarın G57-A düzeltme turunu gönderecek (sparks iz eğriliği kalksın; lightleak varsayılanı ≤ ~90 ms, ağır kipler 250 kapısı; sparks stil küçük resmi + lightleak Kay/Sabit gücü rötuşu) → kısa ölçüm → fare testi (ses + efekt listesi) → B4 kod commit'i. B4 kodu henüz commit EDİLMEDİ.

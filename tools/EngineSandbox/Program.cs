@@ -64,6 +64,8 @@ namespace EngineSandbox
                 T_G42_Mixer();
                 T_G42_Track();
                 T_G57_Commands();
+                T_G43_Commands();
+                T_G43b_Commands();
             }
             catch (Exception ex)
             {
