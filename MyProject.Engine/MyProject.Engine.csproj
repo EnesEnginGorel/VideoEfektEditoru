@@ -11,6 +11,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- G44: yazı tipleri projeyle gelir (SIL OFL 1.1; lisans metinleri Fonts\OFL-*.txt, özet docs\LISANSLAR.md) -->
+    <EmbeddedResource Include="Fonts\*.ttf" LogicalName="MyProject.Engine.Fonts.%(Filename)%(Extension)" />
+    <None Include="Fonts\OFL-*.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MyProject.Effects\MyProject.Effects.csproj" />
     <!-- Yalnız FrameRate için -->
     <ProjectReference Include="..\MyProject.Video\MyProject.Video.csproj" />

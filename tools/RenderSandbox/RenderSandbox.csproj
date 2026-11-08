@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- G40: eski (gamma) altın kareler; önce/sonra karşılaştırma PNG'si için -->
     <None Update="g40_once\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- G44: yazı altın kareleri; test BaseDirectory\golden\g44_*.png okur (yoksa kaynak klasörden) -->
+    <None Update="golden\**\*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

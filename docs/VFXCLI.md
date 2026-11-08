@@ -8,6 +8,7 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 |---|---|
 | `vfxcli commands` | Proje komutları (ad, açıklama, argüman şeması) — JSON dizi |
 | `vfxcli catalog` | Efektler ve parametre aralıkları — JSON dizi |
+| `vfxcli text-styles` | Hazır yazı stilleri (`[{name, description, style}]`), yazı tipleri ve `style` alan adları — JSON (`listTextStyles` sorgusu; `applyTextStyle` adları). Yazı komutları (`setTextStyle`, `applyTextStyle`, `splitWords`, `setWord`, `importSrt`) `vfxcli commands` listesindedir |
 | `vfxcli curves` | Eğri adları (zarf `attackCurve` / `curve` / `holdCurve` ve keyframe `ease`): `[{ "name", "family", "kind", "description" }]` — JSON dizi; son satır özel `cubic-bezier(x1, y1, x2, y2)` yazımı (`listCurves` sorgusu) |
 | `vfxcli check-effect <dosya.sksl>` | Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer (Shader editöründeki Derle ile aynı kod); JSON |
 | `vfxcli import <video>` | Videoyu çalışma kopyasına çevirir (önbellekli); `{"workingCopyPath",...}` |
@@ -41,6 +42,7 @@ vfxcli render proje.vfxproj --out cikti.mp4 --height 360
 Zaman çizgisi (G43): `removeTrack` (`{"id":"trk_a2"}`, yalnız boş iz) ve `moveKeyframe` (`{"id":"cl_2","fromMs":600,"toMs":800}`; `path` yoksa o andaki bütün yollar). Arayüzdeki her kes/kırp/taşı hareketi bu komutların tek Batch'idir: baş kırpma = `trimClip inMs` + `moveClip startMs` (uzatırken önce `moveClip`, kısaltırken önce `trimClip`: yoksa komşuya biner).
 G43-b: baş kırpmada `trimClip` `{"keepContentAnimation":true}` alır (arayüz hep gönderir): klibin keyframe'leri ve klip içi efektleri içerikle birlikte kalır; varsayılan `false` eski davranıştır. Dalgalı sil = `removeItem` + sağdakilere `moveClip`/`setItem startMs` (tek Batch); Sesi ayır = `addTrack audio` (boş ses izi yoksa) + `addClip` + `setClip volume 0` (tek Batch).
 
+İz kilidi/gizleme (G43-c): `{"command":"setTrack","args":{"id":"trk_v1","locked":true}}` — kilitli izdeki öğeyi değiştiren komutlar `TRACK_LOCKED` verir (ipucunda kilidi açan komut); `"hidden":true` (ses izi hariç) izi önizlemede ve dışa aktarmada çizmez, sesini etkilemez. İkisi de yalnız true iken belgeye yazılır. Arayüzde: Böl ▾ / Sil ▾ menüleri (Solu sil/Sağı sil = `trimClip` + `moveClip`, Tüm izlerde böl = bütün klipler için `splitAt`, Boşluğu kapat = sağdakilere `moveClip`), ◆ Keyframe (`setKeyframe`/`removeKeyframe` tek Batch), Kes/Kopyala/Yapıştır (`addClip`+`setClip`+`setTransform`+`setMask`+`setKeyframe`+`addEffect clip` tek Batch).
 Ses ayarı (G42): `{"command":"setTrack","args":{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}}` — iz düzeyi (0–2), sessiz, solo; `vfxcli render` çok klipli projede sesi karıştırıcıyla yazar.
 Hızlı stil ve zar (G57-A): `{"command":"applyStyle","args":{"id":"fx_3","style":"Altın yağmur"}}` — efektin hazır stilini uygular (stil adları `vfxcli catalog` çıktısında efektin `styles` alanındadır; adı yanlışsa geçerli stiller + "bunu mu demek istediniz" döner);
 `{"command":"randomizeParams","args":{"id":"fx_3","seed":12}}` — 🎲 Zar: `@dice`'lı parametrelere ve efekt tohumuna aynı tohumda aynı değerleri verir (`seed` verilmezse belgeden türetilir). İkisi de tek geri al adımıdır. Seçim parametreleri sayıyla ya da adla verilir: `"kind":"Konfeti"`.
@@ -89,3 +91,5 @@ Geçerliyse çıkış 0 ve `{"ok":true,"code":"benim_efektim","name":...,"params
 Hatalıysa çıkış 1 ve `{"ok":false,"errors":[{"code":"COMPILE_ERROR","line":12,"message":"...","hint":"docs\\EFEKT_YAZMA.md §9"}]}`;
 `code` `COMPILE_ERROR` (SkSL derlenmedi) ya da `INVALID_EFFECT_FILE` (üst bilgi/parametre hatası) olur, `line` KENDİ dosyanın satırıdır (0 = satıra bağlanamadı).
 Dosya yoksa çıkış 2. `weight`: hafif (≤ 40 ms/kare, 1080p) · orta (≤ 120) · ağır · çok ağır.
+
+Katman komutları (G57-B): `{"command":"fitClip","args":{"id":"cl_1","mode":"fill"}}` (tuvali doldur) · `{"command":"applyAnimation","args":{"id":"cl_1","preset":"fade","kind":"in","durationMs":500}}` (hazır giriş/çıkış, `kenBurns`) · karışım modu: `setClip`/`setText`/`setItem` içinde `"blend":"multiply"` (`normal, screen, add, multiply, overlay, softlight, darken, lighten`).

@@ -31,6 +31,8 @@ namespace MyProject.Engine
         /// <summary>G37: keyframe yolu bu öğede yok (ipucunda geçerli yollar).</summary>
         public const string UnknownPath = "UNKNOWN_PATH";
         /// <summary>G40: çok klipli/kesilmiş projede ses henüz dışa aktarılmıyor (uyarı; görüntü çıktısı üretildi).</summary>
+        /// <summary>G43-c: öğe kilitli bir izde; değiştiren komut reddedildi (ipucunda izin kilidini açma komutu).</summary>
+        public const string TrackLocked = "TRACK_LOCKED";
         public const string AudioNotExported = "AUDIO_NOT_EXPORTED";
     }
 

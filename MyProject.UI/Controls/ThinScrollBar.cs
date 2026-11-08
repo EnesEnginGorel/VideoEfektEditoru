@@ -145,6 +145,13 @@ namespace MyProject.UI.Controls
             }
         }
 
+        /// <summary>Tutamak kalınlığı (px); 0 = UiTheme.ScrollBarThickness (G43-c: zaman çizgisinde kalın, tutulabilir çubuk).</summary>
+        [DefaultValue(0)]
+        public int ThumbThickness { get; set; }
+        /// <summary>Fare üstündeyken/sürüklerken tutamak kalınlığı; 0 = ThumbThickness.</summary>
+        [DefaultValue(0)]
+        public int ThumbHoverThickness { get; set; }
+
         /// <summary>Tutamağın dikdörtgeni (kontrol koordinatlarında; kalınlık ekseninde ortalı, ScrollBarThickness kalın).</summary>
         [Browsable(false)]
         public Rectangle ThumbRectangle
@@ -152,7 +159,9 @@ namespace MyProject.UI.Controls
             get
             {
                 int cross = Horizontal ? Height : Width;
-                int thick = Math.Min(UiTheme.ScrollBarThickness, cross);
+                int baseThick = ThumbThickness > 0 ? ThumbThickness : UiTheme.ScrollBarThickness;
+                int hoverThick = ThumbHoverThickness > 0 ? ThumbHoverThickness : baseThick;
+                int thick = Math.Min((_hover || _dragging) ? hoverThick : baseThick, cross);
                 int off = (cross - thick) / 2;
                 return Horizontal ? new Rectangle(ThumbStart, off, ThumbLength, thick) : new Rectangle(off, ThumbStart, thick, ThumbLength);
             }

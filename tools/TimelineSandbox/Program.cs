@@ -651,7 +651,7 @@ namespace TimelineSandbox
                 w.Timeline.Down(300, 5);
                 bool allSame = true;
                 double worstPx = 0;
-                foreach (int mx in new[] { 400, 650, 120, 800, 500 })
+                foreach (int mx in new[] { 400, 650, 160, 800, 500 })
                 {
                     w.Timeline.Move(mx, 5);
                     // zamanlayıcıyı BEKLEMEDEN: Seek geri çağrısından hemen sonra kafa fare x'inde olmalı

@@ -641,7 +641,7 @@ namespace EditorUiSandbox
 
             // Ses ayarı iki çubuk arasında ortak (aynı oynatıcı)
             form.Transport.VolumeSlider.Value = 40;
-            form.Transport.MuteButton.PerformClick();
+            form.Transport.ToggleMute();   // G43-c2: 🔊 artık ses panelini açar; sessiz aç/kapa panelin içindeki düğmede
             Application.DoEvents();
             Check("ses düğmesi → Sessiz simgesi (etkin), oynatıcı sessiz %40", form.Transport.IsMuted && form.Player.Muted && Math.Abs(form.Player.Volume - 0.4) < 1e-6
                 && form.Transport.MuteButton.Glyph == IconGlyphs.Mute && form.Transport.MuteButton.Checked);
@@ -649,7 +649,7 @@ namespace EditorUiSandbox
             fs = form.Fullscreen;
             Check("tam ekran çubuğu aynı ses ayarını gösteriyor", fs != null && fs.Transport.IsMuted && (int)fs.Transport.VolumeSlider.Value == 40);
             if (fs != null) { fs.Close(); Pump(() => form.Fullscreen == null, 2000); }
-            form.Transport.MuteButton.PerformClick();
+            form.Transport.ToggleMute();
             form.Transport.VolumeSlider.Value = 80;
             Application.DoEvents();
 

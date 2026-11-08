@@ -15,6 +15,12 @@ namespace MyProject.Effects
         /// <summary>uSeed. Kalıcı atama üst katmanın (Engine) işidir; burada yalnız kullanılır.</summary>
         public int Seed { get; set; }
 
+        /// <summary>
+        /// G57-B: kullanıcının seçtiği karışım modu (normal, screen, add, multiply, overlay, softlight, darken, lighten). null = efektin üst bilgisindeki sabit mod
+        /// (eski çıktı bayt bayt aynı). Işık modları (add/screen) LİNEER uzayda, ötekiler Skia modlarıyla karışır.
+        /// </summary>
+        public string BlendOverride { get; set; }
+
         /// <summary>Aktif: 0 &lt;= (t - Start)*1000 &lt; zarfın toplam süresi.</summary>
         public bool IsActiveAt(double timeSeconds)
         {

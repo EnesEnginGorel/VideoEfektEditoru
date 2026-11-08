@@ -298,9 +298,9 @@ namespace EngineSandbox
             Check("klibe de maske konur", Run(s, "setMask", "{\"id\":\"cl_1\",\"mask\":{\"shape\":\"rect\",\"x\":0.5,\"y\":0.5,\"w\":0.5,\"h\":1}}").Ok && s.Document.FindClip("cl_1").Mask != null);
 
             // Yazı
-            CommandResult tx = Run(s, "addText", "{\"text\":\"Merhaba {isim}\",\"startMs\":0,\"durationMs\":2000,\"style\":{\"font\":\"X\",\"color\":\"#fff\"}}");
+            CommandResult tx = Run(s, "addText", "{\"text\":\"Merhaba {isim}\",\"startMs\":0,\"durationMs\":2000,\"style\":{\"font\":\"Anton\",\"color\":\"#FFFFFF\"}}");
             Check("addText: tx_1, yeni 'text' izi, yer tutucu olduğu gibi", tx.Ok && tx.CreatedIds.Contains("tx_1") && s.Document.FindText("tx_1").Text == "Merhaba {isim}" && s.Document.Tracks.Any(t => t.Kind == "text"));
-            Check("style olduğu gibi saklanır", (string)s.Document.FindText("tx_1").Style["font"] == "X");
+            Check("style olduğu gibi saklanır (G44: artık doğrulanır; geçerli font adı Anton)", (string)s.Document.FindText("tx_1").Style["font"] == "Anton");
             ExpectError(s, "addText binen yazı (aynı iz) → OVERLAP", "addText", "{\"track\":\"" + s.Document.Tracks.First(t => t.Kind == "text").Id + "\",\"text\":\"b\",\"startMs\":1000,\"durationMs\":500}", "OVERLAP", "en yakın boş yer");
             Check("setText metni değiştirir", Run(s, "setText", "{\"id\":\"tx_1\",\"text\":\"Selam\",\"durationMs\":3000}").Ok && s.Document.FindText("tx_1").Text == "Selam" && s.Document.FindText("tx_1").DurationMs == 3000);
             Check("yazıya setTransform", Run(s, "setTransform", "{\"id\":\"tx_1\",\"y\":0.2}").Ok && s.Document.FindText("tx_1").Transform.Y == 0.2);
@@ -358,7 +358,7 @@ namespace EngineSandbox
             Run(s, "setKeyframe", "{\"id\":\"fx_1\",\"path\":\"params.amplitude\",\"tMs\":0,\"v\":30}");
             Run(s, "setKeyframe", "{\"id\":\"fx_1\",\"path\":\"params.amplitude\",\"tMs\":200,\"v\":5,\"ease\":\"exp\"}");
             Run(s, "splitAt", "{\"id\":\"cl_1\",\"atMs\":4000}");
-            Run(s, "addText", "{\"text\":\"Başlık\",\"startMs\":500,\"durationMs\":1500,\"style\":{\"b\":1,\"a\":2}}");
+            Run(s, "addText", "{\"text\":\"Başlık\",\"startMs\":500,\"durationMs\":1500,\"style\":{\"sizePx\":70,\"color\":\"#FFFFFF\"}}");
             Run(s, "groupItems", "{\"ids\":[\"fx_1\",\"tx_1\"],\"label\":\"g\"}");
             Run(s, "setCamera", "{\"zoom\":1.2}");
             Run(s, "setCanvas", "{\"aspect\":\"9:16\"}");

@@ -22,6 +22,8 @@ namespace MyProject.UI
         public Color TimelineBackground, TimelineLane, TimelineLaneAlt, TimelineRuler, TimelineRulerText, TimelineGrid;
         public Color TimelineBarText, TimelineVideoBar, TimelineMarker, TimelineSnapGuide, TimelineGhost, TimelinePackLine;
         public Color GutterBackground, GutterText;
+        // G57-B: önizleme tutamakları (videonun üstüne çizilir: dolgu iki temada da açık, çizgi vurgu rengi)
+        public Color GizmoHandleFill, GizmoLocked;
 
         public static readonly ThemePalette Dark = new ThemePalette
         {
@@ -36,7 +38,8 @@ namespace MyProject.UI
             TimelineRuler = Color.FromArgb(32, 32, 37), TimelineRulerText = Color.FromArgb(190, 190, 200), TimelineGrid = Color.FromArgb(70, 70, 80),
             TimelineBarText = Color.White, TimelineVideoBar = Color.FromArgb(70, 80, 100), TimelineMarker = Color.FromArgb(240, 190, 40),
             TimelineSnapGuide = Color.FromArgb(255, 255, 255), TimelineGhost = Color.FromArgb(200, 255, 255, 255), TimelinePackLine = Color.FromArgb(240, 190, 40),
-            GutterBackground = UiTheme.Hex("#1F2025"), GutterText = UiTheme.Hex("#8A8E98")
+            GutterBackground = UiTheme.Hex("#1F2025"), GutterText = UiTheme.Hex("#8A8E98"),
+            GizmoHandleFill = UiTheme.Hex("#FFFFFF"), GizmoLocked = UiTheme.Hex("#9AA0AB")
         };
 
         public static readonly ThemePalette Light = new ThemePalette
@@ -52,7 +55,8 @@ namespace MyProject.UI
             TimelineRuler = UiTheme.Hex("#DEE1E6"), TimelineRulerText = UiTheme.Hex("#3A3F47"), TimelineGrid = UiTheme.Hex("#C9CED6"),
             TimelineBarText = Color.White, TimelineVideoBar = UiTheme.Hex("#8C9AB3"), TimelineMarker = UiTheme.Hex("#C98A00"),
             TimelineSnapGuide = UiTheme.Hex("#1F2328"), TimelineGhost = Color.FromArgb(200, 31, 35, 40), TimelinePackLine = UiTheme.Hex("#C98A00"),
-            GutterBackground = UiTheme.Hex("#E9EBEF"), GutterText = UiTheme.Hex("#5F6672")
+            GutterBackground = UiTheme.Hex("#E9EBEF"), GutterText = UiTheme.Hex("#5F6672"),
+            GizmoHandleFill = UiTheme.Hex("#FFFFFF"), GizmoLocked = UiTheme.Hex("#7B818C")
         };
     }
 
@@ -119,6 +123,13 @@ namespace MyProject.UI
         public static Color Success { get { return _palette.Success; } }
         public static Color Warning { get { return _palette.Warning; } }
         public static Color PreviewBackground { get { return _palette.PreviewBackground; } }
+
+        // G57-B: tuvaldeki tutamaklar. Çizgi/kılavuz = Accent, maske/efekt çerçevesi = Warning; dolgu açık, kilitli iz gri.
+        public static Color GizmoLine { get { return _palette.Accent; } }
+        public static Color GizmoHandleFill { get { return _palette.GizmoHandleFill; } }
+        public static Color GizmoLocked { get { return _palette.GizmoLocked; } }
+        public static Color GizmoMask { get { return _palette.Warning; } }
+        public static Color GizmoGuide { get { return _palette.Accent; } }
 
         // Zaman çizgisi (G10a): kategori renkleri çubuk rengidir; beyaz yazı üstünde okunacak kadar koyu seçildi (iki temada aynı)
         public static Color TimelineBackground { get { return _palette.TimelineBackground; } }
@@ -253,6 +264,13 @@ namespace MyProject.UI
         public const int Space4 = 16;
         public const int Space5 = 24;
 
+        // G57-B: tuvaldeki tutamak ölçüleri (görünüm pikseli)
+        public const int GizmoHandleSize = 8;        // köşe karesi
+        public const int GizmoKnobRadius = 6;        // döndürme/yumuşaklık/efekt topuzu
+        public const int GizmoKnobOffset = 26;       // döndürme topuzunun kutudan uzaklığı
+        public const float GizmoLineWidth = 1.5f;
+        public const int GizmoSnapPx = 6;            // yapışma eşiği
+
         // G57-A: hızlı stil kartı (küçük resim 96×54, 16:9)
         public const int StyleCardWidth = 96;
         public const int StyleCardImageHeight = 54;
@@ -325,13 +343,23 @@ namespace MyProject.UI
         // G23: editör kabuğu ve kütüphane kartları
         public const int ToolbarHeight = 48;               // üst araç şeridi
         public const int SplitterThickness = 4;            // bölücüler (Border renginde)
-        public const int PlayheadHandleSize = 10;          // zaman çizgisi cetvelindeki yuvarlak tutamak
+        public const int PlayheadHandleSize = 12;          // zaman çizgisi cetvelindeki yuvarlak tutamak
         public const int CategoryDotSize = 8;              // kart adının solundaki kategori noktası
         public const int MiniStripHeight = 18;             // paket kartındaki mini zaman şeridi
         public const int LibraryThreeColumnWidth = 480;    // kütüphane bu kadar genişse 3 sütun
         public const int ScrollBarAllowance = 18;          // dikey kaydırma çubuğuna ayrılan genişlik
 
         // G25: ThinScrollBar (kendi çizdiğimiz ince kaydırma çubuğu)
+        // G43-c: zaman çizgisinin kaydırma çubukları kalın ve tutulabilir
+        public const int CompactToolbarWidth = 1100;         // pencere bundan darsa araç metinleri gizlenir (yalnız simge)
+        public const int TimelineHeaderWidth = 140;        // iz başlığı sütunu: "Video 1" + Sessiz/Solo/Kilit/Göz düğmeleri sığsın (eskiden 110)
+        public const int TimelineScrollBarSize = 16;       // çubuğun kalınlığı (tıklama alanı)
+        public const int TimelineScrollThumb = 10;         // tutamak (en az 10 px)
+        public const int TimelineScrollThumbHover = 14;    // üzerine gelince / sürüklerken
+        public const int TimelineBarHeight = 28;           // zaman çizgisinin alt satırı: kaydırma + yakınlaştırma çubuğu
+        public const int TimelineEdgeScrollZone = 24;      // sürüklerken kenara bu kadar yaklaşınca otomatik kayar
+        public const int TimelineMinTrackHeight = 28;      // iz yüksekliği sürüklemesinin alt/üst sınırı
+        public const int TimelineMaxTrackHeight = 120;
         public const int ScrollBarSize = 12;               // kontrolün kalınlığı (tıklama alanı)
         public const int ScrollBarThickness = 8;           // çizilen tutamağın kalınlığı (tam yuvarlak uç)
         public const int ScrollBarEndPad = 2;              // izin iki ucunda boşluk

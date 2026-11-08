@@ -137,12 +137,26 @@ namespace MyProject.UI.Editor
             }
             Track t = row.Track;
             bool dim = IsDimmed(t);
+            try { DrawRowItemsCore(g, row, cw, t, dim, doc); }
+            finally
+            {
+                // G43-c: kilitli iz çizgili soluk desenle, gizli iz soluk örtüyle belli olur
+                Rectangle rr = new Rectangle(ContentLeft, AbsY(row.Top), Math.Max(0, cw - ContentLeft), row.Height);
+                if (t.Hidden) DrawDimOverlay(g, rr);
+                if (t.Locked)
+                    using (var hb = new System.Drawing.Drawing2D.HatchBrush(System.Drawing.Drawing2D.HatchStyle.WideUpwardDiagonal, Color.FromArgb(70, UiTheme.TimelineRulerText), Color.Transparent))
+                        g.FillRectangle(hb, rr);
+            }
+        }
+
+        private void DrawRowItemsCore(Graphics g, RowInfo row, int cw, Track t, bool dim, ProjectDocument doc)
+        {
             switch (t.Kind)
             {
                 case ProjectDocument.EffectsKind:
                     if (t.Items.Count == 0)
                         TextRenderer.DrawText(g, "Soldaki kütüphaneden bir efekti buraya sürükleyin ya da çift tıklayın.", UiTheme.BodyFont,
-                            new Rectangle(ContentLeft + UiTheme.Gap, AbsY(row.Top), cw - ContentLeft - UiTheme.Gap * 2, LaneHeight), UiTheme.TimelineRulerText,
+                            new Rectangle(ContentLeft + UiTheme.Gap, AbsY(row.Top), cw - ContentLeft - UiTheme.Gap * 2, LaneHeight), UiTheme.MutedText,
                             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                     for (int i = 0; i < t.Items.Count; i++)
                     {
@@ -286,7 +300,14 @@ namespace MyProject.UI.Editor
             {
                 SmoothingMode old = g.SmoothingMode;
                 RoundRect.Smooth(g);
-                RoundRect.Stroke(g, r, UiTheme.RadiusSmall, UiTheme.Accent, UiTheme.SelectedCardBorderWidth + 1f);
+                RoundRect.Stroke(g, r, UiTheme.RadiusSmall, UiTheme.Accent, UiTheme.SelectedCardBorderWidth);   // seçili: 2 px vurgu kenarlığı
+                g.SmoothingMode = old;
+            }
+            else if (it.Id == _hoverId)
+            {
+                SmoothingMode old = g.SmoothingMode;
+                RoundRect.Smooth(g);
+                RoundRect.Stroke(g, r, UiTheme.RadiusSmall, UiTheme.Blend(UiTheme.TimelineBarText, UiTheme.TimelineBackground, 0.25), 1f);   // üstündeki: 1 px açık kenarlık
                 g.SmoothingMode = old;
             }
 
@@ -314,19 +335,41 @@ namespace MyProject.UI.Editor
         /// Tek öğe seçiliyken ve hiç anahtarı yoksa çubuğun hemen altında ince ipucu. Tüm satırlardan SONRA çizilir
         /// (alttaki satırın çubuğu yazıyı örtmesin).
         /// </summary>
+        private const string KeyframeHintText = "Keyframe yok — ◆ Keyframe (K) ya da denetçideki ◆ ile ekle";
+        /// <summary>Test için ipucu metni.</summary>
+        public static string KeyframeHintTextForTest { get { return KeyframeHintText; } }
+
+        /// <summary>
+        /// İpucunun çizileceği dikdörtgen: yalnız seçili öğenin KENDİ çubuğunun alt şeridi (öğenin izinin dışına, komşu izlerin üstüne taşmaz;
+        /// görünür alana ve çubuğa kırpılır, sığmayan yazı "…" ile kısalır). İpucu yoksa Empty. Test bunu okur.
+        /// </summary>
+        public Rectangle KeyframeHintBounds
+        {
+            get
+            {
+                ItemInfo it = KeyframeHintItem();
+                if (it == null) return Rectangle.Empty;
+                Rectangle r = BarRect(it);
+                RowInfo row = RowOf(it.Track);
+                if (row == null || r.Bottom < HeaderHeight || r.Top > CanvasHeight) return Rectangle.Empty;
+                int left = Math.Max(r.Left, ContentLeft), right = Math.Min(r.Right, CanvasWidth);
+                int h = TextRenderer.MeasureText(KeyframeHintText, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Height;
+                int w = right - left - UiTheme.SmallGap * 2;
+                if (w < UiTheme.Gap * 3 || r.Height < h + UiTheme.SmallGap) return Rectangle.Empty;
+                int textW = TextRenderer.MeasureText(KeyframeHintText, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + UiTheme.Gap;
+                Rectangle pill = new Rectangle(left + UiTheme.SmallGap, r.Bottom - h - 2, Math.Min(w, textW), h);
+                pill.Intersect(new Rectangle(0, AbsY(row.Top), CanvasWidth, row.Height));   // izin dışına taşmasın
+                return pill;
+            }
+        }
+
         private void DrawKeyframeHint(Graphics g, int cw)
         {
-            ItemInfo it = KeyframeHintItem();
-            if (it == null) return;
-            Rectangle r = BarRect(it);
-            if (r.Bottom < HeaderHeight || r.Top > CanvasHeight) return;
-            const string text = "Keyframe yok — denetçideki ◆ ile eklenecek (yakında)";
-            Size ts = TextRenderer.MeasureText(text, UiTheme.CaptionFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            int x = Math.Max(ContentLeft + UiTheme.SmallGap, r.Left);
-            Rectangle pill = new Rectangle(x, r.Bottom + 1, Math.Min(ts.Width + UiTheme.Gap, Math.Max(0, cw - x - UiTheme.SmallGap)), ts.Height);
-            if (pill.Width <= UiTheme.Gap) return;
+            Rectangle pill = KeyframeHintBounds;
+            if (pill.IsEmpty) return;
             FillBar(g, pill, Color.FromArgb(230, UiTheme.TimelineRuler));
-            TextRenderer.DrawText(g, text, UiTheme.CaptionFont, pill, UiTheme.TimelineRulerText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(g, KeyframeHintText, UiTheme.CaptionFont, pill, UiTheme.TimelineRulerText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }
 
         /// <summary>İpucunun gösterileceği öğe: TEK öğe seçili, sürükleme yok ve hiç anahtarı yok; yoksa null.</summary>
@@ -601,12 +644,18 @@ namespace MyProject.UI.Editor
                 // tür simgesi (harf) + ad; altında iz kimliği (soluk)
                 string glyph = t.Kind == ProjectDocument.VideoKind ? "▶" : t.Kind == ProjectDocument.AudioKind ? "♪" : t.Kind == ProjectDocument.TextKind ? "T" : "fx";
                 Rectangle line1 = new Rectangle(UiTheme.SmallGap * 2, h.Top + UiTheme.SmallGap / 2, ContentLeft - UiTheme.SmallGap * 3, UiTheme.RowHeight / 2 + 1);
-                TextRenderer.DrawText(g, glyph + "  " + TrackName(t), UiTheme.BodyFont, line1, UiTheme.Text, LeftText);
+                // simge sabit genişlikli sütunda ortalanır (▶ ♪ T fx alt alta hizalı), ad onun sağında başlar
+                int glyphW = 18;
+                TextRenderer.DrawText(g, glyph, UiTheme.BodyFont, new Rectangle(line1.X, line1.Y, glyphW, line1.Height), UiTheme.TimelineRulerText,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, TrackName(t), UiTheme.BodyFont, new Rectangle(line1.X + glyphW + 2, line1.Y, line1.Width - glyphW - 2 - ((t.Kind == ProjectDocument.TextKind || t.Kind == ProjectDocument.EffectsKind) ? 52 : 0), line1.Height), UiTheme.Text, LeftText);
                 // adın altında küçük gri dosya adı (kısaltılır; tamamı ipucunda). Boş izde dosya yok: iz kimliği.
                 string sub = TrackSubtitle(t) ?? (t.Kind == ProjectDocument.EffectsKind ? null : t.Id);
                 if (sub != null)
                 {
-                    Rectangle line2 = new Rectangle(UiTheme.SmallGap * 2, line1.Bottom - 2, ContentLeft - UiTheme.SmallGap * 3, UiTheme.RowHeight / 2);
+                    // yazı/efekt satırlarında Kilit/Göz sağ üstte durur: alt yazı da simgelere kadar kırpılır ("…")
+                    int iconsW = (t.Kind == ProjectDocument.TextKind || t.Kind == ProjectDocument.EffectsKind) ? 52 : 0;
+                    Rectangle line2 = new Rectangle(UiTheme.SmallGap * 2, line1.Bottom - 2, ContentLeft - UiTheme.SmallGap * 3 - iconsW, UiTheme.RowHeight / 2);
                     TextRenderer.DrawText(g, sub, UiTheme.CaptionFont, line2, UiTheme.TimelineRulerText, LeftText);
                 }
                 if (t.HasAudioSettings)
@@ -616,10 +665,23 @@ namespace MyProject.UI.Editor
                 }
                 Rectangle del = HeaderButton(row, HeaderPart.Delete);
                 if (!del.IsEmpty) DrawHeaderButton(g, del, "Sil", false);
+                DrawHeaderIcon(g, HeaderButton(row, HeaderPart.Lock), t.Locked ? "\uE72E" : "\uE785", t.Locked);
+                DrawHeaderIcon(g, HeaderButton(row, HeaderPart.Hide), t.Hidden ? "\uED1A" : "\uE7B3", t.Hidden);
             }
             // sürükleyip sıralama göstergesi başlıkta da görünsün
             g.ResetClip();
             using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, ContentLeft - 1, HeaderHeight, ContentLeft - 1, CanvasHeight);
+        }
+
+        /// <summary>Başlıktaki simge düğmesi (Kilit, Göz): Segoe MDL2 glifi; etkinken vurgu zeminli.</summary>
+        private void DrawHeaderIcon(Graphics g, Rectangle r, string glyph, bool active)
+        {
+            if (r.IsEmpty) return;
+            Color fill = active ? UiTheme.Accent : UiTheme.Blend(UiTheme.TimelineRuler, UiTheme.TimelineGrid, 0.5);
+            Color fore = active ? UiTheme.AccentText : UiTheme.TimelineRulerText;
+            FillBar(g, r, fill);
+            TextRenderer.DrawText(g, glyph, UiTheme.IconFont(UiTheme.IconGlyphSmallSize), r, fore,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
 
         private void DrawHeaderButton(Graphics g, Rectangle r, string text, bool active)
@@ -643,6 +705,18 @@ namespace MyProject.UI.Editor
                 {
                     int x = XAtMs(t);
                     g.DrawLine(pen, x, UiTheme.RowHeight - UiTheme.Gap, x, UiTheme.RowHeight);
+                    // ara çentikler: yakınlaştıkça sıklaşır (etiketler arası ≥ 60 px kalır; çentikler arası ≥ 12 px)
+                    foreach (int div in new[] { 10, 5, 4, 2 })
+                    {
+                        double sub = step * _pps / 1000.0 / div;
+                        if (sub < 12) continue;
+                        for (int k = 1; k < div; k++)
+                        {
+                            int mx = x + (int)Math.Round(sub * k);
+                            g.DrawLine(pen, mx, UiTheme.RowHeight - UiTheme.SmallGap, mx, UiTheme.RowHeight);
+                        }
+                        break;
+                    }
                     TextRenderer.DrawText(g, FormatTime(t), UiTheme.BodyFont, new Rectangle(x + 2, 0, (int)(step * _pps / 1000.0), UiTheme.RowHeight - UiTheme.SmallGap),
                         UiTheme.TimelineRulerText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 }

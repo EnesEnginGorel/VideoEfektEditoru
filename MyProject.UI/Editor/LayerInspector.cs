@@ -1,0 +1,803 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.Linq;
+using System.Windows.Forms;
+using MyProject.Effects;
+using MyProject.Engine;
+using MyProject.Engine.Gizmo;
+using MyProject.UI.Controls;
+using MyProject.UI.Presets;
+using MyProject.UI.Theme;
+using Newtonsoft.Json.Linq;
+
+namespace MyProject.UI.Editor
+{
+    /// <summary>
+    /// Katman denetçisi (G57-B): klip / foto / yazı / kamera seçilince sağ panelde görünür. Bölümler (kart):
+    /// Temel (konum, ölçek, dönme, opaklık, ayna, kırp, karışım modu, Sığdır / Doldur) · Hız ve ses · Maske · Animasyon (hazır giriş/çıkış, Ken Burns) · Kamera.
+    /// İŞ MANTIĞI YOK: her değişiklik bir EditorSession komutu. Değer yazma kuralı Engine'deki PropertyEdit'tir (tuvaldeki sürüklemeyle AYNI):
+    /// alanda anahtar varsa kafadaki anahtar güncellenir; yoksa ve yolda başka anahtar varsa kafaya yeni anahtar eklenir; hiç anahtar yoksa
+    /// (Otomatik keyframe kapalıyken) düz değer değişir. Her sayı satırında ◀ ◆ ▶: önceki/sonraki anahtara git ve kafadaki anahtarı ekle/sil.
+    /// Yazıda yalnız EKSİK bölümler görünür (TextInspector konum/ölçeği zaten gösterir): opaklık, karışım modu, Animasyon.
+    /// </summary>
+    public class LayerInspector : UserControl
+    {
+        private const int GlyphButtonWidth = 24;
+
+        private static readonly string[] PresetLabels = { "Belir", "Kay ←", "Kay →", "Kay ↑", "Kay ↓", "Yakınlaş", "Uzaklaş", "Dön", "Zıpla" };
+        private static readonly string[] PresetNames = { "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "zoomIn", "zoomOut", "spin", "bounce" };
+        private static readonly string[] EaseLabels = { "Yavaşlayarak", "Hızlanarak", "Doğrusal", "Yumuşak", "Taşıp otur", "Seke" };
+        private static readonly string[] EaseNames = { "outCubic", "inCubic", "linear", "smooth", "outBack", "outBounce" };
+
+        private readonly Label _emptyLabel = new Label();
+        private readonly Panel _content = new Panel();
+        private readonly Label _title = new Label();
+        private readonly Panel _scroll = new Panel();
+        private readonly ToolTip _tips = new ToolTip();
+
+        private readonly List<Row> _rows = new List<Row>();
+        private readonly List<Section> _sections = new List<Section>();
+        private readonly HashSet<Control> _off = new HashSet<Control>();   // kendi görünürlük bayrağımız (Control.Visible üst gizliyken false döner)
+        private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic;
+
+        private readonly RoundComboBox _blend = new RoundComboBox();
+        private readonly ToggleSwitch _flipH = new ToggleSwitch { Text = "" };
+        private readonly ToggleSwitch _flipV = new ToggleSwitch { Text = "" };
+        private readonly RoundButton _fit = new RoundButton { Text = "Sığdır", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _fill = new RoundButton { Text = "Doldur", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _crop = new RoundButton { Text = "Kırp (C)", Kind = ButtonKind.Secondary };
+        private readonly ScrubSlider _fadeIn = new ScrubSlider();
+        private readonly ScrubSlider _fadeOut = new ScrubSlider();
+        private readonly RoundComboBox _maskShape = new RoundComboBox();
+        private readonly ToggleSwitch _maskInvert = new ToggleSwitch { Text = "" };
+        private readonly RoundButton _maskEdit = new RoundButton { Text = "Maskeyi tuvalde düzenle", Kind = ButtonKind.Secondary };
+        private readonly RoundComboBox _inPreset = new RoundComboBox();
+        private readonly RoundComboBox _outPreset = new RoundComboBox();
+        private readonly RoundButton _inApply = new RoundButton { Text = "Girişe uygula", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _outApply = new RoundButton { Text = "Çıkışa uygula", Kind = ButtonKind.Secondary };
+        private readonly ScrubSlider _animMs = new ScrubSlider();
+        private readonly RoundComboBox _animEase = new RoundComboBox();
+        private readonly RoundButton _kenBurns = new RoundButton { Text = "Ken Burns uygula", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _cameraReset = new RoundButton { Text = "Kamerayı sıfırla", Kind = ButtonKind.Secondary };
+
+        private EditorSession _session;
+        private IEffectSource _effects;
+        private Func<long> _playhead = () => 0;
+        private Action<long> _seek = ms => { };
+        private Action<string, bool> _report = (t, e) => { };
+        private GizmoController _gizmo;
+
+        private string _id;
+        private Kind _kind = Kind.None;
+        private bool _loading;
+        private bool _executing;
+        private string _gesture;
+        private int _gestureCounter;
+        private long _lastMs = long.MinValue;
+
+        private enum Kind { None, Clip, Image, Text, Camera }
+
+        public LayerInspector()
+        {
+            UiTheme.Apply(this);
+            HoverWheel.Register(this);
+            Padding = new Padding(UiTheme.Space1);
+
+            _emptyLabel.Text = "Bir klip, foto ya da yazı seçin";
+            _emptyLabel.Dock = DockStyle.Fill;
+            _emptyLabel.ForeColor = UiTheme.MutedText;
+            _emptyLabel.Padding = new Padding(UiTheme.Space2);
+
+            _title.Dock = DockStyle.Top;
+            _title.Height = UiTheme.ControlHeight;
+            _title.Font = UiTheme.HeaderFont;
+            _title.ForeColor = UiTheme.Text;
+            _title.TextAlign = ContentAlignment.MiddleLeft;
+
+            _scroll.Dock = DockStyle.Fill;
+            _scroll.AutoScroll = true;
+            _content.Dock = DockStyle.Fill;
+            _content.Controls.Add(_scroll);
+            _content.Controls.Add(_title);
+            Controls.Add(_content);
+            Controls.Add(_emptyLabel);
+
+            BuildBasic();
+            BuildSpeed();
+            BuildMask();
+            BuildTextBasic();
+            BuildAnimation();
+            BuildCamera();
+            // Dock = Top: SON eklenen en üstte → görsel sıranın tersiyle
+            for (int i = _sections.Count - 1; i >= 0; i--) _scroll.Controls.Add(_sections[i].Host);
+            foreach (Section s in _sections) { Section sec = s; sec.Card.CollapsedChanged += (a, b) => LayoutSections(); }
+
+            WireEvents();
+            ShowEmpty();
+        }
+
+        // ---------------------------------------------------------------- Dış yüz
+
+        public string ItemId { get { return _id; } }
+        public string TitleText { get { return _title.Text; } }
+        public bool IsTextMode { get { return _kind == Kind.Text; } }
+        public bool IsCameraMode { get { return _kind == Kind.Camera; } }
+        public string EmptyText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
+        public Panel ScrollHost { get { return _scroll; } }
+        public RoundComboBox BlendBox { get { return _blend; } }
+        public RoundButton FitButton { get { return _fit; } }
+        public RoundButton FillButton { get { return _fill; } }
+        public RoundButton CropButton { get { return _crop; } }
+        public RoundButton MaskEditButton { get { return _maskEdit; } }
+        public RoundComboBox MaskShapeBox { get { return _maskShape; } }
+        public ToggleSwitch MaskInvertSwitch { get { return _maskInvert; } }
+        public ToggleSwitch FlipHSwitch { get { return _flipH; } }
+        public ToggleSwitch FlipVSwitch { get { return _flipV; } }
+        public ScrubSlider FadeInBox { get { return _fadeIn; } }
+        public ScrubSlider FadeOutBox { get { return _fadeOut; } }
+        public RoundComboBox InPresetBox { get { return _inPreset; } }
+        public RoundComboBox OutPresetBox { get { return _outPreset; } }
+        public RoundButton InApplyButton { get { return _inApply; } }
+        public RoundButton OutApplyButton { get { return _outApply; } }
+        public RoundButton KenBurnsButton { get { return _kenBurns; } }
+        public ScrubSlider AnimMsBox { get { return _animMs; } }
+        public RoundComboBox AnimEaseBox { get { return _animEase; } }
+        public RoundButton CameraResetButton { get { return _cameraReset; } }
+
+        /// <summary>Bölümlerin başlıkları (görünenler, görsel sırayla).</summary>
+        public IList<string> VisibleSectionTitles
+        {
+            get { return _sections.Where(s => s.Shown).Select(s => s.Card.HeaderText).ToList(); }
+        }
+
+        public CardPanel SectionCard(string title)
+        {
+            Section s = _sections.FirstOrDefault(x => x.Card.HeaderText == title);
+            return s == null ? null : s.Card;
+        }
+
+        /// <summary>Bir alanın kaydırıcısı (ör. "transform.x"); o an görünmüyorsa da döner, yoksa null.</summary>
+        public ScrubSlider Field(string path)
+        {
+            Row r = FindRow(path);
+            return r == null ? null : r.Scrub;
+        }
+
+        /// <summary>Alan satırı şu an görünüyor mu?</summary>
+        public bool FieldVisible(string path)
+        {
+            Row r = FindRow(path);
+            return r != null && r.Section.Shown && !_off.Contains(r.Line);
+        }
+
+        /// <summary>Satırdaki ◆ düğmesi (anahtar ekle/sil).</summary>
+        public EditStripButton KeyButton(string path) { Row r = FindRow(path); return r == null ? null : r.Key; }
+        public EditStripButton PrevKeyButton(string path) { Row r = FindRow(path); return r == null ? null : r.Prev; }
+        public EditStripButton NextKeyButton(string path) { Row r = FindRow(path); return r == null ? null : r.Next; }
+
+        public void Attach(EditorSession session, IEffectSource effects, GizmoController gizmo, Func<long> playheadMs, Action<long> seekMs, Action<string, bool> report)
+        {
+            _session = session;
+            _effects = effects;
+            _gizmo = gizmo;
+            _playhead = playheadMs ?? (() => 0);
+            _seek = seekMs ?? (ms => { });
+            _report = report ?? ((t, e) => { });
+            if (_gizmo != null) _gizmo.StateChanged += (s, e) => SyncModeButtons();
+        }
+
+        /// <summary>Seçili öğe değişti (klip cl_ / yazı tx_ / "camera"). Desteklenmeyen kimlik: boş durum.</summary>
+        public void Bind(string id)
+        {
+            _id = id;
+            LoadFromDocument(true);
+        }
+
+        /// <summary>Belge değişti (Session.Changed). Kendi komutumuzsa yok sayılır.</summary>
+        public void OnDocumentChanged()
+        {
+            if (_executing || _id == null) return;
+            LoadFromDocument(false);
+        }
+
+        /// <summary>Oynatma kafası oynadı (EditorForm zamanlayıcısı): değerler o andaki keyframe değerine güncellenir.</summary>
+        public void OnPlayheadChanged()
+        {
+            long ms = _playhead();
+            if (ms == _lastMs || _id == null || _kind == Kind.None) return;
+            RefreshValues();
+        }
+
+        // ---------------------------------------------------------------- Kurulum
+
+        private sealed class Section
+        {
+            public CardPanel Card;
+            public Panel Host;
+            public readonly List<Control> Items = new List<Control>();   // görsel sırayla
+            public bool Shown;
+        }
+
+        private sealed class Row
+        {
+            public string Path;
+            public double Scale = 1.0;       // belge değeri × Scale = ekranda gösterilen
+            public KeyLine Line;
+            public ScrubSlider Scrub;
+            public EditStripButton Prev, Key, Next;
+            public Section Section;
+        }
+
+        private Section NewSection(string title)
+        {
+            var s = new Section { Card = new CardPanel(), Host = new Panel() };
+            s.Card.HeaderText = title;
+            s.Card.Collapsible = true;
+            s.Host.Dock = DockStyle.Top;
+            s.Host.Padding = new Padding(0, 0, 0, UiTheme.Space2);
+            s.Card.Dock = DockStyle.Fill;
+            s.Host.Controls.Add(s.Card);
+            _sections.Add(s);
+            return s;
+        }
+
+        /// <summary>Kartın içeriğini görsel sırayla ekler (Dock = Top: ters sırayla eklenir).</summary>
+        private static void Seal(Section s)
+        {
+            for (int i = s.Items.Count - 1; i >= 0; i--) s.Card.Controls.Add(s.Items[i]);
+        }
+
+        private Row AddRow(Section s, string path, string label, string description, double scale, double min, double max, double step, int decimals, string unit, double def)
+        {
+            var scrub = new ScrubSlider
+            {
+                Label = label, Description = description, Minimum = min, Maximum = max, Step = step, Decimals = decimals, Unit = unit, DefaultValue = def
+            };
+            var row = new Row { Path = path, Scale = scale, Scrub = scrub, Section = s };
+            row.Prev = new EditStripButton { Glyph = "◀", GlyphIsText = true, AccessibleName = label + ": önceki anahtar" };
+            row.Key = new EditStripButton { Glyph = "◇", GlyphIsText = true, AccessibleName = label + ": anahtar ekle / sil" };
+            row.Next = new EditStripButton { Glyph = "▶", GlyphIsText = true, AccessibleName = label + ": sonraki anahtar" };
+            _tips.SetToolTip(row.Prev, "Önceki anahtara git");
+            _tips.SetToolTip(row.Key, "Oynatma çizgisinde anahtar ekle / sil (dolu ◆ = burada anahtar var, ◈ = başka yerde var)");
+            _tips.SetToolTip(row.Next, "Sonraki anahtara git");
+            row.Line = new KeyLine(scrub, row.Prev, row.Key, row.Next);
+            _rows.Add(row);
+            s.Items.Add(row.Line);
+            return row;
+        }
+
+        private ParamRow AddLabeled(Section s, string label, string hint, Control editor, int editorWidth)
+        {
+            var r = new ParamRow(label, hint, editor, editorWidth, null);
+            s.Items.Add(r);
+            return r;
+        }
+
+        private void BuildBasic()
+        {
+            _basic = NewSection("Temel");
+            AddRow(_basic, "transform.x", "Konum X", "Klibin merkezinin yatay yeri (tuvale oranla, %).", 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_basic, "transform.y", "Konum Y", "Klibin merkezinin dikey yeri (tuvale oranla, %).", 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_basic, "transform.scale", "Ölçek", "100 % = tuvale sığacak boy.", 100, 1, 2000, 1, 0, "%", 100);
+            AddRow(_basic, "transform.rotationDeg", "Dönme", "Saat yönünde derece.", 1, -3600, 3600, 1, 1, "°", 0);
+            AddRow(_basic, "transform.opacity", "Opaklık", "100 % = tam görünür.", 100, 0, 100, 1, 0, "%", 100);
+            _flipH.AccessibleName = "Yatay ayna";
+            _flipV.AccessibleName = "Dikey ayna";
+            AddLabeled(_basic, "Ayna (yatay)", "Soldan sağa çevirir.", _flipH, 0);
+            AddLabeled(_basic, "Ayna (dikey)", "Yukarıdan aşağıya çevirir.", _flipV, 0);
+            _blend.AccessibleName = "Karışım modu";
+            foreach (string n in BlendModes.Names) _blend.Items.Add(BlendModes.Label(n));
+            AddLabeled(_basic, "Karışım modu", "Klibin altındaki görüntüyle nasıl birleşeceği: Normal örter; Ekran/Topla aydınlatır; Çarp karartır; Bindir/Yumuşak ışık kontrastı artırır.", _blend, 0);
+            // Sığdır / Doldur yan yana
+            var fitRow = new FlowRow(_fit, _fill);
+            _tips.SetToolTip(_fit, "Tuvale sığdır: tüm klip görünür, kenarlarda boşluk kalabilir (ölçek %100, ortalı)");
+            _tips.SetToolTip(_fill, "Tuvali doldur: tuval tamamen kaplanır, taşan kısım kesilir (ortalı)");
+            _basic.Items.Add(fitRow);
+            AddRow(_basic, "transform.crop.l", "Kırp — sol", "Soldan kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
+            AddRow(_basic, "transform.crop.t", "Kırp — üst", "Üstten kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
+            AddRow(_basic, "transform.crop.r", "Kırp — sağ", "Sağdan kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
+            AddRow(_basic, "transform.crop.b", "Kırp — alt", "Alttan kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
+            _tips.SetToolTip(_crop, "Kırp kipi: önizlemede kenar tutamaklarını sürükleyin (kısayol C). Tekrar basınca kapanır.");
+            _basic.Items.Add(new FlowRow(_crop));
+            Seal(_basic);
+        }
+
+        private void BuildSpeed()
+        {
+            _speed = NewSection("Hız ve ses");
+            AddRow(_speed, "speed", "Hız", "1 = normal, 2 = iki kat hızlı (0,1–10).", 1, 0.1, 10, 0.1, 2, "×", 1);
+            AddRow(_speed, "volume", "Ses", "100 % = orijinal ses; 0 = sessiz.", 100, 0, 400, 5, 0, "%", 100);
+            _fadeIn.Label = "Ses giriş sönmesi"; _fadeIn.Description = "Sesin sıfırdan yükselme süresi (ms)."; _fadeIn.Minimum = 0; _fadeIn.Maximum = 60000; _fadeIn.SoftMaximum = 5000; _fadeIn.IsInteger = true; _fadeIn.Step = 50; _fadeIn.Unit = "ms";
+            _fadeOut.Label = "Ses çıkış sönmesi"; _fadeOut.Description = "Sesin sıfıra inme süresi (ms)."; _fadeOut.Minimum = 0; _fadeOut.Maximum = 60000; _fadeOut.SoftMaximum = 5000; _fadeOut.IsInteger = true; _fadeOut.Step = 50; _fadeOut.Unit = "ms";
+            _speed.Items.Add(new ParamPanel.ScrubLine(_fadeIn, null));
+            _speed.Items.Add(new ParamPanel.ScrubLine(_fadeOut, null));
+            Seal(_speed);
+        }
+
+        private void BuildMask()
+        {
+            _mask = NewSection("Maske");
+            _maskShape.AccessibleName = "Maske şekli";
+            _maskShape.Items.Add("Yok");
+            _maskShape.Items.Add("Dikdörtgen");
+            _maskShape.Items.Add("Elips");
+            AddLabeled(_mask, "Şekil", "Klibi yalnız bu bölgede göstermek için maske.", _maskShape, 0);
+            AddRow(_mask, "mask.x", "Maske X", "Maske merkezinin yatay yeri (klibin kutusuna oranla, %).", 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_mask, "mask.y", "Maske Y", "Maske merkezinin dikey yeri (%).", 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_mask, "mask.w", "Maske genişlik", "Maske genişliği (%).", 100, 0, 400, 1, 0, "%", 100);
+            AddRow(_mask, "mask.h", "Maske yükseklik", "Maske yüksekliği (%).", 100, 0, 400, 1, 0, "%", 100);
+            AddRow(_mask, "mask.feather", "Yumuşaklık", "Kenarın yumuşaklığı (kutu yüksekliğine oranla, %; en çok 50).", 100, 0, 50, 1, 0, "%", 0);
+            _maskInvert.AccessibleName = "Maskeyi ters çevir";
+            AddLabeled(_mask, "Ters", "Açık: klip maskenin DIŞINDA görünür.", _maskInvert, 0);
+            _tips.SetToolTip(_maskEdit, "Önizlemede maske çerçevesini taşıyın / boyutlandırın, dış topuzla yumuşaklığı ayarlayın. Tekrar basınca kapanır.");
+            _mask.Items.Add(new FlowRow(_maskEdit));
+            Seal(_mask);
+        }
+
+        private void BuildAnimation()
+        {
+            _anim = NewSection("Animasyon");
+            foreach (string l in PresetLabels) { _inPreset.Items.Add(l); _outPreset.Items.Add(l); }
+            _inPreset.SelectedIndex = 0;
+            _outPreset.SelectedIndex = 0;
+            _inPreset.AccessibleName = "Giriş animasyonu";
+            _outPreset.AccessibleName = "Çıkış animasyonu";
+            _animMs.Label = "Süre"; _animMs.Description = "Giriş / çıkış animasyonunun süresi (ms)."; _animMs.Minimum = 50; _animMs.Maximum = 10000; _animMs.SoftMaximum = 3000;
+            _animMs.IsInteger = true; _animMs.Step = 50; _animMs.Unit = "ms"; _animMs.DefaultValue = 500; _animMs.Value = 500;
+            foreach (string l in EaseLabels) _animEase.Items.Add(l);
+            _animEase.SelectedIndex = 0;
+            _animEase.AccessibleName = "Animasyon eğrisi";
+            AddLabeled(_anim, "Giriş", "Klibin başında oynar.", _inPreset, 0);
+            _anim.Items.Add(new FlowRow(_inApply));
+            AddLabeled(_anim, "Çıkış", "Klibin sonuna doğru oynar.", _outPreset, 0);
+            _anim.Items.Add(new FlowRow(_outApply));
+            _anim.Items.Add(new ParamPanel.ScrubLine(_animMs, null));
+            AddLabeled(_anim, "Eğri", "Hareketin hızlanma biçimi.", _animEase, 0);
+            _tips.SetToolTip(_kenBurns, "Tüm klip boyunca yavaşça yakınlaşır ve hafifçe kayar (foto için). Sıradan keyframe üretir; sonra elle düzenlenebilir.");
+            _anim.Items.Add(new FlowRow(_kenBurns));
+            Seal(_anim);
+        }
+
+        private void BuildCamera()
+        {
+            _cameraSection = NewSection("Kamera");
+            AddRow(_cameraSection, "x", "Kamera X", "Bakılan noktanın yatay yeri (tuvale oranla, %).", 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_cameraSection, "y", "Kamera Y", "Bakılan noktanın dikey yeri (%).", 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_cameraSection, "zoom", "Yakınlaştırma", "100 % = olduğu gibi.", 100, 10, 2000, 5, 0, "%", 100);
+            AddRow(_cameraSection, "rotationDeg", "Kamera dönmesi", "Saat yönünde derece.", 1, -3600, 3600, 1, 1, "°", 0);
+            _cameraSection.Items.Add(new FlowRow(_cameraReset));
+            Seal(_cameraSection);
+        }
+
+        /// <summary>Yazıda yalnız eksik olanlar: opaklık + karışım modu (konum/ölçek/dönme TextInspector'da). Aynı satırlar ayrı bir bölümde.</summary>
+        private void BuildTextBasic()
+        {
+            _textBasic = NewSection("Karışım ve saydamlık");
+            // Yazıda opaklık için ikinci bir satır; "transform.opacity" yolunu temel bölümdeki satır da kullanır — burada AYRI satır, aynı yol
+            Row r = AddRow(_textBasic, "transform.opacity", "Opaklık", "100 % = tam görünür.", 100, 0, 100, 1, 0, "%", 100);
+            r.Section = _textBasic;
+            Seal(_textBasic);
+        }
+
+        // ---------------------------------------------------------------- Olaylar
+
+        private void WireEvents()
+        {
+            foreach (Row r in _rows)
+            {
+                Row row = r;
+                row.Scrub.InteractionStarted += (s, e) => { _gesture = NewGesture(); };
+                row.Scrub.ValueCommitted += (s, e) => { _gesture = null; };
+                row.Scrub.ValueChanged += (s, e) => { if (!_loading) SendValue(row); };
+                row.Key.Click += (s, e) => ToggleKey(row);
+                row.Prev.Click += (s, e) => GoToKey(row, false);
+                row.Next.Click += (s, e) => GoToKey(row, true);
+            }
+            _blend.SelectedIndexChanged += (s, e) => { if (!_loading && _blend.SelectedIndex >= 0) SendBlend(BlendModes.Names[_blend.SelectedIndex]); };
+            _flipH.CheckedChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["flipH"] = _flipH.Checked }); };
+            _flipV.CheckedChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["flipV"] = _flipV.Checked }); };
+            _fit.Click += (s, e) => RunSimple("fitClip", new JObject { ["id"] = _id, ["mode"] = "fit" });
+            _fill.Click += (s, e) => RunSimple("fitClip", new JObject { ["id"] = _id, ["mode"] = "fill" });
+            _crop.Click += (s, e) => { if (_gizmo != null) _gizmo.Mode = _gizmo.Mode == GizmoMode.Crop ? GizmoMode.Transform : GizmoMode.Crop; };
+            _maskEdit.Click += (s, e) => { if (_gizmo != null) _gizmo.Mode = _gizmo.Mode == GizmoMode.Mask ? GizmoMode.Transform : GizmoMode.Mask; };
+            _fadeIn.ValueChanged += (s, e) => { if (!_loading) RunSimple("setClip", new JObject { ["id"] = _id, ["fadeInMs"] = (long)_fadeIn.Value }); };
+            _fadeOut.ValueChanged += (s, e) => { if (!_loading) RunSimple("setClip", new JObject { ["id"] = _id, ["fadeOutMs"] = (long)_fadeOut.Value }); };
+            _maskShape.SelectedIndexChanged += (s, e) => { if (!_loading) SendMaskShape(); };
+            _maskInvert.CheckedChanged += (s, e) => { if (!_loading) SendMaskInvert(); };
+            _inApply.Click += (s, e) => ApplyPreset("in", _inPreset.SelectedIndex);
+            _outApply.Click += (s, e) => ApplyPreset("out", _outPreset.SelectedIndex);
+            _kenBurns.Click += (s, e) => RunSimple("applyAnimation", new JObject { ["id"] = _id, ["preset"] = "kenBurns" });
+            _cameraReset.Click += (s, e) => RunSimple("setCamera", new JObject { ["x"] = 0.5, ["y"] = 0.5, ["zoom"] = 1.0, ["rotationDeg"] = 0.0 });
+        }
+
+        private string NewGesture()
+        {
+            return "ins-" + (++_gestureCounter).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private Row FindRow(string path)
+        {
+            // yazıda opaklık satırı ayrı bölümde: görünür olan öncelikli
+            Row first = null;
+            foreach (Row r in _rows)
+                if (r.Path == path)
+                {
+                    if (first == null) first = r;
+                    if (r.Section.Shown) return r;
+                }
+            return first;
+        }
+
+        /// <summary>Alan değeri → PropertyEdit komutları → tek geri al adımı.</summary>
+        private void SendValue(Row row)
+        {
+            if (_id == null) return;
+            double v = row.Scrub.Value / row.Scale;
+            JArray cmds = PropertyEdit.Build(_session.Document, _effects, _id, row.Path, v, _playhead(), _gizmo != null && _gizmo.AutoKeyframe);
+            RunGesture(cmds);
+        }
+
+        private void RunGesture(JArray cmds)
+        {
+            if (cmds.Count == 0) return;
+            _executing = true;
+            CommandResult r;
+            try { r = _session.ExecuteGesture(_gesture ?? NewGesture(), cmds); }
+            finally { _executing = false; }
+            if (!r.Ok)
+            {
+                _report(EffectListView.ErrorText(r), true);
+                BeginInvokeSafe(() => LoadFromDocument(false));   // kutu belgedeki değere dönsün
+                return;
+            }
+            RefreshKeyStates();
+        }
+
+        private void RunSimple(string command, JObject args)
+        {
+            if (_id == null && command != "setCamera") return;
+            _executing = true;
+            CommandResult r;
+            try { r = _session.Execute(command, args); }
+            finally { _executing = false; }
+            if (!r.Ok) { _report(EffectListView.ErrorText(r), true); BeginInvokeSafe(() => LoadFromDocument(false)); return; }
+            LoadFromDocument(false);
+        }
+
+        private void BeginInvokeSafe(Action a)
+        {
+            if (IsHandleCreated) BeginInvoke(a); else a();
+        }
+
+        private void SendBlend(string name)
+        {
+            if (_kind == Kind.Text) RunSimple("setText", new JObject { ["id"] = _id, ["blend"] = name });
+            else RunSimple("setClip", new JObject { ["id"] = _id, ["blend"] = name });
+        }
+
+        private void SendMaskShape()
+        {
+            ClipItem clip = _session.Document.FindClip(_id);
+            if (clip == null) return;
+            int i = _maskShape.SelectedIndex;
+            if (i <= 0) { RunSimple("setMask", new JObject { ["id"] = _id, ["mask"] = JValue.CreateNull() }); return; }
+            string shape = i == 1 ? "rect" : "ellipse";
+            MaskData cur = clip.Mask ?? new MaskData { X = 0.5, Y = 0.5, W = 0.6, H = 0.6 };
+            RunSimple("setMask", MaskArgs(cur, shape, cur.Invert));
+        }
+
+        private void SendMaskInvert()
+        {
+            ClipItem clip = _session.Document.FindClip(_id);
+            if (clip == null || clip.Mask == null) return;
+            RunSimple("setMask", MaskArgs(clip.Mask, clip.Mask.Shape, _maskInvert.Checked));
+        }
+
+        private JObject MaskArgs(MaskData m, string shape, bool invert)
+        {
+            return new JObject
+            {
+                ["id"] = _id,
+                ["mask"] = new JObject
+                {
+                    ["shape"] = shape, ["x"] = m.X, ["y"] = m.Y, ["w"] = m.W, ["h"] = m.H, ["feather"] = m.Feather, ["invert"] = invert
+                }
+            };
+        }
+
+        private void ApplyPreset(string kind, int index)
+        {
+            if (index < 0) return;
+            var args = new JObject
+            {
+                ["id"] = _id, ["preset"] = PresetNames[index], ["kind"] = kind, ["durationMs"] = (long)_animMs.Value,
+                ["ease"] = EaseNames[Math.Max(0, _animEase.SelectedIndex)]
+            };
+            RunSimple("applyAnimation", args);
+        }
+
+        // ---------------------------------------------------------------- Anahtar düğmeleri
+
+        private IAnimatable Owner { get { return _id == null ? null : _session.Document.FindAnimatable(_id); } }
+
+        private long LocalMs()
+        {
+            IAnimatable o = Owner;
+            return o == null ? 0 : Math.Max(0, _playhead() - _session.Document.OriginOf(o));
+        }
+
+        private void ToggleKey(Row row)
+        {
+            IAnimatable o = Owner;
+            if (o == null) return;
+            long local = LocalMs();
+            List<Keyframe> keys;
+            bool here = o.Animations.TryGetValue(row.Path, out keys) && keys.Any(k => k.TMs == local);
+            _executing = true;
+            CommandResult r;
+            try
+            {
+                if (here) r = _session.Execute("removeKeyframe", new JObject { ["id"] = _id, ["path"] = row.Path, ["tMs"] = local });
+                else
+                {
+                    double v = Animatable.ValueAt(o, row.Path, local);   // anahtar o anki değeri sabitler
+                    r = _session.Execute("setKeyframe", new JObject { ["id"] = _id, ["path"] = row.Path, ["tMs"] = local, ["v"] = v });
+                }
+            }
+            finally { _executing = false; }
+            if (!r.Ok) _report(EffectListView.ErrorText(r), true);
+            LoadFromDocument(false);
+        }
+
+        private void GoToKey(Row row, bool next)
+        {
+            IAnimatable o = Owner;
+            List<Keyframe> keys;
+            if (o == null || !o.Animations.TryGetValue(row.Path, out keys) || keys.Count == 0) { _report("Bu alanda keyframe yok: ◆ ile ekleyin.", false); return; }
+            long local = LocalMs();
+            Keyframe target = next ? keys.FirstOrDefault(k => k.TMs > local) : keys.LastOrDefault(k => k.TMs < local);
+            if (target == null) { _report(next ? "Sonraki keyframe yok." : "Önceki keyframe yok.", false); return; }
+            _seek(_session.Document.OriginOf(o) + target.TMs);
+        }
+
+        // ---------------------------------------------------------------- Yükleme
+
+        private void SetOn(Control c, bool on)
+        {
+            c.Visible = on;
+            if (on) _off.Remove(c); else _off.Add(c);
+        }
+
+        private void ShowEmpty()
+        {
+            _kind = Kind.None;
+            _content.Visible = false;
+            _emptyLabel.Visible = true;
+        }
+
+        private void LoadFromDocument(bool selectionChanged)
+        {
+            if (_session == null) return;
+            ProjectDocument doc = _session.Document;
+            Kind kind = Kind.None;
+            string title = "";
+            if (_id == CameraData.Id) { kind = Kind.Camera; title = "Kamera"; }
+            else if (_id != null)
+            {
+                ClipItem clip = doc.FindClip(_id);
+                TextItem text = clip == null ? doc.FindText(_id) : null;
+                if (clip != null && clip.Transform != null)
+                {
+                    MediaRef media = doc.FindMedia(clip.Media);
+                    kind = clip.IsImage ? Kind.Image : Kind.Clip;
+                    title = _id + " · " + (clip.IsImage ? "Foto" : "Klip") + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
+                }
+                else if (text != null) { kind = Kind.Text; title = _id + " · Yazı: katman ayarları"; }
+            }
+            if (kind == Kind.None) { ShowEmpty(); return; }
+
+            _kind = kind;
+            _emptyLabel.Visible = false;
+            _content.Visible = true;
+            _title.Text = title;
+            if (selectionChanged) _scroll.AutoScrollPosition = new Point(0, 0);
+
+            // hangi bölümler görünür
+            bool clipLike = kind == Kind.Clip || kind == Kind.Image;
+            _basic.Shown = clipLike;
+            _speed.Shown = kind == Kind.Clip;
+            _mask.Shown = clipLike;
+            _anim.Shown = kind != Kind.Camera;
+            _cameraSection.Shown = kind == Kind.Camera;
+            _textBasic.Shown = kind == Kind.Text;
+            foreach (Section s in _sections) s.Host.Visible = s.Shown;
+
+            // satır görünürlüğü
+            foreach (Row r in _rows)
+            {
+                bool v = r.Section.Shown;
+                if (r.Section == _basic && kind == Kind.Image) v = true;
+                SetOn(r.Line, v);
+                r.Line.Enabled = true;
+            }
+            foreach (Row r in _rows.Where(x => x.Section == _speed)) SetOn(r.Line, kind == Kind.Clip);
+            LoadValues();
+            LayoutSections();
+            SyncModeButtons();
+        }
+
+        private void RefreshValues()
+        {
+            if (_id == null || _kind == Kind.None) return;
+            LoadValues();
+        }
+
+        private void LoadValues()
+        {
+            IAnimatable owner = Owner;
+            if (owner == null) return;
+            ProjectDocument doc = _session.Document;
+            long local = LocalMs();
+            _lastMs = _playhead();
+            ClipItem maskOwner = owner as ClipItem;
+            bool hasMask = maskOwner != null && maskOwner.Mask != null;
+            foreach (Row r in _rows.Where(x => x.Section == _mask)) SetOn(r.Line, hasMask && _mask.Shown);
+            _loading = true;
+            try
+            {
+                foreach (Row r in _rows)
+                {
+                    if (!r.Section.Shown || _off.Contains(r.Line) || r.Scrub.IsDragging || r.Scrub.IsEditing) continue;
+                    double baseValue;
+                    if (!AnimPaths.TryGetBase(owner, r.Path, out baseValue)) { SetOn(r.Line, false); continue; }
+                    double v = Animatable.ValueAt(owner, r.Path, local) * r.Scale;
+                    if (Math.Abs(r.Scrub.Value - v) > 1e-9) r.Scrub.Value = v;
+                }
+                ClipItem clip = owner as ClipItem;
+                TextItem text = owner as TextItem;
+                string blend = clip != null ? clip.Blend : text != null ? text.Blend : BlendModes.Normal;
+                int bi = Array.IndexOf(BlendModes.Names, blend ?? BlendModes.Normal);
+                _blend.SelectedIndex = bi < 0 ? 0 : bi;
+                if (clip != null)
+                {
+                    _flipH.Checked = clip.Transform.FlipH;
+                    _flipV.Checked = clip.Transform.FlipV;
+                    if (!_fadeIn.IsDragging) _fadeIn.Value = clip.FadeInMs;
+                    if (!_fadeOut.IsDragging) _fadeOut.Value = clip.FadeOutMs;
+                    _maskShape.SelectedIndex = clip.Mask == null ? 0 : (clip.Mask.Shape == "ellipse" ? 2 : 1);
+                    _maskInvert.Checked = clip.Mask != null && clip.Mask.Invert;
+                }
+            }
+            finally { _loading = false; }
+            RefreshKeyStates();
+            UpdateAnimButtons();
+            SyncModeButtons();
+        }
+
+        private void UpdateAnimButtons()
+        {
+            _kenBurns.Visible = _kind == Kind.Clip || _kind == Kind.Image;
+            _kenBurns.Kind = _kind == Kind.Image ? ButtonKind.Secondary : ButtonKind.Secondary;
+        }
+
+        /// <summary>◆ düğmelerinin durumu: kafada anahtar → ◆ dolu (işaretli); başka yerde anahtar var → ◈; yok → ◇.</summary>
+        private void RefreshKeyStates()
+        {
+            IAnimatable owner = Owner;
+            if (owner == null) return;
+            long local = LocalMs();
+            foreach (Row r in _rows)
+            {
+                if (!r.Section.Shown) continue;
+                List<Keyframe> keys;
+                bool any = owner.Animations.TryGetValue(r.Path, out keys) && keys.Count > 0;
+                bool here = any && keys.Any(k => k.TMs == local);
+                r.Key.Glyph = here ? "◆" : (any ? "◈" : "◇");
+                r.Key.Checked = here;
+                r.Prev.Enabled = any && keys.Any(k => k.TMs < local);
+                r.Next.Enabled = any && keys.Any(k => k.TMs > local);
+            }
+        }
+
+        private void SyncModeButtons()
+        {
+            if (_gizmo == null) return;
+            _crop.Text = _gizmo.Mode == GizmoMode.Crop ? "Kırpmayı bitir (C)" : "Kırp (C)";
+            _maskEdit.Text = _gizmo.Mode == GizmoMode.Mask ? "Maske düzenlemeyi bitir" : "Maskeyi tuvalde düzenle";
+        }
+
+        // ---------------------------------------------------------------- Yerleşim
+
+        private void LayoutSections()
+        {
+            int total = 0;
+            foreach (Section s in _sections)
+            {
+                if (!s.Shown) { s.Host.Visible = false; continue; }
+                s.Host.Visible = true;
+                int content = 0;
+                foreach (Control c in s.Items) if (!_off.Contains(c)) content += c.Height;
+                int h = (s.Card.Collapsed ? s.Card.HeaderHeight + UiTheme.Space1 : s.Card.Padding.Vertical + content) + s.Host.Padding.Vertical;
+                if (s.Host.Height != h) s.Host.Height = h;
+                total += h;
+            }
+            _scroll.AutoScrollMinSize = new Size(0, total);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible && _id != null) LayoutSections();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _tips.Dispose();
+            base.Dispose(disposing);
+        }
+
+        // ---------------------------------------------------------------- Yardımcı kontroller
+
+        /// <summary>Kaydırma alanı + sağda ◀ ◆ ▶ düğmeleri.</summary>
+        private sealed class KeyLine : Control, IThemeContainer
+        {
+            private readonly ScrubSlider _scrub;
+            private readonly EditStripButton[] _buttons;
+
+            public KeyLine(ScrubSlider scrub, params EditStripButton[] buttons)
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                _scrub = scrub;
+                _buttons = buttons;
+                Dock = DockStyle.Top;
+                Height = UiTheme.ScrubHeight + UiTheme.Space2;
+                AccessibleName = scrub.Label;
+                Controls.Add(scrub);
+                foreach (EditStripButton b in buttons) { b.Width = GlyphButtonWidth; b.Height = UiTheme.ControlHeight - UiTheme.Space1 * 2; b.TabStop = false; Controls.Add(b); }
+            }
+
+            public void ApplyTheme() { Invalidate(); }
+
+            protected override void OnLayout(LayoutEventArgs levent)
+            {
+                base.OnLayout(levent);
+                int side = _buttons.Length * (GlyphButtonWidth + 1);
+                _scrub.SetBounds(0, 0, Math.Max(0, Width - side - UiTheme.Space1), UiTheme.ScrubHeight);
+                int x = Width - side;
+                foreach (EditStripButton b in _buttons) { b.Location = new Point(x, (UiTheme.ScrubHeight - b.Height) / 2); x += GlyphButtonWidth + 1; }
+            }
+
+            protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(RoundRect.ParentBack(this)); }
+        }
+
+        /// <summary>Düğmeleri soldan sağa dizen satır (eşit genişlik, tam satır).</summary>
+        private sealed class FlowRow : Control, IThemeContainer
+        {
+            private readonly Control[] _items;
+
+            public FlowRow(params Control[] items)
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                _items = items;
+                Dock = DockStyle.Top;
+                Height = UiTheme.ControlHeight + UiTheme.Space2;
+                foreach (Control c in items) { c.Height = UiTheme.ControlHeight; Controls.Add(c); }
+            }
+
+            public void ApplyTheme() { Invalidate(); }
+
+            protected override void OnLayout(LayoutEventArgs levent)
+            {
+                base.OnLayout(levent);
+                int gap = UiTheme.Space2;
+                int w = Math.Max(0, (Width - gap * (_items.Length - 1)) / _items.Length);
+                for (int i = 0; i < _items.Length; i++) _items[i].SetBounds(i * (w + gap), 0, w, UiTheme.ControlHeight);
+            }
+
+            protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(RoundRect.ParentBack(this)); }
+        }
+    }
+
+}

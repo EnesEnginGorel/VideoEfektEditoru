@@ -53,6 +53,7 @@ namespace MyProject.Engine.Render
                 StartSeconds = item.StartMs / 1000.0,
                 Intensity = (float)item.Intensity,
                 Mix = (float)item.Mix,
+                BlendOverride = item.Blend,   // G57-B
                 Seed = item.Seed
             };
         }

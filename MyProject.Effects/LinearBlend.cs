@@ -22,7 +22,7 @@ namespace MyProject.Effects
     /// SkiaSharp 3.116.1 tuzağı: builder'ı dispose etmek bağlı SKRuntimeEffect'i de yok eder; bu sınıf builder'ları ömür boyu tutar,
     /// kare başına yalnız Build() çıktısı (SKBlender) dispose edilir.
     /// </summary>
-    internal sealed class LinearBlend : IDisposable
+    public sealed class LinearBlend : IDisposable
     {
         // src = ışık efektinin rengi (siyah zeminde ışık), dst = altta kalan kare; ikisi de kodlu, kare opak.
         // Op sayısı süreyi belirler (ölçüldü: ~1 ms / vektör işlemi, 1080p): bu yüzden en az işlem.

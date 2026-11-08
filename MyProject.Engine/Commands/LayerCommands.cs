@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+
+namespace MyProject.Engine
+{
+    /// <summary>
+    /// G57-B katman komutları: fitClip (Sığdır / Doldur) ve applyAnimation (Giriş / Çıkış hazırları, Ken Burns).
+    /// applyAnimation SİHİR YAPMAZ: sıradan keyframe ÜRETİR; sonradan setKeyframe / zaman çizgisiyle elle düzenlenir.
+    /// </summary>
+    internal static class LayerCommands
+    {
+        public static readonly string[] Presets = { "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "zoomIn", "zoomOut", "spin", "bounce", "kenBurns" };
+        public static readonly string[] Kinds = { "in", "out" };
+
+        /// <summary>Kayma uzaklığı (tuvalin oranı): 0,3 = tuvalin %30'u kadar.</summary>
+        public const double SlideDistance = 0.3;
+        /// <summary>Ken Burns: bütün klip boyunca ölçek çarpanı ve kayma (tuval oranı).</summary>
+        public const double KenBurnsZoom = 1.15, KenBurnsDx = 0.02, KenBurnsDy = -0.01;
+        public const int DefaultDurationMs = 500;
+
+        internal static JObject FitProps()
+        {
+            return new JObject
+            {
+                ["id"] = S.Str("Video/görüntü klibinin kimliği, ör. \"cl_1\"."),
+                ["mode"] = S.Enum("fit = tuvale SIĞDIR (scale 1; hiçbir yer kesilmez, kenarlarda boşluk kalabilir) | fill = tuvali DOLDUR (tuval tamamen kaplanır, taşan kısım kesilir).", "fit", "fill")
+            };
+        }
+
+        internal static JObject AnimationProps()
+        {
+            return new JObject
+            {
+                ["id"] = S.Str("Klip (cl_) ya da yazı (tx_) kimliği."),
+                ["preset"] = S.Enum("Hazır: fade (belir/sön) · slideLeft/Right/Up/Down (kayarak; yön = hareket yönü) · zoomIn (büyüyerek) · zoomOut (küçülerek) · spin (dönerek) · bounce (zıplayarak) · kenBurns (tüm klip boyunca yavaş yakınlaş + kay; foto için).", Presets),
+                ["kind"] = S.Enum("in = girişte (klibin başından), out = çıkışta (klibin sonuna doğru). kenBurns için verilmez (tüm klibi kaplar).", Kinds),
+                ["durationMs"] = S.Int("Animasyon süresi, ms (varsayılan " + DefaultDurationMs + "); klip süresinden uzun olamaz.", 1),
+                ["ease"] = S.Str("İlk parçanın eğrisi (varsayılan: giriş outCubic, çıkış inCubic). Eğri adları: listCurves.")
+            };
+        }
+
+        // ---------------------------------------------------------------- fitClip
+
+        public static void FitClip(CommandContext c, JObject a, string p)
+        {
+            string id = (string)a["id"];
+            ClipItem clip = c.Doc.FindClip(id);
+            if (clip == null)
+            {
+                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Transform != null).Select(x => x.Id), "görüntülü klipler"), p + ".id");
+                return;
+            }
+            if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, "Ses klibinin ('" + id + "') görüntüsü yok: sığdırılamaz.", "sığdır/doldur video ve görüntü klibinde olur", p + ".id"); return; }
+            MediaRef media = c.Doc.FindMedia(clip.Media);
+            if (media == null || media.Width < 1 || media.Height < 1)
+            {
+                c.Err(ErrorCodes.InvalidValue, "'" + id + "' klibinin medya boyutu bilinmiyor: sığdırılamaz.", "medyanın genişlik/yükseklik bilgisi havuzda olmalı (addMedia)", p + ".id");
+                return;
+            }
+            bool fill = (string)a["mode"] == "fill";
+            double scale = FitScale(c.Doc.Canvas.Width, c.Doc.Canvas.Height, media.Width, media.Height, fill);
+            foreach (string path in new[] { "transform.scale", "transform.x", "transform.y", "transform.rotationDeg" })
+                if (!TimelineCommands.NotAnimated(c, clip, path, p)) return;
+            clip.Transform.Scale = scale;
+            clip.Transform.X = 0.5;
+            clip.Transform.Y = 0.5;
+            clip.Transform.RotationDeg = 0;
+        }
+
+        /// <summary>
+        /// Sığdır: scale 1 (motor "scale 1 = tuvale sığacak boy" der). Doldur: tuvali TAMAMEN kaplayan en küçük ölçek =
+        /// (tuvalin görüntüye oranı)nın büyüğü / küçüğü. Örn. 16:9 video 9:16 tuvalde: sığdır boyu 1080 geniş, doldurmak için 1920/608 = 3,16 kat.
+        /// </summary>
+        public static double FitScale(int canvasW, int canvasH, int mediaW, int mediaH, bool fill)
+        {
+            if (!fill) return 1.0;
+            double rw = (double)canvasW / mediaW, rh = (double)canvasH / mediaH;
+            return Math.Max(rw, rh) / Math.Min(rw, rh);
+        }
+
+        // ---------------------------------------------------------------- applyAnimation
+
+        private sealed class Plan
+        {
+            public string Path;
+            public long From, To;          // anahtar penceresi (öğenin yerel ms'si)
+            public double Away;            // "uzak" değer (giriş başında / çıkış sonunda)
+            public bool IsIn;
+            public bool Bounce;
+        }
+
+        public static void ApplyAnimation(CommandContext c, JObject a, string p)
+        {
+            string id = (string)a["id"];
+            IAnimatable owner;
+            TransformData t;
+            long length;
+            ClipItem clip = c.Doc.FindClip(id);
+            if (clip != null)
+            {
+                if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, "Ses klibinin ('" + id + "') görüntüsü yok: animasyon uygulanamaz.", "animasyon video/görüntü klibinde ve yazıda olur", p + ".id"); return; }
+                owner = clip; t = clip.Transform; length = Timeline.ClipLengthMs(clip);
+            }
+            else
+            {
+                TextItem text = c.Doc.FindText(id);
+                if (text == null)
+                {
+                    c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip ya da yazı bulunamadı.",
+                        Suggest.Hint(id, c.Doc.Tracks.SelectMany(tr => tr.Clips.Where(x => x.Transform != null).Select(x => x.Id).Concat(tr.Texts.Select(x => x.Id))), "animasyon uygulanabilen öğeler"), p + ".id");
+                    return;
+                }
+                owner = text; t = text.Transform; length = text.DurationMs;
+            }
+
+            string preset = (string)a["preset"];
+            bool kenBurns = preset == "kenBurns";
+            string kind = a["kind"] != null ? (string)a["kind"] : null;
+            if (!kenBurns && kind == null)
+            {
+                c.Err(ErrorCodes.MissingArg, "'" + preset + "' için 'kind' gerekir: in (giriş) ya da out (çıkış).", "örn. {\"id\":\"" + id + "\",\"preset\":\"" + preset + "\",\"kind\":\"in\"}", p + ".kind");
+                return;
+            }
+            if (kenBurns && kind != null)
+            {
+                c.Err(ErrorCodes.InvalidValue, "kenBurns tüm klip boyunca sürer: 'kind' verilmez.", "kind'ı kaldırın (ya da giriş/çıkış için fade, zoomIn… kullanın)", p + ".kind");
+                return;
+            }
+            long dur = a["durationMs"] != null ? CommandContext.Long(a, "durationMs") : DefaultDurationMs;
+            if (kenBurns) dur = length;
+            if (dur > length)
+            {
+                c.Err(ErrorCodes.OutOfRange, "'durationMs' öğenin süresinden (" + length + " ms) uzun olamaz, verilen " + dur + ".", "geçerli aralık 1.." + length, p + ".durationMs");
+                return;
+            }
+            string ease = a["ease"] != null ? (string)a["ease"] : (kind == "out" ? "inCubic" : "outCubic");
+            string easeErr;
+            if (!MyProject.Effects.Easing.IsValid(ease, out easeErr))
+            {
+                c.Err(ErrorCodes.InvalidValue, "Bilinmeyen eğri: '" + ease + "'.", Suggest.Hint(ease, MyProject.Effects.Easing.Names, "geçerli eğriler"), p + ".ease");
+                return;
+            }
+
+            bool isIn = kind != "out";
+            long from = isIn ? 0 : length - dur, to = isIn ? dur : length;
+            var plans = new List<Plan>();
+            Func<string, double> restOf = path =>
+            {
+                double b = 0;
+                AnimPaths.TryGetBase(owner, path, out b);
+                List<Keyframe> keys;
+                owner.Animations.TryGetValue(path, out keys);
+                return Animatable.Evaluate(b, keys, (double)(isIn ? to : from));
+            };
+
+            switch (preset)
+            {
+                case "fade":
+                    plans.Add(new Plan { Path = "transform.opacity", Away = 0.0 });
+                    break;
+                case "slideLeft": plans.Add(Slide("transform.x", -1, isIn, restOf)); break;
+                case "slideRight": plans.Add(Slide("transform.x", +1, isIn, restOf)); break;
+                case "slideUp": plans.Add(Slide("transform.y", -1, isIn, restOf)); break;
+                case "slideDown": plans.Add(Slide("transform.y", +1, isIn, restOf)); break;
+                case "zoomIn": plans.Add(new Plan { Path = "transform.scale", Away = restOf("transform.scale") * (isIn ? 0.5 : 1.5) }); break;
+                case "zoomOut": plans.Add(new Plan { Path = "transform.scale", Away = restOf("transform.scale") * (isIn ? 1.5 : 0.5) }); break;
+                case "spin": plans.Add(new Plan { Path = "transform.rotationDeg", Away = restOf("transform.rotationDeg") + (isIn ? -180.0 : 180.0) }); break;
+                case "bounce": plans.Add(new Plan { Path = "transform.scale", Away = 0.01, Bounce = true }); break;
+                case "kenBurns": break;   // aşağıda ayrı
+                default:
+                    c.Err(ErrorCodes.InvalidValue, "Bilinmeyen hazır animasyon: '" + preset + "'.", Suggest.Hint(preset, Presets, "geçerli hazırlar"), p + ".preset");
+                    return;
+            }
+
+            // Çakışma: yazılacak pencerede o yolda zaten anahtar varsa sessizce üstüne yazma, söyle
+            IEnumerable<string> paths = kenBurns ? new[] { "transform.scale", "transform.x", "transform.y" } : plans.Select(x => x.Path);
+            foreach (string path in paths)
+            {
+                List<Keyframe> keys;
+                if (!owner.Animations.TryGetValue(path, out keys) || keys.Count == 0) continue;
+                long lo = kenBurns ? 0 : from, hi = kenBurns ? length : to;
+                if (keys.Any(k => k.TMs >= lo && k.TMs <= hi))
+                {
+                    c.Err(ErrorCodes.InvalidValue, "'" + path + "' alanında " + lo + ".." + hi + " ms aralığında zaten keyframe var (tMs: " + Animatable.KeysText(keys.Where(k => k.TMs >= lo && k.TMs <= hi)) + "): hazır animasyon onların üstüne yazmaz.",
+                        "önce temizleyin: {\"command\":\"clearKeyframes\",\"args\":{\"id\":\"" + id + "\",\"path\":\"" + path + "\"}} ya da animasyonu başka bir süreyle verin", p + ".preset");
+                    return;
+                }
+            }
+
+            if (kenBurns)
+            {
+                double s0 = t.Scale, x0 = t.X, y0 = t.Y;
+                Write(owner, "transform.scale", new[] { Key(0, s0, "linear"), Key(length, s0 * KenBurnsZoom, "linear") });
+                Write(owner, "transform.x", new[] { Key(0, x0, "linear"), Key(length, x0 + KenBurnsDx, "linear") });
+                Write(owner, "transform.y", new[] { Key(0, y0, "linear"), Key(length, y0 + KenBurnsDy, "linear") });
+                return;
+            }
+
+            foreach (Plan pl in plans)
+            {
+                double rest = restOf(pl.Path);
+                Keyframe[] keys;
+                if (pl.Bounce)
+                {
+                    // Zıpla: 0'dan başla, hedefin %115'ine taş, hedefe otur. (Çıkışta aynısı ters sırada.)
+                    long mid = (long)Math.Round(dur * 0.6);
+                    keys = isIn
+                        ? new[] { Key(from, pl.Away, "outCubic"), Key(from + mid, rest * 1.15, "inOutQuad"), Key(to, rest, "linear") }
+                        : new[] { Key(from, rest, "inOutQuad"), Key(to - (dur - mid), rest * 1.15, "inCubic"), Key(to, pl.Away, "linear") };
+                    keys = keys.OrderBy(k => k.TMs).ToArray();
+                    // çok kısa sürede (1–2 ms) ara anahtar uçlarla çakışabilir: tekrarlayan tMs'i at
+                    keys = keys.GroupBy(k => k.TMs).Select(g => g.First()).ToArray();
+                }
+                else
+                {
+                    keys = isIn
+                        ? new[] { Key(from, pl.Away, ease), Key(to, rest, "linear") }
+                        : new[] { Key(from, rest, ease), Key(to, pl.Away, "linear") };
+                }
+                // aralık dışı alanlara taşmasın (ölçek ≥ 0,01, dönme ±3600, opaklık 0..1)
+                foreach (Keyframe k in keys) k.V = Clamp(pl.Path, k.V);
+                Write(owner, pl.Path, keys);
+            }
+        }
+
+        private static Plan Slide(string path, int dir, bool isIn, Func<string, double> restOf)
+        {
+            // dir: hareket yönü (−1 sol/yukarı, +1 sağ/aşağı). Girişte karşı taraftan gelir, çıkışta o yöne gider.
+            double rest = restOf(path);
+            return new Plan { Path = path, Away = isIn ? rest - dir * SlideDistance : rest + dir * SlideDistance };
+        }
+
+        private static Keyframe Key(long tMs, double v, string ease)
+        {
+            return new Keyframe { TMs = tMs, V = v, Ease = ease };
+        }
+
+        private static double Clamp(string path, double v)
+        {
+            double min, max;
+            return AnimPaths.TryRange(path, out min, out max) ? Math.Max(min, Math.Min(max, v)) : v;
+        }
+
+        private static void Write(IAnimatable owner, string path, IEnumerable<Keyframe> keys)
+        {
+            List<Keyframe> list;
+            if (!owner.Animations.TryGetValue(path, out list)) { list = new List<Keyframe>(); owner.Animations[path] = list; }
+            foreach (Keyframe k in keys) Animatable.Upsert(list, k);
+            AnimPaths.SetBase(owner, path, list[0].V);   // taban değer = ilk anahtar (setKeyframe ile aynı kural)
+        }
+    }
+}

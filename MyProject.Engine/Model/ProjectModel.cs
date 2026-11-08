@@ -93,6 +93,8 @@ namespace MyProject.Engine
         public long FadeOutMs { get; set; }
         /// <summary>Yalnız bu klibe uygulanan efektler. startMs'leri KLİBİN başına göredir (klip taşınınca efektler de gider).</summary>
         public List<EffectItem> Effects { get; set; }
+        /// <summary>G57-B: karışım modu (BlendModes.Names); "normal" belgede yazılmaz.</summary>
+        public string Blend { get; set; } = BlendModes.Normal;
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
 
@@ -109,6 +111,10 @@ namespace MyProject.Engine
         public long DurationMs { get; set; }
         public TransformData Transform { get; set; } = TransformData.ForText(0.5, 0.85);
         public JObject Style { get; set; } = new JObject();
+        /// <summary>G57-B: karışım modu (BlendModes.Names); "normal" belgede yazılmaz.</summary>
+        public string Blend { get; set; } = BlendModes.Normal;
+        /// <summary>G44: kelime kelime altyazı (isteğe bağlı; null = yok). Zamanlar öğenin başına göre; varsa ekranda Text yerine kelimeler dizilir.</summary>
+        public List<TextWord> Words { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
     }
 

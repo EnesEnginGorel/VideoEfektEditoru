@@ -337,9 +337,26 @@ namespace EditorUiSandbox
             Section("G49-5) Kaydet düğmesi: gerçek fare zinciri, 1 tık = 1 kayıt");
             Execute(ed, "addMarker", new JObject { ["atMs"] = 700, ["label"] = "elle" });
             int s1 = ed.Project.SaveCount;
+            // Gerçek tık imlecin fiziksel yerine bağlı olabilir: önce imleci düğmenin ortasına taşı ve konumu doğrula.
+            Point oldCursor49 = Cursor.Position;
+            Point saveCenter = ed.SaveButton.PointToScreen(new Point(ed.SaveButton.Width / 2, ed.SaveButton.Height / 2));
+            bool cursorOk = TryPlaceCursor(saveCenter);
+            Check("bilerek-boz: ekran dışı bir konuma imleç taşıma 'başarısız' sayılır (doğrulama yakalıyor)", !TryPlaceCursor(new Point(-32000, -32000)));
+            if (!TryPlaceCursor(saveCenter)) cursorOk = false;
             int clicks = CountClicks(ed.SaveButton);
-            Check("Kaydet düğmesine gerçek tık = Click TAM 1 (" + clicks + ")", clicks == 1);
-            Check("1 tık = 1 kayıt (SaveCount " + s1 + " → " + ed.Project.SaveCount + "), hemen temiz", ed.Project.SaveCount == s1 + 1 && !ed.Project.IsDirty && FileHasMarkers(path, 1));
+            if (cursorOk)
+            {
+                Check("Kaydet düğmesine gerçek tık = Click TAM 1 (" + clicks + ")", clicks == 1);
+                Check("1 tık = 1 kayıt (SaveCount " + s1 + " → " + ed.Project.SaveCount + "), hemen temiz", ed.Project.SaveCount == s1 + 1 && !ed.Project.IsDirty && FileHasMarkers(path, 1));
+            }
+            else
+            {
+                // Editör ekran dışında (-32000) ya da ekran kilitli: fiziksel imleç yerleştirilemez → "gerçek fare" iddiası YAZILMAZ.
+                Console.WriteLine("  BİLGİ  G49-5 fiziksel imleç tıkı atlandı: imleç düğmenin ortasına taşınamadı (editör ekran dışında ya da ekran kilitli); yalnız pencere mesajı tıkı denendi.");
+                Check("(mesaj tıkı, fiziksel imleçsiz) Kaydet: Click TAM 1 (" + clicks + ") ve 1 kayıt (SaveCount " + s1 + " → " + ed.Project.SaveCount + "), temiz",
+                    clicks == 1 && ed.Project.SaveCount == s1 + 1 && !ed.Project.IsDirty && FileHasMarkers(path, 1));
+            }
+            SetCursorPos(oldCursor49.X, oldCursor49.Y);
             Pump(() => false, 3600);
             Check("kayıttan sonra 3 sn sessiz kayıt ikinci kez yazmadı (SaveCount " + ed.Project.SaveCount + ")", ed.Project.SaveCount == s1 + 1);
             Check("bilerek-boz: temiz belgede Kaydet'e basmak dosyayı bozmaz (aynı içerik)", ProjectFile.Load(path).Document.ToJson() == ed.Session.Document.ToJson());
@@ -436,6 +453,14 @@ namespace EditorUiSandbox
                 return r.Success && r.Document.EffectsTrack.Items.Count >= count;
             }
             catch (Exception) { return false; }
+        }
+
+        /// <summary>İmleci ekran noktasına taşır ve gerçekten orada olduğunu doğrular (kilitli ekranda false).</summary>
+        private static bool TryPlaceCursor(Point p)
+        {
+            SetCursorPos(p.X, p.Y);
+            Application.DoEvents();
+            return Cursor.Position == p;
         }
 
         private static bool FileHasMarkers(string path, int count)
@@ -614,11 +639,16 @@ namespace EditorUiSandbox
             Check("süre biçimi: 3725 sn → '1:02:05', dikey tuval '9:16', kare '1:1'",
                 longCard.Details.StartsWith("1:02:05") && pf.Cards.First(x => x.ProjectName == "Dikey kısa video").Details.EndsWith("9:16")
                 && pf.Cards.First(x => x.ProjectName == "Kare gönderi").Details.EndsWith("1:1") && pf.Cards.First(x => x.ProjectName == "Henüz boş proje").Details.StartsWith("video yok"));
+            // Sabit "şimdi" (öğlen): gerçek saat gece yarısına yakınken "2 saat önce" → "dün" olmasın.
+            DateTime fixedNow = new DateTime(2026, 6, 15, 12, 0, 0);
+            Check("bilerek-boz: gece yarısına yakın 'şimdi' ile 2 saat öncesi 'dün' olur (sabit saat bu yüzden gerekli)",
+                !ProjectCard.RelativeTime(new DateTime(2026, 6, 14, 23, 0, 0), new DateTime(2026, 6, 15, 1, 0, 0)).EndsWith("saat önce")
+                && ProjectCard.RelativeTime(fixedNow.AddHours(-2).AddMinutes(-1), fixedNow).EndsWith("saat önce"));
             Check("bağıl zaman: 5 dk / 2 saat / dün / 3 gün / bir haftadan eski",
-                ProjectCard.RelativeTime(DateTime.Now.AddMinutes(-5), DateTime.Now) == "5 dakika önce"
-                && ProjectCard.RelativeTime(DateTime.Now.AddHours(-2).AddMinutes(-1), DateTime.Now).EndsWith("saat önce")
+                ProjectCard.RelativeTime(fixedNow.AddMinutes(-5), fixedNow) == "5 dakika önce"
+                && ProjectCard.RelativeTime(fixedNow.AddHours(-2).AddMinutes(-1), fixedNow) == "2 saat önce"
                 && ProjectCard.RelativeTime(DateTime.Today.AddDays(-1).AddHours(12), DateTime.Today.AddHours(9)) == "dün"
-                && ProjectCard.RelativeTime(DateTime.Now.AddDays(-3), DateTime.Now) == "3 gün önce"
+                && ProjectCard.RelativeTime(fixedNow.AddDays(-3), fixedNow) == "3 gün önce"
                 && ProjectCard.RelativeTime(new DateTime(2025, 11, 3, 9, 0, 0), new DateTime(2026, 1, 20)) == "3 Kasım 2025");
             string darkPng = Path.Combine(_dir, "screen_g49_projelerim_dark.png");
             string how = SandboxShared.ScreenCapture.Capture(pf, darkPng, () => Application.DoEvents());

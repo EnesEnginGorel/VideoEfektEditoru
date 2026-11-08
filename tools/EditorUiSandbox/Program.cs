@@ -126,9 +126,21 @@ namespace EditorUiSandbox
                 {
                     RunG42Tests(landscape);   // hızlı yineleme (yalnız G42); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G43_ONLY") == "1")
+                {
+                    RunG43Tests(landscape);   // hızlı yineleme (yalnız G43/G43-b/G43-c); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G44_ONLY") == "1")
+                {
+                    RunG44Tests(landscape);   // hızlı yineleme (yalnız G44); check.ps1 bu değişkeni kurmaz
+                }
                 else if (Environment.GetEnvironmentVariable("G54_ONLY") == "1")
                 {
                     RunG54Tests(landscape);   // hızlı yineleme (yalnız G54); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G57B_ONLY") == "1")
+                {
+                    RunG57bTests(landscape);   // hızlı yineleme (yalnız G57-B); check.ps1 bu değişkeni kurmaz
                 }
                 else if (Environment.GetEnvironmentVariable("G49_ONLY") == "1")
                 {
@@ -151,6 +163,8 @@ namespace EditorUiSandbox
                     RunG50bTests(landscape);
                     RunG42Tests(landscape);
                     RunG43Tests(landscape);
+                    RunG44Tests(landscape);
+                    RunG57bTests(landscape);
                 }
             }
             catch (Exception ex)

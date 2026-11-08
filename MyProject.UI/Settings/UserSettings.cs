@@ -33,6 +33,19 @@ namespace MyProject.UI.Settings
             }
         }
 
+        /// <summary>Genel ayar okuma/yazma (G43-c: zaman çizgisi yakalama ve iz yükseklikleri). Dosya yoksa/bozuksa null.</summary>
+        public static JToken LoadValue(string key)
+        {
+            return ReadObject()[key];
+        }
+
+        public static bool SaveValue(string key, JToken value)
+        {
+            JObject obj = ReadObject();
+            obj[key] = value;
+            return WriteObject(obj);
+        }
+
         /// <summary>Kayıtlı temayı okur; okunamazsa Dark.</summary>
         public static ThemeKind LoadTheme()
         {

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Engine;
+using MyProject.Engine.Gizmo;
 using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.UI.Controls;
@@ -44,15 +45,20 @@ namespace MyProject.UI.Editor
         private readonly IconButton _redoButton = new IconButton { Glyph = IconGlyphs.Redo, ToolTipText = "Yinele (Ctrl+Y)" };
         private readonly RoundButton _pngButton = new RoundButton { Text = "Kareyi PNG Kaydet…", Kind = ButtonKind.Ghost };
         // G43-b: düzenleme şeridi oynatıcının ALTINDA, yazılı düğmeler (üst çubukta artık simge-düğme yok). İpuçları kısayolu yazar (ShortcutMap).
-        private readonly EditStripButton _audioButton = new EditStripButton { Text = "Ses" };
+        private readonly EditStripButton _audioButton = new EditStripButton { Glyph = "", Label = "Ses", AccessibleName = "Ses" };
         private readonly AudioMixerPanel _mixerPanel = new AudioMixerPanel { Dock = DockStyle.Right, Visible = false };
         // G43: zaman çizgisi araçları (birincil değil: ekranda tek birincil düğme Dışa Aktar)
-        private readonly EditStripButton _addMediaButton = new EditStripButton { Text = "Medya ekle" };
-        private readonly EditStripButton _splitButton = new EditStripButton { Text = "Böl" };
-        private readonly EditStripButton _deleteButton = new EditStripButton { Text = "Sil" };
-        private readonly EditStripButton _fitButton = new EditStripButton { Text = "Sığdır" };
-        private readonly EditStripButton _shortcutsButton = new EditStripButton { Text = "Kısayollar…" };
-        private readonly FlowLayoutPanel _editStrip = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        // G43-c: araçlar OYNATMA SATIRINDA (TransportBar.ToolSlot): [Böl ▾] [Sil ▾] [◆ Keyframe] [◀◆] [◆▶] [＋ Medya] … [Ses]
+        private readonly EditStripButton _addMediaButton = new EditStripButton { Glyph = "\uE710", Label = "Medya", AccessibleName = "Medya ekle", HideGlyphWithText = true };
+        private readonly EditStripButton _addTextButton = new EditStripButton { Glyph = "\uE8D2", Label = "Yazı", AccessibleName = "Yazı ekle", HideGlyphWithText = true };   // G44 (Segoe MDL2 "Font" simgesi)
+        private readonly EditStripButton _splitButton = new EditStripButton { Glyph = "\uE8C6", Label = "Böl", AccessibleName = "Böl" };
+        private readonly EditStripButton _deleteButton = new EditStripButton { Glyph = "\uE74D", Label = "Sil", AccessibleName = "Sil" };
+        private readonly EditStripButton _keyframeButton = new EditStripButton { Glyph = "◇", GlyphIsText = true, Label = "Keyframe", AccessibleName = "Keyframe ekle / kaldır" };
+        private readonly EditStripButton _prevKeyButton = new EditStripButton { Glyph = "◀◆", GlyphIsText = true, Label = "", AccessibleName = "Önceki keyframe" };
+        private readonly EditStripButton _nextKeyButton = new EditStripButton { Glyph = "◆▶", GlyphIsText = true, Label = "", AccessibleName = "Sonraki keyframe" };
+        private readonly ContextMenuStrip _splitMenu = new ContextMenuStrip();
+        private readonly ContextMenuStrip _deleteMenu = new ContextMenuStrip();
+        private readonly System.Windows.Forms.Timer _toolStateTimer = new System.Windows.Forms.Timer { Interval = 120 };
         private readonly ShortcutMap _shortcuts;
         private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
         private readonly RoundButton _exportButton = new RoundButton { Text = "Video olarak dışa aktar…", Kind = ButtonKind.Primary };
@@ -75,6 +81,15 @@ namespace MyProject.UI.Editor
         private readonly TimelineView _timeline = new TimelineView();
         private readonly EffectListView _effectList = new EffectListView();
         private readonly ItemInspector _inspector = new ItemInspector();
+        private readonly TextInspector _textInspector = new TextInspector();   // G44: seçili öğe yazı (tx_) ise ItemInspector'ın yerine görünür
+        // G57-B: katman denetçisi (klip/foto/kamera) ve yazının eksik bölümleri; tuvalde tut-sürükle denetleyicisi; önizlemenin üstündeki tuval araçları şeridi
+        private readonly LayerInspector _layerInspector = new LayerInspector();
+        private readonly LayerInspector _textLayerInspector = new LayerInspector();
+        private readonly Panel _textLayerHost = new Panel();
+        private readonly GizmoController _gizmo = new GizmoController();
+        private readonly Panel _canvasBar = new Panel();
+        private readonly EditStripButton _cameraButton = new EditStripButton { Glyph = "E714", Label = "Kamera", AccessibleName = "Kamerayı tuvalde düzenle" };
+        private readonly EditStripButton _autoKeyButton = new EditStripButton { Glyph = "◆", GlyphIsText = true, Label = "Otomatik keyframe", AccessibleName = "Otomatik keyframe" };
         private readonly LibraryPanel _libraryPanel = new LibraryPanel();
         private readonly EmptyStateView _emptyView = new EmptyStateView();
         private readonly IEditorLibrary _library;
@@ -173,15 +188,41 @@ namespace MyProject.UI.Editor
             // Zaman çizgisi ↔ liste seçim senkronu: olaylar yalnız kimlik gerçekten değişince tetiklendiği için döngü olmaz
             _timeline.Attach(Session, effects, () => _transport.PlayheadMs, SeekToMs);
             _timeline.StatusChanged += (text, isError) => ShowStatus(text, isError);
-            _timeline.SelectedItemChanged += (s, e) => _effectList.SelectById(_timeline.SelectedItemId);
-            _effectList.SelectedItemChanged += (s, e) => _timeline.SelectById(_effectList.SelectedItemId);
+            // Zaman çizgisi ↔ liste: yalnız KULLANICININ yaptığı değişiklik öteki tarafa geçer. (Eskiden efekt seçiliyken bir klibe tıklayınca
+            // liste seçimi temizleniyor, o da zaman çizgisine "seçimi bırak" gönderip klip seçimini siliyordu.)
+            _timeline.SelectedItemChanged += (s, e) =>
+            {
+                _syncingSelection = true;
+                try { _effectList.SelectById(_timeline.SelectedItemId); }
+                finally { _syncingSelection = false; }
+            };
+            _effectList.SelectedItemChanged += (s, e) => { if (!_syncingSelection) _timeline.SelectById(_effectList.SelectedItemId); };
             _timeline.DropRequested += (s, e) => PlaceFromLibrary(e.Data, e.AtMs, e.Lane);
             _timeline.FilesDropped += async (s, e) => await OnTimelineFilesDroppedAsync(e);
             _addMediaButton.Click += async (s, e) => await PickAndAddMediaAsync();
+            _textInspector.Attach(Session, ShowStatus);
+            // G57-B: tuvalde tut-sürükle + katman denetçileri
+            _gizmo.Attach(Session, effects, () => _transport.PlayheadMs, () => Player.IsPlaying, () => { IReadOnlyList<string> ids = _timeline.SelectedIds; return ids.Count == 1 ? ids[0] : null; },
+                id => { if (id == null) _timeline.ClearSelection(); else _timeline.SelectById(id); }, ShowStatus);
+            _preview.AttachGizmo(_gizmo);
+            _preview.SetCanvasProvider(() => Session.Document.Canvas);
+            _layerInspector.Attach(Session, effects, _gizmo, () => _transport.PlayheadMs, SeekToMs, ShowStatus);
+            _textLayerInspector.Attach(Session, effects, _gizmo, () => _transport.PlayheadMs, SeekToMs, ShowStatus);
+            _inspector.AutoKeyframe = () => _gizmo.AutoKeyframe;
+            _gizmo.StateChanged += (s, e) => { _autoKeyButton.Checked = _gizmo.AutoKeyframe; _cameraButton.Checked = _gizmo.CameraMode; };
+            _cameraButton.Click += (s, e) => { _gizmo.CameraMode = !_gizmo.CameraMode; UpdateInspectorKind(); };
+            _autoKeyButton.Click += (s, e) => _gizmo.AutoKeyframe = !_gizmo.AutoKeyframe;
+            _addTextButton.Click += (s, e) => AddTextFromUi();
+            _timeline.SelectedItemChanged += (s, e) => { if (_gizmo.CameraMode && _timeline.SelectedIds.Count > 0) _gizmo.CameraMode = false; };   // başka öğe seçilince kamera kipi kapanır
+            _timeline.SelectedItemChanged += (s, e) => UpdateInspectorKind();
             _splitButton.Click += (s, e) => _timeline.SplitSelectedAtPlayhead();
-            _deleteButton.Click += (s, e) => { if (!_timeline.DeleteSelection()) ShowStatus("Silmek için zaman çizgisinde bir öğe (ya da keyframe) seçin.", true); };
-            _fitButton.Click += (s, e) => _timeline.FitToProject();
-            _shortcutsButton.Click += (s, e) => OpenShortcutsDialog();
+            _deleteButton.Click += (s, e) => DeleteFromUi();
+            _keyframeButton.Click += (s, e) => _timeline.ToggleKeyframeAtPlayhead();
+            _prevKeyButton.Click += (s, e) => _timeline.SeekToAdjacentKeyframe(false);
+            _nextKeyButton.Click += (s, e) => _timeline.SeekToAdjacentKeyframe(true);
+            _timeline.ShortcutsRequested += (s, e) => OpenShortcutsDialog();
+            _toolStateTimer.Tick += (s, e) => { UpdateKeyframeButton(); _gizmo.Tick(); _layerInspector.OnPlayheadChanged(); _textLayerInspector.OnPlayheadChanged(); };
+            _toolStateTimer.Start();
 
             Session.Changed += OnSessionChanged;
             Player.Error += OnPlayerError;
@@ -231,6 +272,16 @@ namespace MyProject.UI.Editor
 
         public EffectListView EffectList { get { return _effectList; } }
         public ItemInspector Inspector { get { return _inspector; } }
+        /// <summary>G57-B: klip/foto/kamera denetçisi (seçime göre görünür).</summary>
+        public LayerInspector LayerInspector { get { return _layerInspector; } }
+        /// <summary>G57-B: yazı seçiliyken TextInspector'ın altında görünen katman ayarları (opaklık, karışım modu, animasyon).</summary>
+        public LayerInspector TextLayerInspector { get { return _textLayerInspector; } }
+        public bool TextLayerVisible { get { return _textLayerHost.Visible; } }
+        /// <summary>G57-B: tuvalde tut-sürükle denetleyicisi.</summary>
+        public GizmoController Gizmo { get { return _gizmo; } }
+        public EditStripButton CameraButton { get { return _cameraButton; } }
+        public EditStripButton AutoKeyButton { get { return _autoKeyButton; } }
+        public Control CanvasBar { get { return _canvasBar; } }
         /// <summary>Sağ paneldeki sekmeler: 0 = Parametreler (varsayılan), 1 = Liste.</summary>
         public TabControl Tabs { get { return _tabs; } }
         public LibraryPanel Library { get { return _libraryPanel; } }
@@ -291,7 +342,19 @@ namespace MyProject.UI.Editor
             var tabs = new HeaderlessTabControl { Dock = DockStyle.Fill };
             var paramsTab = new TabPage("Parametreler");
             _inspector.Dock = DockStyle.Fill;
+            _textInspector.Dock = DockStyle.Fill;
+            _textInspector.Visible = false;
+            _layerInspector.Dock = DockStyle.Fill;
+            _layerInspector.Visible = false;
+            _textLayerInspector.Dock = DockStyle.Fill;
+            _textLayerHost.Dock = DockStyle.Bottom;
+            _textLayerHost.Height = UiTheme.RowHeight * 8;
+            _textLayerHost.Visible = false;
+            _textLayerHost.Controls.Add(_textLayerInspector);
             paramsTab.Controls.Add(_inspector);
+            paramsTab.Controls.Add(_layerInspector);
+            paramsTab.Controls.Add(_textInspector);
+            paramsTab.Controls.Add(_textLayerHost);   // Dock = Bottom en son eklenir: yazı denetçisi (Fill) kalan yeri alır
             var listTab = new TabPage("Liste");
             _effectList.Dock = DockStyle.Fill;
             listTab.Controls.Add(_effectList);
@@ -319,12 +382,13 @@ namespace MyProject.UI.Editor
             var previewHost = new Panel { Dock = DockStyle.Fill };
             previewHost.Controls.Add(_preview);
             previewHost.Controls.Add(_emptyView);
+            BuildCanvasBar();
+            previewHost.Controls.Add(_canvasBar);   // Dock = Top en son: önizlemenin üstünde ince tuval araçları şeridi
             _transport.Dock = DockStyle.Bottom;
             var center = new Panel { Dock = DockStyle.Fill };
             center.Controls.Add(previewHost);
             center.Controls.Add(_transport);
-            BuildEditStrip();
-            center.Controls.Add(_editStrip);   // sonradan eklenen kenar en dışta: oynatma çubuğunun HEMEN ALTINDA
+            BuildTools();   // araçlar oynatma satırına (TransportBar.ToolSlot) yerleşir; ayrı şerit YOK (önizleme eski yüksekliğinde)
 
             // Üst bölge: sol kütüphane | orta | sağ sekmeler. Dock sırası: Fill ilk eklenir, sonradan eklenen kenar önce yer alır;
             // her Splitter, boyutlandırdığı panelin hemen içinde durur.
@@ -362,6 +426,29 @@ namespace MyProject.UI.Editor
             }
         }
 
+        /// <summary>
+        /// Önizlemenin üstündeki ince tuval araçları şeridi (G57-B): [Kamera] kamerayı tuvalde düzenler, [Otomatik keyframe] açıkken tuvaldeki
+        /// sürüklemeler ve denetçi kutuları anahtarı olmayan alanlara da anahtar yazar. İkincil düğmeler (birincil değil).
+        /// </summary>
+        private void BuildCanvasBar()
+        {
+            _canvasBar.Dock = DockStyle.Top;
+            _canvasBar.Height = UiTheme.ControlHeight + UiTheme.Space1 * 2;
+            _canvasBar.Padding = new Padding(UiTheme.Space2, UiTheme.Space1, UiTheme.Space2, UiTheme.Space1);
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            foreach (EditStripButton b in new[] { _cameraButton, _autoKeyButton })
+            {
+                b.ShowText = true;
+                b.Width = b.NaturalWidth(true);
+                b.Height = UiTheme.ControlHeight;
+                b.Margin = new Padding(0, 0, UiTheme.Space2, 0);
+                flow.Controls.Add(b);
+            }
+            _toolTip.SetToolTip(_cameraButton, "Kamera: tüm tuvale uygulanan kamerayı önizlemede düzenleyin — gövdeyi sürükleyin (kaydır), köşeyi (yakınlaştır), üst topuzu (döndür). Tekrar basınca kapanır.");
+            _toolTip.SetToolTip(_autoKeyButton, "Otomatik keyframe: açıkken tuvaldeki sürüklemeler ve denetçi kutuları, anahtarı olmayan alanlara da kafadaki ana anahtar koyar. Kapalıyken yalnız zaten anahtarı olan alanlar anahtarlanır.");
+            _canvasBar.Controls.Add(flow);
+        }
+
         /// <summary>Üst araç şeridi: Surface zeminli, solda Video Aç / Geri Al / Yinele / PNG / tema, sağda birincil Dışa Aktar.</summary>
         private void BuildToolbar()
         {
@@ -396,7 +483,7 @@ namespace MyProject.UI.Editor
             };
             foreach (RoundButton b in new[] { _projectButton, _nameButton, _openButton, _saveButton, _undoButton, _redoButton, _pngButton })
             {
-                b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
+                b.Margin = new Padding(0, 0, 2, 0);
                 left.Controls.Add(b);
             }
             _projectButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
@@ -412,41 +499,124 @@ namespace MyProject.UI.Editor
             _toolbar.Controls.Add(right);
         }
 
-        /// <summary>Düzenleme şeridi: Medya ekle · Böl · Sil · Sığdır · Ses · Kısayollar… (hepsi ikincil; birincil düğme sayısı artmaz).</summary>
-        private void BuildEditStrip()
+        private bool _toolsCompact;
+
+        /// <summary>
+        /// Oynatma satırındaki araçlar (G43-c). Böl ▾ ve Sil ▾ bölünmüş düğme (gövde = ana eylem, ok = menü); ◆ Keyframe kafadaki anda ekler/kaldırır.
+        /// Dar pencerede (&lt; 1100 px) ya da yer yetmeyince metinler gizlenir, yalnız simge + ipucu kalır. Hepsi ikincil: birincil düğme sayısı artmaz.
+        /// </summary>
+        private void BuildTools()
         {
-            _editStrip.Height = UiTheme.ControlHeight + UiTheme.Space2 * 2;
-            _editStrip.BackColor = UiTheme.Surface;
-            _editStrip.Padding = new Padding(UiTheme.Space2, UiTheme.Space2, UiTheme.Space2, UiTheme.Space2);
-            var names = new[]
+            _splitButton.SplitMenu = _splitMenu;
+            _deleteButton.SplitMenu = _deleteMenu;
+            ThemeToolStripRenderer.Style(_splitMenu);
+            ThemeToolStripRenderer.Style(_deleteMenu);
+            _splitMenu.Opening += (s, e) => RebuildToolMenus();
+            _deleteMenu.Opening += (s, e) => RebuildToolMenus();
+            RebuildToolMenus();
+            foreach (EditStripButton b in new[] { _splitButton, _deleteButton, _keyframeButton, _prevKeyButton, _nextKeyButton, _addMediaButton, _addTextButton })
             {
-                new KeyValuePair<EditStripButton, string>(_addMediaButton, "Medya ekle"),
-                new KeyValuePair<EditStripButton, string>(_splitButton, "Böl"),
-                new KeyValuePair<EditStripButton, string>(_deleteButton, "Sil"),
-                new KeyValuePair<EditStripButton, string>(_fitButton, "Sığdır"),
-                new KeyValuePair<EditStripButton, string>(_audioButton, "Ses"),
-                new KeyValuePair<EditStripButton, string>(_shortcutsButton, "Kısayollar…")
-            };
-            foreach (var kv in names)
-            {
-                EditStripButton b = kv.Key;
-                b.AccessibleName = kv.Value;
-                b.Size = new System.Drawing.Size(ButtonWidthFor(kv.Value), UiTheme.ControlHeight);
-                b.Margin = new Padding(0, 0, UiTheme.Space1, 0);
-                _editStrip.Controls.Add(b);
+                b.Margin = new Padding(0, 0, 2, 0);
+                _transport.ToolSlot.Controls.Add(b);
             }
-            _audioButton.Margin = new Padding(UiTheme.Space4, 0, UiTheme.Space1, 0);   // zaman çizgisi düğmeleri ile panel düğmeleri arasında ayrım
+            _audioButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
+            _transport.AudioSlot.Controls.Add(_audioButton);
+            _transport.Resize += (s, e) => UpdateToolLayout();
+            Resize += (s, e) => UpdateToolLayout();
+            UpdateToolLayout();
         }
+
+        private void RebuildToolMenus()
+        {
+            _splitMenu.Items.Clear();
+            AddToolItem(_splitMenu, "Böl", ShortcutMap.Split, () => _timeline.SplitSelectedAtPlayhead());
+            AddToolItem(_splitMenu, "Solu sil (kafanın solunu at)", ShortcutMap.TrimStart, () => _timeline.TrimToPlayhead(true));
+            AddToolItem(_splitMenu, "Sağı sil (kafanın sağını at)", ShortcutMap.TrimEnd, () => _timeline.TrimToPlayhead(false));
+            AddToolItem(_splitMenu, "Tüm izlerde böl", ShortcutMap.SplitAll, () => _timeline.SplitAllTracksAtPlayhead());
+            _deleteMenu.Items.Clear();
+            AddToolItem(_deleteMenu, "Sil", ShortcutMap.Delete, () => DeleteFromUi());
+            AddToolItem(_deleteMenu, "Dalgalı sil (sağdakiler boşluk kadar sola kayar)", ShortcutMap.RippleDelete, () => _timeline.RippleDeleteSelection());
+            AddToolItem(_deleteMenu, "Boşluğu kapat (kafadaki boşluk)", ShortcutMap.CloseGap, () => _timeline.CloseGapAtPlayhead());
+        }
+
+        private void AddToolItem(ContextMenuStrip menu, string text, string action, Action run)
+        {
+            ToolStripItem item = menu.Items.Add(text, null, (s, e) => run());
+            var mi = item as ToolStripMenuItem;
+            string keys = _shortcuts.Describe(action);
+            if (mi != null && keys != "—") mi.ShortcutKeyDisplayString = keys;
+        }
+
+        private void DeleteFromUi()
+        {
+            if (!_timeline.DeleteSelection()) ShowStatus("Silmek için zaman çizgisinde bir öğe (ya da keyframe) seçin.", true);
+        }
+
+        /// <summary>Metinleri yer varsa göster (Böl, Sil, Medya, Ses); dar pencerede yalnız simge.</summary>
+        private void UpdateToolLayout()
+        {
+            if (IsDisposed) return;
+            var all = new[] { _splitButton, _deleteButton, _keyframeButton, _addMediaButton, _addTextButton, _audioButton };
+            // oynatma düğmeleri (⏮ ▶ ⏭), 🔊 ve ⛶ için de yer ayrılır (ses kaydırıcısı artık satırda değil)
+            int available = _transport.Width - (UiTheme.IconButtonSize + UiTheme.Space1) * 5 - UiTheme.Space2 * 3;
+            int keys = 0;
+            foreach (EditStripButton b in new[] { _prevKeyButton, _nextKeyButton }) keys += b.NaturalWidth(false) + 2;
+            // kademeli (BM kararı: önce BEŞ düğmenin metni — Böl, Sil, Keyframe, Medya, Yazı): hepsi → Ses simge → Medya/Yazı simge → yalnız Böl/Sil → yalnız simge
+            Func<EditStripButton, bool>[] levels =
+            {
+                b => true,
+                b => b != _audioButton,
+                b => b == _splitButton || b == _deleteButton || b == _keyframeButton,
+                b => b == _splitButton || b == _deleteButton,
+                b => false
+            };
+            Func<EditStripButton, bool> chosen = levels[levels.Length - 1];
+            foreach (var lv in levels)
+            {
+                int need = keys;
+                foreach (EditStripButton b in all) need += b.NaturalWidth(lv(b)) + 2;
+                if (need <= available) { chosen = lv; break; }
+            }
+            bool narrowWindow = ClientSize.Width < UiTheme.CompactToolbarWidth;
+            if (narrowWindow) chosen = levels[levels.Length - 1];
+            _toolsCompact = all.All(b => !chosen(b));
+            foreach (EditStripButton b in all) { bool t = chosen(b); b.ShowText = t; b.Width = b.NaturalWidth(t); b.Height = UiTheme.ControlHeight; }
+            foreach (EditStripButton b in new[] { _prevKeyButton, _nextKeyButton }) { b.ShowText = false; b.Width = b.NaturalWidth(false); b.Height = UiTheme.ControlHeight; }
+        }
+
+        /// <summary>◆ düğmesinin durumu: kafada anahtar varsa dolu ◆ + vurgu, yoksa boş ◇; kapalıysa gri ve ipucu nedenini söyler.</summary>
+        private void UpdateKeyframeButton()
+        {
+            if (IsDisposed) return;
+            string reason;
+            KeyframeButtonState st = _timeline.GetKeyframeState(out reason);
+            _keyframeButton.Glyph = st == KeyframeButtonState.Filled ? "◆" : "◇";
+            _keyframeButton.Checked = st == KeyframeButtonState.Filled;
+            bool idle = !_importing;
+            _keyframeButton.Enabled = idle && st != KeyframeButtonState.Disabled;
+            string how = "Değeri değiştirmek: sağdaki denetçide ya da önizlemede sürükleyerek — alanda anahtar varsa kafadaki anahtar güncellenir. ◆ o anki değeri sabitler; anahtarı taşımak için zaman çizgisinde ◆'i sürükleyin.";
+            string tip = st == KeyframeButtonState.Disabled ? "Keyframe — kapalı: " + reason
+                : st == KeyframeButtonState.Filled ? _shortcuts.TipFor(ShortcutMap.ToggleKeyframe, "Keyframe'i kaldır (kafadaki anahtar)") + "\n" + how
+                : _shortcuts.TipFor(ShortcutMap.ToggleKeyframe, "Keyframe ekle (kafadaki an, değer değişmez)") + "\n" + how;
+            if (tip != _lastKeyframeTip) { _lastKeyframeTip = tip; _toolTip.SetToolTip(_keyframeButton, tip); }
+            bool hasKeys = _timeline.SelectedIds.Count == 1;
+            _prevKeyButton.Enabled = idle && hasKeys;
+            _nextKeyButton.Enabled = idle && hasKeys;
+        }
+        private string _lastKeyframeTip;
+        private bool _syncingSelection;
 
         /// <summary>Düğme ipuçları kısayol tablosundan (kullanıcı kısayolu değiştirince yenilenir).</summary>
         private void UpdateShortcutTips()
         {
             _toolTip.SetToolTip(_addMediaButton, _shortcuts.TipFor(ShortcutMap.AddMedia, "Medya ekle: video, ses ya da görsel oynatma kafasına eklenir"));
-            _toolTip.SetToolTip(_splitButton, _shortcuts.TipFor(ShortcutMap.Split, "Böl: seçili klibi (seçim yoksa kafa altındakini) oynatma kafasında ikiye böler"));
-            _toolTip.SetToolTip(_deleteButton, _shortcuts.TipFor(ShortcutMap.Delete, "Sil: seçili öğe(ler)i siler") + "; dalgalı sil " + _shortcuts.Describe(ShortcutMap.RippleDelete) + " (sağdakiler boşluk kadar sola kayar)");
-            _toolTip.SetToolTip(_fitButton, _shortcuts.TipFor(ShortcutMap.Fit, "Sığdır: tüm projeyi zaman çizgisine sığdırır"));
+            _toolTip.SetToolTip(_addTextButton, "Yazı ekle: oynatma kafasına 2 sn'lik bir yazı koyar ve sağdaki denetçide düzenlersiniz");
+            _toolTip.SetToolTip(_splitButton, _shortcuts.TipFor(ShortcutMap.Split, "Böl: seçili klibi (seçim yoksa kafa altındakini) oynatma kafasında ikiye böler") + " — ok: solu/sağı sil, tüm izlerde böl");
+            _toolTip.SetToolTip(_deleteButton, _shortcuts.TipFor(ShortcutMap.Delete, "Sil: seçili öğe(ler)i siler") + " — ok: dalgalı sil " + _shortcuts.Describe(ShortcutMap.RippleDelete) + ", boşluğu kapat");
             _toolTip.SetToolTip(_audioButton, "Ses karıştırıcı: iz düzeyi, sessiz, solo");
-            _toolTip.SetToolTip(_shortcutsButton, "Kısayol listesi; istediğiniz tuşu değiştirebilirsiniz");
+            _toolTip.SetToolTip(_prevKeyButton, _shortcuts.TipFor(ShortcutMap.PrevKeyframe, "Önceki keyframe'e git"));
+            _toolTip.SetToolTip(_nextKeyButton, _shortcuts.TipFor(ShortcutMap.NextKeyframe, "Sonraki keyframe'e git"));
+            _lastKeyframeTip = null;
         }
 
         /// <summary>"Kısayollar…": kısayol listesi penceresi (her değişiklik anında shortcuts.json'a yazılır).</summary>
@@ -558,7 +728,59 @@ namespace MyProject.UI.Editor
             _effectList.RefreshList();
             _timeline.RefreshFromDocument();
             _inspector.OnDocumentChanged();
+            _textInspector.OnDocumentChanged();
+            _layerInspector.OnDocumentChanged();
+            _textLayerInspector.OnDocumentChanged();
+            UpdateInspectorKind();
             UpdateButtons();
+        }
+
+        // ---------------------------------------------------------------- Yazı (G44)
+
+        /// <summary>
+        /// Tek seçili öğeye göre sağ paneldeki denetçi: yazı (tx_) → TextInspector + altında katman ayarları (opaklık, karışım, animasyon);
+        /// klip / foto (cl_) ya da kamera kipi → LayerInspector; efekt (fx_) → ItemInspector. Hangisinin görüneceğini yalnız form seçer.
+        /// </summary>
+        private void UpdateInspectorKind()
+        {
+            if (IsDisposed) return;
+            IReadOnlyList<string> ids = _timeline.SelectedIds;
+            string single = ids.Count == 1 ? ids[0] : null;
+            bool camera = _gizmo.CameraMode;
+            string textId = !camera && single != null && Session.Document.FindText(single) != null ? single : null;
+            ClipItem clip = !camera && single != null ? Session.Document.FindClip(single) : null;
+            string layerId = camera ? CameraData.Id : (clip != null && clip.Transform != null ? single : null);
+
+            if (textId != _textInspector.ItemId) _textInspector.Bind(textId);
+            if (textId != _textLayerInspector.ItemId) _textLayerInspector.Bind(textId);
+            if (layerId != _layerInspector.ItemId) _layerInspector.Bind(layerId);
+            bool showText = textId != null, showLayer = layerId != null;
+            if (_textInspector.Visible != showText) _textInspector.Visible = showText;
+            if (_textLayerHost.Visible != showText) _textLayerHost.Visible = showText;
+            if (_layerInspector.Visible != showLayer) _layerInspector.Visible = showLayer;
+            bool showEffect = !showText && !showLayer;
+            if (_inspector.Visible != showEffect) _inspector.Visible = showEffect;
+        }
+
+        /// <summary>"T Yazı": oynatma kafasına 2000 ms'lik "Yazı" öğesi koyar (yazı izi yoksa açılır; doluysa en yakın boş yere), seçer, denetçiyi açar.</summary>
+        private void AddTextFromUi()
+        {
+            long at = _transport.PlayheadMs;
+            var args = new Newtonsoft.Json.Linq.JObject { ["text"] = "Yazı", ["startMs"] = at, ["durationMs"] = 2000 };
+            Track track = Session.Document.Tracks.FirstOrDefault(t => t.Kind == ProjectDocument.TextKind);
+            if (track != null)
+            {
+                args["track"] = track.Id;
+                args["startMs"] = MyProject.Engine.Timeline.NearestFreeStart(track, at, 2000, null);
+            }
+            CommandResult r = Session.Execute("addText", args);
+            if (!r.Ok) { ShowStatus(EffectListView.ErrorText(r), true); return; }
+            if (r.CreatedIds.Count > 0)
+            {
+                _timeline.SelectById(r.CreatedIds[0]);
+                UpdateInspectorKind();
+                ShowStatus("Yazı eklendi: sağdaki denetçiden metni ve stili değiştirin.", false);
+            }
         }
 
         private void OnPlayerError(object sender, PreviewErrorEventArgs e)
@@ -616,15 +838,17 @@ namespace MyProject.UI.Editor
             _transport.Enabled = idle;
             _timeline.Enabled = idle;
             _addMediaButton.Enabled = idle;
+            _addTextButton.Enabled = idle;
+            _textInspector.Enabled = idle;
             _splitButton.Enabled = idle;
             _deleteButton.Enabled = idle;
-            _fitButton.Enabled = idle;
-            _shortcutsButton.Enabled = idle;
             _audioButton.Enabled = idle;
+            UpdateKeyframeButton();
             // Üst üste bindirmek yerine biri gösterilir (SKControl'ün üstüne çizilen etiket yazdırma/ekran görüntüsünde kayboluyordu)
             bool noVideo = Session.Document.Media == null;
             _emptyView.Visible = noVideo;
             _preview.Visible = !noVideo;
+            _canvasBar.Visible = !noVideo;
         }
 
         /// <summary>
@@ -880,10 +1104,24 @@ namespace MyProject.UI.Editor
         private void ShowStatus(string text, bool isError)
         {
             if (text != null && text.Length > MaxStatusLength) text = text.Substring(0, MaxStatusLength) + "…";
-            _statusLabel.Text = text;
+            _statusFull = text ?? "";
+            // tek satır: satır sonları boşluğa; pencereye sığmazsa "…" ile kısaltılır, tamamı ipucunda
+            string one = _statusFull.Replace("\r", " ").Replace("\n", " ");
+            int avail = Math.Max(UiTheme.ButtonWidth, _statusStrip.ClientSize.Width - _renderLabel.Width - _cancelLabel.Width - UiTheme.Space4 * 3);
+            if (_statusStrip.Width > 400 && System.Windows.Forms.TextRenderer.MeasureText(one, _statusLabel.Font).Width > avail)
+            {
+                while (one.Length > 1 && System.Windows.Forms.TextRenderer.MeasureText(one + "…", _statusLabel.Font).Width > avail) one = one.Substring(0, one.Length - 1);
+                one += "…";
+            }
+            _statusLabel.ToolTipText = _statusFull;
+            _statusLabel.Text = one;
             _statusIsError = isError;
             _statusLabel.ForeColor = isError ? UiTheme.Danger : UiTheme.Text;
         }
+
+        private string _statusFull = "";
+        /// <summary>Durum çubuğundaki mesajın TAMAMI (satıra sığmayınca ekranda kısaltılır; ipucunda tamamı).</summary>
+        public string StatusFullText { get { return _statusFull; } }
 
         private void SeekToMs(long ms)
         {
@@ -893,12 +1131,22 @@ namespace MyProject.UI.Editor
         // ---------------------------------------------------------------- Medya ekle (G43): video, ses, görsel
 
         public EditStripButton AddMediaButton { get { return _addMediaButton; } }
+        /// <summary>"T Yazı" düğmesi (G44).</summary>
+        public EditStripButton AddTextButton { get { return _addTextButton; } }
+        /// <summary>Yazı denetçisi (G44; seçili öğe yazı iken görünür).</summary>
+        public TextInspector TextInspector { get { return _textInspector; } }
         public EditStripButton SplitButton { get { return _splitButton; } }
         public EditStripButton DeleteButton { get { return _deleteButton; } }
-        public EditStripButton FitButton { get { return _fitButton; } }
-        public EditStripButton ShortcutsButton { get { return _shortcutsButton; } }
-        /// <summary>Oynatıcının altındaki düzenleme şeridi (test/tanı için).</summary>
-        public Control EditStrip { get { return _editStrip; } }
+        public EditStripButton KeyframeButton { get { return _keyframeButton; } }
+        public EditStripButton PrevKeyframeButton { get { return _prevKeyButton; } }
+        public EditStripButton NextKeyframeButton { get { return _nextKeyButton; } }
+        /// <summary>Zaman çizgisinin yakınlaştırma çubuğundaki Sığdır / Kısayollar düğmeleri.</summary>
+        public EditStripButton FitButton { get { return _timeline.FitButton; } }
+        public EditStripButton ShortcutsButton { get { return _timeline.ShortcutsButton; } }
+        public ContextMenuStrip SplitMenu { get { return _splitMenu; } }
+        public ContextMenuStrip DeleteMenu { get { return _deleteMenu; } }
+        /// <summary>Araçların metinleri gizli mi (dar pencere).</summary>
+        public bool ToolsCompact { get { return _toolsCompact; } }
         /// <summary>Kısayol tablosu (kullanıcı dosyasından yüklenmiş; zaman çizgisiyle paylaşılır).</summary>
         public ShortcutMap Shortcuts { get { return _shortcuts; } }
 
@@ -1248,6 +1496,14 @@ namespace MyProject.UI.Editor
                 if (keyData == (Keys.Control | Keys.Shift | Keys.S)) { Project.SaveAs(); return true; }
                 if (keyData == (Keys.Control | Keys.E)) { _exportButton.PerformClick(); return true; }
                 if (keyData == Keys.Escape && _inspector.StopSweep()) return true;   // süren "Göster"i durdur
+                if (keyData == Keys.Escape && (_gizmo.CameraMode || _gizmo.Mode != GizmoMode.Transform) && !IsTypingFocused())
+                {
+                    // G57-B: Esc önce kamera/kırp/maske kipinden çıkar (ikinci Esc seçimi bırakır)
+                    if (_gizmo.Mode != GizmoMode.Transform) _gizmo.Mode = GizmoMode.Transform; else { _gizmo.CameraMode = false; UpdateInspectorKind(); }
+                    return true;
+                }
+                // G57-B: önizleme odaktayken oklar seçili klibi/yazıyı 1 px (Shift 10 px) kaydırır; başka yerde oklar kare/oynatma kısayolu olarak kalır
+                if (_preview.ContainsFocus && (keyData & Keys.KeyCode) >= Keys.Left && (keyData & Keys.KeyCode) <= Keys.Down && _gizmo.Nudge(keyData)) return true;
 
                 // Düzenleme kısayolları TEK tablodan (ShortcutMap; kullanıcı değiştirebilir). Geri al/yinele yazı kutusundayken de çalışır
                 // (eski davranış); öteki hepsi yazı kutusunda DEĞİLKEN (tek harf yazıya gitsin).
@@ -1282,8 +1538,21 @@ namespace MyProject.UI.Editor
                 case ShortcutMap.GoStart: return _transport.HandleKey(Keys.Home);
                 case ShortcutMap.GoEnd: return _transport.HandleKey(Keys.End);
                 case ShortcutMap.AddMedia: _addMediaButton.PerformClick(); return true;
+                case ShortcutMap.CropMode: return ToggleCropMode();
             }
             return false;
+        }
+
+        /// <summary>C: seçili klip/fotoda kırp kipini açar/kapatır (önizlemede kenar tutamakları). Klip seçili değilse tuş tüketilmez.</summary>
+        private bool ToggleCropMode()
+        {
+            IReadOnlyList<string> ids = _timeline.SelectedIds;
+            ClipItem clip = ids.Count == 1 ? Session.Document.FindClip(ids[0]) : null;
+            if (clip == null || clip.Transform == null) { ShowStatus("Kırpmak için zaman çizgisinde bir klip ya da foto seçin.", true); return true; }
+            _gizmo.CameraMode = false;
+            _gizmo.Mode = _gizmo.Mode == GizmoMode.Crop ? GizmoMode.Transform : GizmoMode.Crop;
+            ShowStatus(_gizmo.Mode == GizmoMode.Crop ? "Kırp kipi: önizlemede kenar tutamaklarını sürükleyin (C ya da Esc ile çıkın)." : "Kırp kipi kapandı.", false);
+            return true;
         }
 
         /// <summary>Yazı kutusunda mı (kısayol tuşları yazıya gitsin)?</summary>

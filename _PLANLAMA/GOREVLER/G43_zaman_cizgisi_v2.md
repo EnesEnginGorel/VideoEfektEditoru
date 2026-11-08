@@ -308,6 +308,11 @@ Ek rötuş: yakınlaştırma çubuğundaki −/+ düğmeleri hem simge hem yazı
 
 **Ekran görüntüleri (1280×800 düğme yerleşimi; test formu 1280×900):** `%TEMP%\EditorUiSandbox\screen_g43c_dark.png` / `screen_g43c_light.png` (araç satırında Böl ▾ Sil ▾ ◇ Keyframe ◀◆ ◆▶ Medya Yazı Ses 🔊 ⛶). **Testler:** EditorUiSandbox 878 + TimelineSandbox 82 tek başına geçti.
 
+### G43-c3
+1. İpucu metni: "Keyframe yok — ◆ Keyframe (K) ya da denetçideki ◆ ile ekle" (`TimelineView.Paint.cs`, `KeyframeHintTextForTest`).
+2. İpucu artık yalnız seçili öğenin KENDİ çubuğunun alt şeridinde, izinin dikey sınırı içinde çizilir (`KeyframeHintBounds`; çubuğa/görünür alana kırpılır, sığmazsa "…"; seçili öğe yoksa boş = çizilmez). Komşu izlerin üstüne taşmaz.
+3. Test (G43b/6'ya eklendi): ipucu dikdörtgeni cl_1 çubuğunun ve iz başlığının dikey aralığının içinde, yeni metin, bilerek-boz: seçim yokken boş. TimelineSandbox 82 + EditorUiSandbox 1020 tek başına GEÇTİ (check.ps1 koşmadım, commit yok).
+
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ

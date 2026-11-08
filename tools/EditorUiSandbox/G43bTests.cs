@@ -47,35 +47,28 @@ namespace EditorUiSandbox
 
         private static void G43bStrip(G43Project p)
         {
-            Section("G43b/1) Düzenleme şeridi oynatıcının ALTINDA, yazılı düğmeler");
+            Section("G43b/1) Araçlar oynatma satırında (G43-c'de ayrı şeritten taşındı), yazılı/simgeli düğmeler");
             EditorForm f = p.Form;
             G43Reset(p);
-            Control strip = f.EditStrip;
-            string[] want = { "Medya ekle", "Böl", "Sil", "Sığdır", "Ses", "Kısayollar…" };
-            var buttons = strip.Controls.OfType<RoundButton>().ToList();
-            Check("şeritte yazılı düğmeler var: " + string.Join(" · ", buttons.Select(b => b.Text)), want.All(w => buttons.Any(b => b.Text == w)));
-            Check("üst araç çubuğunda artık +, ✂, 🔍, ses simgesi yok (Medya ekle/Böl/Sığdır/Ses o çubukta değil)",
-                !f.Toolbar.Controls.Cast<Control>().SelectMany(Descendants43).OfType<RoundButton>().Any(b => want.Contains(b.Text) || b is IconButton && (b.AccessibleName ?? "").StartsWith("Medya ekle")));
-            int stripTop = f.PointToClient(strip.PointToScreen(Point.Empty)).Y;
-            int transportBottom = f.PointToClient(f.Transport.PointToScreen(new Point(0, f.Transport.Height))).Y;
-            int timelineTop = f.PointToClient(p.Tl.PointToScreen(Point.Empty)).Y;
-            Check("şerit oynatma çubuğunun HEMEN ALTINDA, zaman çizgisinin üstünde (taşıma altı " + transportBottom + " ≤ şerit " + stripTop + " < zaman çizgisi " + timelineTop + ")",
-                stripTop >= transportBottom - 1 && stripTop < timelineTop);
-            Check("birincil düğme sayısı artmadı: şeritte birincil düğme yok", buttons.All(b => b.Kind != ButtonKind.Primary));
+            var inTransport = f.Transport.ToolSlot.Controls.OfType<EditStripButton>().ToList();
+            Check("araç yuvasında düğmeler var: " + string.Join(" · ", inTransport.Select(b => b.AccessibleName)),
+                new[] { "Böl", "Sil", "Medya ekle", "Keyframe ekle / kaldır" }.All(w => inTransport.Any(b => b.AccessibleName == w)));
+            Check("üst araç çubuğunda araç düğmesi yok", !f.Toolbar.Controls.Cast<Control>().SelectMany(Descendants43).OfType<EditStripButton>().Any());
+            Check("birincil düğme sayısı artmadı: araç düğmelerinin hiçbiri birincil değil", inTransport.All(b => b.Kind != ButtonKind.Primary) && f.AudioButton.Kind != ButtonKind.Primary);
             var tip = (ToolTip)typeof(EditorForm).GetField("_toolTip", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(f);
             Check("ipuçlarında kısayol yazıyor: Böl → 'S', Sil → 'Del'", tip.GetToolTip(f.SplitButton).Contains("(S, Ctrl+B)") && tip.GetToolTip(f.DeleteButton).Contains("(Del)") && tip.GetToolTip(f.AddMediaButton).Contains("Ctrl+I"));
 
             // gerçek tık: Ses paneli açılıp kapanır, düğme basılı görünür
             bool real = G42Click(f.AudioButton);
-            Check("Ses düğmesi (şeritte) paneli açtı" + (real ? " [gerçek fare]" : ""), Pump(() => f.MixerPanel.Visible, 1000) && f.AudioButton.Checked);
+            Check("Ses düğmesi paneli açtı" + (real ? " [gerçek fare]" : ""), Pump(() => f.MixerPanel.Visible, 1000) && f.AudioButton.Checked);
             G42Click(f.AudioButton);
             Check("ikinci tık paneli kapattı", Pump(() => !f.MixerPanel.Visible, 1000) && !f.AudioButton.Checked);
             Check("bilerek-boz: Ses düğmesi birincil renkte değil (Kind Secondary)", f.AudioButton.Kind == ButtonKind.Secondary);
 
-            // Sığdır (gerçek tık)
+            // Sığdır artık zaman çizgisinin yakınlaştırma çubuğunda (gerçek tık)
             p.Tl.PixelsPerSecond = 400;
             G42Click(f.FitButton);
-            Check("Sığdır tıkı yakınlaştırmayı projeye sığdırdı (400 → " + p.Tl.PixelsPerSecond.ToString("0") + " px/sn)", p.Tl.PixelsPerSecond < 400);
+            Check("Sığdır (yakınlaştırma çubuğunda) tıkı projeye sığdırdı (400 → " + p.Tl.PixelsPerSecond.ToString("0") + " px/sn)", p.Tl.PixelsPerSecond < 400);
             p.Tl.PixelsPerSecond = 100;
             p.Tl.ScrollMs = 0;
         }
@@ -400,6 +393,13 @@ namespace EditorUiSandbox
             // ipucu: anahtarsız tek seçili öğede görünür
             tl.SelectById("cl_1");
             Check("anahtarı olmayan seçili öğede 'Keyframe yok' ipucu görünür", tl.KeyframeHintVisible);
+            // G43-c3: ipucu yalnız seçili öğenin kendi şeridinde, kendi izinin sınırları içinde
+            Rectangle hint = tl.KeyframeHintBounds, bar = tl.GetItemBounds("cl_1"), hdr1 = tl.GetTrackHeaderBounds(p.TrackA);
+            Check("G43-c3: ipucu cl_1'in KENDİ çubuğunun içinde ve izinin dikey sınırını aşmıyor (ipucu " + hint + ", çubuk " + bar + ")",
+                !hint.IsEmpty && bar.Contains(hint) && hint.Top >= hdr1.Top && hint.Bottom <= hdr1.Bottom);
+            Check("G43-c3: yeni metin (kısayol K + denetçideki ◆)", TimelineView.KeyframeHintTextForTest.Contains("(K)") && TimelineView.KeyframeHintTextForTest.Contains("denetçideki ◆") && !TimelineView.KeyframeHintTextForTest.Contains("yakında"));
+            tl.SelectById(null);
+            Check("bilerek-boz: seçili öğe yokken ipucu alanı boş (çizilmez)", tl.KeyframeHintBounds.IsEmpty);
             tl.SelectById("tx_1");
             Check("anahtarı olan seçili öğede ipucu yok", !tl.KeyframeHintVisible);
             tl.SelectById(null);

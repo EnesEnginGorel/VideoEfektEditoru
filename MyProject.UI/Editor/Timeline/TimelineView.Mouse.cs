@@ -15,7 +15,7 @@ namespace MyProject.UI.Editor
     // İLKE: sürüklerken belgeye DOKUNULMAZ (yalnız hayalet çizilir); fare bırakılınca TEK komut / TEK Batch gider (= tek geri al adımı).
     public partial class TimelineView
     {
-        private enum DragMode { None, Seek, Move, ResizeLeft, ResizeRight, Marquee, Diamond, TrackReorder, HeaderPress }
+        private enum DragMode { None, Seek, Move, ResizeLeft, ResizeRight, Marquee, Diamond, TrackReorder, HeaderPress, RowResize }
 
         /// <summary>Sürüklenen (ya da kırpılan) öğenin hayaleti: nereye oturacağını önceden gösterir.</summary>
         private sealed class GhostItem
@@ -150,7 +150,7 @@ namespace MyProject.UI.Editor
         private long Snap(long start, long len, bool startEdge, bool endEdge, ICollection<string> exclude, out long guide)
         {
             guide = -1;
-            if (Alt) return start;
+            if (!SnapActive) return start;
             double best = SnapPixels + 1;
             long result = start;
             foreach (long t in SnapTargets(exclude))
@@ -173,7 +173,7 @@ namespace MyProject.UI.Editor
         private long SnapEdge(long ms, ICollection<string> exclude, out long guide)
         {
             guide = -1;
-            if (Alt) return ms;
+            if (!SnapActive) return ms;
             double best = SnapPixels + 1;
             long result = ms;
             foreach (long t in SnapTargets(exclude))
@@ -193,7 +193,9 @@ namespace MyProject.UI.Editor
             Focus();
             Point p = e.Location;
             EnsureLayout();
+            _lastMouse = p;
 
+            if (e.Button == MouseButtons.Middle) { BeginPan(p); return; }   // orta tuş: her yöne kaydır
             if (e.Button == MouseButtons.Right)
             {
                 ItemInfo hit = ItemAt(p);
@@ -228,7 +230,13 @@ namespace MyProject.UI.Editor
                 Invalidate();
                 return;
             }
-            if (p.X < ContentLeft) { HeaderMouseDown(p); return; }
+            if (p.X < ContentLeft)
+            {
+                if (e.Clicks >= 2 && RowEdgeKindAt(p) != null) { ResetTrackHeight(RowEdgeKindAt(p)); return; }   // çift tık = varsayılan yükseklik
+                if (TryBeginRowResize(p)) return;
+                HeaderMouseDown(p);
+                return;
+            }
 
             // keyframe elması (yalnız seçili öğenin ve kameranın)
             DiamondRef dm = DiamondAt(p);
@@ -310,6 +318,10 @@ namespace MyProject.UI.Editor
             base.OnMouseMove(e);
             if (_session == null) return;
             Point p = e.Location;
+            _lastMouse = p;
+            if (_panning) { PanMove(p); return; }
+            if (_mode == DragMode.RowResize) { RowResizeMove(p); return; }
+            if (_dragStarted || _mode == DragMode.Seek) { if (_mode != DragMode.None) EnsureAutoScrollTimer(); }
 
             switch (_mode)
             {
@@ -367,7 +379,12 @@ namespace MyProject.UI.Editor
             string hover = null;
             int edge = 0;
             DiamondRef dm = DiamondAt(p);
-            if (dm != null)
+            if (RowEdgeKindAt(p) != null)
+            {
+                cursor = Cursors.SizeNS;
+                tip = "İz yüksekliği: sürükleyin; çift tık = varsayılan (28–120 px)";
+            }
+            else if (dm != null)
             {
                 cursor = Cursors.Hand;
                 tip = DescribeDiamond(dm);
@@ -389,7 +406,9 @@ namespace MyProject.UI.Editor
                 if (row != null && !row.IsCamera)
                 {
                     HeaderPart part = HeaderPartAt(row, p);
-                    if (part != HeaderPart.Body) { cursor = Cursors.Hand; tip = part == HeaderPart.Mute ? "Bu izin sesini kapat/aç" : part == HeaderPart.Solo ? "Yalnız bu izi dinle" : "Boş izi sil"; }
+                    if (part != HeaderPart.Body) { cursor = Cursors.Hand; tip = part == HeaderPart.Mute ? "Bu izin sesini kapat/aç" : part == HeaderPart.Solo ? "Yalnız bu izi dinle"
+                        : part == HeaderPart.Lock ? (row.Track.Locked ? "Kilidi aç" : "Kilitle: öğeler seçilir ama taşınamaz, kırpılamaz, silinemez, bölünemez")
+                        : part == HeaderPart.Hide ? (row.Track.Hidden ? "İzi göster" : "Gizle: iz önizlemede ve dışa aktarmada çizilmez") : "Boş izi sil"; }
                     else tip = TrackTip(row.Track);
                 }
             }
@@ -683,12 +702,15 @@ namespace MyProject.UI.Editor
         {
             base.OnMouseUp(e);
             if (_session == null) return;
+            if (e.Button == MouseButtons.Middle && _panning) { EndPan(); return; }
+            if (_mode == DragMode.RowResize && e.Button == MouseButtons.Left) { EndRowResize(); return; }
 
             if (e.Button == MouseButtons.Right)
             {
                 if (e.Location.X < ContentLeft && e.Location.Y >= HeaderHeight) { ShowHeaderMenu(e.Location); return; }
                 ItemInfo rid = ItemAt(e.Location);
                 if (rid != null) ShowItemMenu(rid.Id, e.Location);
+                else if (e.Location.X >= ContentLeft && e.Location.Y >= HeaderHeight) ShowEmptyMenu(e.Location);
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
@@ -816,30 +838,6 @@ namespace MyProject.UI.Editor
             {
                 SetHoverTip("");
                 if (_hoverId != null) { _hoverId = null; _hoverEdge = 0; Invalidate(); }
-            }
-        }
-
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            base.OnMouseWheel(e);
-            if (Ctrl)
-            {
-                // fare altındaki an sabit: önce o anı bul, yakınlaştır, sonra o an yine fare x'inde kalacak kaydır
-                long underMouse = MsAtX(e.X);
-                double factor = e.Delta > 0 ? ZoomStep : 1.0 / ZoomStep;
-                PixelsPerSecond = _pps * factor;
-                ScrollMs = underMouse - (long)Math.Round((e.X - ContentLeft) * 1000.0 / _pps);
-            }
-            else if (Shift)
-            {
-                ScrollMs = _scrollMs - (long)Math.Round(e.Delta * 1000.0 / _pps);
-            }
-            else if (_vbar.Visible)
-            {
-                int max = Math.Max(0, _contentHeight - ViewHeight);
-                _scrollY = Math.Max(0, Math.Min(max, _scrollY - Math.Sign(e.Delta) * LaneHeight));
-                SyncScrollBars();
-                Invalidate();
             }
         }
 

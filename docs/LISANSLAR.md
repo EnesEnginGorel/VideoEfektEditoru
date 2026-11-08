@@ -152,3 +152,33 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+---
+
+## Yazı tipleri (G44 · `MyProject.Engine\Fonts\`)
+
+Ekrana yazı çizimi **sistem yazı tipi kullanmaz**: yazı tipi makineden makineye değişir, "aynı belge = bayt bayt aynı kare" sözü tutmazdı.
+Aşağıdaki dört aile projeyle gelir (`MyProject.Engine.dll` içine gömülü), **hepsi SIL Open Font License 1.1 (OFL)** ile dağıtılır ve **değiştirilmeden** kullanılır
+(OFL: serbestçe kullan/dağıt/gömmek serbest; yazı tipi tek başına satılamaz; lisans metni ve telif satırı korunur — tam metinler `MyProject.Engine\Fonts\OFL-*.txt`).
+Dosyalar yazı tiplerinin kendi resmî depolarından ya da `github.com/google/fonts` `ofl/` klasöründen indirildi.
+
+| Ad (`style.font`) | Dosyalar | Kaynak | Telif satırı (OFL.txt'nin ilk satırı, birebir) | Lisans |
+|---|---|---|---|---|
+| Inter (`Inter`) | `Inter-Regular.ttf`, `Inter-Bold.ttf` (Inter 4.0) | github.com/rsms/inter, sürüm v4.0, `extras/ttf/` | Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) | SIL OFL 1.1 |
+| Noto Sans (`NotoSans`) | `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf` (2.008) | github.com/googlefonts/noto-fonts, `hinted/ttf/NotoSans/`; lisans metni github.com/google/fonts `ofl/notosans/OFL.txt` | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic) — yazı tipi dosyasının içindeki satır: Copyright 2015-2021 Google LLC. All Rights Reserved. | SIL OFL 1.1 |
+| Anton (`Anton`) | `Anton-Regular.ttf` | github.com/google/fonts `ofl/anton/` | Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git) | SIL OFL 1.1 |
+| Bebas Neue (`BebasNeue`) | `BebasNeue-Regular.ttf` (2.000) | github.com/google/fonts `ofl/bebasneue/` | Copyright © 2010 by Dharma Type. — yazı tipi dosyasının içindeki satır: Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue) | SIL OFL 1.1 |
+
+SHA-256 (dosya bütünlüğü; G44 raporunda da yazılı):
+
+| Dosya | SHA-256 |
+|---|---|
+| `Inter-Regular.ttf` | `64f8be6e55c37e32ef03da99714bf3aa58b8f2099bfe4f759a7578e3b8291123` |
+| `Inter-Bold.ttf` | `0cb1bc1335372d9e3a0cf6f5311c7cce87af90d2a777fdeec18be605a2a70bc1` |
+| `NotoSans-Regular.ttf` | `b85c38ecea8a7cfb39c24e395a4007474fa5a4fc864f6ee33309eb4948d232d5` |
+| `NotoSans-Bold.ttf` | `c976e4b1b99edc88775377fcc21692ca4bfa46b6d6ca6522bfda505b28ff9d6a` |
+| `Anton-Regular.ttf` | `a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab` |
+| `BebasNeue-Regular.ttf` | `08e4623805102d819f58601e46e345648846075e363b2ceb23313c2d1c83ec73` |
+
+Her dosyada `ğüşıöçĞÜŞİÖÇ` glifleri vardır (RenderSandbox G44 denetler). Anton ve Bebas Neue tek kalınlıktadır: `weight: bold` istenince normal dosya kullanılır
+(yapay kalınlaştırma yok). Noto Sans'ın değişken yazı tipi (variable) sürümü yerine sabit Regular/Bold dosyaları alındı: Skia'nın bu sürümü değişken eksen seçemiyor.

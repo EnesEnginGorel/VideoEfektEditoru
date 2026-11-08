@@ -60,14 +60,48 @@ C# tarafı: JSON'da her iz türü `items` taşır; C#'ta `Track.Items` (effects,
   Klip süresi (zaman çizgisinde) = kaynağın `outMs`'ine ulaşma anı; sabit hızda `(outMs − inMs) / speed`.
 - **İz ses ayarı** (`volume`, `muted`, `solo`; G42): **yalnız `video` ve `audio` izinde**. `volume` 0–2 çarpan (varsayılan 1; 0,5 = −6 dB, 2 = +6 dB; keyframe YOK), `muted` (iz susar), `solo` (bir iz solo ise solo olmayanlar susar; sessiz + solo aynı izdeyse sessiz kazanır).
   **Yalnız varsayılandan farklıysa yazılır** (eski belge aç-kaydet bayt bayt aynı). Başka izde verilirse belge açılmaz (hata + geçerli türler). Komut: `setTrack`.
+- **İz kilidi ve gizleme** (`locked`, `hidden`; G43-c; bool, **yalnız true iken JSON'a yazılır**). `locked` her iz türünde: kilitli izdeki öğeyi (klip, yazı, efekt, klip içi efekt) DEĞİŞTİREN her komut (`moveClip`, `trimClip`, `splitAt`, `removeItem`, `setClip`, `setTransform`, `setMask`, keyframe komutları, `setText`, `setItem`, `addClip/addText/addEffect` ile o ize ekleme…) `TRACK_LOCKED` hatası verir (ipucunda kilidi açan komut; Batch'te hepsi geri döner); okuma, seçim, `setTrack`, `moveTrack`, `removeTrack`, işaret komutları serbest. `hidden` yalnız görüntü izlerinde (video, yazı, efekt; ses izinde hata): gizli iz önizlemede ve dışa aktarmada ÇİZİLMEZ, sesi etkilenmez.
 - **`effects` (klip içinde)**: yalnız o klibe uygulanan efektler; aynı `EffectItem` biçimi, `fx` sayacını paylaşır; `startMs`'leri **klibin başına göredir** (klip taşınınca efektler de gider).
 - **`transform`**: `x,y` merkezin tuvaldeki yeri (0–1), `scale` 1 = tuvale sığacak boy, `rotationDeg` saat yönü, `opacity` 0–1, `crop` kenarlardan kesilen oran (`l+r < 1`, `t+b < 1`). Yazıda `flipH/flipV/crop` yok.
-- **Yazı** (`TextItem`): `text` düz metin (`{…}` yer tutucuları olduğu gibi saklanır), `style` serbest nesne (şimdilik doğrulanmaz).
+- **Yazı** (`TextItem`, G44): `text` düz metin (`{…}` yer tutucuları olduğu gibi saklanır); stil şeması, kelime kelime altyazı ve hazır stiller aşağıdaki "Yazı (G44)" bölümünde.
 - **Maske** (efekt öğesinde ya da klipte): `{ "shape": "rect|ellipse", "x", "y", "w", "h", "feather", "invert" }`, hepsi 0–1 (`feather` 0–0,5). `invert: true` = bölgenin dışına uygula.
   Bilinmeyen şekil (`path`, `fourier` henüz yok) → hata + geçerli şekiller.
 - **Kamera**: `x,y` bakılan nokta, `zoom` 1 = olduğu gibi (0,1–20), `rotationDeg`, `shake { amp (tuvalin kısa kenarına oran), freq (Hz), seed }`.
 - **Grup**: kombo bırakıldığında öğeleri birlikte tutar; **yalnız kimlik listesidir**, öğeler yerinde durur. Bir öğe en fazla bir grupta. `placePack` yerleştirdiği öğeleri `sourcePackId` ile grup yapar.
   Klip bölününce sağ parça aynı gruba girer.
+
+### Yazı (G44)
+
+`TextItem { id, text, startMs, durationMs, transform, style, words? }`. `transform.x/y` metin bloğunun MERKEZİ (0–1); `scale`, `rotationDeg`, `opacity` blokla birlikte (keyframe'lenebilir).
+Yazı izi iz sırasındaki yerinde çizilir: altındaki her şeyin üstüne; **üstündeki** effects izi yazıyı da etkiler, altındaki etkilemez (§2).
+
+**`style`** — yalnız varsayılandan farklı alanlar yazılır; eski boş `{}` aynen kalır. Hepsi denetlenir (bilinmeyen alan, tür, aralık, yazı tipi/eğri adı → belge açılmaz ya da komut reddedilir; hata + geçerli değerler + "bunu mu demek istediniz").
+Piksel değerleri **1080p referanslıdır** (tuval yüksekliğine ölçeklenir).
+
+| Alan | Anlam | Varsayılan / aralık |
+|---|---|---|
+| `font` | `Inter`, `NotoSans`, `Anton`, `BebasNeue` (projeyle gelen OFL yazı tipleri; sistem yazı tipi YOK) | `Inter` |
+| `weight` | `regular` / `bold` (Anton ve BebasNeue tek kalınlık: normal dosya kullanılır) | `bold` |
+| `sizePx` | yazı yüksekliği | 64 (4..1000) |
+| `color` | `#RRGGBB` | `#FFFFFF` |
+| `stroke` | `{ color, widthPx }` kontur, yazının DIŞINA (dolgu üstte) | yok; color `#000000`, widthPx 4 (0..100) |
+| `shadow` | `{ color, opacity, blurPx, dxPx, dyPx }` | yok; `#000000`, 0,6 (0..1), 8 (0..200), 0, 4 (−300..300) |
+| `box` | `{ color, opacity, paddingPx, radiusPx, perLine }` arka kutu; `perLine: true` her satıra ayrı (üst üste binenler tek şekil), `false` tüm bloğa tek kutu | yok; `#000000`, 0,7, 12 (0..200), 8 (0..200), true |
+| `align` | `left` / `center` / `right` | `center` |
+| `maxWidth` | tuval genişliğine oran; aşınca kelime sınırından satır kayar | 0,9 (0,05..1) |
+| `lineHeight` | satır aralığı çarpanı (× sizePx) | 1,15 (0,5..3) |
+| `letterSpacingPx` | harf aralığı | 0 (−20..200) |
+| `case` | `none` / `upper` / `lower` — **Türkçe kurala göre** (`i→İ`, `ı→I`; kimlik değil, kullanıcı METNİ olduğu için sabit tr-TR) | `none` |
+| `in` / `out` | `{ kind, ms, curve }`; kind: `fade`, `pop` (ölçek 0,6→1), `slideUp`, `slideDown`, `typewriter` (harf harf), yalnız `in`'de `wordPop` (kelime kendi `startMs`'inde pop yapar; `words` yoksa `pop` gibi); `ms` 0..10000 (varsayılan 300; typewriter 600, wordPop 150); `curve` = eğri adı (`listCurves`; `in` için varsayılan `outBack`/`outCubic`/`linear`) | yok |
+| `highlight` | etkin kelime: `{ color, scale, box }` (`scale` 0,5..3; kelime kendi merkezinde büyür, satır kaymaz) | yok |
+| `upcomingOpacity` | henüz konuşulmamış kelimelerin opaklığı (karaoke) | 1 (0..1) |
+
+**`words`** (isteğe bağlı, kelime kelime altyazı): `[{ "text": "Merhaba", "startMs": 0, "durationMs": 400 }, …]` — zamanlar ÖĞENİN BAŞINA göre, **artan, örtüşmeyen** ve öğe süresi içinde
+(bozuk liste → belge açılmaz, hangi kelime olduğu söylenir). Varsa ekranda `text` yerine kelimeler dizilir (aynı satır kaydırma kuralı). Etkin kelime = `startMs ≤ t < startMs + durationMs`;
+vurgu kelimenin `startMs` karesinde başlar (0 kare gecikme). `words` yalnız varsa yazılır. Yazının metni `setText` ile değişirse kelime listesi silinir (uyarı verir).
+
+**Hazır stiller** (`applyTextStyle`; liste: `listTextStyles` / `vfxcli text-styles` / MCP `list_text_styles`): **Altyazı** (Inter kalın 54, beyaz, siyah kontur 4), **Başlık** (Anton 120, büyük harf, gölge, belirir/söner),
+**Kelime vurgusu** (Inter kalın 72, etkin kelime #FFD400 ve ×1,15, gelecek kelimeler %50, wordPop), **Kutulu** (Noto kalın 48, %70 siyah kutu, köşe 12), **Neon** (Bebas 110, #7DF9FF + aynı renkte bulanık gölge), **Alt bant** (sol hizalı Inter 44, yarı saydam tek kutu, aşağıdan kayar).
 
 ## 4. Animatable (keyframe)
 
@@ -158,9 +192,14 @@ Güncel liste ve şema: `vfxcli commands`. Yeni komutlar:
 | `setKeyframe` | `{"id":"fx_1","path":"params.amplitude","tMs":300,"v":60,"ease":"exp"}` (geçersiz yol → UNKNOWN_PATH + geçerli yollar) |
 | `removeKeyframe` / `clearKeyframes` | `{"id":"fx_1","path":"params.amplitude","tMs":300}` / `{"id":"fx_1","path":"params.amplitude"}` |
 | `addText` / `setText` | `{"text":"Merhaba","startMs":0,"durationMs":2000}` / `{"id":"tx_1","text":"Selam"}` |
+| `setTextStyle` | `{"id":"tx_1","style":{"color":"#FFD400","stroke":{"widthPx":6}}}` — stili BİRLEŞTİRİR (iç içe nesneler alan alan; değer `null` = alan varsayılana döner); doğrulanır; kaydırıcı sürüklemesi tek geri al adımı (G44) |
+| `applyTextStyle` | `{"id":"tx_1","style":"Altyazı"}` — hazır stil, öğenin stilini TÜMÜYLE değiştirir (yanlış ad → NOT_FOUND + öneri) (G44) |
+| `splitWords` | `{"id":"tx_1","mode":"even"}` — metni kelimelere böler, süreyi kesintisiz dağıtır (`even` eşit, `chars` harf sayısıyla orantılı; toplam süre korunur) (G44) |
+| `setWord` | `{"id":"tx_1","index":2,"startMs":900,"durationMs":300,"text":"güzel"}` — kelime zamanı/yazısı (öğenin başına göre; örtüşme/taşma reddedilir) (G44) |
+| `importSrt` | `{"path":"C:\\a.srt","track":"trk_t1","style":{"sizePx":48},"words":"even"}` — her altyazı bir yazı öğesi, tek geri al adımı; UTF-8 (BOM'lu/BOM'suz), `00:00:01,500` (virgül/nokta), bozuk satırda satır numarası; örtüşenin bitişi kısaltılır; `track` yoksa yeni yazı izi (G44) |
 | `groupItems` / `ungroup` | `{"ids":["fx_1","tx_1"],"label":"kombo"}` / `{"id":"gr_1"}` |
 | `addTrack` / `moveTrack` | `{"kind":"audio"}` / `{"id":"trk_a3","index":0}` (0 = en alt) |
-| `setTrack` | `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` — iz ses ayarı (yalnız video/ses izi; verilmeyen alan değişmez; `volume` sürüklemesi tek geri al adımı) |
+| `setTrack` | `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` — iz ses ayarı (yalnız video/ses izi; verilmeyen alan değişmez; `volume` sürüklemesi tek geri al adımı). G43-c: `{"id":"trk_v1","locked":true,"hidden":true}` — kilit (her tür) ve gizleme (ses izi hariç) |
 | `removeTrack` | `{"id":"trk_a2"}` — YALNIZ boş iz silinir (doluysa hata + "önce removeItem"); belgedeki son efekt izi silinmez (G43) |
 | `moveKeyframe` | `{"id":"cl_2","fromMs":600,"toMs":800}` — anahtarı zamanda taşır, değer ve eğri korunur; `path` verilmezse o andaki BÜTÜN yollar (zaman çizgisindeki elmas); hedefte aynı yolda anahtar varsa hata; kamerada proje başından (G43) |
 
@@ -177,7 +216,7 @@ Klip `atMs`'te ikiye bölünür (kesim zaman çizgisi anıdır; kaynakta kesim =
 **Katman sırası** (bir kare, ms anında):
 1. Tuval `canvas.background` ile doldurulur.
 2. `tracks` **alttan üste** gezilir: video izi → o an etkin klip: kaynak kare (hız dahil `SourceMs`) → klibin kendi `effects`'i → `crop` → `transform` → `opacity` ile SrcOver; `mask` varsa alfa × maske.
-   Görüntü klibi bir kez çözülür (premultiplied alfa; kenarda hale yok). Effects izi → o ana kadar oluşan tuvale efekt zinciri (ayar katmanı); öğenin maskesi varsa sonuç = `mix(girdi, efektli, maske)`. Ses ve yazı izleri atlanır.
+   Görüntü klibi bir kez çözülür (premultiplied alfa; kenarda hale yok). Effects izi → o ana kadar oluşan tuvale efekt zinciri (ayar katmanı); öğenin maskesi varsa sonuç = `mix(girdi, efektli, maske)`. Ses izleri atlanır. Yazı izi (G44) → o an etkin yazılar `TextRenderer` ile çizilir (aşağıda "Yazı çizimi").
 3. **Kamera** en son, tüm tuvale.
 Keyframe'li her sayı öğenin yerel zamanında okunur; efekt parametresi = keyframe değeri, zarf (`uEnv`) yine çarpandır.
 
@@ -190,6 +229,11 @@ Keyframe'li her sayı öğenin yerel zamanında okunur; efekt parametresi = keyf
 **Işık efektleri (blend add/screen) lineer uzayda karışır:** kare ve ışık lineere açılır (kodlu², yani sRGB'nin kare yaklaşımı), toplanır/screen yapılır, geri kodlanır (√). 0,5 gri + 0,5 gri ışık ≈ 0,71 (eski gamma toplamı 1,0). normal/multiply değişmedi.
 
 **Hızlı yol:** tek video klibi (0'dan medya sonuna, hız 1, varsayılan dönüşüm, tuval = medya boyutu, kamera varsayılan, keyframe/maske/klip efekti yok, videonun üstünde tek effects izi) eski yolla çizilir (bayt bayt aynı) ve kaynağın sesi kopyalanır.
+
+**Yazı çizimi (G44, `TextRenderer`).** Yerleşim "1080p referans" biriminde yapılır (yazı yüksekliği `sizePx`, tuval genişliği `refW = genişlik × 1080 / yükseklik`), satırlar bu birimde ölçülüp kırılır, çizerken tuvale `k = yükseklik / 1080` ile ölçeklenir:
+480p önizleme ile 1080p dışa aktarma **aynı** satır kırılımını verir. Sıra: arka kutu → her kelime için [vurgu kutusu] → gölge (Gauss sigma ≈ `blurPx / 2`) → kontur → dolgu.
+Kontur dolgudan ÖNCE çizilir: çizgi (genişlik `2·widthPx`) yazı kenarının iki yanına yayılır, dolgu iç yarısını örter, geriye yalnız DIŞA taşan `widthPx` bant kalır. `opacity < 1` ve giriş/çıkış solması blok katmanı olarak çizilir (kontur dolgunun içinden görünmesin).
+Yerleşim (metin, kelimeler, stil, `refW`) anahtarıyla önbelleklenir; kare başına yalnız çizim. Yazı tipleri `FontLibrary` ile gömülü dosyadan bir kez yüklenir. Yazı öğesi yoksa hızlı yol (ve eski çıktı) aynen korunur: yazı öğesi olan belge basit sayılmaz.
 
 ### Ses (G42: `AudioMixer`)
 Çok klipli projede ses **karıştırıcıdan** gelir (`MyProject.Engine\Audio`): UI ve ffmpeg süreci bilmeyen çekirdek; kaynak `IAudioSource` arkasındadır (gerçeği ffmpeg, testte sentetik sinüs).
@@ -221,3 +265,11 @@ Dışa aktarma süresi `Timeline.ProjectDurationMs`.
 - **Bilinen farklar:** GPU kayan noktası ve örnekleme sınırı CPU'dan az farklıdır; hash/gürültü kullanan efektlerde (`filmgrain`, `vhs`, `digitalnoise`…) sin-hash fark verir (G41'de tamsayı hash ile çözülecek), geometri kenarlarında ayrık piksel kayabilir. Ayrıntı: `g54_gpu_cpu_fark.txt`.
 - **Ortam değişkeni `VFX_GPU`:** `off` = `Auto` yine de CPU; `fail` = bağlam bilerek kurulmaz (düşüş testi).
 - **Optimus (dizüstü):** varsayılan GL bağlamı tümleşik kartı seçer; programdan NVIDIA zorlanmaz. NVIDIA için: Windows Ayarlar → Grafik → MyProject.UI.exe → Yüksek performans.
+
+## G57-B: karışım modu, hazır animasyon, Sığdır/Doldur, tuvalde tut-sürükle
+
+- **`blend`** (klip, yazı, efekt öğesi): `normal · screen · add · multiply · overlay · softlight · darken · lighten`. Klipte/yazıda "normal" belgeye YAZILMAZ (eski projeler bayt bayt aynı). Efekt öğesinde yalnız kullanıcı seçtiyse yazılır; yoksa efektin üst bilgisindeki sabit `blend` geçerli. `add`/`screen` LİNEER ışık uzayında (efektlerle aynı kural), ötekiler Skia modu. Komutlar: `setClip {blend}`, `setText {blend}`, `setItem {blend}` (`"default"` = efektin kendi modu). Yanlış ad: "bunu mu demek istediniz".
+- **`fitClip {id, mode:"fit|fill"}`:** fit = scale 1; fill = tuvali kaplayan en küçük ölçek (`max(W/w,H/h)/min(W/w,H/h)`); klibi ortalar, dönmeyi sıfırlar; keyframe'li alanda hata.
+- **`applyAnimation {id, preset, kind:"in|out", durationMs=500, ease}`:** `fade · slideLeft/Right/Up/Down (yön = hareket yönü, 0,3 tuval) · zoomIn (0,5→1 / 1→1,5) · zoomOut · spin (±180°) · bounce (0,01→1,15→1) · kenBurns (tüm klip: ölçek ×1,15, x +0,02, y −0,01; kind verilmez)`. Sıradan keyframe üretir; pencerede keyframe varsa hata + `clearKeyframes` ipucu. Tek geri al adımı.
+- **Değer yazma kuralı (denetçi ve tuval aynı):** alanda anahtar varsa kafadaki anahtar güncellenir (yoksa yeni anahtar); anahtar yok + Otomatik keyframe açıksa anahtar konur; yoksa düz değer. Maskede bir yol anahtarlıysa bütün maske değişiklikleri anahtar yoluna gider (`setMask` anahtarları siler).
+- **Tutamaklar (`Engine\Gizmo`, saf geometri):** klip/yazı kutusu (dönüşüm, kırpma, ayna, kamera dahil), maske (köşe, gövde, yumuşaklık topuzu), kamera çerçevesi (ekran uzayı; gövde = kaydır, köşe = zoom, topuz = dönme), efekt `handles`. Yapışma: tuval merkezi/kenar/üçte bir + öteki katmanlar, eşik 6 görünüm pikseli, Alt = kapalı; Shift = 15° adım. Bir sürükleme `EditorSession.ExecuteGesture(hareketKimliği, komutlar)` ile TEK geri al adımıdır (zaman penceresi yok).

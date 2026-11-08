@@ -518,6 +518,16 @@ namespace PresetUiSandbox
             }
 
             // e. son kazanır (taze çizici: ilk istek derleme yüzünden yavaş, kalanlar birleşir)
+            // Referanslar ayrı çizicide (belirlenimli): amplitude 20 beklenen, amplitude 1 bilerek-bozuk (bayat) sonuç.
+            ThumbnailResult reference, staleRef;
+            using (var tr = new ThumbHarness())
+            {
+                reference = tr.Render("shake", JObject.Parse("{\"params\":{\"amplitude\":20},\"envelope\":{}}"), false);
+                staleRef = tr.Render("shake", JObject.Parse("{\"params\":{\"amplitude\":1},\"envelope\":{}}"), false);
+            }
+            Check("bilerek-boz (13e): bayat sonuç (amplitude 1) referans (amplitude 20) ile EŞLEŞMEZ → koşul bekleme bunu 'bitti' saymaz",
+                reference != null && staleRef != null && reference.Error == null && staleRef.Error == null
+                && !SameBytes(staleRef.Frames[0], reference.Frames[0]) && SameBytes(reference.Frames[0], reference.Frames[0]));
             using (var t = new ThumbHarness())
             {
                 for (int i = 1; i <= 20; i++)
@@ -528,12 +538,16 @@ namespace PresetUiSandbox
                         Values = JObject.Parse("{\"params\":{\"amplitude\":" + i + "},\"envelope\":{}}")
                     });
                 }
+                // Sabit bekleme yok: son istek (amplitude 20) çizilip Ready gelene dek yokla (≤ 5 sn).
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 5000 && t.Renderer.PendingCount > 0) Thread.Sleep(5);
-                Thread.Sleep(100);
+                while (sw.ElapsedMilliseconds < 5000)
+                {
+                    var cur = t.Last("same");
+                    if (cur != null && reference != null && cur.Error == null && cur.Frames.Count > 0 && SameBytes(cur.Frames[0], reference.Frames[0])) break;
+                    Thread.Sleep(5);
+                }
                 int arrived = t.CountFor("same");
                 var lastResult = t.Last("same");
-                var reference = t.Render("shake", JObject.Parse("{\"params\":{\"amplitude\":20},\"envelope\":{}}"), false);
                 Check("13e. Aynı Key ile 20 istek → Ready " + arrived + " kez (≤ 3); sonuncusu en son değerle (amplitude 20) çizilmiş",
                     arrived >= 1 && arrived <= 3 && lastResult != null && reference != null && lastResult.Error == null
                     && SameBytes(lastResult.Frames[0], reference.Frames[0]),

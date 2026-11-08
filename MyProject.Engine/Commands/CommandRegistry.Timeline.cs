@@ -80,7 +80,8 @@ namespace MyProject.Engine
                     ["speed"] = TimelineCommands.Range("Oynatma hızı (1 = normal, 2 = iki kat hızlı; geri sarma yok)", "speed"),
                     ["volume"] = TimelineCommands.Range("Ses düzeyi çarpanı (1 = orijinal, 0 = sessiz)", "volume"),
                     ["fadeInMs"] = S.Int("Sesin sıfırdan yükselme süresi, ms.", 0),
-                    ["fadeOutMs"] = S.Int("Sesin sıfıra inme süresi, ms.", 0)
+                    ["fadeOutMs"] = S.Int("Sesin sıfıra inme süresi, ms.", 0),
+                    ["blend"] = S.Enum("Karışım modu (video/görüntü klibi): " + string.Join(", ", BlendModes.Names) + ". normal = örter; add/screen ışık gibi toplanır/aydınlatır; multiply karartır.", BlendModes.Names)
                 }, new[] { "id" }, null),
                 TimelineCommands.SetClip,
                 a => a["id"] != null ? "setClip|" + (string)a["id"] : null);
@@ -181,7 +182,8 @@ namespace MyProject.Engine
                     ["startMs"] = S.Int("Başlangıç, ms.", 0),
                     ["durationMs"] = S.Int("Ekranda kalma süresi, ms.", 1),
                     ["transform"] = TimelineCommands.TextTransformSchema(),
-                    ["style"] = S.FreeObj("Biçim (yazı tipi, renk…); şimdilik doğrulanmaz.")
+                    ["style"] = S.FreeObj("Yazı stili (font, sizePx, color, stroke, shadow, box, align, in/out…; alanlar setTextStyle'da). Doğrulanır; verilmeyen alan varsayılan."),
+                    ["words"] = new JObject { ["type"] = "array", ["description"] = "İsteğe bağlı kelime zamanları (kopyalama için): [{\"text\",\"startMs\",\"durationMs\"}], zamanlar yazının başına göre; artan, örtüşmeyen, süre içinde. Normalde splitWords + setWord kullanılır." }
                 }, new[] { "text", "startMs", "durationMs" }, null),
                 TimelineCommands.AddText, null);
 
@@ -193,7 +195,8 @@ namespace MyProject.Engine
                     ["text"] = S.Str("Yeni metin."),
                     ["startMs"] = S.Int("Yeni başlangıç, ms.", 0),
                     ["durationMs"] = S.Int("Yeni süre, ms.", 1),
-                    ["style"] = S.FreeObj("Yeni biçim nesnesi (tümüyle değiştirir).")
+                    ["style"] = S.FreeObj("Yeni stil nesnesi (TÜMÜYLE değiştirir; birleştirmek için setTextStyle, hazır stil için applyTextStyle)."),
+                    ["blend"] = S.Enum("Karışım modu: " + string.Join(", ", BlendModes.Names) + ".", BlendModes.Names)
                 }, new[] { "id" }, null),
                 TimelineCommands.SetText,
                 a => a["id"] != null ? "setText|" + (string)a["id"] : null);
@@ -224,7 +227,9 @@ namespace MyProject.Engine
                     ["id"] = S.Str("Video ya da ses izinin kimliği, ör. \"trk_a1\"."),
                     ["volume"] = S.Num("İz ses düzeyi çarpanı (0..2; 1 = olduğu gibi).", 0.0, 2.0),
                     ["muted"] = new JObject { ["type"] = "boolean", ["description"] = "true = iz sessiz." },
-                    ["solo"] = new JObject { ["type"] = "boolean", ["description"] = "true = yalnız solo izler duyulur." }
+                    ["solo"] = new JObject { ["type"] = "boolean", ["description"] = "true = yalnız solo izler duyulur." },
+                    ["locked"] = new JObject { ["type"] = "boolean", ["description"] = "true = iz kilitli: öğeleri seçilir ama değiştiren komutlar TRACK_LOCKED ile reddedilir (G43-c)." },
+                    ["hidden"] = new JObject { ["type"] = "boolean", ["description"] = "true = iz gizli (video/yazı/efekt izi): önizlemede ve dışa aktarmada çizilmez; sesi etkilenmez (G43-c)." }
                 }, new[] { "id" }, null),
                 TimelineCommands.SetTrack,
                 // Yalnız ses düzeyi sürüklemesi birleşir; Sessiz/Solo tıklaması her zaman kendi geri al adımıdır

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.UI.Controls;
+using MyProject.UI.Theme;
 using MyProject.Video;
 
 namespace MyProject.UI.Editor
@@ -84,22 +85,27 @@ namespace MyProject.UI.Editor
             top.Controls.Add(_slider, 0, 0);
             top.Controls.Add(_label, 1, 0);
 
-            int iconW = UiTheme.IconButtonSize + UiTheme.Space1;
+            int iconW = UiTheme.IconButtonSize + 2;
+            // Alt satır: [⏮ ▶ ⏭] | araç yuvası (G43-c: Böl ▾, Sil ▾, ◆ Keyframe, ＋ Medya…) | ses yuvası (Ses) | 🔊 ━━ | ⛶
             var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, Margin = new Padding(0) };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW + UiTheme.Space1));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, iconW));
             bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            _toolSlot = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(UiTheme.Space2, 0, 0, 0), Padding = new Padding(0) };
+            _audioSlot = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), Padding = new Padding(0) };
             bottom.Controls.Add(_back, 0, 0);
             bottom.Controls.Add(_play, 1, 0);
             bottom.Controls.Add(_forward, 2, 0);
-            bottom.Controls.Add(_mute, 4, 0);
-            bottom.Controls.Add(_volume, 5, 0);
+            bottom.Controls.Add(_toolSlot, 3, 0);
+            bottom.Controls.Add(_audioSlot, 4, 0);
+            bottom.Controls.Add(_mute, 5, 0);   // 🔊: tıklayınca ses seviyesi açılır paneli (kaydırıcı + Sessiz); satırda kaydırıcı YOK
             bottom.Controls.Add(_fullscreen, 6, 0);
+            BuildVolumePopup();
 
             int rowH = UiTheme.ControlHeight + UiTheme.Space1;
             var table = new TableLayoutPanel
@@ -107,7 +113,7 @@ namespace MyProject.UI.Editor
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
                 RowCount = 2,
-                Padding = new Padding(UiTheme.Space2)
+                Padding = new Padding(UiTheme.Space1, UiTheme.Space2, UiTheme.Space1, UiTheme.Space2)   // yanlarda dar: araç satırına yer
             };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, rowH));
@@ -119,7 +125,7 @@ namespace MyProject.UI.Editor
             UpdateMuteText();
 
             _play.Click += (s, e) => TogglePlay();
-            _mute.Click += (s, e) => { _muted = !_muted; UpdateMuteText(); PushVolume(); };
+            _mute.Click += (s, e) => ShowVolumePopup();
             _volume.ValueChanged += (s, e) => { if (!_assigning) PushVolume(); };
             _fullscreen.Click += (s, e) => RequestFullscreen();
             _back.Click += (s, e) => Step(-1);
@@ -167,16 +173,68 @@ namespace MyProject.UI.Editor
         public IconButton ForwardButton { get { return _forward; } }
         public bool IsMuted { get { return _muted; } }
 
+        private FlowLayoutPanel _toolSlot, _audioSlot;
+        /// <summary>
+        /// Oynatma satırındaki araç yuvası (⏭'in sağı): düzenleme araçları buraya konur (G43-c). Form doldurur; başka formlar (tam ekran) boş bırakır.
+        /// </summary>
+        public FlowLayoutPanel ToolSlot { get { return _toolSlot; } }
+        /// <summary>Ses düğmesinin yuvası (ses simgesinin hemen solu).</summary>
+        public FlowLayoutPanel AudioSlot { get { return _audioSlot; } }
+
         private void RequestFullscreen()
         {
             var handler = FullscreenRequested;
             if (handler != null) handler(this, EventArgs.Empty);
         }
 
+        // ---------------------------------------------------------------- Ses seviyesi açılır paneli (G43-c2: satırda yer açmak için)
+
+        private ToolStripDropDown _volumePopup;
+        private readonly RoundButton _muteToggle = new RoundButton { Text = "Sessiz", Kind = ButtonKind.Secondary };
+
+        private void BuildVolumePopup()
+        {
+            var panel = new Panel { Width = UiTheme.ButtonWidth * 2 + UiTheme.Space4, Height = UiTheme.ControlHeight + UiTheme.Space2 * 2, BackColor = UiTheme.SurfaceRaised };
+            _volume.Dock = DockStyle.None;
+            _volume.SetBounds(UiTheme.Space2, UiTheme.Space2, UiTheme.ButtonWidth + UiTheme.Space2, UiTheme.ControlHeight);
+            _muteToggle.SetBounds(UiTheme.ButtonWidth + UiTheme.Space2 * 2 + UiTheme.Space1, UiTheme.Space2, UiTheme.ButtonWidth * 3 / 4, UiTheme.ControlHeight);
+            _muteToggle.TabStop = false;
+            _muteToggle.Click += (s, e) => ToggleMute();
+            panel.Controls.Add(_volume);
+            panel.Controls.Add(_muteToggle);
+            var host = new ToolStripControlHost(panel) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = panel.Size };
+            _volumePopup = new ToolStripDropDown { AutoClose = true, Padding = Padding.Empty, DropShadowEnabled = false };
+            _volumePopup.Items.Add(host);
+            ThemeToolStripRenderer.Style(_volumePopup);
+        }
+
+        /// <summary>🔊'e tık: ses seviyesi paneli açılır (kaydırıcı + Sessiz). Panel dışına tıklayınca kapanır.</summary>
+        public void ShowVolumePopup()
+        {
+            if (_volumePopup == null) return;
+            if (_volumePopup.Visible) { _volumePopup.Close(); return; }
+            UpdateMuteText();
+            _volumePopup.Show(_mute, new Point(-(_volumePopup.Width - _mute.Width), -_volumePopup.Height - UiTheme.Space1));
+        }
+
+        public bool VolumePopupVisible { get { return _volumePopup != null && _volumePopup.Visible; } }
+        public void CloseVolumePopup() { if (_volumePopup != null) _volumePopup.Close(); }
+        /// <summary>Açılan paneldeki Sessiz düğmesi (test/tanı için).</summary>
+        public RoundButton MuteToggleButton { get { return _muteToggle; } }
+
+        /// <summary>Sessiz aç/kapa (paneldeki "Sessiz" düğmesi).</summary>
+        public void ToggleMute()
+        {
+            _muted = !_muted;
+            UpdateMuteText();
+            PushVolume();
+        }
+
         private void UpdateMuteText()
         {
             _mute.SetIcon(_muted ? IconGlyphs.Mute : IconGlyphs.Volume, _muted ? UnmuteTip : MuteTip);
             _mute.Checked = _muted;
+            _muteToggle.Text = _muted ? "Sesi aç" : "Sessiz";
         }
 
         private void PushVolume()

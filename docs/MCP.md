@@ -40,6 +40,7 @@ Claude Desktop'ı yeniden başlat.
 | `list_commands` | — | Proje komutları (ad, açıklama, argüman şeması); `vfxcli commands` ile aynı |
 | `list_effects` | `effectsDir?` | Efekt kataloğu (kod, parametre aralıkları, zarf); klasör verilirse `user/<kod>` efektleri de |
 | `list_curves` | — | Eğri kataloğu (35 ad + özel `cubic-bezier` yazımı: ad, aile, tür, Türkçe açıklama); zarf `attackCurve`/`curve`/`holdCurve` ve `setKeyframe.ease` adları buradan; `vfxcli curves` ile aynı |
+| `list_text_styles` | — | Hazır yazı stilleri (Altyazı, Başlık, Kelime vurgusu, Kutulu, Neon, Alt bant: ad, açıklama, `style`), yazı tipleri (Inter, NotoSans, Anton, BebasNeue) ve `style` alan adları; `applyTextStyle` adları buradan; `vfxcli text-styles` ile aynı (G44). Yazı komutları `list_commands`'ta |
 | `new_project` | `project, video, force?, effectsDir?, cacheDir?` | Videoyu içe aktarır (önbellekli) + boş `.vfxproj` yazar (`media.sourcePath` = orijinal video; `vfxcli new` ile aynı) |
 | `describe_project` | `project, effectsDir?` | Metin özeti + öğe listesi JSON'u (`fx_1`…) |
 | `apply_commands` | `project, commands, dryRun?, effectsDir?` | Tek komut ya da dizi (ATOMİK); başarıda dosyayı atomik kaydeder. Hata varsa dosya değişmez |
@@ -50,6 +51,7 @@ Claude Desktop'ı yeniden başlat.
 Zaman çizgisi (G43): `apply_commands` içinde `removeTrack` (`{"id":"trk_a2"}`, yalnız boş iz) ve `moveKeyframe` (`{"id":"cl_2","fromMs":600,"toMs":800}`; `path` verilmezse o andaki bütün yollar, değer/eğri korunur); ikisi de `list_commands`'ta kendiliğinden görünür.
 G43-b: `trimClip` isteğe bağlı `keepContentAnimation: true` alır — baş kırpmada (`inMs` değişirken) klibin keyframe'leri ve klip içi efektleri kaynak içeriğe göre yerinde kalır; varsayılan `false` (eski davranış).
 
+İz kilidi/gizleme (G43-c): `apply_commands` içinde `setTrack` artık `locked` (her iz türü) ve `hidden` (ses izi hariç) alır; kilitli izdeki öğeyi değiştiren komut `TRACK_LOCKED` hatası döner (`hint`: kilidi açan komut). İkisi de yalnız true iken belgeye yazılır (eski projeler bayt bayt aynı).
 Ses (G42): `apply_commands` içinde `setTrack` — `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` (video/ses izinin düzeyi 0–2, sessiz, solo; `list_commands`'ta kendiliğinden görünür). `export_video` çok klipli projede sesi karıştırıcıyla yazar; keyframe'li hızlı klip susar ve `warnings`'te `AUDIO_SPEED_KEYFRAMED` döner.
 
 Hızlı stil ve zar (G57-A): `apply_commands` içinde `applyStyle` — `{"id":"fx_3","style":"Altın yağmur"}` (stil adları `list_effects` çıktısında efektin `styles` alanındadır; seçim parametreleri `choices`, tamsayılar `isInt`, gelişmiş olanlar `group`, zar aralığı `dice`, ekran noktaları `handles` ile gelir) ve `randomizeParams` — `{"id":"fx_3","seed":12}` (aynı tohum aynı değerler; tek geri al adımı).
@@ -98,3 +100,5 @@ Böylece asistan çalışırken sonucu editörün zaman çizgisinde ve önizleme
   `SKObject` başlatılamaz).
 - Test: `dotnet run --project tools\McpSandbox --no-build` — exe'yi çocuk süreç olarak başlatıp gerçek istemci gibi konuşur (`check.ps1` içinde).
 - Elle deneme: `npx @modelcontextprotocol/inspector C:\Proje\tools\vfxmcp\bin\Debug\net48\vfxmcp.exe`.
+
+Katman komutları (G57-B): `apply_commands` içinde `fitClip` (`{"id":"cl_1","mode":"fit|fill"}`), `applyAnimation` (`{"id":"cl_1","preset":"fade|slideLeft|slideRight|slideUp|slideDown|zoomIn|zoomOut|spin|bounce|kenBurns","kind":"in|out","durationMs":500}`) ve `setClip`/`setText`/`setItem` için `"blend"` (`normal, screen, add, multiply, overlay, softlight, darken, lighten`).

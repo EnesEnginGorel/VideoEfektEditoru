@@ -128,7 +128,17 @@ namespace MyProject.UI.Editor
             if (t != null)
                 add["transform"] = new JObject { ["x"] = t.X, ["y"] = t.Y, ["scale"] = t.Scale, ["rotationDeg"] = t.RotationDeg, ["opacity"] = t.Opacity };
             if (x.Style != null && x.Style.Count > 0) add["style"] = x.Style.DeepClone();
+            AddWordsArg(add, x);
             cmds.Add(Cmd("addText", add));
+        }
+
+        /// <summary>Kelime kelime altyazı (G44 Words) varsa kopyaya da yazılır: Ctrl+D ve Ctrl+C/V yazıyı TAM kopyalar.</summary>
+        internal static void AddWordsArg(JObject addTextArgs, TextItem x)
+        {
+            if (x.Words == null || x.Words.Count == 0) return;
+            var arr = new JArray();
+            foreach (TextWord w in x.Words) arr.Add(new JObject { ["text"] = w.Text, ["startMs"] = w.StartMs, ["durationMs"] = w.DurationMs });
+            addTextArgs["words"] = arr;
         }
 
         // ---------------------------------------------------------------- Sil, böl, kombo
@@ -192,6 +202,8 @@ namespace MyProject.UI.Editor
                     return false;
                 }
             }
+            int lockedClips = clips.RemoveAll(i => i.Track.Locked);
+            if (clips.Count == 0 && lockedClips > 0) { Report("Seçili klip kilitli bir izde: önce izin kilidini açın.", true); return false; }
             var cmds = new JArray();
             foreach (ItemInfo it in clips)
                 if (at > it.Start && at < it.End) cmds.Add(Cmd("splitAt", new JObject { ["id"] = it.Id, ["atMs"] = at }));
@@ -409,6 +421,20 @@ namespace MyProject.UI.Editor
             if (part == HeaderPart.Mute) Send("setTrack", new JObject { ["id"] = t.Id, ["muted"] = !t.Muted }, t.Id + (t.Muted ? " sesi açıldı." : " sessize alındı."));
             else if (part == HeaderPart.Solo) Send("setTrack", new JObject { ["id"] = t.Id, ["solo"] = !t.Solo }, t.Id + (t.Solo ? " solodan çıktı." : " solo."));
             else if (part == HeaderPart.Delete) RemoveTrack(t.Id);
+            else if (part == HeaderPart.Lock) SetTrackLocked(t.Id, !t.Locked);
+            else if (part == HeaderPart.Hide) SetTrackHidden(t.Id, !t.Hidden);
+        }
+
+        /// <summary>İzi kilitler / kilidi açar (setTrack locked; tek komut = tek geri al).</summary>
+        public bool SetTrackLocked(string trackId, bool locked)
+        {
+            return Send("setTrack", new JObject { ["id"] = trackId, ["locked"] = locked }, trackId + (locked ? " kilitlendi: öğeleri seçilir ama değiştirilemez." : " kilidi açıldı."));
+        }
+
+        /// <summary>İzi gizler / gösterir (setTrack hidden; önizlemede ve dışa aktarmada çizilmez).</summary>
+        public bool SetTrackHidden(string trackId, bool hidden)
+        {
+            return Send("setTrack", new JObject { ["id"] = trackId, ["hidden"] = hidden }, trackId + (hidden ? " gizlendi: önizlemede ve dışa aktarmada çizilmez." : " yeniden görünür."));
         }
 
         /// <summary>Boş izi siler (doluysa motor anlaşılır hata verir).</summary>
@@ -425,46 +451,6 @@ namespace MyProject.UI.Editor
         }
 
         // ---------------------------------------------------------------- Menüler
-
-        private void ShowItemMenu(string id, Point at)
-        {
-            var menu = new ContextMenuStrip();
-            MyProject.UI.Theme.ThemeToolStripRenderer.Style(menu);
-            ItemInfo it = FindInfo(id);
-            bool isClip = it != null && it.Clip != null;
-            menu.Items.Add(_shortcuts.TipFor(ShortcutMap.Delete, "Sil"), null, (s, e) => { if (_selected.Count > 1 && IsSelected(id)) DeleteSelection(); else DeleteItem(id); });
-            menu.Items.Add(_shortcuts.TipFor(ShortcutMap.RippleDelete, "Dalgalı sil (boşluğu kapat)"), null, (s, e) => { if (!IsSelected(id)) SetSelection(new[] { id }); RippleDeleteSelection(); });
-            if (it != null && it.Kind == ItemKind.VideoClip) menu.Items.Add("Sesi ayır", null, (s, e) => DetachAudio(id));
-            menu.Items.Add("Oynatma kafasına taşı", null, (s, e) => MoveItemToPlayhead(id));
-            menu.Items.Add("Çoğalt", null, (s, e) => { if (_selected.Count > 1 && IsSelected(id)) DuplicateSelection(); else DuplicateItem(id); });
-            if (isClip) menu.Items.Add(_shortcuts.TipFor(ShortcutMap.Split, "Kafadan böl"), null, (s, e) => { if (!IsSelected(id)) SetSelection(new[] { id }); SplitSelectedAtPlayhead(); });
-            menu.Items.Add(new ToolStripSeparator());
-            var group = menu.Items.Add("Kombo yap", null, (s, e) => GroupSelected());
-            group.Enabled = _selected.Count >= 2 && _selected.All(x => _session.Document.GroupOf(x) == null);
-            var ungroup = menu.Items.Add("Kombodan çıkar", null, (s, e) => UngroupSelected());
-            ungroup.Enabled = _selected.Any(x => _session.Document.GroupOf(x) != null);
-            menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
-            menu.Show(this, at);
-        }
-
-        private void ShowHeaderMenu(Point at)
-        {
-            var menu = new ContextMenuStrip();
-            MyProject.UI.Theme.ThemeToolStripRenderer.Style(menu);
-            menu.Items.Add("Video izi ekle", null, (s, e) => Send("addTrack", new JObject { ["kind"] = "video" }, "Video izi eklendi."));
-            menu.Items.Add("Ses izi ekle", null, (s, e) => Send("addTrack", new JObject { ["kind"] = "audio" }, "Ses izi eklendi."));
-            menu.Items.Add("Yazı izi ekle", null, (s, e) => Send("addTrack", new JObject { ["kind"] = "text" }, "Yazı izi eklendi."));
-            menu.Items.Add("Efekt izi ekle", null, (s, e) => Send("addTrack", new JObject { ["kind"] = "effects" }, "Efekt izi eklendi."));
-            RowInfo row = RowAtY(at.Y);
-            if (row != null && row.Track != null && TrackIsEmpty(row.Track) && CanDeleteTrack(row.Track))
-            {
-                string id = row.Track.Id;
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Bu boş izi sil", null, (s, e) => RemoveTrack(id));
-            }
-            menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
-            menu.Show(this, at);
-        }
 
         // ---------------------------------------------------------------- Klavye
 

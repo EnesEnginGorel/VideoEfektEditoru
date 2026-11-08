@@ -56,11 +56,11 @@ namespace MyProject.UI.Editor
                         break;
                     case ProjectDocument.AudioKind:
                         row.Height = AudioLaneHeight;
-                        row.MainHeight = LaneHeight;
+                        row.MainHeight = GetTrackHeight("audio");
                         break;
                     default:   // yazı izi
-                        row.Height = LaneHeight;
-                        row.MainHeight = LaneHeight;
+                        row.Height = GetTrackHeight("text");
+                        row.MainHeight = row.Height;
                         break;
                 }
                 _rows.Add(row);
@@ -136,7 +136,7 @@ namespace MyProject.UI.Editor
             Track t = _session == null ? null : _session.Document.FindTrack(trackId);
             RowInfo row = t == null ? null : RowOf(t);
             if (row == null) return Rectangle.Empty;
-            return HeaderButton(row, part == "mute" ? HeaderPart.Mute : part == "solo" ? HeaderPart.Solo : HeaderPart.Delete);
+            return HeaderButton(row, part == "mute" ? HeaderPart.Mute : part == "solo" ? HeaderPart.Solo : part == "lock" ? HeaderPart.Lock : part == "hide" ? HeaderPart.Hide : HeaderPart.Delete);
         }
 
         /// <summary>Test için: keyframe elmasının merkezi (denetim koordinatları); öğe/anahtar yoksa Point.Empty.</summary>
@@ -220,8 +220,11 @@ namespace MyProject.UI.Editor
                 case ItemKind.ImageClip:
                     h = VideoTrackHeight - UiTheme.SmallGap;
                     break;
-                default:
-                    h = LaneHeight - UiTheme.SmallGap;
+                case ItemKind.AudioClip:
+                    h = GetTrackHeight("audio") - UiTheme.SmallGap;
+                    break;
+                default:   // yazı
+                    h = GetTrackHeight("text") - UiTheme.SmallGap;
                     break;
             }
             return new Rectangle(x, y, w, h);
@@ -288,32 +291,46 @@ namespace MyProject.UI.Editor
             return new Rectangle(0, AbsY(row.Top), ContentLeft, row.Height);
         }
 
-        /// <summary>Başlık düğmesinin dikdörtgeni (Sessiz, Solo, Sil); düğme bu izde yoksa Empty.</summary>
+        /// <summary>
+        /// Başlık düğmesinin dikdörtgeni (Sessiz, Solo, Sil, Kilit, Göz); düğme bu izde yoksa Empty. Sıra soldan sağa:
+        /// [Sessiz][Solo] (ya da boş izde [Sil]) [Kilit] [Göz]. Boş izin sesi/solosu anlamsız: yerine "Sil" görünür. Ses izinde Göz yok.
+        /// </summary>
         private Rectangle HeaderButton(RowInfo row, HeaderPart part)
         {
             if (row.Track == null) return Rectangle.Empty;
-            bool clipTrack = row.Track.HasAudioSettings;
-            bool empty = TrackIsEmpty(row.Track);
+            Track t = row.Track;
+            bool clipTrack = t.HasAudioSettings;
+            bool empty = TrackIsEmpty(t);
             Rectangle h = HeaderRect(row);
             int bh = UiTheme.Gap * 2 + UiTheme.SmallGap / 2;          // 20 px
-            int y = h.Y + Math.Min(h.Height, row.Track.Kind == ProjectDocument.VideoKind ? VideoTrackHeight : row.Track.Kind == ProjectDocument.AudioKind ? AudioLaneHeight : LaneHeight) - bh - UiTheme.SmallGap / 2;
-            int muteW = UiTheme.ButtonWidth * 2 / 5, soloW = UiTheme.ButtonWidth * 3 / 10, delW = UiTheme.ButtonWidth * 3 / 10;
+            int y = h.Y + Math.Min(h.Height, t.Kind == ProjectDocument.VideoKind ? VideoTrackHeight : t.Kind == ProjectDocument.AudioKind ? AudioLaneHeight : LaneHeight) - bh - UiTheme.SmallGap / 2;
+            int muteW = 40, soloW = 30, delW = 30, iconW = 22, gap = UiTheme.SmallGap;
             int x = h.X + UiTheme.SmallGap * 2;
+            bool showMute = clipTrack && !empty;
+            bool showDel = empty && CanDeleteTrack(t);
             switch (part)
             {
-                // boş izin sesi/solosu anlamsız: yerine yalnız "Sil" görünür
-                case HeaderPart.Mute: return clipTrack && !empty ? new Rectangle(x, y, muteW, bh) : Rectangle.Empty;
-                case HeaderPart.Solo: return clipTrack && !empty ? new Rectangle(x + muteW + UiTheme.SmallGap, y, soloW, bh) : Rectangle.Empty;
-                case HeaderPart.Delete:
-                    if (!empty || !CanDeleteTrack(row.Track)) return Rectangle.Empty;
-                    return new Rectangle(h.Right - delW - UiTheme.SmallGap * 2, y, delW, bh);
+                case HeaderPart.Mute: return showMute ? new Rectangle(x, y, muteW, bh) : Rectangle.Empty;
+                case HeaderPart.Solo: return showMute ? new Rectangle(x + muteW + gap, y, soloW, bh) : Rectangle.Empty;
+                case HeaderPart.Delete: return showDel ? new Rectangle(x, y, delW, bh) : Rectangle.Empty;
             }
+            int next = showMute ? x + muteW + gap + soloW + gap : showDel ? x + delW + gap : x;
+            if (t.Kind == ProjectDocument.TextKind || t.Kind == ProjectDocument.EffectsKind)
+            {
+                // alçak satırlar (yazı, efekt): ad + alt yazı iki satır yer tutar; Kilit/Göz sağ üst köşede
+                int top = h.Y + gap;
+                int hideX = h.Right - gap * 2 - iconW;
+                if (part == HeaderPart.Hide) return new Rectangle(hideX, top, iconW, bh);
+                if (part == HeaderPart.Lock) return new Rectangle(hideX - gap - iconW, top, iconW, bh);
+            }
+            if (part == HeaderPart.Lock) return new Rectangle(next, y, iconW, bh);
+            if (part == HeaderPart.Hide) return t.Kind == ProjectDocument.AudioKind ? Rectangle.Empty : new Rectangle(next + iconW + gap, y, iconW, bh);
             return Rectangle.Empty;
         }
 
         private HeaderPart HeaderPartAt(RowInfo row, Point p)
         {
-            foreach (HeaderPart part in new[] { HeaderPart.Mute, HeaderPart.Solo, HeaderPart.Delete })
+            foreach (HeaderPart part in new[] { HeaderPart.Mute, HeaderPart.Solo, HeaderPart.Delete, HeaderPart.Lock, HeaderPart.Hide })
             {
                 Rectangle r = HeaderButton(row, part);
                 if (!r.IsEmpty && r.Contains(p)) return part;

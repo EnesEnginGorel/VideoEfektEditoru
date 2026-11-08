@@ -78,14 +78,14 @@ namespace MyProject.UI.Editor
             // cetvel + işaret satırı + bir efekt satırı + video izi (şerit + ses)
             MinimumSize = new Size(UiTheme.LabelWidth + UiTheme.ButtonWidth, UiTheme.RowHeight * 3 + LaneHeight * 5 / 2);
 
-            _hbar.Dock = DockStyle.Bottom;
             _hbar.TabStop = false;
             _hbar.ValueChanged += (s, e) => { if (!_syncing) { _scrollMs = _hbar.Value; Invalidate(); } };
             _vbar.Dock = DockStyle.Right;
             _vbar.TabStop = false;
             _vbar.Visible = false;
             _vbar.ValueChanged += (s, e) => { if (!_syncing) { _scrollY = _vbar.Value; Invalidate(); } };
-            Controls.Add(_hbar);
+            BuildBarRow();   // G43-c: alt satır = yatay kaydırma + yakınlaştırma çubuğu
+            Controls.Add(_barRow);
             Controls.Add(_vbar);
 
             _timer.Interval = PlayheadTimerMs;
@@ -174,6 +174,7 @@ namespace MyProject.UI.Editor
                 double v = Math.Max(MinPixelsPerSecond, Math.Min(MaxPixelsPerSecond, value));
                 if (v == _pps) return;
                 _pps = v;
+                UpdateZoomSlider();
                 SyncScrollBars();
                 Invalidate();
             }
@@ -204,13 +205,13 @@ namespace MyProject.UI.Editor
         }
 
         /// <summary>Video izi (küçük resim şeridi) yüksekliği: efekt satırının 1.5 katı.</summary>
-        public int VideoTrackHeight { get { return LaneHeight * 3 / 2; } }
+        public int VideoTrackHeight { get { return GetTrackHeight("video"); } }
         /// <summary>Videonun ses bölümü (dalga formu) yüksekliği.</summary>
         public int AudioTrackHeight { get { return UiTheme.RowHeight; } }
         /// <summary>
         /// Ses izi satırı: bar + altında Sessiz/Solo düğmeleri için yer (başlıkta ad, altında dosya adı, en altta düğmeler sığsın).
         /// </summary>
-        public int AudioLaneHeight { get { return LaneHeight + UiTheme.Gap * 2; } }
+        public int AudioLaneHeight { get { return GetTrackHeight("audio") + UiTheme.Gap * 2; } }
         /// <summary>Görüntü izleri ile ses izleri arasındaki ayırıcı bandın yüksekliği (G43-b: ses izleri hep en altta).</summary>
         public int SectionGapHeight { get { return UiTheme.Gap * 2; } }
 
@@ -231,7 +232,7 @@ namespace MyProject.UI.Editor
         /// <summary>Kamera keyframe'lerinin cetvelin altındaki ince satırı (yalnız kamerada anahtar varsa görünür).</summary>
         public int CameraRowHeight { get { return UiTheme.SmallGap * 3; } }
         /// <summary>Soldaki iz başlığı sütununun genişliği; zaman bunun sağında başlar.</summary>
-        public int ContentLeft { get { return UiTheme.ButtonWidth; } }
+        public int ContentLeft { get { return UiTheme.TimelineHeaderWidth; } }
 
         /// <summary>Test için: ilk video izinin küçük resim şeridi dikdörtgeni (denetim koordinatları; yoksa Empty).</summary>
         public Rectangle VideoTrackBounds
@@ -318,7 +319,7 @@ namespace MyProject.UI.Editor
         // ---------------------------------------------------------------- Geometri
 
         private int CanvasWidth { get { return ClientSize.Width - (_vbar.Visible ? _vbar.Width : 0); } }
-        private int CanvasHeight { get { return ClientSize.Height - _hbar.Height; } }
+        private int CanvasHeight { get { return ClientSize.Height - _barRow.Height; } }
         /// <summary>Zamanın çizildiği genişlik (iz başlığı sütunundan sonrası).</summary>
         private int TimeAreaWidth { get { return Math.Max(1, CanvasWidth - ContentLeft); } }
         /// <summary>İz satırlarının göründüğü yükseklik (cetvel + işaret satırından sonrası).</summary>

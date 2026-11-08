@@ -91,6 +91,7 @@ namespace MyProject.Engine
             p["intensity"] = S.Num("Genel şiddet çarpanı, 0..4.", 0, 4);
             p["mix"] = S.Num("Orijinalle karışım, 0..1.", 0, 1);
             p["seed"] = S.Int("Rastgelelik tohumu, 1..16777215.", 1, 16777215);
+            p["blend"] = S.Enum("Karışım modu: efektin sonucunun altındaki görüntüyle birleşme biçimi (" + string.Join(", ", BlendModes.Names) + "). \"default\" = efektin kendi (üst bilgideki) modu.", BlendModes.Names.Concat(new[] { "default" }).ToArray());
             p["label"] = S.Str("Kısa ad (boş metin = adı kaldır).");
             return p;
         }
@@ -255,7 +256,7 @@ namespace MyProject.Engine
             if (!a.Properties().Any(x => x.Name != "id"))
             {
                 c.Err(ErrorCodes.MissingArg, "'setItem' için en az bir değiştirilecek alan gerekir.",
-                    "şunlardan en az birini verin: startMs, intensity, mix, seed, label, envelope", p);
+                    "şunlardan en az birini verin: startMs, intensity, mix, blend, seed, label, envelope", p);
                 return;
             }
             if (a["startMs"] != null)
@@ -275,6 +276,7 @@ namespace MyProject.Engine
                 item.Mix = CommandContext.Double(a, "mix");
             }
             if (a["seed"] != null) item.Seed = (int)CommandContext.Long(a, "seed");
+            if (a["blend"] != null) item.Blend = (string)a["blend"] == "default" ? null : (string)a["blend"];   // G57-B: "default" = efektin kendi modu
             if (a["label"] != null) item.Label = LabelOrNull((string)a["label"]);
             if (a["envelope"] != null)
             {

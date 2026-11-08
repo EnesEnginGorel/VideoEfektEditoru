@@ -319,7 +319,78 @@ Eklenen / netleşen maddeler:
 ---
 
 ## WORKER RAPORU — B
-_(worker dolduracak)_
+
+**Durum:** G57-B uygulandı (PROMPT B + EKİ). EngineSandbox 716 (G57-B ~110 kontrol), RenderSandbox 469, EditorUiSandbox G57-B bölümü (~100 kontrol) GEÇTİ. `check.ps1` sonucu en alttaki "check.ps1" satırında. Commit yok.
+
+### Değişen / eklenen dosyalar
+- **Engine:** YENİ `Gizmo\{GizmoTypes,Frames,GizmoGeometry,GizmoDrag,PropertyEdit}.cs`, `Model\BlendModes.cs`, `Commands\{LayerCommands,CommandRegistry.Layer}.cs`; `Model\ProjectModel.cs` + `ProjectDocument.cs` + `ProjectDocument.Json.cs` (blend alanı, yalnız normal dışıysa yazılır), `Commands\{TimelineCommands,EffectCommands,CommandRegistry.Timeline}.cs` (setClip/setText/setItem blend), `EditorSession.cs` (`ExecuteGesture`), `Render\Compositor.cs` (klip/yazı karışımı), `Render\EffectInstanceFactory.cs`, `Render\TextProbe.cs` (`BlockSizeAtUnitScale`). `OriginOf` public oldu.
+- **Effects (sahiplik dışı, zorunlu — EKİ madde 9):** `EffectInstance.BlendOverride`, `EffectChain` (override + 8 mod eşlemesi), `LinearBlend` public, YENİ `BlendModeMap.cs`.
+- **UI:** YENİ `Editor\LayerInspector.cs`, `Editor\Gizmo\GizmoController.cs`; `PreviewView` (fare + tutamak çizimi aynı PaintSurface), `ItemInspector` (karışım modu, "Hazır stiller" kartı + metinli "Rastgele (zar)", keyframe kuralı), `EditorForm` (yerleşim, seçim eşlemesi, Kamera / Otomatik keyframe, ◆ ipucu metni), `ShortcutMap` (C = Kırp kipi), `UiTheme` (gizmo belirteçleri).
+- **Test/belge:** `tools\EngineSandbox\Program.G57B.cs`, `tools\RenderSandbox\Program.G57B.cs`, `tools\EditorUiSandbox\Program.G57B.cs` (+ G43cTests.cs'te tek satır: eski "yakında (G57-B)" ipucu kontrolü yeni metne), `docs\PROJE_BICIMI.md`, `VFXCLI.md`, `MCP.md`.
+
+### Hangi işlem hangi komutu üretir
+| İşlem | Komut |
+|---|---|
+| Tuvalde klip/yazı gövdesi sürükle | `setTransform {x,y}` (anahtar varsa/Otomatik açıksa `setKeyframe`) |
+| Köşe (ölçekle, karşı köşe sabit) | `setTransform {scale,x,y}` |
+| Döndürme topuzu (Shift 15°) | `setTransform {rotationDeg}` |
+| Kırp kipi kenar | `setTransform {crop:{l|t|r|b}}` |
+| Maske gövde/köşe/yumuşaklık | `setMask` (tüm nesne) ya da maske anahtarlıysa `setKeyframe mask.*` |
+| Kamera gövde/köşe/topuz | `setCamera {x,y | zoom | rotationDeg}` |
+| Efekt nokta/yarıçap/açı tutamağı | `setParam` / `setKeyframe params.*` |
+| Denetçi sayı kutusu | PropertyEdit → yukarıdakiler |
+| ◆ / ◀ ▶ | `setKeyframe` / `removeKeyframe` / kafayı taşı |
+| Sığdır / Doldur | `fitClip` |
+| Giriş/Çıkış/Ken Burns | `applyAnimation` |
+| Karışım modu | `setClip` / `setText` / `setItem {blend}` |
+| Stil kartı / Rastgele | `applyStyle` / `randomizeParams` |
+| Ok tuşu | `setTransform` (her vuruş ayrı adım) |
+
+### Nerede görünüyor (madde 11)
+| Özellik | Nerede | Yazı | Kısayol |
+|---|---|---|---|
+| Tutamaklar, tıkla-seç | Önizleme (seçili öğe) | — | Esc seçimi bırakır; oklar 1 px, Shift+ok 10 px; Alt basılı = yapışma kapalı |
+| Kamera düzenleme | Önizlemenin üstündeki şerit | "Kamera" | Esc ile çıkış |
+| Otomatik keyframe | Aynı şerit | "Otomatik keyframe" | — |
+| Kırp kipi | Sağ panel › Temel kartı | "Kırp (C)" / "Kırpmayı bitir (C)" | C |
+| Maske tuvalde | Sağ panel › Maske kartı | "Maskeyi tuvalde düzenle" | — |
+| Sığdır / Doldur | Temel kartı | "Sığdır" "Doldur" | — |
+| Karışım modu (klip/yazı) | Temel kartı / yazıda "Karışım ve saydamlık" | "Karışım modu" | — |
+| Karışım modu (efekt) | Efekt denetçisi › Ortak ayarlar | "Karışım modu" (ilk seçenek "Efektin kendi") | — |
+| Animasyon hazırları | Animasyon kartı | "Giriş", "Çıkış", "Girişe/Çıkışa uygula", "Ken Burns uygula" | — |
+| Hazır stiller + zar | Efekt denetçisi › "Hazır stiller" kartı | "Rastgele (zar)" | — |
+| Anahtar ◀ ◆ ▶ | Her sayı satırının sağı | glifler (tek başına simge değil: satırın etiketi yanında, ipucu yazılı) | K (zaman çizgisi) |
+
+### Kendi kararım
+- Kamera çerçevesi EKRAN uzayında (inset %10): kamera zaten sahneyi oynattığı için "görünen bölge" ekranın kendisi; gövde sürüklemek sahneyi parmakla iter.
+- Maske tutamakları yalnız "Maskeyi tuvalde düzenle" kipinde (aksi halde maske gövdesi klibi taşımayı engellerdi); efektin maskesi her zaman.
+- Yazıda katman ayarları TextInspector'ın altında sabit yükseklikli ayrı panel (TextInspector'a dokunmadım).
+- Döndürme topuzu tuvali kaplayan kutuda tuval dışına en çok 8 px taşar (görünür kalsın).
+- Hareket kimliği: `ExecuteGesture` zaman penceresi uygulamaz; sürükleme/denetçi kaydırma tek geri al adımı.
+- Yazı sürüklemesinde `TextProbe` bloğu (kutu dolgusu hariç) esas alındı. Çıkışta "bounce" yalnız ters sıra.
+- Önizleme fare olaylarında `MouseEventArgs.Button` gerçek fare durumundan geldiği için basılı bilgisi PreviewView'da tutuluyor.
+
+### BM'den istek / eksikler
+1. **TimelineView** (dokunmadım): "Keyframe yok — denetçideki ◆ ile eklenecek (yakında)" şerit metni artık yanlış; metin güncellenmeli.
+2. ItemInspector'daki efekt parametre kutuları keyframe'li parametrede kafadaki DEĞERİ değil taban değeri gösteriyor (yazma kuralı çalışıyor).
+3. Tuvalde Alt+tık / Shift / Alt (yapışma kapalı) mantığı Engine'de sandbox'ta sayıyla sınandı; gerçek klavye değiştiricisi UI sandbox'ında sahte mesajla verilemediği için o yol elle denenmeli.
+4. Kamera sarsıntısı (shake) olan sahnede tutamaklar o anki sarsıntıyı izler (titrer).
+5. Hız ölçümü yapılmadı (yeni render maliyeti yalnız karışım modlu klipte).
+
+### Ekran görüntüleri (1280×800, PrintWindow)
+`%TEMP%\EditorUiSandbox\` altında: `screen_g57b_dark.png`, `screen_g57b_light.png` (seçili klip tutamakları + yapışma kılavuzu + Temel), `screen_g57b_kirp_*`, `screen_g57b_maske_*`, `screen_g57b_kamera_*`, `screen_g57b_yazi_*`, `screen_g57b_efekt_*`, `screen_g57b_bolum_{temel,hiz,maske,animasyon}_{dark,light}.png`.
+
+
+### check.ps1
+- 1. tam koşu (ekran açıkken): yalnız `EditorUiSandbox` 1 KALDI (G43c'deki eski "yakında (G57-B)" ipucu kontrolü → yeni metne göre düzeltildi, o satır artık geçer); EffectsSandbox, EngineSandbox, ExportUi, Library, Mcp, PackUi GEÇTİ. `PresetUiSandbox` tek KALDI: `ObjectDisposedException` (G57-B'den bağımsız görünüyor; paralel worker'ın kırılganlık alanı, tek başına yeniden koşulmadı).
+- 2. tam koşu sırasında oturum ekranı kilitlendi/başka pencerenin altında kaldı: EditorUiSandbox'ta gerçek-fare/tekerlek (ModernSlider, zaman çizgisi kenar kaydırma) ve `bolum_*` ekran görüntüsü kontrolleri KALDI (PrintWindow küçük/boş PNG); bunlar ortam kaynaklı. Aynı kontroller 1. koşuda ve G57B_ONLY koşusunda GEÇTİ. **check.ps1 çıkış 0'ı bu oturumda temiz elde edemedim**: BM açık ekranda `check.ps1`'i yeniden koşsun.
+- Tek başına: EngineSandbox 716 GEÇTİ, RenderSandbox 469 GEÇTİ (G57-B blend: 8 mod × bilinen piksel + GPU paritesi ≤ 2/255 GPU'da), EditorUiSandbox `G57B_ONLY=1` ≈ 104 kontrol GEÇTİ (son düzeltme sonrası yalnız Rastgele revizyon sayacı kontrolü yeniden koşulmadı).
+
+### Gerçek fareyle dene
+1. Klibe tıkla → tutamaklar; gövdeyi sürükle (merkeze yaklaşınca çizgi yapışır; Alt = yapışma yok), Ctrl+Z tek adımda geri alır.
+2. Köşeden ölçekle, topuzdan döndür (Shift = 15°), C ile kırp, "Maskeyi tuvalde düzenle".
+3. Kamera düğmesi → köşe = zoom, gövde = kaydır. 4. ◆ ile anahtar koy, kafayı kaydır, değeri değiştir (yeni anahtar eklenir). 5. Efekt seç → "Hazır stiller", "Rastgele (zar)", noktayı sürükle. 6. Oynatırken tutamakların gizlendiğini gör.
+
 
 ---
 

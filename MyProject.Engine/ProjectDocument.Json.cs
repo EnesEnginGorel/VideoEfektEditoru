@@ -64,6 +64,8 @@ namespace MyProject.Engine
                 if (t.Volume != 1.0) tj["volume"] = t.Volume;
                 if (t.Muted) tj["muted"] = true;
                 if (t.Solo) tj["solo"] = true;
+                if (t.Locked) tj["locked"] = true;   // G43-c: yalnız true iken (eski belge bayt bayt aynı)
+                if (t.Hidden) tj["hidden"] = true;
                 tj["items"] = items;
                 tracks.Add(tj);
             }
@@ -123,6 +125,7 @@ namespace MyProject.Engine
             o["envelope"] = i.Envelope.ToJson();   // attackCurve/holdPulse yalnız varsayılandan farklıysa
             o["sourcePackId"] = i.SourcePackId.HasValue ? new JValue(i.SourcePackId.Value) : JValue.CreateNull();
             if (i.Mask != null) o["mask"] = MaskJson(i, i.Mask);   // isteğe bağlı: yalnız varsa yazılır (v1 öğeleri aynen kalsın)
+            if (!string.IsNullOrEmpty(i.Blend)) o["blend"] = i.Blend;   // G57-B: yalnız kullanıcı seçtiyse
             return o;
         }
 
@@ -147,12 +150,13 @@ namespace MyProject.Engine
                 o["effects"] = fx;
                 o["mask"] = c.Mask == null ? (JToken)JValue.CreateNull() : MaskJson(c, c.Mask);
             }
+            if (c.Transform != null && BlendModes.ForStorage(c.Blend) != null) o["blend"] = c.Blend;   // G57-B
             return o;
         }
 
         private static JObject TextJson(TextItem x)
         {
-            return new JObject
+            var o = new JObject
             {
                 ["id"] = x.Id,
                 ["text"] = x.Text,
@@ -161,6 +165,15 @@ namespace MyProject.Engine
                 ["transform"] = TransformJson(x, x.Transform),
                 ["style"] = x.Style == null ? new JObject() : (JObject)x.Style.DeepClone()
             };
+            // G44: kelime listesi yalnız varsa yazılır (eski belge aç-kaydet bayt bayt aynı)
+            if (x.Words != null && x.Words.Count > 0)
+            {
+                var ws = new JArray();
+                foreach (TextWord w in x.Words) ws.Add(new JObject { ["text"] = w.Text, ["startMs"] = w.StartMs, ["durationMs"] = w.DurationMs });
+                o["words"] = ws;
+            }
+            if (BlendModes.ForStorage(x.Blend) != null) o["blend"] = x.Blend;   // G57-B
+            return o;
         }
 
         private static JObject TransformJson(IAnimatable owner, TransformData t)
@@ -412,6 +425,17 @@ namespace MyProject.Engine
                             if (ReadBool(to, "solo", tp + ".solo", out flag)) track.Solo = flag;
                         }
                     }
+                    {
+                        // G43-c: kilit ve gizleme (her iz türünde kilit; gizleme ses izinde anlamsız)
+                        bool lockFlag;
+                        if (ReadBool(to, "locked", tp + ".locked", out lockFlag)) track.Locked = lockFlag;
+                        if (ReadBool(to, "hidden", tp + ".hidden", out lockFlag))
+                        {
+                            if (kindOk && kind == AudioKind)
+                                _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + tp + "' ses izi gizlenemez (ses izi zaten görüntüye girmez).", "sesi kapatmak için \"muted\" kullanın", tp + ".hidden"));
+                            else track.Hidden = lockFlag;
+                        }
+                    }
                     var itemsArr = to["items"] as JArray;
                     if (itemsArr == null)
                         _errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + tp + ".items' dizisi eksik.", null, tp + ".items"));
@@ -520,7 +544,24 @@ namespace MyProject.Engine
                     if (ReadLong(o, "sourcePackId", path + ".sourcePackId", _errs, false, 0, out pack)) item.SourcePackId = (int)pack;
                 }
                 item.Mask = ReadMask(o, path, item);
+                item.Blend = ReadBlend(o, path);   // G57-B
                 return _errs.Count == before ? item : null;
+            }
+
+            /// <summary>G57-B: isteğe bağlı "blend" alanı. Yoksa null; geçersiz addan hata (geçerli modlar + "bunu mu demek istediniz").</summary>
+            private string ReadBlend(JObject o, string path)
+            {
+                JToken t = o["blend"];
+                if (t == null || t.Type == JTokenType.Null) return null;
+                if (t.Type != JTokenType.String)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".blend' metin olmalı, verilen " + t.ToString(Formatting.None) + ".", "geçerli modlar: " + string.Join(", ", BlendModes.Names), path + ".blend"));
+                    return null;
+                }
+                string name = (string)t;
+                string err = BlendModes.Check(name);
+                if (err != null) { _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".blend': " + err, null, path + ".blend")); return null; }
+                return name;
             }
 
             private ClipItem ReadClip(JToken token, string path, string trackKind, ProjectDocument doc)
@@ -586,6 +627,8 @@ namespace MyProject.Engine
                 if (ReadAnim(o, "volume", path + ".volume", c, "volume", 1.0, out v)) c.Volume = v;
                 if (ReadLong(o, "fadeInMs", path + ".fadeInMs", _errs, false, 0, out n)) c.FadeInMs = n;
                 if (ReadLong(o, "fadeOutMs", path + ".fadeOutMs", _errs, false, 0, out n)) c.FadeOutMs = n;
+                string cb = ReadBlend(o, path);
+                if (cb != null) c.Blend = cb;   // G57-B
                 return _errs.Count == before ? c : null;
             }
 
@@ -602,12 +645,47 @@ namespace MyProject.Engine
                 if (ReadLong(o, "startMs", path + ".startMs", _errs, true, 0, out start)) x.StartMs = start;
                 if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, 1, out dur)) x.DurationMs = dur;
                 x.Transform = ReadTransform(o, path, x, true);
+                string xb = ReadBlend(o, path);
+                if (xb != null) x.Blend = xb;   // G57-B
                 JToken st = o["style"];
                 if (st != null && st.Type != JTokenType.Null)
                 {
-                    // Biçim sonraki görevde tanımlanacak: şimdi olduğu gibi saklanır, doğrulanmaz
-                    if (st.Type != JTokenType.Object) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".style' nesne olmalı.", "{} ya da {\"font\":...}", path + ".style"));
-                    else x.Style = (JObject)st.DeepClone();
+                    // G44: stil artık doğrulanır (alan adları, aralıklar, eğri adları); belgede yine olduğu gibi (yalnız yazılanlar) saklanır
+                    if (st.Type != JTokenType.Object) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".style' nesne olmalı.", "{} ya da {\"font\":\"Inter\",\"sizePx\":64}", path + ".style"));
+                    else
+                    {
+                        x.Style = (JObject)st.DeepClone();
+                        TextStyleSpec.Parse(x.Style, path + ".style", _errs);
+                    }
+                }
+                JToken wt = o["words"];
+                if (wt != null && wt.Type != JTokenType.Null)
+                {
+                    var wa = wt as JArray;
+                    if (wa == null) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".words' dizi olmalı.", "[{\"text\":\"Merhaba\",\"startMs\":0,\"durationMs\":400}]", path + ".words"));
+                    else
+                    {
+                        var list = new List<TextWord>();
+                        int wbefore = _errs.Count;
+                        for (int wi = 0; wi < wa.Count; wi++)
+                        {
+                            var wo = wa[wi] as JObject;
+                            string wp = path + ".words[" + wi + "]";
+                            if (wo == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + wp + "' nesne olmalı.", "{\"text\":\"Merhaba\",\"startMs\":0,\"durationMs\":400}", wp)); continue; }
+                            var w = new TextWord();
+                            string wtext;
+                            long ws, wd;
+                            if (ReadString(wo, "text", wp + ".text", _errs, true, out wtext)) w.Text = wtext;
+                            if (ReadLong(wo, "startMs", wp + ".startMs", _errs, true, 0, out ws)) w.StartMs = ws;
+                            if (ReadLong(wo, "durationMs", wp + ".durationMs", _errs, true, 1, out wd)) w.DurationMs = wd;
+                            list.Add(w);
+                        }
+                        if (_errs.Count == wbefore)
+                        {
+                            TextWordRules.Check(list, x.DurationMs, path + ".words", _errs);
+                            if (list.Count > 0) x.Words = list;
+                        }
+                    }
                 }
                 return _errs.Count == before ? x : null;
             }

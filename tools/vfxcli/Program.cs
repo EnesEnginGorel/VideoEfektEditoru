@@ -34,6 +34,7 @@ namespace VfxCli
             new[] { "commands", "                                   Proje komutlarının listesi (ad, açıklama, argüman şeması) — JSON" },
             new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON" },
             new[] { "curves", "                                     Eğri adları (zarf yükseliş/tutma/sönüm + keyframe 'ease'): ad, aile, tür, açıklama — JSON" },
+            new[] { "text-styles", "                                Hazır yazı stilleri (Altyazı, Başlık, Kelime vurgusu…), yazı tipleri ve stil alanları — JSON"  },
             new[] { "check-effect <dosya.sksl>", "                  Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer — JSON" },
             new[] { "import <video>", "                             Videoyu çalışma kopyasına çevirir (önbellekli)" },
             new[] { "new <proje.vfxproj> <video> [--force]", "      Videoyu içe aktarıp boş proje oluşturur" },
@@ -48,7 +49,7 @@ namespace VfxCli
             new[] { "help", "                                       Bu liste" }
         };
 
-        private static readonly string[] Commands = { "commands", "catalog", "curves", "check-effect", "import", "new", "apply", "describe", "frame", "render", "scenes", "help" };
+        private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "render", "scenes", "help" };
 
         private static int Main(string[] argv)
         {
@@ -74,6 +75,7 @@ namespace VfxCli
                     case "commands": return CmdCommands(Parse(rest, 0, 0));
                     case "catalog": return CmdCatalog(Parse(rest, 0, 0));
                     case "curves": return CmdCurves(Parse(rest, 0, 0));
+                    case "text-styles": return CmdTextStyles(Parse(rest, 0, 0));
                     case "check-effect": return CmdCheckEffect(Parse(rest, 1, 1));
                     case "import": return CmdImport(Parse(rest, 1, 1));
                     case "new": return CmdNew(Parse(rest, 2, 2, "force"));
@@ -112,6 +114,13 @@ namespace VfxCli
         private static int CmdCurves(Args a)
         {
             Console.Out.WriteLine(CommandRegistry.ListCurvesJson());
+            return 0;
+        }
+
+        /// <summary>G44: hazır yazı stilleri sorgusu (listTextStyles): applyTextStyle'ın adları ve style alanları.</summary>
+        private static int CmdTextStyles(Args a)
+        {
+            Console.Out.WriteLine(CommandRegistry.ListTextStylesJson());
             return 0;
         }
 

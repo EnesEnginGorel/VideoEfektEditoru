@@ -200,7 +200,7 @@ namespace MyProject.Effects
                     SKCanvas canvas = scope.Canvas;
                     paint.Shader = shader;
                     var rect = new SKRect(0, 0, w, h);
-                    string blend = inst.Descriptor != null ? inst.Descriptor.Meta.Blend : "normal";
+                    string blend = inst.BlendOverride ?? (inst.Descriptor != null ? inst.Descriptor.Meta.Blend : "normal");   // G57-B: kullanıcı seçimi önce
                     if ((blend == "add" || blend == "screen") && LinearLightBlend)
                     {
                         // Işık efekti (add/screen): kare olduğu gibi konur, ışık üstüne LİNEER uzayda karışır (LinearBlend: ışığı lineere aç, topla/screen, geri kodla).
@@ -224,7 +224,7 @@ namespace MyProject.Effects
                         // Siyah ışık (ı = 0) add/screen'de kareyi değiştirmez: uEnv = 0 → kare aynen kalır.
                         // Mix, boyanın alfası olur: ı yerine Mix·ı bindirilir (add: k + Mix·ı; screen/multiply: kare ile sonucun Mix karışımı).
                         canvas.DrawImage(image, 0, 0);
-                        paint.BlendMode = blend == "add" ? SKBlendMode.Plus : blend == "screen" ? SKBlendMode.Screen : SKBlendMode.Multiply;
+                        paint.BlendMode = BlendModeMap.Skia(blend);
                         paint.Color = new SKColor(255, 255, 255, (byte)Math.Round(Math.Min(1f, Math.Max(0f, inst.Mix)) * 255f));
                         canvas.DrawRect(rect, paint);
                     }

@@ -164,6 +164,7 @@ namespace EditorUiSandbox
                 G43AddMedia(p);
                 G43Extras(p, landscape);
                 G43bAll(p);
+                G43cAll(p);
                 G43Perf(p);
             }
             finally

@@ -17,6 +17,7 @@ namespace MyProject.Engine
     {
         private const int HistoryLimit = 200;
         private const double CoalesceWindowMs = 1000.0;
+        private const string GesturePrefix = "gesture|";
 
         private readonly IEffectSource _effects;
         private readonly Func<DateTime> _clock;
@@ -112,6 +113,22 @@ namespace MyProject.Engine
         /// <summary>ATOMİK: biri başarısızsa hiçbiri uygulanmaz (belge ve revision değişmez); başarılıysa TEK geri alma adımı.</summary>
         public CommandResult ExecuteBatch(JArray commands)
         {
+            return ExecuteBatchCore(commands, null);
+        }
+
+        /// <summary>
+        /// G57-B: bir FARE HAREKETİ (sürükleme) boyunca gönderilen Batch'ler TEK geri al adımında birleşir. Aynı hareket kimliğiyle (gestureId)
+        /// art arda gelen çağrılar, aralarında kaç ms geçerse geçsin (fareyi bekleten kullanıcı), ilk çağrının "önce" görüntüsünü korur.
+        /// Hareket kimliği değişince ya da başka bir komut araya girince yeni adım açılır. Komutlar ExecuteBatch gibi ATOMİKTİR.
+        /// </summary>
+        public CommandResult ExecuteGesture(string gestureId, JArray commands)
+        {
+            if (string.IsNullOrEmpty(gestureId)) throw new ArgumentException("gestureId boş olamaz.", "gestureId");
+            return ExecuteBatchCore(commands, GesturePrefix + gestureId);
+        }
+
+        private CommandResult ExecuteBatchCore(JArray commands, string key)
+        {
             var result = new CommandResult();
             if (commands == null || commands.Count == 0)
             {
@@ -137,7 +154,7 @@ namespace MyProject.Engine
                 // Sonraki komutlar öncekilerin sonucuna bağlı olabilir (kimlikler); ilk hatada dur
                 if (!RunOne(working, def, args, prefix + "args", result)) return Finish(result);
             }
-            Commit(before, working, null, "batch");
+            Commit(before, working, key, "batch");
             return Finish(result);
         }
 
@@ -215,6 +232,8 @@ namespace MyProject.Engine
                 Warnings = result.Warnings,
                 Created = result.CreatedIds
             };
+            TrackLock.Check(working, def.Info.Name, args, result.Errors, argsPath);   // G43-c: kilitli izdeki öğe değiştirilemez
+            if (result.Errors.Count > before) return false;
             def.Apply(ctx, args, argsPath);
             if (result.Errors.Count > before) return false;
 
@@ -228,7 +247,8 @@ namespace MyProject.Engine
         private void Commit(string before, ProjectDocument working, string key, string reason)
         {
             DateTime now = _clock();
-            bool merge = key != null && key == _lastKey && (now - _lastTime).TotalMilliseconds <= CoalesceWindowMs;
+            bool gesture = key != null && key.StartsWith(GesturePrefix, StringComparison.Ordinal);
+            bool merge = key != null && key == _lastKey && (gesture || (now - _lastTime).TotalMilliseconds <= CoalesceWindowMs);
             if (!merge) PushUndo(before);
             _redo.Clear();
             _doc = working;

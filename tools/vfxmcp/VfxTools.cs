@@ -83,6 +83,15 @@ namespace VfxMcp
             },
             new ToolDef
             {
+                Name = "list_text_styles",
+                Description = "Hazır yazı stilleri (Altyazı, Başlık, Kelime vurgusu, Kutulu, Neon, Alt bant): ad, açıklama ve style nesnesi; ayrıca yazı tipleri (Inter, NotoSans, Anton, BebasNeue) "
+                    + "ve style alanlarının adları. applyTextStyle komutunun 'style' alanına buradaki ad yazılır; kendi stilin için setTextStyle'a aynı alanlar verilir.",
+                InputSchema = Schema(new JObject()),
+                ReadOnly = true,
+                Run = ListTextStyles
+            },
+            new ToolDef
+            {
                 Name = "new_project",
                 Description = "Videoyu içe aktarır (çalışma kopyasına çevirir, önbellekli) ve efektsiz yeni bir proje dosyası (.vfxproj) yazar. "
                     + "Sonuç videonun boyutunu, kare hızını (kesir) ve süresini (ms) verir.",
@@ -185,6 +194,12 @@ namespace VfxMcp
         {
             JArray curves = CommandRegistry.ListCurves();
             return Success(new JObject { ["curves"] = curves }, curves.Count + " eğri (son satır: özel cubic-bezier yazımı).");
+        }
+
+        private static ToolOutput ListTextStyles(ToolArgs a, IProgress<double> progress, CancellationToken ct)
+        {
+            JObject o = CommandRegistry.ListTextStyles();
+            return Success(o, ((JArray)o["styles"]).Count + " hazır yazı stili, " + ((JArray)o["fonts"]).Count + " yazı tipi.");
         }
 
         private static ToolOutput ListEffects(ToolArgs a, IProgress<double> progress, CancellationToken ct)

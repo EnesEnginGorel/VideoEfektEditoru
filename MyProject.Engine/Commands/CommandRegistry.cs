@@ -124,6 +124,8 @@ namespace MyProject.Engine
                 EffectCommands.RemoveMarker, null);
 
             AddTimelineCommands();
+            AddTextCommands();   // G44
+            AddLayerCommands();   // G57-B
             Infos = Defs.Select(d => d.Info).ToList();
         }
 

@@ -34,7 +34,10 @@ namespace MyProject.UI.Editor
             Split = "split", Delete = "delete", RippleDelete = "rippleDelete", TrimStart = "trimStart", TrimEnd = "trimEnd",
             Duplicate = "duplicate", Undo = "undo", Redo = "redo", SelectAll = "selectAll", Deselect = "deselect",
             AddMarker = "addMarker", Group = "group", Ungroup = "ungroup", AddMedia = "addMedia",
-            ZoomIn = "zoomIn", ZoomOut = "zoomOut", Fit = "fit";
+            ZoomIn = "zoomIn", ZoomOut = "zoomOut", Fit = "fit",
+            SplitAll = "splitAll", ToggleKeyframe = "toggleKeyframe", PrevKeyframe = "prevKeyframe", NextKeyframe = "nextKeyframe",
+            Cut = "cut", Copy = "copy", Paste = "paste", CloseGap = "closeGap",
+            CropMode = "cropMode";
 
         private static ShortcutAction A(string id, string label, bool timeline, params Keys[] defaults)
         {
@@ -54,9 +57,17 @@ namespace MyProject.UI.Editor
             A(Split, "Böl", true, Keys.S, Keys.Control | Keys.B),
             A(Delete, "Sil", true, Keys.Delete),
             A(RippleDelete, "Dalgalı sil (boşluğu kapat)", true, Keys.Shift | Keys.Delete),
-            A(TrimStart, "Baştan kafaya kadar kırp", true, Keys.Q),
-            A(TrimEnd, "Kafadan sona kadar kırp", true, Keys.W),
-            A(Duplicate, "Kopyala (yanına)", true, Keys.Control | Keys.D),
+            A(SplitAll, "Tüm izlerde böl", true, Keys.Shift | Keys.S),
+            A(TrimStart, "Solu sil (baştan kafaya kadar)", true, Keys.Q),
+            A(TrimEnd, "Sağı sil (kafadan sona kadar)", true, Keys.W),
+            A(CloseGap, "Boşluğu kapat (kafadaki)", true),
+            A(ToggleKeyframe, "Keyframe ekle / kaldır", true, Keys.K),
+            A(PrevKeyframe, "Önceki keyframe'e git", true, Keys.Alt | Keys.Left),
+            A(NextKeyframe, "Sonraki keyframe'e git", true, Keys.Alt | Keys.Right),
+            A(Cut, "Kes", true, Keys.Control | Keys.X),
+            A(Copy, "Kopyala (panoya)", true, Keys.Control | Keys.C),
+            A(Paste, "Yapıştır (kafaya)", true, Keys.Control | Keys.V),
+            A(Duplicate, "Çoğalt (hemen yanına)", true, Keys.Control | Keys.D),
             A(Undo, "Geri al", false, Keys.Control | Keys.Z),
             A(Redo, "Yinele", false, Keys.Control | Keys.Y),
             A(SelectAll, "Tümünü seç", true, Keys.Control | Keys.A),
@@ -65,6 +76,7 @@ namespace MyProject.UI.Editor
             A(Group, "Kombo yap", true, Keys.Control | Keys.G),
             A(Ungroup, "Kombodan çıkar", true, Keys.Control | Keys.Shift | Keys.G),
             A(AddMedia, "Medya ekle", false, Keys.Control | Keys.I),
+            A(CropMode, "Kırp kipi (önizlemede kenar tutamakları)", false, Keys.C),
             A(ZoomIn, "Yakınlaştır", true, Keys.Oemplus, Keys.Add),
             A(ZoomOut, "Uzaklaştır", true, Keys.OemMinus, Keys.Subtract),
             A(Fit, "Projeyi sığdır", true, Keys.Shift | Keys.Z)
@@ -91,6 +103,14 @@ namespace MyProject.UI.Editor
 
         private readonly Dictionary<string, List<Keys>> _bindings = new Dictionary<string, List<Keys>>(StringComparer.Ordinal);
         private Dictionary<Keys, string> _lookup;
+
+        /// <summary>Fare tekerleği: "time" = zamanda kaydır (varsayılan; Shift+tekerlek izlerde) ya da "tracks" = izlerde kaydır (Shift+tekerlek zamanda).</summary>
+        public string WheelMode
+        {
+            get { return _wheelMode; }
+            set { string v = value == "tracks" ? "tracks" : "time"; if (v == _wheelMode) return; _wheelMode = v; Touch(); }
+        }
+        private string _wheelMode = "time";
 
         /// <summary>Atama değişince tetiklenir (diyalog, ipuçları yenilenir).</summary>
         public event EventHandler Changed;
@@ -210,6 +230,7 @@ namespace MyProject.UI.Editor
         private void ResetAll(bool notify)
         {
             _bindings.Clear();
+            _wheelMode = "time";
             foreach (ShortcutAction a in Actions) _bindings[a.Id] = a.Defaults.ToList();
             _lookup = null;
             if (notify) Touch();
@@ -243,6 +264,7 @@ namespace MyProject.UI.Editor
                     map.LoadWarning = "shortcuts.json şema sürümü " + ver + ", beklenen " + SchemaVersion + ": varsayılan kısayollar kullanıldı.";
                     return map;
                 }
+                if ((string)root["wheelMode"] == "tracks") map._wheelMode = "tracks";
                 var shortcuts = root["shortcuts"] as JObject;
                 if (shortcuts == null) return map;
                 var warnings = new List<string>();
@@ -292,13 +314,14 @@ namespace MyProject.UI.Editor
                 foreach (ShortcutAction a in Actions)
                     if (IsCustom(a.Id))
                         shortcuts[a.Id] = new JArray(_bindings[a.Id].Select(k => (object)Canonical(k)).ToArray());
-                if (shortcuts.Count == 0)
+                if (shortcuts.Count == 0 && _wheelMode == "time")
                 {
                     if (File.Exists(path)) File.Delete(path);
                     return true;
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var root = new JObject { ["schemaVersion"] = SchemaVersion, ["shortcuts"] = shortcuts };
+                if (_wheelMode != "time") root["wheelMode"] = _wheelMode;   // yalnız varsayılandan farklıysa
                 string part = path + ".part";
                 File.WriteAllText(part, root.ToString(Newtonsoft.Json.Formatting.Indented), new UTF8Encoding(false));
                 if (File.Exists(path)) File.Delete(path);

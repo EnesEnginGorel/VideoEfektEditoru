@@ -375,8 +375,13 @@ namespace MyProject.Engine
             if (clip == null) return;
             if (!a.Properties().Any(x => x.Name != "id"))
             {
-                c.Err(ErrorCodes.MissingArg, "'setClip' için en az bir değiştirilecek alan gerekir.", "şunlardan en az birini verin: speed, volume, fadeInMs, fadeOutMs", p);
+                c.Err(ErrorCodes.MissingArg, "'setClip' için en az bir değiştirilecek alan gerekir.", "şunlardan en az birini verin: speed, volume, fadeInMs, fadeOutMs, blend", p);
                 return;
+            }
+            if (a["blend"] != null)
+            {
+                if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, "Ses klibinin ('" + clip.Id + "') karışım modu yok.", "karışım modu video/görüntü klibinde, yazıda ve efekt öğesinde olur", p + ".blend"); return; }
+                clip.Blend = (string)a["blend"];   // G57-B: ad şemadan (enum) doğrulandı
             }
             if (a["speed"] != null)
             {
@@ -472,6 +477,18 @@ namespace MyProject.Engine
         {
             Track track = FindTrack(c, (string)a["id"], p + ".id");
             if (track == null) return;
+            bool wantsAudio = a["volume"] != null || a["muted"] != null || a["solo"] != null;
+            if (a["locked"] != null) track.Locked = (bool)a["locked"];   // G43-c: kilit her iz türünde
+            if (a["hidden"] != null)
+            {
+                if (track.Kind == ProjectDocument.AudioKind)
+                {
+                    c.Err(ErrorCodes.InvalidValue, "'" + track.Id + "' bir ses izi: gizlenemez (ses görüntüye girmez).", "sesi kapatmak için \"muted\": true verin", p + ".hidden");
+                    return;
+                }
+                track.Hidden = (bool)a["hidden"];
+            }
+            if ((a["locked"] != null || a["hidden"] != null) && !wantsAudio) return;
             if (!track.HasAudioSettings)
             {
                 c.Err(ErrorCodes.InvalidValue, "'" + track.Id + "' bir " + track.Kind + " izi: ses ayarı (volume/muted/solo) yok.",
@@ -480,7 +497,7 @@ namespace MyProject.Engine
             }
             if (!a.Properties().Any(x => x.Name != "id"))
             {
-                c.Err(ErrorCodes.MissingArg, "'setTrack' için en az bir alan gerekir.", "şunlardan en az birini verin: volume (0–2), muted (true/false), solo (true/false)", p);
+                c.Err(ErrorCodes.MissingArg, "'setTrack' için en az bir alan gerekir.", "şunlardan en az birini verin: volume (0–2), muted, solo, locked, hidden (true/false)", p);
                 return;
             }
             if (a["volume"] != null)
@@ -568,7 +585,31 @@ namespace MyProject.Engine
             if (tr != null)
                 foreach (string f in new[] { "x", "y", "scale", "rotationDeg", "opacity" })
                     if (tr[f] != null) AnimPaths.SetBase(text, "transform." + f, CommandContext.Double(tr, f));
-            if (a["style"] != null) text.Style = (JObject)a["style"].DeepClone();
+            if (a["style"] != null)
+            {
+                if (!TextCommands.CheckStyle(c, (JObject)a["style"], p + ".style")) return;   // G44: stil artık doğrulanır
+                text.Style = (JObject)a["style"].DeepClone();
+            }
+            var wordsArg = a["words"] as JArray;
+            if (wordsArg != null)
+            {
+                // G43-c2: kelime kelime altyazı (kopyalama/yapıştırma tam kopya olsun): zamanlar yazının başına göre, kurallar splitWords/setWord ile aynı
+                var words = new List<TextWord>();
+                int before = c.Errors.Count;
+                foreach (JToken wt in wordsArg)
+                {
+                    var wo = wt as JObject;
+                    if (wo == null || wo["text"] == null || wo["startMs"] == null || wo["durationMs"] == null)
+                    {
+                        c.Err(ErrorCodes.MissingArg, "'words' öğeleri {\"text\":\"...\",\"startMs\":0,\"durationMs\":300} biçiminde olmalı.", "örn. [{\"text\":\"Merhaba\",\"startMs\":0,\"durationMs\":400}]", p + ".words");
+                        return;
+                    }
+                    words.Add(new TextWord { Text = (string)wo["text"], StartMs = CommandContext.Long(wo, "startMs"), DurationMs = CommandContext.Long(wo, "durationMs") });
+                }
+                TextWordRules.Check(words, text.DurationMs, p + ".words", c.Errors);
+                if (c.Errors.Count > before) return;
+                text.Words = words;
+            }
             if (track != null && !CheckFree(c, track, text.StartMs, text.DurationMs, null, p + ".startMs")) return;
             if (track == null)
             {
@@ -589,16 +630,34 @@ namespace MyProject.Engine
             if (text == null) { c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli yazı bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id), "mevcut yazılar"), p + ".id"); return; }
             if (!a.Properties().Any(x => x.Name != "id"))
             {
-                c.Err(ErrorCodes.MissingArg, "'setText' için en az bir alan gerekir.", "şunlardan en az birini verin: text, startMs, durationMs, style", p);
+                c.Err(ErrorCodes.MissingArg, "'setText' için en az bir alan gerekir.", "şunlardan en az birini verin: text, startMs, durationMs, style, blend", p);
                 return;
             }
             long start = a["startMs"] != null ? CommandContext.Long(a, "startMs") : text.StartMs;
             long dur = a["durationMs"] != null ? CommandContext.Long(a, "durationMs") : text.DurationMs;
             if (!CheckFree(c, track, start, dur, id, p + (a["startMs"] != null ? ".startMs" : ".durationMs"))) return;
+            if (a["style"] != null && !TextCommands.CheckStyle(c, (JObject)a["style"], p + ".style")) return;   // G44: stil artık doğrulanır
             text.StartMs = start;
             text.DurationMs = dur;
-            if (a["text"] != null) text.Text = (string)a["text"];
+            if (a["text"] != null)
+            {
+                // G44: metin değişince kelime listesi (eski metne göre zamanlanmıştı) geçersiz olur: silinir, yeniden splitWords gerekir
+                if (text.Words != null && text.Words.Count > 0 && (string)a["text"] != text.Text)
+                {
+                    text.Words = null;
+                    c.Warnings.Add("'" + text.Id + "' metni değiştiği için kelime listesi silindi; yeniden bölmek için splitWords.");
+                }
+                text.Text = (string)a["text"];
+            }
             if (a["style"] != null) text.Style = (JObject)a["style"].DeepClone();
+            if (a["blend"] != null) text.Blend = (string)a["blend"];   // G57-B
+            if (text.Words != null && text.Words.Count > 0)
+            {
+                // süre kısaldıysa kelimeler öğeden taşabilir: belge açılmayacağı için burada anlaşılır hata ver
+                int before = c.Errors.Count;
+                TextWordRules.Check(text.Words, text.DurationMs, "words", c.Errors);
+                if (c.Errors.Count > before) return;
+            }
         }
 
         // ---------------------------------------------------------------- Gruplar

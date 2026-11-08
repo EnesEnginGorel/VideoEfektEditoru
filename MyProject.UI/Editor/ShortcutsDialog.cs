@@ -21,6 +21,8 @@ namespace MyProject.UI.Editor
         private readonly RoundButton _no = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Ghost, Visible = false };
         private readonly RoundButton _resetAll = new RoundButton { Text = "Varsayılana dön", Kind = ButtonKind.Secondary };
         private readonly RoundButton _close = new RoundButton { Text = "Kapat", Kind = ButtonKind.Secondary };
+        private readonly EditStripButton _wheelTime = new EditStripButton { Label = "Zamanda kaydır (varsayılan)" };
+        private readonly EditStripButton _wheelTracks = new EditStripButton { Label = "İzlerde kaydır" };
         private readonly Dictionary<string, Label> _keyLabels = new Dictionary<string, Label>();
         private readonly Dictionary<string, RoundButton> _changeButtons = new Dictionary<string, RoundButton>();
 
@@ -39,7 +41,7 @@ namespace MyProject.UI.Editor
             MinimizeBox = false;
             ShowInTaskbar = false;
             KeyPreview = true;
-            ClientSize = new Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 18);
+            ClientSize = new Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 19);
 
             var top = new Label
             {
@@ -57,8 +59,19 @@ namespace MyProject.UI.Editor
             _message.Height = UiTheme.RowHeight;
             _message.Dock = DockStyle.Top;
             buttons.Controls.AddRange(new Control[] { _resetAll, _yes, _no, _close });
+            // Fare tekerleği: hangi yöne kaydırsın (Shift ile öteki yön). shortcuts.json'a "wheelMode" olarak yazılır.
+            var wheelRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight + UiTheme.Space1, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var wheelLabel = new Label { Text = "Fare tekerleği:", AutoSize = false, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+            _wheelTime.Size = new Size(_wheelTime.NaturalWidth(true) + UiTheme.Space2, UiTheme.ControlHeight);
+            _wheelTracks.Size = new Size(_wheelTracks.NaturalWidth(true) + UiTheme.Space2, UiTheme.ControlHeight);
+            wheelRow.Controls.AddRange(new Control[] { wheelLabel, _wheelTime, _wheelTracks });
+            _wheelTime.Click += (s, e) => SetWheelMode("time");
+            _wheelTracks.Click += (s, e) => SetWheelMode("tracks");
+            bottom.Height += UiTheme.ControlHeight + UiTheme.Space1;
             bottom.Controls.Add(buttons);
+            bottom.Controls.Add(wheelRow);
             bottom.Controls.Add(_message);
+            RefreshWheelButtons();
 
             BuildRows();
 
@@ -201,8 +214,29 @@ namespace MyProject.UI.Editor
             _no.Visible = false;
         }
 
+        public EditStripButton WheelTimeButton { get { return _wheelTime; } }
+        public EditStripButton WheelTracksButton { get { return _wheelTracks; } }
+
+        /// <summary>Tekerlek modu: "time" (tekerlek zamanda, Shift izlerde) ya da "tracks" (tersi). Anında kaydedilir.</summary>
+        public void SetWheelMode(string mode)
+        {
+            _map.WheelMode = mode;
+            string error;
+            bool ok = _map.Save(out error);
+            _message.ForeColor = ok ? UiTheme.Text : UiTheme.Danger;
+            _message.Text = ok ? (_map.WheelMode == "tracks" ? "Tekerlek artık izlerde kaydırır (Shift+tekerlek zamanda)." : "Tekerlek zamanda kaydırır (Shift+tekerlek izlerde).") : error;
+            RefreshWheelButtons();
+        }
+
+        private void RefreshWheelButtons()
+        {
+            _wheelTime.Checked = _map.WheelMode == "time";
+            _wheelTracks.Checked = _map.WheelMode == "tracks";
+        }
+
         private void OnMapChanged(object sender, EventArgs e)
         {
+            RefreshWheelButtons();
             foreach (ShortcutAction a in ShortcutMap.Actions) _keyLabels[a.Id].Text = _map.Describe(a.Id);
         }
 

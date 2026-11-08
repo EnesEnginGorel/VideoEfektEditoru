@@ -66,6 +66,9 @@ namespace EngineSandbox
                 T_G57_Commands();
                 T_G43_Commands();
                 T_G43b_Commands();
+                T_G43c_Commands();
+                T_G44_Commands();
+                T_G57B_Commands();
             }
             catch (Exception ex)
             {

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
+using MyProject.Engine.Gizmo;
 using MyProject.UI.Controls;
 using MyProject.UI.Presets;
 using MyProject.UI.Theme;
@@ -56,6 +57,17 @@ namespace MyProject.UI.Editor
         private readonly RoundButton _defaults = new RoundButton();
         private readonly Label _noParams = new Label();
         private readonly ToolTip _tips = new ToolTip();
+
+        // G57-B: karışım modu (Karışım/Görünürlük satırının altında), hazır stiller şeridi ve metinli "Rastgele" düğmesi (ParamPanel'e dokunmadan, burada)
+        private readonly RoundComboBox _blendBox = new RoundComboBox();
+        private readonly StyleStrip _strip = new StyleStrip();
+        private readonly RoundButton _random = new RoundButton { Text = "Rastgele (zar)", Kind = ButtonKind.Secondary };
+        private readonly CardPanel _stylesCard = new CardPanel();
+        private readonly Panel _stylesHost = new Panel();
+        private int _diceSeed;
+        private bool _stylesShown;
+        private long _playhead;
+        private Func<long> _playheadMs = () => 0;
 
         private readonly CardPanel _commonCard = new CardPanel();
         private readonly CardPanel _paramsCard = new CardPanel();
@@ -171,9 +183,12 @@ namespace MyProject.UI.Editor
             WrapCard(_commonHost, _commonCard);
             WrapCard(_paramsHost, _paramsCard);
             WrapCard(_envelopeHost, _envelopeCard);
+            BuildStylesCard();
+            WrapCard(_stylesHost, _stylesCard);
             // Dock = Top: SON eklenen en üstte → görsel sıranın tersiyle ekle
             _scroll.Controls.Add(_envelopeHost);
             _scroll.Controls.Add(_paramsHost);
+            _scroll.Controls.Add(_stylesHost);
             _scroll.Controls.Add(_commonHost);
             _scroll.Dock = DockStyle.Fill;
             _scroll.AutoScroll = true;
@@ -217,6 +232,10 @@ namespace MyProject.UI.Editor
             _mix.ValueChanged += (s, e) => SendCommon("mix", _mix.Value / PercentScale);
             _seed.ValueChanged += (s, e) => SendCommon("seed", (int)_seed.Value);
             _newSeed.Click += (s, e) => _seed.Value = NewSeed();
+            _blendBox.SelectedIndexChanged += (s, e) => { if (!_loading && _blendBox.SelectedIndex >= 0) SendCommon("blend", _blendBox.SelectedIndex == 0 ? "default" : BlendModes.Names[_blendBox.SelectedIndex - 1]); };
+            _strip.StyleRequested += (s, e) => RunStyleCommand("applyStyle", new JObject { ["id"] = _itemId, ["style"] = e.StyleName });
+            _random.Click += (s, e) => RunStyleCommand("randomizeParams", new JObject { ["id"] = _itemId, ["seed"] = ++_diceSeed });
+            _stylesCard.CollapsedChanged += (s, e) => LayoutCards();
             _advanced.Click += (s, e) => SetAdvancedExpanded(!_advanced.Expanded);
             _panel.SweepRequested += OnSweepRequested;
             _panel.UserInteraction += (s, e) => StopSweep();
@@ -240,6 +259,15 @@ namespace MyProject.UI.Editor
         /// <summary>Panelin baştan kurulma sayısı (geri besleme döngüsü testi için).</summary>
         public int RebindCount { get { return _rebinds; } }
         public ScrubSlider StartBox { get { return _start; } }
+        /// <summary>G57-B: "Karışım modu" kutusu (0 = Efektin kendi, 1..8 = BlendModes.Names).</summary>
+        public RoundComboBox BlendBox { get { return _blendBox; } }
+        /// <summary>G57-B: "Hazır stiller" kartının stil kartları (efektin stili yoksa boş).</summary>
+        public IList<Control> StyleCards { get { var l = new List<Control>(); foreach (StyleCard c in _strip.Cards) l.Add(c); return l; } }
+        /// <summary>G57-B: metinli "Rastgele (zar)" düğmesi.</summary>
+        public RoundButton RandomButton { get { return _random; } }
+        /// <summary>G57-B: "Hazır stiller" kartı görünüyor mu?</summary>
+        public bool StylesShown { get { return _stylesShown; } }
+        public CardPanel StylesCard { get { return _stylesCard; } }
         /// <summary>"Güç" (belgede intensity).</summary>
         public ScrubSlider IntensityBox { get { return _intensity; } }
         /// <summary>"Görünürlük %" (0–100 gösterilir; belgede mix = değer / 100).</summary>
@@ -259,6 +287,9 @@ namespace MyProject.UI.Editor
 
         /// <summary>Karışım 0 iken görünen ipucu satırı görünüyor mu (test).</summary>
         public bool MixHintVisible { get { return _mixHintOn; } }
+
+        /// <summary>Otomatik keyframe açık mı (EditorForm verir; verilmezse kapalı).</summary>
+        public Func<bool> AutoKeyframe;
 
         /// <summary>Preset kaydedilince (ad, başarılı mı): form preset listesini yeniler.</summary>
         public event EventHandler PresetSaved;
@@ -284,6 +315,7 @@ namespace MyProject.UI.Editor
         /// </summary>
         public void AttachPreview(PreviewPlayer player, Func<long> playheadMs, Action<long> seekMs)
         {
+            _playheadMs = playheadMs ?? (() => 0);
             if (_sweep != null) { _sweep.Stop(); _sweep.Dispose(); _sweep = null; }
             if (player == null || _session == null) return;
             _sweep = new ParamSweep(_session, player, playheadMs, seekMs);
@@ -362,6 +394,7 @@ namespace MyProject.UI.Editor
                 _intensity.Value = item.Intensity;
                 _mix.Value = item.Mix * PercentScale;
                 _seed.Value = item.Seed;
+                _blendBox.SelectedIndex = item.Blend == null ? 0 : 1 + Array.IndexOf(BlendModes.Names, item.Blend);
                 _label.Text = item.Label ?? "";
             }
             finally
@@ -376,6 +409,8 @@ namespace MyProject.UI.Editor
                 _warning.Visible = true;
                 _paramsShown = false;
                 _paramsHost.Visible = false;
+                _stylesShown = false;
+                _stylesHost.Visible = false;
                 _envelopeHost.Visible = false;
                 _defaults.Enabled = false;
                 _savePreset.Enabled = false;
@@ -391,6 +426,8 @@ namespace MyProject.UI.Editor
             _defaults.Enabled = true;
             _savePreset.Enabled = true;
             BindPanel(desc, item);
+            BindStyles(desc);
+            LayoutCards();
         }
 
         private void BindPanel(EffectDescriptor desc, EffectItem item)
@@ -438,6 +475,7 @@ namespace MyProject.UI.Editor
             if (Math.Abs(_intensity.Value - item.Intensity) > ValueTolerance) return false;
             if (Math.Abs(_mix.Value / PercentScale - item.Mix) > MixTolerance) return false;
             if (_label.Text != (item.Label ?? "")) return false;
+            if (_blendBox.SelectedIndex != (item.Blend == null ? 0 : 1 + Array.IndexOf(BlendModes.Names, item.Blend))) return false;
             if (!_paramsShown) return true;
 
             JObject now = _panel.GetValues();
@@ -486,7 +524,13 @@ namespace MyProject.UI.Editor
             {
                 JToken old = oldParams[p.Name];
                 if (old != null && SameValue(old, p.Value)) continue;
-                commands.Add(Command("setParam", new JObject { ["id"] = _itemId, ["name"] = p.Name, ["value"] = p.Value.DeepClone() }));
+                if (p.Value.Type == JTokenType.Integer || p.Value.Type == JTokenType.Float)
+                {
+                    // G57-B: keyframe değer düzenleme kuralı (anahtar varsa kafadaki anahtar güncellenir; yoksa ve Otomatik açıksa eklenir; değilse düz değer)
+                    foreach (JToken c in PropertyEdit.Build(_session.Document, _effects, _itemId, "params." + p.Name, (double)p.Value, _playheadMs(), AutoKeyframe != null && AutoKeyframe()))
+                        commands.Add(c);
+                }
+                else commands.Add(Command("setParam", new JObject { ["id"] = _itemId, ["name"] = p.Name, ["value"] = p.Value.DeepClone() }));
             }
             if (!JToken.DeepEquals(now["envelope"], _lastValues["envelope"]))
                 commands.Add(Command("setItem", new JObject { ["id"] = _itemId, ["envelope"] = EnvelopeForCommand((JObject)now["envelope"]) }));
@@ -656,8 +700,57 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- Düzen
 
+        // ---------------------------------------------------------------- G57-B: hazır stiller + rastgele
+
+        /// <summary>"Hazır stiller" kartı: efektin stil kartları (StyleStrip, yazılı başlıkla) + metinli "Rastgele (zar)" düğmesi. Tek tık = tek komut = tek Ctrl+Z.</summary>
+        private void BuildStylesCard()
+        {
+            _stylesCard.HeaderText = "Hazır stiller";
+            _stylesCard.Collapsible = true;
+            _random.Dock = DockStyle.Top;
+            _random.Height = UiTheme.ControlHeight;
+            _strip.Dock = DockStyle.Top;
+            _tips.SetToolTip(_random, "Efektin zar işaretli ayarlarına yeni rastgele değerler verir; aynı sıradaki basış aynı sonucu verir. Tek Geri Al adımı.");
+            var gap = new Panel { Dock = DockStyle.Top, Height = UiTheme.Space2 };
+            // Dock = Top: son eklenen en üstte → görsel sıra: şerit, boşluk, düğme
+            _stylesCard.Controls.Add(_random);
+            _stylesCard.Controls.Add(gap);
+            _stylesCard.Controls.Add(_strip);
+        }
+
+        private void RunStyleCommand(string command, JObject args)
+        {
+            if (_itemId == null) return;
+            StopSweep();
+            _executing = true;
+            CommandResult result;
+            try { result = _session.Execute(command, args); }
+            finally { _executing = false; }
+            if (!result.Ok) { Report(EffectListView.ErrorText(result), true); return; }
+            LoadFromDocument();   // panel yeni değerleri göstersin
+        }
+
+        private void BindStyles(EffectDescriptor desc)
+        {
+            bool hasDice = false;
+            foreach (EffectParam p in desc.Params) if (p.HasDice) hasDice = true;
+            _strip.Bind(desc, s =>
+            {
+                var o = new JObject { ["params"] = s.ParamsJson(desc) };
+                if (s.Envelope != null) o["envelope"] = (JObject)s.Envelope.DeepClone();
+                return o.ToString(Newtonsoft.Json.Formatting.None);
+            });
+            _strip.DiceButton.Visible = false;   // simge-düğme yerine metinli "Rastgele (zar)" kullanılır
+            _random.Visible = hasDice;
+            _stylesShown = desc.Styles.Count > 0 || hasDice;
+            _stylesHost.Visible = _stylesShown;
+        }
+
         private void BuildCommonCard()
         {
+            _blendBox.AccessibleName = "Karışım modu";
+            _blendBox.Items.Add("Efektin kendi");
+            foreach (string n in BlendModes.Names) _blendBox.Items.Add(BlendModes.Label(n));
             _commonCard.HeaderText = "Ortak ayarlar";
             _commonCard.Collapsible = true;
 
@@ -678,6 +771,7 @@ namespace MyProject.UI.Editor
                 new ParamPanel.ScrubLine(_intensity, null),
                 new ParamPanel.ScrubLine(_mix, null),
                 _mixHint,
+                new ParamRow("Karışım modu", "Efektin sonucunun altındaki görüntüyle birleşme biçimi. 'Efektin kendi' = efektin varsayılanı (ışık efektleri Topla/Ekran kullanır).", _blendBox, 0, null),
                 new ParamRow("Etiket", "Zaman çizgisinde ve listede görünen kısa ad.", _label, 0, null),
                 _advanced,
                 _seedRow
@@ -740,6 +834,8 @@ namespace MyProject.UI.Editor
 
             int total = 0;
             total += SetHostHeight(_commonHost, CardHeight(_commonCard, commonContent));
+            int stylesContent = _stylesShown ? _strip.HeightForWidth(Math.Max(1, _stylesCard.Width - _stylesCard.Padding.Horizontal)) + UiTheme.Space2 + (_random.Visible ? _random.Height : 0) : 0;
+            if (_stylesShown) total += SetHostHeight(_stylesHost, CardHeight(_stylesCard, stylesContent));
             total += SetHostHeight(_paramsHost, CardHeight(_paramsCard, paramsContent));
             total += SetHostHeight(_envelopeHost, CardHeight(_envelopeCard, _panel.EnvelopeCardHeight - _envelopeCard.Padding.Vertical));
             _scroll.AutoScrollMinSize = new Size(0, total);

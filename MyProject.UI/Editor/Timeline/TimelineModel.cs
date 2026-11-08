@@ -105,7 +105,9 @@ namespace MyProject.UI.Editor
         Body,
         Mute,
         Solo,
-        Delete
+        Delete,
+        Lock,
+        Hide
     }
 
     /// <summary>Bir keyframe elması: aynı ms'deki bütün yollar tek elmas.</summary>

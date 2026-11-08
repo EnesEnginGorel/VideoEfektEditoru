@@ -27,6 +27,11 @@
   08:07 limit yenilendi (5 saatlik %0, haftalık %5) ama öğrencinin talimatı "5 saatlik bitene kadar" → BM yeni iş açmadı, _PLANLAMA belgeleri commit'lendi.
 - **DEVAM (öğrenci uyanınca):** (1) öğrenciye sor: G57-B'ye devam (aynı alt ajana SendMessage "kaldığın yerden devam et, önce git status"; ajan bu BM oturumunda — oturum kapanırsa yeni worker'a G57 dosyası PROMPT B + EK + "ağaçta yarım G57-B kodu var, önce oku")
   (2) G57-B bitince BM tam check + strict (Unity/Epic KAPALI) + PNG; (3) öğrenci gerçek fare: G43-b + G43-c + G43-c2 + G44 + G44-b (+ G57-B) → kod commit'i. G55 fare denemesi (7 adım) hâlâ bekliyor.
+- (15:40) Ö: "G57-B'yi de bitir, sonra formları dolduralım" → alt ajana devam gönderildi. **G57-B bitti** (rapor G57 dosyası "WORKER RAPORU — B"): Engine\Gizmo + ExecuteGesture (tek Ctrl+Z), fitClip, applyAnimation (10 hazır), `blend` klip/yazı/efekt (8 mod; Effects\EffectChain/EffectInstance/LinearBlend/BlendModeMap'e sahiplik dışı dokunuş — §9.6 için gerekli, kabul), LayerInspector, önizlemede tutamaklar, Kamera + Otomatik keyframe düğmeleri, efekt denetçisinde Karışım modu + Hazır stiller + Rastgele.
+  Testler: Engine 716, Render 469, EditorUi G57B ~104 GEÇTİ; worker'ın tam check'i temiz alınamadı (oturum ekranı bozuldu; PresetUi ObjectDisposedException) → BM koşacak. Alt ajan durduruldu.
+  BM PNG: eski "(yakında)" ipucu + komşu izin üstüne taşma → **G43-c3** G43-b worker'ına gönderildi. Unity/Epic açık → strict yine geçersiz.
+- 15:50 G43-c3 bitti (Timeline 82 + EditorUi 1020 tek başına). BM tam check.ps1 başladı (çıktı %TEMP%\bm_check_g57b.txt). Ö: "sonra yaparız, dursun, commitle şimdi" → **kod commit'i öğrencinin isteğiyle FARE DENEMESİ ve tam check sonucu BEKLENMEDEN** atıldı (G43-c/c2/c3 + G44/G44-b + G57-B + G49-b). Formlar sonraya.
+- **DEVAM:** check sonucu (KALDI varsa düzeltme turu + ek commit); strict boş makinede (Unity/Epic kapalı); öğrenci gerçek fare (G43-b/c, G44, G57-B "Gerçek fareyle dene", G55 7 adım); F01–F03 (öğrenci bilgileri); G64 promptu.
 
 ---
 

@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using MyProject.Engine;
+using MyProject.Engine.Gizmo;
 using MyProject.UI.Controls;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
@@ -33,6 +34,7 @@ namespace MyProject.UI.Editor
         private int _pending;
         private long _shownFrame = -1;
         private int _paintCount;
+        private GizmoController _gizmo;   // G57-B: tuvalde tut-sürükle (yok = eski davranış: yalnız görüntü)
 
         public PreviewView()
         {
@@ -40,7 +42,88 @@ namespace MyProject.UI.Editor
             _cpuSurface.Dock = DockStyle.Fill;
             _cpuSurface.PaintSurface += OnPaintSurface;
             _cpuSurface.DoubleClick += OnSurfaceDoubleClick;
+            HookMouse(_cpuSurface);
             Controls.Add(_cpuSurface);
+        }
+
+        // ---------------------------------------------------------------- G57-B: tutamaklar ve seçme
+
+        /// <summary>Tut-sürükle denetleyicisini bağlar (null = kaldırır). Fare olayları ona iletilir; değişince yeniden çizilir.</summary>
+        public void AttachGizmo(GizmoController gizmo)
+        {
+            if (_gizmo != null) _gizmo.Changed -= OnGizmoChanged;
+            _gizmo = gizmo;
+            if (_gizmo != null) _gizmo.Changed += OnGizmoChanged;
+        }
+
+        public GizmoController Gizmo { get { return _gizmo; } }
+
+        private void OnGizmoChanged(object s, EventArgs e)
+        {
+            if (!IsDisposed) _surface.Invalidate();
+        }
+
+        private void HookMouse(Control c)
+        {
+            c.MouseDown += OnSurfaceMouseDown;
+            c.MouseMove += OnSurfaceMouseMove;
+            c.MouseUp += OnSurfaceMouseUp;
+        }
+
+        /// <summary>Yüzey noktası → tuval pikseli ve (tuval piksel / görünüm piksel) oranı. Görüntü yoksa false.</summary>
+        private bool ToCanvas(Point p, out PointD canvas, out double scale)
+        {
+            canvas = default(PointD);
+            scale = 1;
+            if (_bitmap == null || _gizmo == null) return false;
+            RectangleF r = ImageRect;
+            if (r.Width < 2) return false;
+            CanvasData cd = _canvasProvider != null ? _canvasProvider() : null;
+            if (cd == null) return false;
+            scale = cd.Width / (double)r.Width;
+            canvas = new PointD((p.X - r.Left) * scale, (p.Y - r.Top) * scale);
+            return true;
+        }
+
+        private bool _leftDown;
+        private Func<CanvasData> _canvasProvider;
+        /// <summary>Belgenin tuval boyutunu veren işlev (EditorForm verir; Engine'i doğrudan tutmayız).</summary>
+        public void SetCanvasProvider(Func<CanvasData> provider) { _canvasProvider = provider; }
+
+        private static GizmoModifiers ModsNow()
+        {
+            Keys m = Control.ModifierKeys;
+            GizmoModifiers r = GizmoModifiers.None;
+            if ((m & Keys.Shift) != 0) r |= GizmoModifiers.Shift;
+            if ((m & Keys.Alt) != 0) r |= GizmoModifiers.Alt;
+            if ((m & Keys.Control) != 0) r |= GizmoModifiers.Ctrl;
+            return r;
+        }
+
+        private void OnSurfaceMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || e.Clicks != 1) return;
+            _surface.Focus();   // oklar (1 px kaydır) önizleme odaktayken çalışır
+            PointD canvas; double scale;
+            if (!ToCanvas(e.Location, out canvas, out scale)) return;
+            _leftDown = true;
+            if (_gizmo.MouseDown(canvas, ModsNow(), scale)) ((Control)sender).Capture = true;
+        }
+
+        private void OnSurfaceMouseMove(object sender, MouseEventArgs e)
+        {
+            PointD canvas; double scale;
+            if (!ToCanvas(e.Location, out canvas, out scale)) return;
+            GizmoCursor c = _gizmo.MouseMove(canvas, ModsNow(), scale, _leftDown);   // e.Button gerçek fare durumundan gelir; basılı bilgisini kendimiz tutarız
+            ((Control)sender).Cursor = GizmoController.CursorOf(c);
+        }
+
+        private void OnSurfaceMouseUp(object sender, MouseEventArgs e)
+        {
+            _leftDown = false;
+            if (_gizmo == null) return;
+            _gizmo.MouseUp();
+            ((Control)sender).Capture = false;
         }
 
         private void OnSurfaceDoubleClick(object s, EventArgs e)
@@ -155,6 +238,7 @@ namespace MyProject.UI.Editor
                 gl = new SKGLControl { Dock = DockStyle.Fill };
                 gl.PaintSurface += OnPaintGlSurface;
                 gl.DoubleClick += OnSurfaceDoubleClick;
+                HookMouse(gl);
                 SuspendLayout();
                 Controls.Add(gl);
                 Controls.Remove(_cpuSurface);
@@ -229,6 +313,7 @@ namespace MyProject.UI.Editor
                 }
                 canvas.Restore();
             }
+            if (_gizmo != null && !Borderless && _bitmap != null) _gizmo.Draw(canvas, FitRect(area, _bitmap.Width, _bitmap.Height));   // G57-B: tutamaklar aynı PaintSurface'te (GL'de de görünür), köşe yuvarlatma kırpmasının dışında
         }
 
         /// <summary>Çizim alanı: editörde kenardan Space2 içeride, tam ekranda bütün yüzey.</summary>

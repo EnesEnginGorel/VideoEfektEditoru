@@ -17,7 +17,7 @@ namespace MyProject.Engine.Render
     ///   2) izler ALTTAN ÜSTE (belgedeki sıra):
     ///        video izi   → o anda etkin klip: kaynak kare → klibin kendi efektleri → kırpma → dönüşüm → opaklıkla SrcOver bindirme (maske varsa × maske)
     ///        effects izi → o ana kadar oluşan TUVALE efekt zinciri (ayar katmanı); öğenin maskesi varsa sonuç = mix(girdi, efektli, maske)
-    ///        ses / yazı  → atlanır (ses: G42, yazı: G44)
+    ///        yazı izi    → o anda etkin yazılar TextRenderer ile çizilir (G44); ses → atlanır (G42)
     ///   3) kamera en son, tüm tuvale tek matris (kaydırma, yakınlaştırma, döndürme, tohumlu sarsıntı)
     /// Keyframe'li her sayı o anki yerel zamana göre Animatable ile okunur.
     ///
@@ -44,10 +44,14 @@ namespace MyProject.Engine.Render
         private readonly Dictionary<string, RenderTarget> _imageTargets = new Dictionary<string, RenderTarget>(StringComparer.Ordinal);
         private readonly Dictionary<long, List<RenderTarget>> _pool = new Dictionary<long, List<RenderTarget>>();
         private readonly List<PreparedEffect> _activeScratch = new List<PreparedEffect>();
+        // G44: yazı izi (çözülmüş stil + yerleşim önbelleği); TextRenderer Compositor ömrü boyunca yerleşimleri saklar
+        private readonly TextRenderer _textRenderer = new TextRenderer();
+        private readonly Dictionary<TextItem, TextRenderer.Prepared> _texts = new Dictionary<TextItem, TextRenderer.Prepared>();
         private readonly SKSamplingOptions _linear = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
         private readonly SKSamplingOptions _linearMip = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
 
         private MaskShaders _masks;
+        private LinearBlend _linearBlend;   // G57-B: klip/yazı add/screen karışımı (ömür boyu; kare başına yalnız Build çıktısı bırakılır)
         private ProjectDocument _doc;
         private FrameRate _fps;
         private int _w, _h;
@@ -152,6 +156,8 @@ namespace MyProject.Engine.Render
             for (int ti = 0; ti < doc.Tracks.Count; ti++)
             {
                 Track t = doc.Tracks[ti];
+                if (t.Hidden) return false;   // G43-c: gizli iz basit yolda (eski Renderer) atlanamaz
+                if (t.Texts.Count > 0) return false;   // G44: yazı varsa basit değil (yazı yalnız Compositor'da çizilir); yazı yoksa hızlı yol ve çıktı eskisi gibi
                 foreach (ClipItem c in t.Clips)
                 {
                     if (t.Kind != ProjectDocument.VideoKind || main != null) return false;   // ses klibi ya da ikinci klip
@@ -172,6 +178,7 @@ namespace MyProject.Engine.Render
             if (main == null || main.Media != media.Id || main.IsImage) return false;
             if (main.StartMs != 0 || main.InMs != 0 || main.OutMs != media.DurationMs || main.Speed != 1.0) return false;
             if (main.Mask != null || main.Animations.Count > 0) return false;
+            if (BlendModes.ForStorage(main.Blend) != null) return false;   // G57-B: karışım modu yalnız Compositor'da
             if (main.Effects != null && main.Effects.Count > 0) return false;
             TransformData tr = main.Transform;
             if (tr == null) return false;
@@ -195,6 +202,7 @@ namespace MyProject.Engine.Render
             var result = new RenderPrepareResult();
             _isPrepared = false;
             _prepared.Clear();
+            _texts.Clear();
             ReadErrors.Clear();
             ReadWarnings.Clear();
             _imageErrors.Clear();
@@ -227,6 +235,11 @@ namespace MyProject.Engine.Render
                 Track track = snapshot.Tracks[ti];
                 for (int i = 0; i < track.Items.Count; i++)
                     Build(track.Items[i], "tracks[" + ti + "].items[" + i + "]", result);
+                for (int i = 0; i < track.Texts.Count; i++)
+                {
+                    TextRenderer.Prepared tp = _textRenderer.Prepare(track.Texts[i], "tracks[" + ti + "].items[" + (track.Items.Count + track.Clips.Count + i) + "]", result.Errors);
+                    if (tp != null) _texts[track.Texts[i]] = tp;
+                }
 
                 if (track.Kind != ProjectDocument.VideoKind) continue;
                 for (int ci = 0; ci < track.Clips.Count; ci++)
@@ -353,10 +366,17 @@ namespace MyProject.Engine.Render
             for (int ti = 0; ti < _doc.Tracks.Count; ti++)
             {
                 Track track = _doc.Tracks[ti];
+                if (track.Hidden) continue;   // G43-c: gizli iz önizlemede ve dışa aktarmada çizilmez (sesi etkilenmez)
                 if (track.Kind == ProjectDocument.VideoKind)
                 {
                     foreach (ActiveClip ac in active.Clips)
                         if (ac.TrackIndex == ti) DrawClip(ac, tMs);
+                }
+                else if (track.Kind == ProjectDocument.TextKind)
+                {
+                    // G44: yazı, bu izin sırasında altındaki her şeyin üstüne çizilir (üstündeki effects izi yazıyı da etkiler)
+                    foreach (ActiveText at in active.Texts)
+                        if (at.TrackIndex == ti) DrawText(at);
                 }
                 else if (track.Kind == ProjectDocument.EffectsKind && track.Items.Count > 0)
                 {
@@ -368,6 +388,36 @@ namespace MyProject.Engine.Render
             ApplyCamera(tMs);
             _cv.ReadBytes(output);
             CloseIdleReaders();
+        }
+
+        private void DrawText(ActiveText at)
+        {
+            TextRenderer.Prepared tp;
+            if (!_texts.TryGetValue(at.Item, out tp)) return;   // stili hatalı yazı çizime eklenmedi
+            TextItem item = at.Item;
+            TransformData tr = item.Transform;
+            double local = at.LocalMs;
+            SKBlender blender = null;
+            using (var scope = _cv.Draw())
+            {
+                SKCanvas canvas = scope.Canvas;
+                bool blended = BlendModes.ForStorage(item.Blend) != null;
+                using (var layerPaint = new SKPaint())
+                {
+                    // G57-B: karışım modu varsa yazı önce şeffaf bir katmana çizilir, katman seçilen modla tuvale bindirilir
+                    if (blended)
+                    {
+                        blender = SetBlend(layerPaint, item.Blend);
+                        canvas.SaveLayer(layerPaint);
+                    }
+                    _textRenderer.Draw(canvas, tp, local, _w, _h,
+                        Val(item, "transform.x", tr.X, local), Val(item, "transform.y", tr.Y, local),
+                        Val(item, "transform.scale", tr.Scale, local), Val(item, "transform.rotationDeg", tr.RotationDeg, local),
+                        Val(item, "transform.opacity", tr.Opacity, local));
+                    if (blended) canvas.Restore();
+                }
+            }
+            if (blender != null) blender.Dispose();
         }
 
         private void DrawClip(ActiveClip ac, double tMs)
@@ -435,6 +485,7 @@ namespace MyProject.Engine.Render
             }
 
             SKMatrix total;
+            SKBlender blender = null;   // G57-B: karışım modu (çizim bitince bırakılır)
             using (var scope = target.Draw())
             using (SKImage image = src.Snapshot())
             using (var paint = new SKPaint())
@@ -454,10 +505,15 @@ namespace MyProject.Engine.Render
                     if (cl > 0 || ct > 0 || cr > 0 || cb > 0)
                         canvas.ClipRect(new SKRect((float)(cl * sw), (float)(ct * sh), (float)((1 - cr) * sw), (float)((1 - cb) * sh)), SKClipOperation.Intersect, true);
                 }
-                if (!masked) paint.Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255.0));
+                if (!masked)
+                {
+                    paint.Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255.0));
+                    blender = SetBlend(paint, clip.Blend);
+                }
                 bool minify = Math.Abs(sx) < 0.6f || Math.Abs(sy) < 0.6f;
                 canvas.DrawImage(image, 0, 0, minify ? _linearMip : _linear, paint);
             }
+            if (blender != null) blender.Dispose();
 
             if (!masked) return;
 
@@ -466,13 +522,34 @@ namespace MyProject.Engine.Render
             if (!total.TryInvert(out inverse)) return;
             if (_masks == null) _masks = new MaskShaders();
             _masks.ApplyCoverage(_layer, MakeMask(clip, clip.Mask, local, inverse, sw, sh));
+            SKBlender layerBlender = null;
             using (var scope = _cv.Draw())
             using (SKImage layerImage = _layer.Snapshot())
             using (var paint = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(opacity * 255.0)) })
             {
+                layerBlender = SetBlend(paint, clip.Blend);
                 scope.Canvas.DrawImage(layerImage, 0, 0, paint);
             }
+            if (layerBlender != null) layerBlender.Dispose();
             _layer = null;
+        }
+
+        /// <summary>
+        /// G57-B: boyaya karışım modunu koyar. add/screen LİNEER ışık uzayında (efektlerle aynı kural: gamma kodlu sayıları doğrudan toplamak orta tonları patlatır);
+        /// ötekiler Skia modu. Dönen blender (varsa) çizim BİTİNCE bırakılır.
+        /// </summary>
+        private SKBlender SetBlend(SKPaint paint, string blend)
+        {
+            if (blend == null || blend == BlendModes.Normal) return null;
+            if ((blend == "add" || blend == "screen") && EffectChain.LinearLightBlend)
+            {
+                if (_linearBlend == null) _linearBlend = new LinearBlend();
+                SKBlender b = _linearBlend.Build(blend == "screen", 1f);
+                paint.Blender = b;
+                return b;
+            }
+            paint.BlendMode = BlendModeMap.Skia(blend);
+            return null;
         }
 
         private static MaskShaders.Params MakeMask(IAnimatable owner, MaskData m, double local, SKMatrix inverse, float boxW, float boxH)
@@ -793,6 +870,7 @@ namespace MyProject.Engine.Render
             _layer = null;
             if (_masks != null) { _masks.Dispose(); _masks = null; }
             _prepared.Clear();
+            if (_linearBlend != null) { _linearBlend.Dispose(); _linearBlend = null; }
             _cache.Dispose();
             _isPrepared = false;
             if (_ownsGpu && _gpu != null) _gpu.Dispose();   // GPU kaynakları yukarıda bırakıldı: bağlam en son kapanır

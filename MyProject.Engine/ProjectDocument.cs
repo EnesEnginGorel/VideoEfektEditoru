@@ -103,6 +103,8 @@ namespace MyProject.Engine
         public EnvelopeData Envelope { get; set; }
         public int? SourcePackId { get; set; }
         /// <summary>İsteğe bağlı: efekt yalnız bu bölgeye uygulanır (null = her yere).</summary>
+        /// <summary>G57-B: kullanıcının seçtiği karışım modu (BlendModes.Names). null = efektin üst bilgisindeki sabit mod geçerli (eski çıktı bayt bayt aynı); belgede yalnız doluysa yazılır.</summary>
+        public string Blend { get; set; }
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(StringComparer.Ordinal);
     }
@@ -132,6 +134,10 @@ namespace MyProject.Engine
         public bool Muted { get; set; }
         /// <summary>Solo (G42): herhangi bir iz solo ise solo OLMAYAN izler susar. Varsayılan false; JSON'a yalnız true ise yazılır.</summary>
         public bool Solo { get; set; }
+        /// <summary>G43-c: iz kilitli — öğeleri seçilir ama motor onları değiştiren komutları TRACK_LOCKED ile reddeder. JSON'a yalnız true ise yazılır.</summary>
+        public bool Locked { get; set; }
+        /// <summary>G43-c: iz gizli (yalnız görüntü izleri) — önizlemede ve dışa aktarmada çizilmez; sesi etkilenmez. JSON'a yalnız true ise yazılır.</summary>
+        public bool Hidden { get; set; }
 
         public bool IsClipTrack { get { return Kind == ProjectDocument.VideoKind || Kind == ProjectDocument.AudioKind; } }
         /// <summary>Ses ayarı (volume/muted/solo) olan iz türü mü: video ve ses.</summary>
@@ -317,7 +323,7 @@ namespace MyProject.Engine
         }
 
         /// <summary>Öğenin keyframe saatinin sıfırı (zaman çizgisinde ms): klip/yazı/efekt için startMs; klip efekti için klip + efekt başı; kamera 0.</summary>
-        internal long OriginOf(IAnimatable owner)
+        public long OriginOf(IAnimatable owner)
         {
             var e = owner as EffectItem;
             if (e != null)

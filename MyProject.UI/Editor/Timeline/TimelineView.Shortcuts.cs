@@ -43,6 +43,14 @@ namespace MyProject.UI.Editor
                 case ShortcutMap.ZoomIn: ZoomAroundPlayhead(ZoomStep); return true;
                 case ShortcutMap.ZoomOut: ZoomAroundPlayhead(1.0 / ZoomStep); return true;
                 case ShortcutMap.Fit: FitToProject(); return true;
+                case ShortcutMap.SplitAll: SplitAllTracksAtPlayhead(); return true;
+                case ShortcutMap.CloseGap: CloseGapAtPlayhead(); return true;
+                case ShortcutMap.ToggleKeyframe: ToggleKeyframeAtPlayhead(); return true;
+                case ShortcutMap.PrevKeyframe: SeekToAdjacentKeyframe(false); return true;
+                case ShortcutMap.NextKeyframe: SeekToAdjacentKeyframe(true); return true;
+                case ShortcutMap.Cut: CutSelection(); return true;
+                case ShortcutMap.Copy: CopySelection(); return true;
+                case ShortcutMap.Paste: PasteAtPlayhead(); return true;
             }
             return false;
         }
@@ -133,6 +141,7 @@ namespace MyProject.UI.Editor
             string skipped = null;
             foreach (ItemInfo it in targets)
             {
+                if (it.Track.Locked) { skipped = it.Id + " kilitli '" + it.Track.Id + "' izinde: önce kilidi açın."; continue; }
                 if (at <= it.Start || at >= it.End)
                 {
                     skipped = it.Id + " için oynatma kafası (" + Sec(at) + " sn) öğenin içinde değil (" + Sec(it.Start) + "–" + Sec(it.End) + " sn).";
