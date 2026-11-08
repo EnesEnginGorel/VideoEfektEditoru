@@ -34,8 +34,8 @@
 - Ö: check'i durdur → durduruldu (tam check sonucu YOK). **GitHub:** gh CLI kuruldu (winget, v2.103.3), öğrenci cihaz koduyla onayladı (hesap EnesEnginGorel). 52 commit'in yazarı filter-branch ile
   "Enes Engin Görel <354082262+EnesEnginGorel@users.noreply.github.com>" yapıldı (içerik aynı; yedek dal `yedek-yazar-oncesi`, yalnız yerelde). Depo yerel git config'te bu yazarla.
   **PRIVATE depo açıldı ve push edildi: https://github.com/EnesEnginGorel/VideoEfektEditoru** (main). Sonra: GP no ile yeniden adlandırma, hocayı collaborator ekleme (kullanıcı adı gerekli).
-- F01–F03 DOLDURULDU (öğrenci: 2507016070 Enes Engin Görel, 2. Şube, GP50 "Video Efekt Editörü", bireysel, Güz, 14 Eylül 2026 – 01 Ocak 2027): `C:\Users\Gly\Desktop\Teslim\GP50_F0x_*.docx`;
-  betik `_PLANLAMA\FORMLAR\fill_forms_F01_F03.py` (python-docx; üstbilgi no–ad, altbilgi "GP50 : ad" + PAGE/NUMPAGES alanı). Yalnız otomatik testle doğrulanan AUTH satırları ☒G;
+- F01–F03 DOLDURULDU (öğrenci: 2507016070 Enes Engin Görel, 2. Şube, GP49 "Video Efekt Editörü" (önce GP50 yazılmıştı; hocanın 05.11 listesi GP49), bireysel, Güz, 14 Eylül 2026 – 01 Ocak 2027): `C:\Users\Gly\Desktop\Teslim\GP49_F0x_*.docx`;
+  betik `_PLANLAMA\FORMLAR\fill_forms_F01_F03.py` (python-docx; üstbilgi no–ad, altbilgi "GP49 : ad" + PAGE/NUMPAGES alanı). Yalnız otomatik testle doğrulanan AUTH satırları ☒G;
   AUTH-02/03/04 öğrenci elle deneyip işaretleyecek; SEC-10/AUTH-06 uygulanmadı + gerekçe; HTTPS bağlantı ☐. Hocanın GitHub hesabı yok → kaynak kod USB'de, depo özel kalır.
   Öğrenci F01 §2–§3'ü kendi sözleriyle gözden geçirecek. Kapak: ders sorumlusu adı bekleniyor.
 - **DEVAM:** check sonucu (KALDI varsa düzeltme turu + ek commit); strict boş makinede (Unity/Epic kapalı); öğrenci gerçek fare (G43-b/c, G44, G57-B "Gerçek fareyle dene", G55 7 adım); F01–F03 (öğrenci bilgileri); G64 promptu.
