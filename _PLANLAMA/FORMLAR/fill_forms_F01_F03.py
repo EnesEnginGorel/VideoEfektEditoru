@@ -426,12 +426,12 @@ def f03():
         [None, None, "Reddedilen yetkisiz işlemler veritabanında hiçbir değişiklik yapmadı (SecuritySandbox; Şekil 8).", "☒G ☐K"],
     ])
     fill_table(t[6], [
-        [None, "BLL\\SetupService.cs, BLL\\AuthorizationService.cs, UI\\UserMainForm.cs, UI\\AdminMainForm.cs", "Şekil 3, Şekil 4; SecuritySandbox test çıktısı (Şekil 8, SecuritySandbox_cikti.txt)"],
+        [None, "BLL\\SetupService.cs, BLL\\AuthorizationService.cs, UI\\UserMainForm.cs, UI\\AdminMainForm.cs", "Şekil 3, Şekil 4; SecuritySandbox test çıktısı (Şekil 8)"],
         [None, "BLL\\UserService.cs (UpdateUserRole, SetUserActive)", "Şekil 5; SecuritySandbox rol ve son yönetici testleri (Şekil 8)"],
         [None, "Helpers\\TemporaryPasswordGenerator.cs, UI\\ChangePasswordForm.cs, UI\\LoginForm.cs", "Şekil 6; SecuritySandbox geçici parola ve ilk giriş testleri (Şekil 8)"],
         [None, "BLL\\PasswordResetService.cs, DAL\\PasswordResetTokenRepository.cs, UI\\ResetPasswordForm.cs", "Şekil 7; SecuritySandbox ve LibrarySandbox sıfırlama kodu testleri (Şekil 8)"],
         ["FR-01 / Giriş ve hesap kilidi (F02 T-02)", "BLL\\AuthService.cs (Login), DAL\\UserRepository.cs (RegisterFailedLogin), UI\\LoginForm.cs", "Şekil 1, Şekil 2"],
-        ["SEC-09 / AUTH-05, SEC-11 / AUTH-07", "BLL\\PasswordResetService.cs, BLL\\AuthorizationService.cs", "Şekil 8; SecuritySandbox_cikti.txt (06_Test_Kanitlari)"],
+        ["SEC-09 / AUTH-05, SEC-11 / AUTH-07", "BLL\\PasswordResetService.cs, BLL\\AuthorizationService.cs", "Şekil 8 (SecuritySandbox test çıktısı)"],
     ])
     fill_table(t[7], [[f"{AD} ({NO})", "", FORM_TARIH], ["— (bireysel proje)", "", ""]])
     add_figures(d)
@@ -440,7 +440,7 @@ def f03():
 
 # ---------------- F03 eki: ekran görüntüleri ----------------
 # Görüntüler _PLANLAMA\FORMLAR\KanitCekim programıyla gerçek formlardan ve gerçek veritabanıyla, kurgusal hesaplarla çekilir.
-KANIT = os.path.join(DST, "06_Test_Kanitlari")
+KANIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ekran_goruntuleri")   # yalnız betiğin kaynağı; ayrıca teslim edilmez
 FIGS = [
     ("Sekil1_Giris_Ekrani.png", "Giriş ekranı (LoginForm), kurgusal test hesabıyla (kanit_user@vfx.test)."),
     ("Sekil2_Kilit_Dogru_Parola_Reddedildi.png", "Hesap kilidi (F02 T-02): art arda 5 hatalı paroladan sonra 6. denemede DOĞRU parola girildi. "
@@ -454,8 +454,7 @@ FIGS = [
      "“Vazgeç (Çıkış)” seçilirse oturum kapanır ve sisteme girilmez."),
     ("Sekil7_AUTH04_Suresi_Dolmus_Kod.png", "AUTH-04: Süresi dolmuş sıfırlama koduyla parola sıfırlama denendi. "
      "“Bağlantının süresi dolmuş veya bağlantı geçersiz.” mesajı gösterildi ve parola değişmedi."),
-    ("Sekil8_SecuritySandbox_77_77.png", "SecuritySandbox otomatik güvenlik testi çıktısının son bölümü: 77 kontrolün tamamı geçti "
-     "(tam çıktı: 06_Test_Kanitlari\\SecuritySandbox_cikti.txt)."),
+    ("Sekil8_SecuritySandbox_77_77.png", "SecuritySandbox otomatik güvenlik testi çıktısının son bölümü: 77 kontrolün tamamı geçti."),
 ]
 
 def add_figures(d):
@@ -468,7 +467,7 @@ def add_figures(d):
     d.add_paragraph("Ek – Ekran Görüntüleri", style="Heading 1")
     d.add_paragraph("Görüntüler 08.11.2026 tarihinde uygulamanın gerçek formlarından ve gerçek veritabanından alınmıştır. Yalnızca "
                     "kurgusal test hesapları (…@vfx.test) kullanılmış, bu hesaplar çekimden sonra veritabanından silinmiştir. "
-                    "Dosyalar 06_Test_Kanitlari klasöründedir; Şekil numaraları 8. ve 9. bölümlerdeki kanıt sütunlarıyla eşleşir.")
+                    "Şekil numaraları 8. ve 9. bölümlerdeki kanıt sütunlarıyla eşleşir.")
     from PIL import Image
     for n, (f, cap) in enumerate(FIGS, 1):
         path = os.path.join(KANIT, f)

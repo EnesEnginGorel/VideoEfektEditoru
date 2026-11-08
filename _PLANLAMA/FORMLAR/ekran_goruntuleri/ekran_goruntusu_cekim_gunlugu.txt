@@ -1,0 +1,62 @@
+Sekil1_Giris_Ekrani.png: PrintWindow birleşimi (fark 174,2)
+tetik: -
+tick 1 dlg=0
+kapat: düğme=133958
+tetik döndü
+diyalog: Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.
+GEÇTİ  hatalı deneme 1 → tek tip mesaj  [Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.]
+tetik: -
+tick 1 dlg=0
+kapat: düğme=199492
+tetik döndü
+diyalog: Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.
+GEÇTİ  hatalı deneme 2 → tek tip mesaj  [Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.]
+tetik: -
+tick 1 dlg=0
+kapat: düğme=265030
+tetik döndü
+diyalog: Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.
+GEÇTİ  hatalı deneme 3 → tek tip mesaj  [Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.]
+tetik: -
+tick 1 dlg=0
+kapat: düğme=330564
+tetik döndü
+diyalog: Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.
+GEÇTİ  hatalı deneme 4 → tek tip mesaj  [Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.]
+tetik: -
+tick 1 dlg=0
+kapat: düğme=396102
+tetik döndü
+diyalog: Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.
+GEÇTİ  hatalı deneme 5 → tek tip mesaj  [Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.]
+GEÇTİ  5 hatadan sonra hesap kilitli (LockoutEndAt 8.11.2026 21:09:51)
+tetik: Sekil2_Kilit_Dogru_Parola_Reddedildi.png
+tick 1 dlg=0
+Sekil2_Kilit_Dogru_Parola_Reddedildi.png: PrintWindow birleşimi (fark 179,4)
+kapat: düğme=461636
+tetik döndü
+diyalog: Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.
+GEÇTİ  6. deneme (doğru parola) kilitli → aynı mesaj  [Giriş yapılamadı. E-posta veya parola hatalı olabilir; art arda 5 hatalı denemeden sonra hesap 15 dakika bekletilir.]
+GEÇTİ  UserMainForm'da 'Kullanıcı Yönetimi' düğmesi yok
+Sekil3_User_Ana_Menu.png: PrintWindow birleşimi (fark 153,9)
+Sekil4_Admin_Ana_Menu.png: PrintWindow birleşimi (fark 145,1)
+GEÇTİ  AUTH-02 reddedildi  [Kendi yönetici rolünüzü değiştiremezsiniz.]
+tetik: Sekil5_AUTH02_Kendi_Rolunu_Degistiremez.png
+tick 1 dlg=2099368
+Sekil5_AUTH02_Kendi_Rolunu_Degistiremez.png: PrintWindow birleşimi (fark 144,8)
+kapat: düğme=984708
+tetik döndü
+diyalog: Kendi yönetici rolünüzü değiştiremezsiniz.
+GEÇTİ  AUTH-02 rol hâlâ Admin  [Kendi yönetici rolünüzü değiştiremezsiniz.]
+GEÇTİ  AUTH-03 giriş MustChangePassword = true  [Giriş başarılı.]
+Sekil6_AUTH03_Ilk_Giris_Parola_Degistir.png: PrintWindow birleşimi (fark 165,6)
+tetik: Sekil7_AUTH04_Suresi_Dolmus_Kod.png
+tick 1 dlg=1116908
+Sekil7_AUTH04_Suresi_Dolmus_Kod.png: PrintWindow birleşimi (fark 165,7)
+kapat: düğme=658242
+tetik döndü
+diyalog: Bağlantının süresi dolmuş veya bağlantı geçersiz.
+GEÇTİ  AUTH-04 'süresi dolmuş' mesajı  [Bağlantının süresi dolmuş veya bağlantı geçersiz.]
+GEÇTİ  AUTH-04 parola değişmedi
+Sekil8_SecuritySandbox_77_77.png: 80 satırdan son 30
+temizlik: kanit_* hesapları silindi, kalan = 0
