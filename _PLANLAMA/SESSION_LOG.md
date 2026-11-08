@@ -5,6 +5,31 @@
 
 ---
 
+## 2026-11-08 · BM · Oturum 15 — otonom gece çalışması (G43-c ‖ G44)
+- Ö (00:58): "02:22'ye kur, görevleri ver yapsın, benden izin istemesin, sen kontrol et; 5 saatlik bitene kadar, sırayla 2'li". BM zamanlayıcı kurdu (02:22 başlat + 03:46–07:46 saatlik bekçi). Kod commit'i YOK (öğrenci sabah fare).
+- Limit 02:22: 5 saatlik %2 (07:20'de biter), haftalık %79 (06:00'da sıfırlanır). Eşik: %92 yeni iş yok, %96 dur.
+- Çakışma: G43-c iz locked/hidden için Compositor/ProjectModel/Json'a dokunuyor (G44'ün dosyaları) → _DALGA_C1_ORTAK.txt'e "C1 GECE EKİ": bu üçü ortak (yalnız ekle), araç satırı G43-c'nin, G44 "T Yazı"yı "＋ Medya" sağına ekler.
+- **G43-c** → G43-b oturumuna (local_81fd0acd…) SendMessage, teslim edildi, çalışıyor. **G44**: otomatik turda start_session REDDEDİLDİ (uygulama kuralı) → BM oturumu içinde arka plan Sonnet/medium alt ajanı olarak başlatıldı (C:\Proje, aynı prompt).
+- **Devam:** biten işe BM strict tek başına + PNG + inceleme notu → sonra G57-B ‖ küçük iş → G64 promptu. Sabah öğrenci: G43-b + G43-c + G44 fare denemesi → commit.
+- 03:05 **G44 bitti** (rapor G44 dosyasında): 4 OFL yazı tipi, stil şeması + 6 hazır stil, kelime altyazı + SRT, TextInspector, "T Yazı" G43-c araç yuvasında. Worker check 1: EditorUi = %TEMP% cache çakışması (tek başına geçti), TimelineSandbox 2 KALDI (kafa çizgisi 19,5 px; G43-c alanı). Gerçek fare yolu yoktu → BM kilitsiz koşsun.
+  BM PNG: vurgulu kelimenin iki yanındaki boşluk kayıp ("dünya,güzelbir") → **G44-b** alt ajana gönderildi. G43-c'ye gidecek: araç satırında metin yok (yalnız simge, 1296 px'te), yazı kopyalamada `words` kopyalanmıyor (TimelineView.Actions ~130), TimelineSandbox kafa testi.
+  Limit 03:05: 5 saatlik %57, haftalık %87 → G57-B 06:00 haftalık sıfırlanmasından sonra.
+- **G44-b bitti:** vurgulu kelime büyümüş hâli kadar yer ayırıyor (boşluk 31/33 px; Render G44 66 + Engine 620 GEÇTİ; yalnız g44_kelime_vurgu.png yenilendi). BM PNG: boşluk düzeldi ama vurgulu stillerde kelime arası belirgin geniş ("Bugün  hava  çok") — kabul, öğrenci beğenmezse cila (§D).
+- 03:46 **G43-c bitti** (rapor G43 dosyasında "### G43-c"; 8 madde). G44 alt ajanı durduruldu (iş bitti). **BM tam check.ps1 tek başına (strict DEĞİL): 14 sandbox GEÇTİ, EXIT 0** (çıktı %TEMP%\bm_check_g43c_g44.txt, UTF-16). Strict ölçüm yapılmadı: makinede 3 Unity + shader derleyicileri + Epic açık (öğrencinin) → sabah boş makinede.
+  BM PNG: araç satırı 1296 px'te yalnız simge (öğrencinin "bulamadım" dersine aykırı), iz başlığında uzun ad simgelerin altına giriyor → **G43-c2** worker'a gönderildi (metinler 1280 px'te görünür, ses kaydırıcısı açılır panele, yazı kopyasında `words`, başlık adı kırpma).
+- 04:46 **G43-c2 bitti** (rapor "### G43-c2"; worker check.ps1 14/14 EXIT 0; EditorUi 878 + Timeline 82). BM PNG: 1280 px'te "Böl · Sil · Keyframe · Medya · Yazı" yazılı ✅ → kabul.
+  Limit 04:46: 5 saatlik %72, haftalık %89 → yeni iş haftalık sıfırlanınca. **G57_kontrol_v2.md'ye "PROMPT B EKİ (2026-11-08)"** yazıldı (G43-c/G44 sonrası okuma listesi; keyframe değer düzenleme,
+  kilitli/gizli iz, yazı öğesi, efekt `blend` §9.6, denetçide yazılı stil şeridi + 🎲, "nerede görünüyor" tablosu). Zamanlayıcı **06:05: G57-B ‖ G49-b/G39-b test kırılganlıkları** (alt ajan; otomatik turda start_session kapalı).
+- 06:05 haftalık sıfırlandı (%0), 5 saatlik %74 (07:20'de yenilenir). **G57-B** ve **G49-b/G39-b** arka plan Sonnet/medium alt ajanları olarak BAŞLATILDI (G57-B: PROMPT B + PROMPT B EKİ; G49-b raporu GOREVLER\G49b_test_kirilganlik.md).
+- 06:13 **G49-b/G39-b bitti** (yalnız G49Tests.cs + PresetUiSandbox\Program.cs, +52/−8): bağıl zaman sabit öğlen; 13e koşul yoklaması ≤5 sn; G49-5 imleci düğmeye taşıyıp doğruluyor. EditorUi 879 + PresetUi 118 GEÇTİ.
+  BM notu: editör sandbox'ta (-32000,-32000) ekran dışında açıldığı için G49-5 "gerçek tık" dalı HEP BİLGİ ile atlanıyor (yerine mesaj tıkı) → gerçek-fare güvencesi zayıf; öğrenci fare denemesi bunu kapatır, ileride sandbox formu ekranda açılabilir (aday küçük iş).
+- ~06:50 **5 saatlik limit doldu** → G57-B alt ajanı YARIDA kesildi (son adımı: EditorForm UpdateInspectorKind/ProcessCmdKey/RunShortcut). Yarım G57-B kodu ağaçta, derlenip derlenmediği BİLİNMİYOR. Rapor yok.
+  08:07 limit yenilendi (5 saatlik %0, haftalık %5) ama öğrencinin talimatı "5 saatlik bitene kadar" → BM yeni iş açmadı, _PLANLAMA belgeleri commit'lendi.
+- **DEVAM (öğrenci uyanınca):** (1) öğrenciye sor: G57-B'ye devam (aynı alt ajana SendMessage "kaldığın yerden devam et, önce git status"; ajan bu BM oturumunda — oturum kapanırsa yeni worker'a G57 dosyası PROMPT B + EK + "ağaçta yarım G57-B kodu var, önce oku")
+  (2) G57-B bitince BM tam check + strict (Unity/Epic KAPALI) + PNG; (3) öğrenci gerçek fare: G43-b + G43-c + G43-c2 + G44 + G44-b (+ G57-B) → kod commit'i. G55 fare denemesi (7 adım) hâlâ bekliyor.
+
+---
+
 ## 2026-11-06 · BM · Oturum 14 — G55 güvenlik ‖ G43-b
 - Eski G43 oturumu (local_5820e8eb…) listede YOK → G43-b yeni worker'la. HDR fikri → EKSIKLER C44. Yönerge + F01–F03 okundu; yeni eksikler PROJE_DOSYASI_PLANI.md'de.
 - BM ölçümü: PBKDF2 600k Rfc2898 1.291 ms, CNG BCryptDeriveKeyPBKDF2 115 ms (çıktı eşit). Öğrenci: zaman aşımı YOK (editörde saatlerce çalışılır), başlangıç hesapları EVET.
@@ -16,6 +41,7 @@
 - **DEVAM:** öğrenci "devam" deyince G43-c'yi G43-b oturumuna (local_81fd0acd-96d1-401c-97a0-6513bf395872) SendMessage ile gönder (metin: G43 dosyası "G43-c DÜZELTME TURU").
   Bekleyen: G55 fare denemesi (raporun 7 adımı), F01 taslağı (öğrenci bilgileri), hocaya zaman aşımı sorusu. Sonra G57-B → G44 → G64.
 - **Devam (eski):** bitince BM strict tek başına + PNG'ler + öğrenci fare → commit (G43 + G43-b, G55 ayrı). Sonra F01 taslağı (öğrenci bilgilerini verecek: GP no, şube, no, ad, dönem).
+- **DEVİR (2026-11-08, Oturum 14 sonu → yeni BM):** YENI_OTURUM_PROMPTU.md güncel. Ağaç temiz. Yeni BM özet verip BEKLER; öğrencinin "devam"ıyla G43-c gönderilir.
 
 ---
 

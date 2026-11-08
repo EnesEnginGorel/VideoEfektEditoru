@@ -37,3 +37,15 @@
   AudioMixerPanel.cs, Presets\, giriş formları, PasswordHasher/AuthService/CurrentSession, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek" olarak yaz.
 - Public imzalar korunur: `TimelineView` public üyeleri (EditorUiSandbox eski testleri kullanır), `EditorSession`, `Compositor` public üyeleri, `RenderService.*`. Yeni seçenekler aşırı yükleme ya da özellik olarak eklenir.
 - Tuval üstünde tutup sürükleme (klip/yazı konumu, ölçek, dönme) ve klip/katman denetçisi bu dalgada YOK (G57-B yapacak). Denetçideki ◆ düğmeleri de G57-B'nin.
+
+## C1 GECE EKİ (BM, 2026-11-08 02:25) — G43-c ‖ G44 AYNI ANDA çalışıyor (ikisi de bu eki uygular)
+- Öğrenci uyuyor: ÖĞRENCİYE SORU SORMA, izin bekleme. Karar gereken yerde makul olanı seç, raporda "Kendi kararım:" diye yaz. Bir izin/komut reddedilirse o adımı atla, raporda yaz, kalan işe devam et.
+- Yeni ORTAK dosyalar (yalnız ekle, her düzenlemeden HEMEN ÖNCE yeniden oku):
+  MyProject.Engine\Render\Compositor.cs, MyProject.Engine\Model\ProjectModel.cs, MyProject.Engine\ProjectDocument.Json.cs.
+  G43-c bunlarda YALNIZ iz `locked` / `hidden` alanlarını (iz sınıfı alanı, JSON okuma/yazma, Compositor'da gizli izi atlayan koşul) ekler; G44 bu satırlara dokunmaz.
+  G44 bunlarda yazı (TextItem, stil, yazı çizimi) ekler; G43-c onlara dokunmaz.
+- Araç satırı G43-c'nindir (oynatma satırına taşınan düzenleme araçları, TransportBar araç yuvası). G44 "Yazı ekle" düğmesini bu satıra, "＋ Medya"nın hemen sağına
+  "T Yazı" (simge + metin, aynı düğme kalıbı) olarak ekler. G44: EditorForm işini EN SONA bırak; önce G43-c'nin araç yuvası kodda var mı bak. Yoksa geçici olarak bugünkü
+  araç şeridine ekle ve raporda "BM birleştirsin" yaz.
+- G43-c'nin metnindeki "(G44 henüz başlamadı …)" notu geçersiz: G44 başladı, yukarıdaki ortak kural geçerli.
+- check.ps1 / sandbox KALDI'ları öteki worker'ın yarım işi yüzünden olabilir: tek başına yeniden koş, raporda yaz. Hız ölçümleri "paralel yükte".

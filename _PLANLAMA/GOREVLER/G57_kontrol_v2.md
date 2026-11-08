@@ -207,6 +207,31 @@ DOKUNMA: TimelineView'in iç çizimi (yalnız var olan seçim olayını dinle; y
 - [ ] Rapor: hangi işlemin hangi komutu ürettiği tablosu; "Gerçek fareyle dene" listesi.
 ```
 
+## PROMPT B EKİ (BM, 2026-11-08 — G43-c/G44 sonrası; PROMPT B'nin PARÇASIDIR, çelişirse bu ek geçerli)
+```
+Bugünkü kod (G43-c + G44, commit edilmemiş, ağaçta): zaman çizgisi çok izli; araçlar oynatma satırında (TransportBar.ToolSlot); yazı izi çiziliyor.
+Ek okunacaklar: MyProject.UI\Editor\TransportBar.cs (ToolSlot), MyProject.UI\Editor\Timeline\TimelineView.cs (SelectedIds + seçim olayları; iç çizime DOKUNMA),
+MyProject.UI\Editor\EditorForm.cs (~satır 532: ◆ Keyframe ipucu "denetçi, yakında (G57-B)"), MyProject.Engine\Commands\TrackLock.cs (TRACK_LOCKED),
+MyProject.Engine\Render\TextProbe.cs (yazı kutusu ölçüsü), MyProject.UI\Editor\Text\ (G44 TextInspector), MyProject.UI\Presets\StyleStrip.cs.
+Paralel worker G45 DEĞİL: bu gece yanında yalnız küçük bir test düzeltmesi (G49-b, tools\EditorUiSandbox'ta G49 bağıl zaman testi) çalışabilir; onun dosyasına dokunma.
+Öğrenci uyuyor: SORU SORMA; karar gereken yerde makul olanı seç, raporda "Kendi kararım:" yaz. İzin reddedilirse adımı atla, raporda yaz, devam et. git commit YOK.
+
+Eklenen / netleşen maddeler:
+6) **Keyframe değer düzenleme:** LayerInspector'da (ve efekt ParamPanel'de zaten varsa aynı kural) bir değeri değiştirince, kafada o yolun anahtarı varsa ANAHTAR güncellenir;
+   anahtar yoksa ve yolda başka anahtarlar varsa yeni anahtar eklenir (Otomatik keyframe kapalıysa bile — Premiere/CapCut davranışı); hiç anahtar yoksa sabit değer değişir.
+   EditorForm'daki "denetçi, yakında (G57-B)" ipucunu gerçek davranışla değiştir (EditorForm'da yalnız o metin).
+7) **Kilitli / gizli iz:** kilitli izdeki öğe tuvalde seçilir ama tutamakları gri ve sürüklenmez (TRACK_LOCKED hatası durum çubuğunda); gizli izin öğesi tuvalde isabet almaz.
+8) **Yazı öğesi:** G44 TextInspector yazı/stil/konum için kalır. Yazıda LayerInspector yalnız eksik bölümleri ekler: Animasyon (applyAnimation hazırları) + blend + saydamlık
+   (TextInspector'da konum/ölçek varsa ikinci kez gösterme). Tuvalde yazı kutusunun tutamakları TextProbe ölçüsünden (taşı/ölçekle/döndür).
+9) **Efekt örneğine `blend` (MIMARI §9.6):** efekt öğesine kullanıcı `blend` seçimi (normal · ekran · topla · çarp · bindir · yumuşak ışık · koyulaştır · açıklaştır; klipteki
+   listeyle aynı ad ve aynı lineer toplama kuralı), yalnız varsayılandan farklıysa yazılır; yoksa efektin üst bilgisindeki sabit blend geçerli (eski çıktı bayt bayt aynı).
+   ParamPanel'e DOKUNMA: seçim ItemInspector/LayerInspector tarafında, "Karışım %"nın yanında. setItem'a `blend` + doğrulama + "bunu mu demek istediniz".
+10) **Stil şeridi + 🎲 editörde (C31 dersi):** efekt seçiliyken denetçide YAZILI başlıkla "Hazır stiller" şeridi (StyleStrip) ve "🎲 Rastgele" düğmesi (metinli) görünür;
+   applyStyle / randomizeParams'a bağlı, her biri tek Ctrl+Z.
+11) **"Nerede görünüyor" (zorunlu):** raporda her özellik için tablo: özellik · ekranda nerede (sekme/bölüm adı) · düğme/menü YAZISI · kısayol. Yalnız simgeli yeni düğme YOK.
+12) Ekran görüntüleri 1280×800 pencerede (öğrencinin ekranı): screen_g57b_dark/light + denetçi sekmeleri + seçili klip tutamakları + yazı seçiliyken.
+```
+
 ---
 
 ## BM NOTLARI (worker'a gitmez)

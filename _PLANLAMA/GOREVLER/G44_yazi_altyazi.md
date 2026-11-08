@@ -127,7 +127,66 @@ ve "Gerçek fareyle dene" listesi (yazı ekle, stil kartları, kelimelere böl +
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Durum: tüm maddeler ✅ (gerçek fare yolu hariç, aşağıya bak).** check.ps1: çıkış 1; KALANLAR = EditorUiSandbox + TimelineSandbox, ikisi de benim işimden değil (aşağıda). Diğer 12 sandbox GEÇTİ (Engine 620+ kontrol, Render, Mcp, Effects, Export, Library, Pack, Preset, Security, Shader, Theme, Video).
+
+### Yapılanlar
+- **Yazı tipleri** (gömülü, `MyProject.Engine\Fonts\`, csproj EmbeddedResource): Inter R/B (rsms/inter v4.0), Noto Sans R/B (googlefonts/noto-fonts hinted), Anton, Bebas Neue (google/fonts ofl). Hepsi OFL 1.1, OFL-*.txt + docs\LISANSLAR.md "Yazı tipleri" bölümü. `ğüşıöçĞÜŞİÖÇ` glifleri 6 dosyada da var (test).
+  SHA-256: Inter-Regular 64f8be6e…1123 · Inter-Bold 0cb1bc13…2bc1 · NotoSans-Regular b85c38ec…232d5 · NotoSans-Bold c976e4b1…9d6a · Anton a4ba3a92…cab · BebasNeue 08e4623…ec73 (tam değerler LISANSLAR.md'de).
+- **Model/JSON**: `TextItem.Words`, `TextWord`, `TextStyleSpec` (doğrulama + çözme, Model\TextStyle.cs), `TextStyles` (6 hazır stil), `TextWordRules`; JSON: `words` yalnız varsa yazılır, style artık okurken denetlenir.
+- **Komutlar** (TextCommands.cs + CommandRegistry.Text.cs): setTextStyle (birleştirme, null=sil, CoalesceKey), applyTextStyle, splitWords (even/chars), setWord, importSrt (BOM, virgül/nokta, numaralı hata, örtüşme kısaltma, UTF-8 değilse Windows-1254 + uyarı); addText/setText stil doğrulaması + setText'te kelime listesi bakımı. Sorgu `listTextStyles` → CommandRegistry.ListTextStyles, vfxcli `text-styles`, MCP `list_text_styles`.
+- **Çizim**: Render\TextRenderer.cs (1080p referanslı yerleşim, önbellek, kutu→gölge→kontur→dolgu→vurgu, giriş/çıkış animasyonları, karaoke), FontLibrary.cs, TextProbe.cs (test sondası); Compositor: yazı izi çizimi + IsSimple "yazı öğesi varsa basit değil".
+- **UI**: Editor\Text\TextInspector, TextStyleStrip, TextStyleThumbs (gerçek Compositor ile küçük resimler); EditorForm: "T Yazı" düğmesi (G43-c araç yuvasında Medya'nın sağında), tx_ seçilince TextInspector (ItemInspector'a dokunulmadı).
+- **Belgeler**: PROJE_BICIMI (§3 Yazı bölümü yeni, §7 komutlar, §8 yazı çizimi), VFXCLI, MCP, LISANSLAR.
+
+### Testler
+- EngineSandbox `Program.G44.cs` (~70 kontrol; stil aralık/tür/öneri 30 durum, bayt bayt aç-kaydet, words doğrulama, splitWords, setWord, importSrt, 200 satır ≤1 sn, Türkçe case, Batch/geri al). Hepsi GEÇTİ (620).
+- RenderSandbox `Program.G44.cs` (63 kontrol, 6 bilerek-boz): altın kareler `tools\RenderSandbox\golden\g44_altyazi/baslik/kelime_vurgu/kutulu.png` (ilk koşuda üretildi, sonra bayt bayt), GÖZLE bakıldı. GEÇTİ.
+- EditorUiSandbox `Program.G44.cs` (36 kontrol): T Yazı, metin debounce + tek Ctrl+Z, stil kartı, kontur anahtarı, kelimelere böl, SRT, inspector geçişi, iki tema PNG. Tek başına GEÇTİ (toplam 866). check.ps1 içinde KALDI: öteki worker'ın EditorUiSandbox'ı aynı %TEMP%\EditorUiSandbox\cache'i kullanırken çakıştı ("dosyaya erişemiyor"); tek başına yeniden koşunca TÜM KONTROLLER GEÇTİ.
+- TimelineSandbox KALDI ("kafa ms'i fare x'ine eşit", "çizilen kafa çizgisi" sapma 19,5 px): TimelineView (G43-c) alanı, ben dokunmadım; BM/G43-c baksın.
+
+### Ölçümler (paralel yükte)
+- Ek maliyet 4 yazı (3 kontur/gölge/kutu + 1 kelime vurgulu) 1080p CPU: **≈0,4–0,5 ms/kare** (hedef ≤12); ilk kare (soğuk yerleşim+yazı tipi) 30–40 ms (hedef ≤40; sınırda, paralel yük).
+- sizePx 64 "H": mürekkep 46,74 px, yazı tipi cap-height 46,56 px (±2). 480p×2,25 farkı 0,24 px.
+- Kontur widthPx 4: dış bant **4,003 px** (kesit taraması, ±1), gövde kontursuzla aynı (44,51 px). Bilerek-boz (kontur dolgudan sonra): gövde 36,5 px'e inip kapıdan düştü.
+- Satır kırılımı 480p=720p=1080p aynı ([5,4,3,3,2]); görüntüde satır sayısı da aynı.
+- Vurgu: kare 29'da kelime 1, kare 30'da (1000 ms) kelime 2: 0 kare gecikme. Ölçek oranı 1,142 (hedef 1,15; AA kenar), merkez kayması 0 px, öteki kelimeler piksel piksel aynı.
+- GPU/CPU parite (4 altın doküman): ortalama fark 0,001–0,021, piksellerin %100'ü ≤8/255.
+- SRT 200 satır: ≤1 sn.
+
+### Kendi kararım
+- Stil doğrulaması sıkı (bilinmeyen alan = hata); bu yüzden EngineSandbox Program.Schema2.cs'teki 2 eski stil örneği (`font:"X"`, `{"b":1,"a":2}`) geçerli stile çevrildi (başka eski test/altın kare değişmedi).
+- Çizim sırası: kutu → gölge → kontur → dolgu (gölge kutunun arkasında kalmasın); promptta gölge→kutu yazıyordu.
+- Inter/Noto için sabit Regular/Bold dosyaları (SkiaSharp 3.116.1'de değişken yazı tipi ekseni seçilemiyor). Anton/Bebas "bold" isteyince normal dosya (yapay kalınlaştırma yok).
+- `maxWidth` aralığı 0,05–1. `wordPop` yalnız girişte; kelime zamanı yoksa `pop` gibi. wordPop'ta kelimenin ilk karesi alfa 0 (pop başlangıcı), vurgu rengi testi bu yüzden wordPop'suz stille yapıldı.
+- Hazır stil = stili tümüyle değiştirir. Üst üste binen SRT altyazısında öncekinin bitişi kısaltılır. UTF-8 olmayan SRT Windows-1254 okunur.
+- McpSandbox "9 araç" → "10 araç" (list_text_styles) ve vfxcli/vfxmcp'ye ek yapıldı (sahiplik listesi dışı, küçük ve eklemeli).
+- Yeni 5 komut TextCommands'ta; ItemInspector yerine TextInspector'ı yalnız form seçer.
+
+### BM'den istekler / notlar
+- **Gerçek fare yolu bu oturumda yoktu** (G42Click BİLGİ verdi; tıklamalar Click/Checked ile): BM kilitsiz makinede `G44_ONLY=1` ile EditorUiSandbox koşsun. Ekran görüntüleri PrintWindow ile alındı (siyah değil, CPU önizleme).
+- TimelineView.Actions.cs satır ~130'da yazı kopyalama (Ctrl+D) yalnız `style` kopyalıyor, `words` KOPYALANMIYOR: G43-c/BM düzeltsin (yeni TextItem alanı).
+- Tuvalde yazı tutamağı (G57-B), Whisper otomatik zamanlama sonraya.
+- check.ps1'i boş makinede yeniden koşun (öteki worker çakışması + TimelineSandbox).
+
+### G44-b (kelime arası boşluk)
+- Neden: yerleşimdeki kelime x'leri ve boşluk doğruydu; ama vurgulu kelime 1,15 büyüyünce (merkezinden) komşularının boşluğuna taşıp görsel olarak yapışıyordu. Düzeltme (TextRenderer.BuildLayout): `highlight.scale > 1` ve kelime zamanı varsa her kelimeye büyümüş hâli kadar YER ayrılır, yazı yerinde ortalanır (WordBox.Width = yer, TextW = gerçek genişlik). Yer her karede aynı, vurgu gelip gidince kelimeler kaymaz; boşluk = yazı tipi boşluğu + harf aralığı. Yan etki: vurgu ölçekli stillerde kelime arası bir miktar genişler (kasıtlı).
+- Test (RenderSandbox G44): vurgulu kelimenin iki yanındaki boşluk 31 ve 33 px (kapı ≥12); vurgu kelime 2'den 3'e geçerken kelime 0/1 pikselleri aynı; kelime 3 x konumu vurgu başka yerdeyken ±1 px sabit; vurgulu kelime merkezi 0,16 px kaymış; bilerek-boz: yapışık görüntü boşluk kapısına takılıyor. TextProbe.WordRects artık gerçek yazı kutusunu verir.
+- Eski "öteki kelimeler piksel aynı" karşılaştırması (ölçekli/ölçeksiz iki belge) yerleşim artık farklı olduğundan aynı belgenin iki anına çevrildi. g44_kelime_vurgu.png altın karesi YENİLENDİ (diğer 3 altın kare değişmedi). RenderSandbox G44 grubu 66 GEÇTİ, EngineSandbox 620 GEÇTİ (check.ps1 koşulmadı; RenderSandbox öteki worker'ın bin kilidi yüzünden scratch OutDir'e derlenip koşuldu).
+
+### Dosyalar
+Yeni: Engine\Model\TextStyle.cs, Engine\Commands\TextCommands.cs, CommandRegistry.Text.cs, Engine\Render\TextRenderer.cs, FontLibrary.cs, TextProbe.cs, Engine\Fonts\*, UI\Editor\Text\{TextInspector,TextStyleStrip,TextStyleThumbs}.cs, tools\{Engine,Render,EditorUi}Sandbox\Program.G44.cs, tools\RenderSandbox\golden\g44_*.png.
+Değişen (eklemeli): ProjectModel.cs, ProjectDocument.Json.cs, Compositor.cs, TimelineCommands.cs (AddText/SetText), CommandRegistry.cs/.Timeline.cs (satır/açıklama), Engine.csproj, EditorForm.cs, vfxcli/Program.cs, vfxmcp/VfxTools.cs, McpSandbox/Program.cs, Engine/Render/EditorUi Sandbox Program.cs (çağrı satırı), RenderSandbox.csproj, Program.Schema2.cs, docs.
+
+### Ne öğrendik?
+- Yazı tipi projeyle gelir: sistem yazı tipi makineye göre değişir, "aynı belge = aynı kare" bozulur.
+- Kontur dolgudan önce: çizgi kenarın iki yanına yayılır, dolgu iç yarısını örter; dışta tam widthPx kalır.
+- Yerleşim 1080p birimiyle yapılıp tuvale ölçeklenir: 480p ve 1080p aynı satırda böler.
+- Türkçe büyük harf: i→İ, ı→I (sabit tr-TR; kimliklerde Invariant).
+- Karaoke: etkin kelime startMs ≤ t < startMs+süre; kelime kendi merkezinde büyür, öteki kelimeler yerinde kalır.
+
+### Gerçek fareyle dene
+Yazı ekle (T Yazı) → metni yaz, Ctrl+Z; stil kartları; Kelimelere böl + "Kelime vurgusu" + oynat; SRT içe aktar; dışa aktar ve izle.
 
 ---
 
