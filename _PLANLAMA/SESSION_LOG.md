@@ -41,6 +41,11 @@
 - Ö: "GP49; hoca Hüseyin TAŞ; AUTH-02/03/04'ü dene, varsa işaretle" → BM `tools\SecuritySandbox\Tests.Part3.cs` (Test13: Admin kendi rolü, ilk giriş bayrağı + değişim, süresi dolmuş token; 3 bilerek-boz)
   → SecuritySandbox **77/77 (18 bilerek-boz) GEÇTİ**. F03 AUTH-02/03/04 ☒G; F02 SEC-02/04/08 doğrulama metinleri güncellendi; kapak (GP49_00_Kapak.docx, ders sorumlusu Hüseyin TAŞ, teslim tarihi boş) üretildi.
   GP49_F01 öğrencide açık olduğu için YENİDEN YAZILAMADI (eski içerik: H3'te "68 kontrol") → kapatınca betik yeniden çalıştırılacak. HTTPS bağlantı + 15 dk zaman aşımı: yok, işaretsiz.
+- Formlar: metinler cilalandı (terim birliği, iç jargon yok, imza tarihleri 08.11.2026). LibreOffice 26.8 bu makinede GUI'de donuyor (profil sıfırlama, Skia kapatma, Nahimic durdurma işe yaramadı;
+  headless bazen çalışıyor) → öğrenci için **WPS Office 12.2** kuruldu (winget), formlar orada açılıyor. Öğrenci: F03'e ekran görüntüleri eklensin (şablon "Ekran görüntüsü / kanıt dosyası" istiyor).
+  BM bulguları (öğrencinin kodu, dokunulmadı): ChangePasswordForm politika metni "en az 8 karakter" diyor, kod 6 → tutarsız; UserManagementForm ızgarasında Password…/FailedLogin/Lockout ham sütunları görünüyor.
+  Gerçek DB'de 2 gmail.com kullanıcısı var → UserManagementForm görüntüsü ALINMAZ (kişisel veri).
+- **DEVİR (2026-11-08 akşam, Oturum 15 → yeni BM):** F03 ekran görüntüleri işi yarımda (çekim programı taslağı scratch'teydi, yeniden yazılacak). Yeni BM briefi start_session'da.
 - **DEVAM:** check sonucu (KALDI varsa düzeltme turu + ek commit); strict boş makinede (Unity/Epic kapalı); öğrenci gerçek fare (G43-b/c, G44, G57-B "Gerçek fareyle dene", G55 7 adım); F01–F03 (öğrenci bilgileri); G64 promptu.
 
 ---
