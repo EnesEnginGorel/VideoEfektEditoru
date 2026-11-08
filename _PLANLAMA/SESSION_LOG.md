@@ -31,6 +31,9 @@
   Testler: Engine 716, Render 469, EditorUi G57B ~104 GEÇTİ; worker'ın tam check'i temiz alınamadı (oturum ekranı bozuldu; PresetUi ObjectDisposedException) → BM koşacak. Alt ajan durduruldu.
   BM PNG: eski "(yakında)" ipucu + komşu izin üstüne taşma → **G43-c3** G43-b worker'ına gönderildi. Unity/Epic açık → strict yine geçersiz.
 - 15:50 G43-c3 bitti (Timeline 82 + EditorUi 1020 tek başına). BM tam check.ps1 başladı (çıktı %TEMP%\bm_check_g57b.txt). Ö: "sonra yaparız, dursun, commitle şimdi" → **kod commit'i öğrencinin isteğiyle FARE DENEMESİ ve tam check sonucu BEKLENMEDEN** atıldı (G43-c/c2/c3 + G44/G44-b + G57-B + G49-b). Formlar sonraya.
+- Ö: check'i durdur → durduruldu (tam check sonucu YOK). **GitHub:** gh CLI kuruldu (winget, v2.103.3), öğrenci cihaz koduyla onayladı (hesap EnesEnginGorel). 52 commit'in yazarı filter-branch ile
+  "Enes Engin Görel <354082262+EnesEnginGorel@users.noreply.github.com>" yapıldı (içerik aynı; yedek dal `yedek-yazar-oncesi`, yalnız yerelde). Depo yerel git config'te bu yazarla.
+  **PRIVATE depo açıldı ve push edildi: https://github.com/EnesEnginGorel/VideoEfektEditoru** (main). Sonra: GP no ile yeniden adlandırma, hocayı collaborator ekleme (kullanıcı adı gerekli).
 - **DEVAM:** check sonucu (KALDI varsa düzeltme turu + ek commit); strict boş makinede (Unity/Epic kapalı); öğrenci gerçek fare (G43-b/c, G44, G57-B "Gerçek fareyle dene", G55 7 adım); F01–F03 (öğrenci bilgileri); G64 promptu.
 
 ---
