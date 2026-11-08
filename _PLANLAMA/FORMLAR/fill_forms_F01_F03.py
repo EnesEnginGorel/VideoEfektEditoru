@@ -417,22 +417,70 @@ def f03():
                       "(video düzenleme ve dışa aktarma saatler sürebilir); ders sorumlusunun onayına sunulmuştur.")
 
     fill_table(t[5], [
-        [None, None, "User oturumunda yönetici işlemi reddedilir ve denetim günlüğüne yazılır; User ana menüsünde yönetici düğmeleri bulunmaz (SecuritySandbox).", "☒G ☐K"],
-        [None, None, "“Kendi yönetici rolünüzü değiştiremezsiniz.” mesajı alınır, rol Admin olarak kalır; başka bir yöneticinin rolü değiştirilebilir (SecuritySandbox).", "☒G ☐K"],
-        [None, None, "Geçici parolayla girişte parola değiştirme penceresi açılır; pencere kapatılırsa oturum sonlanır; parola değişince zorunluluk kalkar (SecuritySandbox ve LoginForm).", "☒G ☐K"],
-        [None, None, "Süresi dolmuş kod “süresi dolmuş” mesajıyla reddedilir ve parola değişmez; kullanılmış kod ikinci kez kullanılamaz (SecuritySandbox, LibrarySandbox).", "☒G ☐K"],
-        [None, None, "60 saniye, 15 dakika ve 24 saat sınırlarında yeni kod üretilmez; aynı genel mesaj gösterilir (SecuritySandbox).", "☒G ☐K"],
+        [None, None, "User oturumunda yönetici işlemi reddedilir ve denetim günlüğüne yazılır; User ana menüsünde yönetici düğmeleri bulunmaz (SecuritySandbox; Şekil 3, Şekil 4, Şekil 8).", "☒G ☐K"],
+        [None, None, "“Kendi yönetici rolünüzü değiştiremezsiniz.” mesajı alınır, rol Admin olarak kalır; başka bir yöneticinin rolü değiştirilebilir (SecuritySandbox; Şekil 5).", "☒G ☐K"],
+        [None, None, "Geçici parolayla girişte parola değiştirme penceresi açılır; pencere kapatılırsa oturum sonlanır; parola değişince zorunluluk kalkar (SecuritySandbox ve LoginForm; Şekil 6).", "☒G ☐K"],
+        [None, None, "Süresi dolmuş kod “süresi dolmuş” mesajıyla reddedilir ve parola değişmez; kullanılmış kod ikinci kez kullanılamaz (SecuritySandbox, LibrarySandbox; Şekil 7).", "☒G ☐K"],
+        [None, None, "60 saniye, 15 dakika ve 24 saat sınırlarında yeni kod üretilmez; aynı genel mesaj gösterilir (SecuritySandbox; Şekil 8).", "☒G ☐K"],
         [None, None, "Uygulanmadı — bilinçli tasarım kararı (gerekçe F02 SEC-10).", "—"],
-        [None, None, "Reddedilen yetkisiz işlemler veritabanında hiçbir değişiklik yapmadı (SecuritySandbox).", "☒G ☐K"],
+        [None, None, "Reddedilen yetkisiz işlemler veritabanında hiçbir değişiklik yapmadı (SecuritySandbox; Şekil 8).", "☒G ☐K"],
     ])
     fill_table(t[6], [
-        [None, "BLL\\SetupService.cs, BLL\\AuthorizationService.cs, UI\\InitialAccountsForm.cs", "SecuritySandbox test çıktısı (check.ps1); İlk Hesaplar ekran görüntüsü (06_Test_Kanitlari)"],
-        [None, "BLL\\UserService.cs (UpdateUserRole, SetUserActive)", "SecuritySandbox rol ve son yönetici testleri; hata mesajının ekran görüntüsü"],
-        [None, "Helpers\\TemporaryPasswordGenerator.cs, UI\\ChangePasswordForm.cs, UI\\LoginForm.cs", "SecuritySandbox geçici parola ve ilk giriş testleri; ilk giriş ekran görüntüsü"],
-        [None, "BLL\\PasswordResetService.cs, DAL\\PasswordResetTokenRepository.cs", "SecuritySandbox ve LibrarySandbox sıfırlama kodu testleri"],
+        [None, "BLL\\SetupService.cs, BLL\\AuthorizationService.cs, UI\\UserMainForm.cs, UI\\AdminMainForm.cs", "Şekil 3, Şekil 4; SecuritySandbox test çıktısı (Şekil 8, SecuritySandbox_cikti.txt)"],
+        [None, "BLL\\UserService.cs (UpdateUserRole, SetUserActive)", "Şekil 5; SecuritySandbox rol ve son yönetici testleri (Şekil 8)"],
+        [None, "Helpers\\TemporaryPasswordGenerator.cs, UI\\ChangePasswordForm.cs, UI\\LoginForm.cs", "Şekil 6; SecuritySandbox geçici parola ve ilk giriş testleri (Şekil 8)"],
+        [None, "BLL\\PasswordResetService.cs, DAL\\PasswordResetTokenRepository.cs, UI\\ResetPasswordForm.cs", "Şekil 7; SecuritySandbox ve LibrarySandbox sıfırlama kodu testleri (Şekil 8)"],
+        ["FR-01 / Giriş ve hesap kilidi (F02 T-02)", "BLL\\AuthService.cs (Login), DAL\\UserRepository.cs (RegisterFailedLogin), UI\\LoginForm.cs", "Şekil 1, Şekil 2"],
+        ["SEC-09 / AUTH-05, SEC-11 / AUTH-07", "BLL\\PasswordResetService.cs, BLL\\AuthorizationService.cs", "Şekil 8; SecuritySandbox_cikti.txt (06_Test_Kanitlari)"],
     ])
     fill_table(t[7], [[f"{AD} ({NO})", "", FORM_TARIH], ["— (bireysel proje)", "", ""]])
+    add_figures(d)
     out = os.path.join(DST, f"{GP}_F03_Kullanici_Rolleri_ve_Yetki_Matrisi.docx"); d.save(out); return out
+
+
+# ---------------- F03 eki: ekran görüntüleri ----------------
+# Görüntüler _PLANLAMA\FORMLAR\KanitCekim programıyla gerçek formlardan ve gerçek veritabanıyla, kurgusal hesaplarla çekilir.
+KANIT = os.path.join(DST, "06_Test_Kanitlari")
+FIGS = [
+    ("Sekil1_Giris_Ekrani.png", "Giriş ekranı (LoginForm), kurgusal test hesabıyla (kanit_user@vfx.test)."),
+    ("Sekil2_Kilit_Dogru_Parola_Reddedildi.png", "Hesap kilidi (F02 T-02): art arda 5 hatalı paroladan sonra 6. denemede DOĞRU parola girildi. "
+     "Hesap 15 dakika kilitli olduğu için yine aynı genel mesaj gösterildi; mesaj hesabın var olup olmadığını belli etmez."),
+    ("Sekil3_User_Ana_Menu.png", "AUTH-01: User rolüyle açılan ana ekran. Kullanıcı Yönetimi ve Sistem Denetim Günlüğü düğmeleri yoktur; "
+     "yetki ayrıca iş katmanında (AuthorizationService) denetlenir."),
+    ("Sekil4_Admin_Ana_Menu.png", "Karşılaştırma için Admin rolüyle açılan Yönetici Ana Paneli: yönetici düğmeleri yalnızca burada bulunur."),
+    ("Sekil5_AUTH02_Kendi_Rolunu_Degistiremez.png", "AUTH-02: Admin kendi rolünü User yapmaya çalıştı (UserService.UpdateUserRole). "
+     "İşlem reddedildi ve rol Admin olarak kaldı."),
+    ("Sekil6_AUTH03_Ilk_Giris_Parola_Degistir.png", "AUTH-03: Geçici parolayla ilk girişte açılan zorunlu parola değiştirme penceresi. "
+     "“Vazgeç (Çıkış)” seçilirse oturum kapanır ve sisteme girilmez."),
+    ("Sekil7_AUTH04_Suresi_Dolmus_Kod.png", "AUTH-04: Süresi dolmuş sıfırlama koduyla parola sıfırlama denendi. "
+     "“Bağlantının süresi dolmuş veya bağlantı geçersiz.” mesajı gösterildi ve parola değişmedi."),
+    ("Sekil8_SecuritySandbox_77_77.png", "SecuritySandbox otomatik güvenlik testi çıktısının son bölümü: 77 kontrolün tamamı geçti "
+     "(tam çıktı: 06_Test_Kanitlari\\SecuritySandbox_cikti.txt)."),
+]
+
+def add_figures(d):
+    from docx.shared import Cm, Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+    for f, _ in FIGS:
+        if not os.path.exists(os.path.join(KANIT, f)):
+            raise SystemExit("ekran görüntüsü yok: " + f + " (önce KanitCekim programını çalıştırın)")
+    d.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    d.add_paragraph("Ek – Ekran Görüntüleri", style="Heading 1")
+    d.add_paragraph("Görüntüler 08.11.2026 tarihinde uygulamanın gerçek formlarından ve gerçek veritabanından alınmıştır. Yalnızca "
+                    "kurgusal test hesapları (…@vfx.test) kullanılmış, bu hesaplar çekimden sonra veritabanından silinmiştir. "
+                    "Dosyalar 06_Test_Kanitlari klasöründedir; Şekil numaraları 8. ve 9. bölümlerdeki kanıt sütunlarıyla eşleşir.")
+    from PIL import Image
+    for n, (f, cap) in enumerate(FIGS, 1):
+        path = os.path.join(KANIT, f)
+        w, h = Image.open(path).size
+        width = min(14.0, 10.0 * w / h)          # en çok 14 cm genişlik, 10 cm yükseklik (sayfaya iki görüntü sığsın)
+        p = d.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.space_before = Pt(10)
+        p.add_run().add_picture(path, width=Cm(width))
+        c = d.add_paragraph(); c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        r = c.add_run(f"Şekil {n} – "); r.bold = True; r.font.size = Pt(9)
+        r2 = c.add_run(cap); r2.font.size = Pt(9)
 
 
 # ---------------- Kapak ----------------

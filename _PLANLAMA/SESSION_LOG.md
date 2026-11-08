@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-11-08 · BM · Oturum 16 — F03 ekran görüntüleri
+- Teslim formları betiğin son çıktısıyla aynı (20:27:25; WPS'te düzenlenmemiş) → diff gerekmedi.
+- **Çekim programı** `_PLANLAMA\FORMLAR\KanitCekim\` (WinExe, MyProject.UI referansı; `KanitCekim.exe <çıktı> <SecuritySandbox.txt> [--yalniz-metin]`): gerçek formlar + gerçek DB, kurgusal `kanit_*@vfx.test` hesapları (başta/sonda silinir; çekim sonrası Users/AuditLogs/PasswordResetTokens'ta 0 satır doğrulandı). Tema/hatırlanan giriş PathOverride ile geçici klasöre (öğrencinin ayarına dokunulmadı); UiTheme internal → yansıma.
+  Dersler: MessageBox'a `WM_COMMAND IDOK` kapatmadı (program takıldı) → düğmeye `BM_CLICK`, kapanana kadar yeniden dene. CopyFromScreen bu makinede yine pencereyi görmedi (fark ~160) → PrintWindow birleşimi; Win11'in görünmez kenarı PrintWindow'da siyah gelir → kenar şeridindeki saf siyah saydam yapıldı. ScreenCapture.cs bağlanmadı (diyalog birleşimi için kendi Grab'ı).
+- 8 görüntü `Desktop\Teslim\06_Test_Kanitlari\` (Sekil1 giriş, 2 kilit + doğru parola reddi, 3 User menü, 4 Admin menü, 5 AUTH-02, 6 AUTH-03, 7 AUTH-04, 8 SecuritySandbox 77/77) + `SecuritySandbox_cikti.txt` + çekim günlüğü (13 kontrol GEÇTİ).
+- Betik: F03 sonuna "Ek – Ekran Görüntüleri" (Şekil 1–8, en çok 14×10 cm, sayfa başına 2), §8 AUTH satırlarında ve §9'da "Şekil n"; §9'a 2 satır (FR-01 kilit; AUTH-05/07). "İlk Hesaplar ekran görüntüsü" iddiası kaldırıldı (ekran yalnız Admin yokken açılır, çekilmedi). LibreOffice headless PDF: 8 sayfa, yerleşim düzgün.
+- Görüntüde görünen bulgu (öğrencinin kodu): ChangePasswordForm "En az 8 karakter" yazıyor, F01/F03 ve kod 6 → Şekil 6'da tutarsızlık görünür; G55-b'de düzeltilirse yeniden çek.
+- **DEVAM:** Oturum 15'in DEVAM satırı geçerli.
+
+---
+
 ## 2026-11-08 · BM · Oturum 15 — otonom gece çalışması (G43-c ‖ G44)
 - Ö (00:58): "02:22'ye kur, görevleri ver yapsın, benden izin istemesin, sen kontrol et; 5 saatlik bitene kadar, sırayla 2'li". BM zamanlayıcı kurdu (02:22 başlat + 03:46–07:46 saatlik bekçi). Kod commit'i YOK (öğrenci sabah fare).
 - Limit 02:22: 5 saatlik %2 (07:20'de biter), haftalık %79 (06:00'da sıfırlanır). Eşik: %92 yeni iş yok, %96 dur.
