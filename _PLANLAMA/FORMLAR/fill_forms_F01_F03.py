@@ -12,7 +12,7 @@ DST = r"C:\Users\Gly\Desktop\Teslim"
 NO = "2507016070"
 AD = "Enes Engin Görel"
 AD_UST = "ENES ENGİN GÖREL"
-GP = "GP50"
+GP = "GP49"
 PROJE = "Video Efekt Editörü"
 SUBE = "2. Şube"
 DONEM = "Güz"
@@ -203,7 +203,7 @@ def f01():
         ["Belirlenimlilik: aynı video + ayar + zaman = bayt bayt aynı kare",
          "RenderSandbox altın kare karşılaştırması (check.ps1)"],
         ["Zorunlu güvenlik maddeleri (SEC-01…09, SEC-11) uygulanır ve otomatik test edilir",
-         "SecuritySandbox: 68 kontrol GEÇTİ (veritabanlı, bilerek-boz kontrolleri dahil)"],
+         "SecuritySandbox: 77 kontrol GEÇTİ (veritabanlı, 18 bilerek-boz kontrolü dahil)"],
         ["Uçtan uca iş akışı: video aç → efekt/preset uygula → projeyi kaydet → mp4 dışa aktar",
          "ExportUiSandbox + jüri önünde canlı deneme; tüm testler tek komutla (check.ps1, 14 test programı)"],
     ], cols=[1, 2])
@@ -274,11 +274,11 @@ def f02():
         ["SetupService: yönetici yoksa tek transaction'da admin@vfx.local + user@vfx.local, rastgele geçici parola, MustChangePassword = 1; parola bir kez gösterilir",
          "SecuritySandbox: Admin + User oluşur, MustChangePassword = 1, 600.000 iterasyon — GEÇTİ"],
         ["UserService.UpdateUserRole: oturumdaki Admin kendi rolünü değiştiremez; son etkin Admin rolü düşürülemez / pasife alınamaz (BLL)",
-         "SecuritySandbox: son Admin kuralı + bilerek-boz — GEÇTİ; kendi rolünü değiştirme: elle denenecek"],
+         "SecuritySandbox: kendi rolünü değiştirme reddedilir, rol değişmez; son Admin kuralı + bilerek-boz — GEÇTİ"],
         ["TemporaryPasswordGenerator: RandomNumberGenerator, en az 12 karakter, politikaya uygun",
          "SecuritySandbox: 200 geçici parola ≥ 12 ve politikadan geçer — GEÇTİ"],
         ["MustChangePassword = 1 olan hesap girişte parola değiştirme ekranına yönlendirilir",
-         "Bayrak SecuritySandbox'ta doğrulandı; ekran yönlendirmesi elle denenecek"],
+         "SecuritySandbox: geçici parolayla giriş bayrağı taşır, değişimden sonra kalkar — GEÇTİ; ekran: LoginForm iptalde oturumu kapatır"],
         ["PasswordPolicyValidator: uzunluk, karakter sınıfları, ad/soyad/kullanıcı adı/doğum yılı/ardışık sayı yasakları",
          "SecuritySandbox: kısa parola reddedilir (bilerek-boz) — GEÇTİ"],
         ["PasswordHistoryRepository: son 3 parola özeti ile karşılaştırma (eski iterasyonlu kayıtlar dahil)",
@@ -286,7 +286,7 @@ def f02():
         ["PasswordHasher: PBKDF2-HMAC-SHA256, 600.000 iterasyon, 16 bayt tuz, sabit zamanlı karşılaştırma; eski kayıtlar girişte yükseltilir",
          "SecuritySandbox: doğrulama, yükseltme ve bilerek-boz kontrolleri — GEÇTİ"],
         ["Token SHA-256 hash, 15 dk, tek kullanım; parola değişince diğer tokenlar geçersiz + bilgilendirme e-postası. KISMEN: e-postada HTTPS bağlantı yerine token metni",
-         "SecuritySandbox + LibrarySandbox: kullanılmış token reddedilir — GEÇTİ; HTTPS bağlantı yok"],
+         "SecuritySandbox + LibrarySandbox: süresi dolmuş ve kullanılmış token reddedilir — GEÇTİ; HTTPS bağlantı yok"],
         ["Hesap bazında 60 sn/1, 15 dk/3, 24 sa/10; aşılınca token ve e-posta yok, aynı genel mesaj. IP bazlı sınır uygulanmadı (masaüstünde tüm istekler aynı makineden)",
          "SecuritySandbox: üç pencere + bilerek-boz — GEÇTİ"],
         ["UYGULANMADI (öğrenci kararı): video düzenleme ve dışa aktarma uzun sürer; hareketsizlikle oturumun kapanması yapılan işi keser. Ders sorumlusu onayına sunulmuştur",
@@ -394,9 +394,9 @@ def f03():
 
     fill_table(t[5], [
         [None, None, "User oturumunda yönetici işlemi istisna ile reddedilir, UNAUTHORIZED_ATTEMPT yazılır; User ana menüsünde yönetici düğmeleri yok (SecuritySandbox)", "☒G ☐K"],
-        [None, None, "Kod: UserService.UpdateUserRole kendi rolü reddeder; otomatik testte son-Admin kuralı geçti, kendi rol denemesi elle yapılacak", "☐G ☐K"],
-        [None, None, "MustChangePassword = 1 testte doğrulandı; parola değiştirme ekranına yönlendirme elle denenecek", "☐G ☐K"],
-        [None, None, "Kullanılmış token ikinci kez reddedilir (SecuritySandbox, LibrarySandbox); süresi dolmuş token elle denenecek", "☐G ☐K"],
+        [None, None, "\"Kendi yönetici rolünüzü değiştiremezsiniz.\" mesajı, rol Admin kalır; başka yöneticinin rolü değiştirilebilir (SecuritySandbox)", "☒G ☐K"],
+        [None, None, "Geçici parolayla giriş MustChangePassword bayrağı taşır, parola değiştirme penceresi açılır, iptalde oturum kapanır; değişimden sonra bayrak kalkar (SecuritySandbox + LoginForm)", "☒G ☐K"],
+        [None, None, "Süresi dolmuş token \"süresi dolmuş\" mesajıyla reddedilir, parola değişmez; kullanılmış token ikinci kez reddedilir (SecuritySandbox, LibrarySandbox)", "☒G ☐K"],
         [None, None, "60 sn / 15 dk / 24 sa sınırlarında yeni token üretilmez, aynı genel mesaj (SecuritySandbox)", "☒G ☐K"],
         [None, None, "Uygulanmadı (öğrenci kararı, gerekçe F02 SEC-10)", "—"],
         [None, None, "Reddedilen yetkisiz işlemler veriyi değiştirmedi (SecuritySandbox)", "☒G ☐K"],
@@ -410,7 +410,22 @@ def f03():
     fill_table(t[7], [[f"{AD} ({NO})", "", ""], ["— (bireysel)", "", ""]])
     out = os.path.join(DST, f"{GP}_F03_Kullanici_Rolleri_ve_Yetki_Matrisi.docx"); d.save(out); return out
 
+
+# ---------------- Kapak ----------------
+def kapak():
+    d = docx.Document(os.path.join(SRC, "BLG2109_Gorsel_Programlama_II_Proje_Dosyasi_Kapak.docx"))
+    t = d.tables[0]
+    vals = {"Proje Numarası": GP, "Proje Adı": PROJE, "Şube": SUBE, "Öğrenci 1 – Numara": NO, "Öğrenci 1 – Ad Soyad": AD_UST,
+            "Öğrenci 2 – Numara (varsa)": "—", "Öğrenci 2 – Ad Soyad (varsa)": "—", "Ders Sorumlusu": "Hüseyin TAŞ"}
+    for r in t.rows:
+        cs = unique_cells(r); k = cs[0].text.strip()
+        if k in vals: set_cell(cs[1], vals[k])
+    out = os.path.join(DST, f"{GP}_00_Kapak.docx"); d.save(out); return out
+
 if __name__ == "__main__":
     os.makedirs(DST, exist_ok=True)
-    for fn in (f01, f02, f03):
-        print("yazıldı:", fn())
+    for fn in (kapak, f01, f02, f03):
+        try:
+            print("yazıldı:", fn())
+        except PermissionError as e:
+            print("AÇIK OLDUĞU İÇİN YAZILAMADI (kapatıp yeniden çalıştırın):", e.filename)

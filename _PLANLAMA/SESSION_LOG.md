@@ -38,6 +38,9 @@
   betik `_PLANLAMA\FORMLAR\fill_forms_F01_F03.py` (python-docx; üstbilgi no–ad, altbilgi "GP49 : ad" + PAGE/NUMPAGES alanı). Yalnız otomatik testle doğrulanan AUTH satırları ☒G;
   AUTH-02/03/04 öğrenci elle deneyip işaretleyecek; SEC-10/AUTH-06 uygulanmadı + gerekçe; HTTPS bağlantı ☐. Hocanın GitHub hesabı yok → kaynak kod USB'de, depo özel kalır.
   Öğrenci F01 §2–§3'ü kendi sözleriyle gözden geçirecek. Kapak: ders sorumlusu adı bekleniyor.
+- Ö: "GP49; hoca Hüseyin TAŞ; AUTH-02/03/04'ü dene, varsa işaretle" → BM `tools\SecuritySandbox\Tests.Part3.cs` (Test13: Admin kendi rolü, ilk giriş bayrağı + değişim, süresi dolmuş token; 3 bilerek-boz)
+  → SecuritySandbox **77/77 (18 bilerek-boz) GEÇTİ**. F03 AUTH-02/03/04 ☒G; F02 SEC-02/04/08 doğrulama metinleri güncellendi; kapak (GP49_00_Kapak.docx, ders sorumlusu Hüseyin TAŞ, teslim tarihi boş) üretildi.
+  GP49_F01 öğrencide açık olduğu için YENİDEN YAZILAMADI (eski içerik: H3'te "68 kontrol") → kapatınca betik yeniden çalıştırılacak. HTTPS bağlantı + 15 dk zaman aşımı: yok, işaretsiz.
 - **DEVAM:** check sonucu (KALDI varsa düzeltme turu + ek commit); strict boş makinede (Unity/Epic kapalı); öğrenci gerçek fare (G43-b/c, G44, G57-B "Gerçek fareyle dene", G55 7 adım); F01–F03 (öğrenci bilgileri); G64 promptu.
 
 ---

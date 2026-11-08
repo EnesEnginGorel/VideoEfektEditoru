@@ -163,6 +163,7 @@ namespace SecuritySandbox
             Test10_ResetRateLimit();
             Test11_NoticeEmail();
             Test12_Setup();
+            Test13_FormScenarios(roleUser);
         }
     }
 }
