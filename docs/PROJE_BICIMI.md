@@ -273,3 +273,15 @@ Dışa aktarma süresi `Timeline.ProjectDurationMs`.
 - **`applyAnimation {id, preset, kind:"in|out", durationMs=500, ease}`:** `fade · slideLeft/Right/Up/Down (yön = hareket yönü, 0,3 tuval) · zoomIn (0,5→1 / 1→1,5) · zoomOut · spin (±180°) · bounce (0,01→1,15→1) · kenBurns (tüm klip: ölçek ×1,15, x +0,02, y −0,01; kind verilmez)`. Sıradan keyframe üretir; pencerede keyframe varsa hata + `clearKeyframes` ipucu. Tek geri al adımı.
 - **Değer yazma kuralı (denetçi ve tuval aynı):** alanda anahtar varsa kafadaki anahtar güncellenir (yoksa yeni anahtar); anahtar yok + Otomatik keyframe açıksa anahtar konur; yoksa düz değer. Maskede bir yol anahtarlıysa bütün maske değişiklikleri anahtar yoluna gider (`setMask` anahtarları siler).
 - **Tutamaklar (`Engine\Gizmo`, saf geometri):** klip/yazı kutusu (dönüşüm, kırpma, ayna, kamera dahil), maske (köşe, gövde, yumuşaklık topuzu), kamera çerçevesi (ekran uzayı; gövde = kaydır, köşe = zoom, topuz = dönme), efekt `handles`. Yapışma: tuval merkezi/kenar/üçte bir + öteki katmanlar, eşik 6 görünüm pikseli, Alt = kapalı; Shift = 15° adım. Bir sürükleme `EditorSession.ExecuteGesture(hareketKimliği, komutlar)` ile TEK geri al adımıdır (zaman penceresi yok).
+
+## G65: videosuz proje, untilEnd, Batch takma adı (§7'ye ek)
+
+- **`canvas.durationMs`** (isteğe bağlı, tamsayı ms ≥ 1): VİDEOSUZ proje süresi (`vfxcli new --empty`). Yalnız doluysa yazılır (eski projeler bayt bayt aynı).
+  Proje süresi = `max(canvas.durationMs, en geç biten öğe)`. Medyası yokken `durationMs` doluysa proje Compositor ile çizilir; arka plan = `canvas.background`.
+  `durationMs` yoksa ve medya yoksa dışa aktarma eskisi gibi `NO_MEDIA` verir. Videosuz proje en az bir `effects` izi taşır (`new --empty` açar).
+- **`untilEnd`** (efekt öğesinde, yalnız `true` ise yazılır): efekt projenin sonuna kadar sürer. `envelope.holdMs` her zaman güncel tutulur:
+  `holdMs = projeSonu − startMs − attackMs − decayMs` (en az 0); proje sonu `untilEnd` OLMAYAN öğelerden hesaplanır (efekt kendi sonunu uzatmaz).
+  Her komut sonrası ve her dosya okumasında yeniden hesaplanır. Komutlarda: `addEffect`/`setItem` `{"untilEnd":true}`, `{"durationMs":2000}` (hold = durationMs − attack − decay; belgeye yazılmaz).
+- **Batch `"as"`:** komut nesnesine `"as":"ad"` (yalnız Batch'te); sonraki args'ta tam değer `"$ad"` = o komutun `createdIds[0]`'ı, `"$$x"` = düz `"$x"`. Belgeye yazılmaz.
+- **`addClip` iz seçimi:** `track` yoksa aynı türde, kilitsiz, aralığı boş en üstteki mevcut iz; yoksa yeni iz.
+- **`applyAnimation`:** `kenBurns` + `amount` (1,0–2,0, varsayılan 1,15) ve `direction` (`in`|`out`); varsayılan çağrı eski keyframe'lerle aynı. `zoomIn/zoomOut` mevcut ölçeğe oranlıdır.

@@ -82,6 +82,28 @@ namespace VfxMcp
             return v;
         }
 
+        /// <summary>Tamsayı dizisi (örn. [3000, 18300]); yoksa null. Her öğe min..max içinde olmalı.</summary>
+        public List<long> LongList(string name, long min, long max)
+        {
+            JToken t = Raw(name);
+            if (t == null) return null;
+            var arr = t as JArray;
+            if (arr == null) throw new ToolException(ErrorCodes.BadType, "'" + name + "' tamsayı dizisi olmalı.", "örn. [3000, 18300, 23000]", name);
+            var list = new List<long>();
+            for (int i = 0; i < arr.Count; i++)
+            {
+                JToken e = arr[i];
+                long v;
+                if (e.Type == JTokenType.Integer) v = (long)e;
+                else if (e.Type == JTokenType.Float && Math.Abs((double)e - Math.Round((double)e)) < 1e-9) v = (long)Math.Round((double)e);
+                else throw new ToolException(ErrorCodes.BadType, "'" + name + "[" + i + "]' tamsayı olmalı, verilen: " + e.ToString(Newtonsoft.Json.Formatting.None) + ".", "örn. 3000", name + "[" + i + "]");
+                if (v < min || v > max)
+                    throw new ToolException(ErrorCodes.OutOfRange, "'" + name + "[" + i + "]' = " + v + " aralık dışında.", "geçerli aralık " + min + ".." + max, name + "[" + i + "]");
+                list.Add(v);
+            }
+            return list;
+        }
+
         // ---------------------------------------------------------------- Yol denetimleri
 
         /// <summary>

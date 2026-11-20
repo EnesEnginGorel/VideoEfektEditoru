@@ -16,7 +16,7 @@ namespace MyProject.Engine
             Add("applyAnimation",
                 "Klibe ya da yazıya hazır giriş/çıkış animasyonu ekler. SİHİR YOK: sıradan keyframe üretir (sonradan setKeyframe ile düzenlenir). " +
                 "preset: fade, slideLeft/slideRight/slideUp/slideDown, zoomIn, zoomOut, spin, bounce, kenBurns. kind: in (klibin başından durationMs) | out (klibin sonuna doğru durationMs); " +
-                "kenBurns tüm klip boyunca ölçek ×1,15 + hafif kayma üretir (kind verilmez). O aralıkta aynı alanda keyframe varsa anlaşılır hata verir. Tek geri al adımı.",
+                "kenBurns tüm klip boyunca mevcut ölçekten ×amount'a (varsayılan 1,15; 1,0–2,0) + hafif kayma üretir (kind verilmez; direction in|out). zoomIn/zoomOut MEVCUT ölçeğin 0,5 katı ↔ mevcut ölçek arasında gider. O aralıkta aynı alanda keyframe varsa anlaşılır hata verir. Tek geri al adımı.",
                 S.Obj(LayerCommands.AnimationProps(), new[] { "id", "preset" }, null),
                 LayerCommands.ApplyAnimation, null);
         }

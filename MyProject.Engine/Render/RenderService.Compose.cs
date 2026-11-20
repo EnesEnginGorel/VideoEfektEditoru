@@ -73,17 +73,28 @@ namespace MyProject.Engine.Render
         /// Projenin sesini karıştırıp geçici WAV'a yazar (FrameWriter bunu ses kaynağı olarak alır). Ses yoksa/yazılamadıysa null ve gerekirse uyarı.
         /// Süre: video kare sayısının süresine ya da proje süresine kadar (hangisi uzunsa) sessizlikle doldurulur: FrameWriter'ın -shortest'i görüntüyü kesmesin.
         /// </summary>
-        private static string MixAudioToTemp(ProjectDocument doc, ExportOptions opt, FrameRate fps, long videoFrames, long durationMs,
+        private static string MixAudioToTemp(ProjectDocument doc, ExportOptions opt, FrameRate fps, ExportRange range, long durationMs,
             IProgress<double> audioProgress, CancellationToken ct, ExportResult result)
         {
             IAudioSource source = opt.AudioSource ?? new FfmpegAudioSource();
             if (!HasMixableAudio(doc, source)) return null;
 
-            long byDuration = durationMs * AudioMixer.SamplesPerMs;
+            long videoFrames = range.FrameCount;
             long byFrames = (videoFrames * fps.Den * AudioMixer.SampleRate + fps.Num - 1) / fps.Num;   // video süresi, yukarı yuvarlı
-            long totalFrames = Math.Max(byDuration, byFrames);
+            long totalFrames, startSample = 0;
+            if (range.Partial)
+            {
+                // Kısmi render: ses tam olarak seçilen karelerin süresi kadar, ilk karenin anından başlar (A/V senkron)
+                startSample = AudioStartSample(fps, range.FirstFrame);
+                totalFrames = byFrames;
+            }
+            else
+            {
+                long byDuration = durationMs * AudioMixer.SamplesPerMs;
+                totalFrames = Math.Max(byDuration, byFrames);
+            }
             string wav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vfx_mix_" + Guid.NewGuid().ToString("N") + ".wav");
-            AudioMixdownResult mix = AudioMixdown.WriteWav(doc, source, wav, totalFrames, ct, audioProgress);
+            AudioMixdownResult mix = AudioMixdown.WriteWav(doc, source, wav, startSample, totalFrames, ct, audioProgress);
             foreach (EngineError w in mix.Warnings) result.Warnings.Add(w);
             if (mix.Path == null)
             {
@@ -99,7 +110,8 @@ namespace MyProject.Engine.Render
         {
             if (Compositor.IsSimple(doc)) return false;
             bool hasClip = doc.Tracks.Any(t => t.Kind == ProjectDocument.VideoKind && t.Clips.Count > 0);
-            return hasClip || doc.Media != null;
+            // C60: videosuz proje (canvas.durationMs dolu) tuval renginden çizilir; durationMs yoksa eski davranış (NO_MEDIA hatası)
+            return hasClip || doc.Media != null || doc.Canvas.DurationMs.HasValue;
         }
 
         /// <summary>Belgenin çizim boyutu: tuval, maxHeight'a sığdırılmış (oran korunur, büyütmez, çift sayı).</summary>
@@ -114,7 +126,7 @@ namespace MyProject.Engine.Render
             return errors.Where(e => e.Code == ErrorCodes.NotFound || e.Code == ErrorCodes.InvalidValue && e.Path == "fps");
         }
 
-        private static RenderFrameResult RenderComposedFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight)
+        private static RenderFrameResult RenderComposedFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight, Action<byte[], int, int> frameSink)
         {
             var result = new RenderFrameResult();
             long duration = Timeline.ProjectDurationMs(doc);
@@ -148,7 +160,8 @@ namespace MyProject.Engine.Render
                 byte[] outBuf = new byte[size.Width * size.Height * 4];
                 comp.RenderFrame(outBuf, frame);
                 if (comp.ReadErrors.Count > 0) { result.Errors.AddRange(comp.ReadErrors); return result; }
-                WritePng(outBuf, size.Width, size.Height, pngPath);
+                if (frameSink != null) frameSink(outBuf, size.Width, size.Height);
+                else WritePng(outBuf, size.Width, size.Height, pngPath);
             }
             return result;
         }
@@ -183,7 +196,10 @@ namespace MyProject.Engine.Render
                     return result;
                 }
 
-                long expected = Math.Max(1, TimeMap.FrameAtMs(fps, duration));
+                long fullFrames = Math.Max(1, TimeMap.FrameAtMs(fps, duration));
+                ExportRange range;
+                if (!ResolveRange(fps, duration, fullFrames, opt, result, out range)) return result;
+                long expected = range.FirstFrame + range.FrameCount;   // son karenin (hariç) numarası; tam renderda eski değer
                 // İki tampon döngüden ÖNCE bir kez ayrılır (kare başına new byte[] yok)
                 byte[] outBuf = new byte[size.Width * size.Height * 4];
 
@@ -193,27 +209,29 @@ namespace MyProject.Engine.Render
                 if (opt.IncludeAudio)
                 {
                     if (progress != null) progress.Report(0.0);
-                    wav = MixAudioToTemp(doc, opt, fps, expected, duration, progress == null ? null : new ScaledProgress(progress, 0.0, 0.1), ct, result);
+                    wav = MixAudioToTemp(doc, opt, fps, range, duration, progress == null ? null : new ScaledProgress(progress, 0.0, 0.1), ct, result);
                     if (wav != null && progress != null) progress = new ScaledProgress(progress, 0.1, 0.9);   // kalan %90 görüntü
                 }
 
+                var encode = new EncodeOptions { Crf = opt.Crf, Limiter = opt.Limiter, ForceAudioReencode = opt.ForceAudioReencode };
                 using (var audioTemp = new TempFileGuard(wav))
-                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, wav, opt.Crf))
+                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, wav, encode))
                 {
                     double lastReported = -1;
                     long lastReportTicks = -1;
                     if (progress != null) { progress.Report(0.0); lastReported = 0.0; lastReportTicks = sw.ElapsedTicks; }
 
-                    for (long frameIndex = 0; frameIndex < expected; frameIndex++)
+                    for (long frameIndex = range.FirstFrame; frameIndex < expected; frameIndex++)
                     {
                         ct.ThrowIfCancellationRequested();
                         comp.RenderFrame(outBuf, frameIndex);
                         if (comp.ReadErrors.Count > 0) break;   // kaynak okunamıyor: çıktıyı boşuna sürdürme
+                        if (opt.FrameTap != null) opt.FrameTap(frameIndex, outBuf);
                         writer.WriteFrame(outBuf);
 
                         if (progress != null && sw.ElapsedTicks - lastReportTicks >= Stopwatch.Frequency / 10)
                         {
-                            double p = Math.Min(1.0, (double)(frameIndex + 1) / expected);
+                            double p = Math.Min(1.0, (double)(frameIndex + 1 - range.FirstFrame) / range.FrameCount);
                             if (p > lastReported) { progress.Report(p); lastReported = p; }
                             lastReportTicks = sw.ElapsedTicks;
                         }

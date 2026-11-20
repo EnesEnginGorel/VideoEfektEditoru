@@ -67,10 +67,12 @@ namespace MyProject.Engine
             long end = 0;
             foreach (Track t in doc.Tracks)
             {
-                foreach (EffectItem e in t.Items) end = Math.Max(end, e.StartMs + e.Envelope.TotalMs);
+                foreach (EffectItem e in t.Items) if (!e.UntilEnd) end = Math.Max(end, e.StartMs + e.Envelope.TotalMs);   // C63: untilEnd efekt proje sonunu belirlemez, sonu izler
                 foreach (ClipItem c in t.Clips) end = Math.Max(end, ClipEndMs(c));
                 foreach (TextItem x in t.Texts) end = Math.Max(end, x.StartMs + x.DurationMs);
             }
+            // C60: videosuz projenin tuval süresi (yalnız doluysa; eski projelerde null → sonuç değişmez)
+            if (doc.Canvas.DurationMs.HasValue) end = Math.Max(end, doc.Canvas.DurationMs.Value);
             return end;
         }
 

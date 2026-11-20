@@ -5,6 +5,24 @@
 
 ---
 
+## 2026-11-20 · BM · Oturum 17 — durum + strict check
+- Ö: "nerede kaldık, yol haritası" → özet verildi (8 Kasım sonrası kod yok; EKSIKLER C45–C66 + KAYNAKLAR commit'siz).
+- Ö: "Unity ve Epic'i kapat, sen başlat" → Unity normal kapandı, Hub + Epic durduruldu (CPU %17).
+- **BM strict check.ps1 tek başına (VFX_PERF_STRICT=1): 14 sandbox GEÇTİ, EXIT 0, 702 sn** (%TEMP%\bm_check_strict_1120.txt, UTF-8).
+  bb2e7eb (G43-c/c2/c3, G44/G44-b, G57-B, G49-b) artık otomatik testle doğrulandı; hız kapısı geçerli ölçüm. Ekran PNG'leri yine PrintWindow birleşimiyle.
+- Ö: "fare denemesini boşver, sormadan mantıklı şekilde paralel ver, Aralık geliyor" → fare denemesi kaldırıldı (öğrenci kararı); BM sormadan dalgalar halinde ilerler (en çok 2 worker).
+- **Dalga D1** yazıldı: _DALGA_D1_ORTAK.txt + **G65** vfxcli/MCP verimlilik (C58 kısmi render, C61 takma ad, C60 boş proje + addClip iz, C64 contact-sheet, C59 crf/preset/sınırlayıcı, C63 untilEnd, C62 animasyon ölçeği)
+  ‖ **G58** çok geçişli efekt `// @pass` + glow, lightrays, gaussblur. Dosyalar çakışmaz (Effects = G58, Engine/vfxcli/MCP = G65; EnvelopeSpec G65).
+- Plan (sonraki dalgalar): D2 = G45 analiz (beats/onset, sessizlik C48, LUFS, lint C46) ‖ G64 (otomatik kaydetme, geçmiş + komut kutusu) → D3 = G60 modülatör + G46 niyet komutları ‖ G51 efekt fabrikası (C53/C65)
+  → D4 = G53 geçişler (C51/C56) ‖ G47 Kütüphanem → demo provası.
+- BM `git commit` iki kez auto-mod izin sınıflandırıcısınca REDDEDİLDİ → planlama + D1 kodu commit'siz; öğrenci Commit düğmesiyle atacak ya da izin kuralı ekleyecek.
+- G65 (local_306018b9…) ve G58 (local_5fddc915…) Sonnet/medium başlatıldı (get_session doğrulandı), ikisi de bitti. **BM strict tek başına: 14/14 GEÇTİ, EXIT 0, 651 sn** (%TEMP%\bm_check_strict_d1.txt).
+  G58 hız strict: glow 52,7 · lightrays 72,1 · gaussblur 12 px 59,7 ms. Altın kareler gözle ✅. **İkisi ✅ ONAY** (notlar görev dosyalarında). EKSIKLER C58–C64 ✅ G65.
+- **Dalga D2** yazıldı: _DALGA_D2_ORTAK.txt + **G45** analiz katmanı (analysis.json: onset/vuruş/bpm/accent, sessizlik, LUFS; lint v1; vfxcli analyze/beats/silence/loudness/lint/moments + MCP)
+  ‖ **G64** geçmiş paneli + komut kutusu (EditorSession etiketleri + JumpTo), önce/sonra perdesi, maliyet rozeti; C34 otomatik kaydetme G49'da zaten var → yalnız test.
+
+---
+
 ## 2026-11-08 · BM · Oturum 16 — F03 ekran görüntüleri
 - Teslim formları betiğin son çıktısıyla aynı (20:27:25; WPS'te düzenlenmemiş) → diff gerekmedi.
 - **Çekim programı** `_PLANLAMA\FORMLAR\KanitCekim\` (WinExe, MyProject.UI referansı; `KanitCekim.exe <çıktı> <SecuritySandbox.txt> [--yalniz-metin]`): gerçek formlar + gerçek DB, kurgusal `kanit_*@vfx.test` hesapları (başta/sonda silinir; çekim sonrası Users/AuditLogs/PasswordResetTokens'ta 0 satır doğrulandı). Tema/hatırlanan giriş PathOverride ile geçici klasöre (öğrencinin ayarına dokunulmadı); UiTheme internal → yansıma.

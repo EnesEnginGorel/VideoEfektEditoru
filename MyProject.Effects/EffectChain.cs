@@ -30,6 +30,15 @@ namespace MyProject.Effects
         // GPU'da bir shader/blender ilk kullanımda sınanır (derlenmediyse Skia çizimi SESSİZCE atlar → sessiz bozuk kare olmasın)
         private readonly HashSet<CompiledEffect> _gpuVerified = new HashSet<CompiledEffect>();
         private readonly HashSet<string> _gpuBlendersVerified = new HashSet<string>();
+        // G58 çok geçişli efekt: ara dokular (1/2, 1/4, 1/8 çözünürlük) zincirde bir HAVUZDA durur; kare başına yeniden ayrılmaz
+        private sealed class PassTex { public RenderTarget Target; public bool Used; }
+        private readonly List<PassTex> _passPool = new List<PassTex>();
+        private int _poolW, _poolH;
+        private readonly HashSet<KeyValuePair<CompiledEffect, int>> _gpuPassVerified = new HashSet<KeyValuePair<CompiledEffect, int>>();
+        /// <summary>Tanı/test: şimdiye kadar çalıştırılan ARA geçiş sayısı (son geçiş hariç). Efekt etkisizken artmamalı.</summary>
+        public long IntermediatePassesRun { get; private set; }
+        /// <summary>Tanı/test: havuzdaki ara dokuların toplam bellek boyutu (bayt).</summary>
+        public long PassTextureBytes { get { long b = 0; foreach (PassTex t in _passPool) b += (long)t.Target.Width * t.Target.Height * 4; return b; } }
         private static readonly SKColor Sentinel = new SKColor(255, 0, 255, 255);
 
         /// <summary>
@@ -58,7 +67,10 @@ namespace MyProject.Effects
             if (_pingB != null && _pingB.IsGpu) { _pingB.Dispose(); _pingB = null; }
             if (_gpuIn != null) { _gpuIn.Dispose(); _gpuIn = null; }
             if (_gpuOut != null) { _gpuOut.Dispose(); _gpuOut = null; }
+            for (int i = _passPool.Count - 1; i >= 0; i--)
+                if (_passPool[i].Target.IsGpu) { _passPool[i].Target.Dispose(); _passPool.RemoveAt(i); }
             _gpuVerified.Clear();
+            _gpuPassVerified.Clear();
             _gpuBlendersVerified.Clear();
         }
 
@@ -159,6 +171,13 @@ namespace MyProject.Effects
             double durSec = inst.Values.Envelope.TotalMs / 1000.0;
             float scale = h / 1080f;   // @unit px parametreleri 1080p pikselidir
 
+            // G58: çok geçişli efekt etkisizken (zarf 0) ara geçişlerin HİÇBİRİ çalışmaz: kare aynen geçer (hız; "uEnv = 0 → kare değişmez" sözleşmesi)
+            if (fx.IsMultiPass && inst.Values.Envelope.Evaluate(localSec * 1000.0) <= 0.0)
+            {
+                Copy(input, output);
+                return;
+            }
+
             // Standart uniform'lar (yalnız shader'ın bildirdikleri atanır)
             fx.SetFloats("uResolution", new float[] { w, h });
             fx.SetFloat("uTime", (float)localSec);
@@ -189,9 +208,13 @@ namespace MyProject.Effects
                 }
             }
 
+            var passSnaps = new List<SKImage>();   // ara dokuların görüntüleri: çizim bitince bırakılır
+            try
+            {
             using (SKImage image = input.Snapshot())
             {
-                fx.SetImage(image);
+                if (fx.IsMultiPass) RunIntermediatePasses(fx, image, output, w, h, passSnaps);
+                else fx.SetImage(image);
                 if (output.IsGpu && _gpuVerified.Add(fx)) ProbeShader(fx, output);
                 using (SKShader shader = fx.Build())
                 using (var scope = output.Draw())
@@ -243,6 +266,95 @@ namespace MyProject.Effects
                     }
                 }
             }
+            }
+            finally
+            {
+                foreach (SKImage s in passSnaps) s.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Çok geçişli efekt: SON geçişten önceki her geçişi kendi (küçük) dokusuna çizer ve SON geçişin çocuklarını bağlar;
+        /// son geçişi çağıran (ApplyOne) hedefe çizer. Her geçişin main(p)'si KENDİ çıktı dokusunun pikselindedir; okuduğu her doku
+        /// (image dahil) motorca p'ye göre ölçeklenerek bağlanır, yani yazar hep kendi p'siyle okur.
+        /// </summary>
+        private void RunIntermediatePasses(CompiledEffect fx, SKImage image, RenderTarget like, int w, int h, List<SKImage> snaps)
+        {
+            if (_poolW != w || _poolH != h)
+            {
+                // kare boyutu değişti: eski boyuttaki ara dokular artık işe yaramaz
+                foreach (PassTex t in _passPool) t.Target.Dispose();
+                _passPool.Clear();
+                _poolW = w; _poolH = h;
+            }
+            foreach (PassTex t in _passPool) t.Used = false;
+
+            int n = fx.PassCount;
+            var outputs = new Dictionary<string, SKImage>();   // geçiş adı → çıktısı
+            var sizes = new Dictionary<string, int[]>();
+            // Ara doku ömrü: bir çıktı, onu okuyan SON geçişten sonra ölür ve dokusu (aynı ya da daha küçük boyutlu bir sonraki geçişe) yeniden kullanılır.
+            // Böylece glow gibi 6 ara çıktılı bir efekt 6 değil ~3 yüzey tutar (bellek).
+            var lastRead = new Dictionary<string, int>();
+            for (int kk = 0; kk < n; kk++)
+                foreach (string nm in fx.PassSpec(kk).Inputs) lastRead[nm] = kk;
+            var owner = new Dictionary<string, PassTex>();
+            for (int k = 0; k < n; k++)
+            {
+                EffectPassSpec spec = fx.PassSpec(k);
+                bool last = k == n - 1;
+                int pw = last ? w : spec.WidthFor(w), ph = last ? h : spec.HeightFor(h);
+                fx.SetPassFloats(k, "uResolution", new float[] { pw, ph });
+                fx.SetPassFloat(k, "uPassScale", last ? 1f : spec.Scale);
+                fx.BindPassChild(k, "image", image, w, h, pw, ph);
+                foreach (string nm in spec.Inputs)
+                    fx.BindPassChild(k, nm, outputs[nm], sizes[nm][0], sizes[nm][1], pw, ph);
+                if (last) return;
+
+                PassTex tex = AcquirePassTex(like, pw, ph);
+                using (SKShader shader = fx.BuildPass(k))
+                {
+                    if (like.IsGpu && _gpuPassVerified.Add(new KeyValuePair<CompiledEffect, int>(fx, k))) ProbeShaderObject(shader, like, "'" + spec.Name + "' geçişi");
+                    using (var scope = tex.Target.Draw())
+                    using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src })
+                        scope.Canvas.DrawRect(0, 0, pw, ph, paint);
+                }
+                SKImage snap = tex.Target.Snapshot();
+                if (tex.Target.Width != pw || tex.Target.Height != ph)
+                {
+                    // daha büyük, ölü bir dokuyu yeniden kullandık: yalnız sol-üst pw×ph bölgesi bu geçişin çıktısıdır
+                    SKImage sub = snap.Subset(new SKRectI(0, 0, pw, ph));
+                    snap.Dispose();
+                    if (sub == null) throw new InvalidOperationException("Ara dokunun alt bölgesi alınamadı (" + pw + "x" + ph + ").");
+                    snap = sub;
+                }
+                snaps.Add(snap);
+                outputs[spec.Name] = snap;
+                sizes[spec.Name] = new[] { pw, ph };
+                owner[spec.Name] = tex;
+                IntermediatePassesRun++;
+                // bu geçişin okuduğu ve artık kimsenin okumayacağı çıktıların dokularını serbest bırak (bu çıktının kendisi hiç okunmuyorsa onunki de)
+                foreach (string nm in spec.Inputs)
+                    if (lastRead[nm] == k) owner[nm].Used = false;
+                if (!lastRead.ContainsKey(spec.Name)) tex.Used = false;
+            }
+        }
+
+        private PassTex AcquirePassTex(RenderTarget like, int pw, int ph)
+        {
+            // sığan ölü dokular arasında EN BÜYÜĞÜ seçilir: küçük çıktı küçük yüzeye düşerse sonra gelen büyük çıktı yeni yüzey ister (bellek kare kare büyür).
+            // En büyüğünü seçmek ilk karedeki ve sonraki karelerdeki yerleşimi AYNI yapar: bellek ilk karede oturur, sonra değişmez.
+            PassTex best = null;
+            foreach (PassTex t in _passPool)
+            {
+                if (t.Used || t.Target.IsGpu != like.IsGpu || t.Target.Width < pw || t.Target.Height < ph) continue;
+                // GPU'da alt bölge görüntüsü (SKImage.Subset) bağlam ister ve null döner: GPU'da yalnız TAM boyutlu ölü doku yeniden kullanılır
+                if (like.IsGpu && (t.Target.Width != pw || t.Target.Height != ph)) continue;
+                if (best == null || (long)t.Target.Width * t.Target.Height > (long)best.Target.Width * best.Target.Height) best = t;
+            }
+            if (best != null) { best.Used = true; return best; }
+            var nt = new PassTex { Target = like.CreateSibling(pw, ph), Used = true };
+            _passPool.Add(nt);
+            return nt;
         }
 
         private static void Copy(RenderTarget source, RenderTarget destination)
@@ -261,14 +373,19 @@ namespace MyProject.Effects
         /// </summary>
         private static void ProbeShader(CompiledEffect fx, RenderTarget like)
         {
+            using (SKShader shader = fx.Build())
+                ProbeShaderObject(shader, like, null);
+        }
+
+        private static void ProbeShaderObject(SKShader shader, RenderTarget like, string what)
+        {
             using (RenderTarget probe = like.CreateSibling(4, 4))
             {
                 probe.Clear(Sentinel);
-                using (SKShader shader = fx.Build())
                 using (var scope = probe.Draw())
                 using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src })
                     scope.Canvas.DrawRect(0, 0, 4, 4, paint);
-                if (IsUntouched(probe)) throw new GpuException("Efekt GPU'da çizilemedi (shader GPU'da derlenmemiş olabilir).");
+                if (IsUntouched(probe)) throw new GpuException("Efekt GPU'da çizilemedi" + (what != null ? " (" + what + ")" : "") + " (shader GPU'da derlenmemiş olabilir).");
             }
         }
 
@@ -334,6 +451,8 @@ namespace MyProject.Effects
             if (_pingB != null) { _pingB.Dispose(); _pingB = null; }
             if (_gpuIn != null) { _gpuIn.Dispose(); _gpuIn = null; }
             if (_gpuOut != null) { _gpuOut.Dispose(); _gpuOut = null; }
+            foreach (PassTex t in _passPool) t.Target.Dispose();
+            _passPool.Clear();
             if (_byteIn != null) { _byteIn.Dispose(); _byteIn = null; }
             if (_byteOut != null) { _byteOut.Dispose(); _byteOut = null; }
             if (_linear != null) { _linear.Dispose(); _linear = null; }

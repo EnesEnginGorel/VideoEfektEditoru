@@ -1,0 +1,80 @@
+/*{
+  "schemaVersion": 1,
+  "code": "lightrays",
+  "name": "Işık huzmesi",
+  "category": "Işık",
+  "description": "Karedeki parlak yerlerden, seçtiğiniz bir merkezden dışa doğru uzanan ışık huzmeleri (god rays) çıkarır; güneş, pencere ya da lamba ışığını sisli ve sinematik gösterir. Merkez önizlemede sürüklenir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "centerX", "y": "centerY", "label": "Işık merkezi" }
+  ],
+  "styles": [
+    { "name": "Güneş huzmesi", "params": { "centerX": 0.5, "centerY": 0.25, "rayLength": 0.85, "threshold": 0.75, "intensity": 1.3, "tint": "#FFE7B0" } },
+    { "name": "Sisli sabah", "params": { "centerX": 0.8, "centerY": 0.1, "rayLength": 0.95, "threshold": 0.6, "intensity": 0.9, "tint": "#FFF1D6" } },
+    { "name": "Neon patlama", "params": { "centerX": 0.5, "centerY": 0.5, "rayLength": 0.7, "threshold": 0.8, "intensity": 1.8, "tint": "#6FD8FF" } },
+    { "name": "İnce çizgiler", "params": { "centerX": 0.5, "centerY": 0.4, "rayLength": 0.6, "threshold": 0.85, "intensity": 1.0, "tint": "#FFFFFF" } }
+  ]
+}*/
+// IŞIK HUZMESİ (god rays) — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+//
+// Fikir: ışık merkezinin (güneş) yönünden bakınca, parlak bir cisim (bulut kenarı, pencere, lamba) kendinden uzağa doğru
+// çizgi çizgi "sızar". Bunu şöyle üretiriz: her piksel için MERKEZE doğru bir çizgi boyunca birkaç örnek okuruz; bu çizgi
+// parlak bir yerden geçiyorsa o piksel de aydınlanır. Yani ışık, parlak yerden merkezden UZAĞA doğru uzanır.
+// Bu işlem (radyal bulanıklık) pahalıdır, o yüzden parlak kısım küçük dokuda (1/4) işlenir: 20 örnek × az piksel.
+//   bright (1/2) : yalnız parlak yerleri ayır
+//   rays   (1/4) : merkeze doğru 20 örnekle ışınsal bulanıklık
+//   final  (1/1) : huzmeleri kareye LİNEER ışıkta ekle (kodlu sayıları doğrudan toplamak orta tonları patlatır; lineerde yumuşak)
+
+// @pass bright scale=0.5
+uniform shader image;
+uniform float threshold;  // @label "Eşik" @min 0 @max 1 @default 0.7 @dice 0.55 0.85 @desc "Hangi parlaklıktan sonra huzme çıkaracağı: yalnız beyaza yakın yerler ışık kaynağı olur."
+half4 main(float2 p) {
+    half3 c = image.eval(p).rgb;
+    float l = luma(c);
+    // smoothstep: eşiğin 0.1 altında 0, 0.1 üstünde 1 (yumuşak geçiş). Eşiğin altı siyah = ışık kaynağı değil.
+    float w = smoothstep(threshold - 0.1, threshold + 0.1, l);
+    return half4(c * half(w), 1.0);
+}
+
+// @pass rays scale=0.25 in=bright
+uniform shader bright;
+uniform float2 uResolution;
+uniform float centerX;    // @label "Merkez X" @min 0 @max 1 @default 0.5 @dice 0.2 0.8 @desc "Işık merkezinin yatay konumu (0 sol, 1 sağ). Önizlemede noktayı sürükleyerek de ayarlanır."
+uniform float centerY;    // @label "Merkez Y" @min 0 @max 1 @default 0.3 @dice 0.1 0.6 @desc "Işık merkezinin dikey konumu (0 üst, 1 alt)."
+uniform float rayLength;  // @label "Huzme uzunluğu" @min 0 @max 1 @default 0.8 @dice 0.5 0.95 @desc "Huzmelerin merkeze doğru ne kadar uzağa baktığı: 1 = merkeze kadar (uzun huzmeler), küçük değer kısa ve yumuşak ışıma verir."
+half4 main(float2 p) {
+    float2 c = float2(centerX, centerY) * uResolution;           // merkez (bu dokunun pikseli)
+    float2 dv = (c - p) * rayLength;                             // bu pikselden merkeze doğru ışın vektörü
+    float3 acc = float3(0.0);
+    // Örnekler 20 sabit noktada olursa ışın boyunca halka halka "basamaklar" görünür. Her pikselin örnek konumunu 0..1 adım kaydırırız
+    // (j: pikselin konumundan türeyen sabit sözde-rastgele sayı): basamaklar ince, gözün fark etmediği bir tanecik olur.
+    // Aynı piksel her karede aynı j'yi alır → belirlenimli, titremez. hashI12 (prelude) yalnız TAM tamsayı aritmetiği yapar:
+    // GPU ile CPU'da BİREBİR aynı sayıyı verir (fract(sin(..)) gibi bir hash'te GPU küçük bir farkla başka sayı bulur ve örnek kayardı).
+    float j = hashI12(p);
+    for (int i = 0; i < 20; i++) {
+        float t = (float(i) + j) * 0.05;                         // 0..1: ışın boyunca konum (0 = bu piksel)
+        float w = 1.0 - 0.5 * t;                                 // bu piksele yakın örnekler biraz daha ağır (ışık uzaklaştıkça sönük)
+        acc += float3(bright.eval(p + dv * t).rgb) * w;
+    }
+    // 1/15: ağırlıkların toplamı 15 (20 − 0.5 × 10). Huzme uzunluğu 0'a yaklaşırken ışın vektörü büzülür ve parlak kaynak KENDİNİ
+    // aydınlatırdı: bu yüzden ışık, uzunluk 0.1'e kadar doğrusal artarak devreye girer (0 → hiç ışın yok).
+    return half4(half3(acc * (0.066667 * min(rayLength * 10.0, 1.0))), 1.0);
+}
+
+// @pass final in=rays
+uniform shader image;
+uniform shader rays;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;  // @label "Şiddet" @min 0 @max 3 @default 1.2 @dice 0.7 1.8 @desc "Huzmelerin parlaklığı; 1–1.5 dengeli, 3 güçlü."
+uniform half3 tint;       // @color @label "Işık rengi" @default #FFF4D6 @desc "Huzmelerin rengi; sıcak krem güneş ışığı gibi görünür."
+half4 main(float2 p) {
+    float3 c = float3(image.eval(p).rgb);
+    float3 r = float3(rays.eval(p).rgb);
+    float3 t = float3(tint);
+    // lineer ışık: ² ile lineere aç, huzmeyi ekle, √ ile geri kodla (neden: bkz. Parıltı efekti)
+    float3 g = r * r * (t * t) * (intensity * uIntensity * uEnv);
+    g = g / (1.0 + 0.5 * g);                                     // yumuşak tavan
+    return half4(half3(sqrt(c * c + g)), 1.0);
+}

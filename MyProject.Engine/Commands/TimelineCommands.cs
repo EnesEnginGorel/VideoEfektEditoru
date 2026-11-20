@@ -115,6 +115,7 @@ namespace MyProject.Engine
             }
 
             var clip = new ClipItem { Media = media.Id, StartMs = CommandContext.Long(a, "startMs") };
+            Track reuse = null;   // C60: 'track' verilmediyse aynı türde, aralığı boş MEVCUT iz (en üstteki) kullanılır; yoksa yeni iz
             if (media.Kind == MediaRef.ImageKind)
             {
                 if (a["inMs"] != null || a["outMs"] != null) { c.Err(ErrorCodes.InvalidValue, "Görüntü klibinde 'inMs'/'outMs' yok.", "süre için 'durationMs' verin (varsayılan " + DefaultImageMs + ")", p + (a["inMs"] != null ? ".inMs" : ".outMs")); return; }
@@ -128,6 +129,18 @@ namespace MyProject.Engine
                 if (!CheckSourceRange(c, media, clip.InMs, clip.OutMs, p)) return;
             }
             if (track.Kind == ProjectDocument.VideoKind) { clip.Transform = new TransformData(); clip.Effects = new List<EffectItem>(); }
+            if (newTrack)
+            {
+                // Listede en üstteki (son) uygun iz: aynı tür, kilitsiz, [start, start+süre) boş. Kilitli iz seçilmez (TrackLock reddederdi).
+                long length = Timeline.ClipLengthMs(clip);
+                for (int ti = c.Doc.Tracks.Count - 1; ti >= 0 && reuse == null; ti--)
+                {
+                    Track cand = c.Doc.Tracks[ti];
+                    if (cand.Kind != track.Kind || cand.Locked) continue;
+                    if (Timeline.OverlapWith(cand, clip.StartMs, length, null) == null) reuse = cand;
+                }
+                if (reuse != null) { track = reuse; newTrack = false; }
+            }
             if (!newTrack && !CheckFree(c, track, clip.StartMs, Timeline.ClipLengthMs(clip), null, p + ".startMs")) return;
 
             if (newTrack)

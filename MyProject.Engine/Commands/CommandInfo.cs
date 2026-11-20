@@ -19,6 +19,8 @@ namespace MyProject.Engine
         public List<string> Warnings { get; } = new List<string>();
         public List<string> CreatedIds { get; } = new List<string>();
         public long Revision { get; set; }
+        /// <summary>Yalnız Batch'te: her komutun kendi ürettiği kimlikler ve uyarıları (sırayla). MCP "hangi kimlik hangi komuttan" bilgisini buradan okur.</summary>
+        public List<CommandStep> Steps { get; } = new List<CommandStep>();
 
         public string ToJson()
         {
@@ -26,12 +28,27 @@ namespace MyProject.Engine
             o["ok"] = Ok;
             o["revision"] = Revision;
             o["createdIds"] = new JArray(CreatedIds);
+            // C61: takma ad kullanıldıysa hangi ad hangi kimliğe karşılık geldi (kullanılmadıysa alan yok: eski çıktı aynı)
+            var aliases = new JObject();
+            foreach (CommandStep s in Steps)
+                if (s.Alias != null && s.CreatedIds.Count > 0) aliases[s.Alias] = s.CreatedIds[0];
+            if (aliases.Count > 0) o["aliases"] = aliases;
             o["warnings"] = new JArray(Warnings);
             var errs = new JArray();
             foreach (EngineError e in Errors) errs.Add(e.ToJObject());
             o["errors"] = errs;
             return o.ToString(Newtonsoft.Json.Formatting.Indented);
         }
+    }
+
+    /// <summary>Batch'teki tek bir komutun sonucu (komut adı, ürettiği kimlikler, uyarıları).</summary>
+    public sealed class CommandStep
+    {
+        public int Index { get; internal set; }
+        public string Command { get; internal set; }
+        public string Alias { get; internal set; }
+        public List<string> CreatedIds { get; } = new List<string>();
+        public List<string> Warnings { get; } = new List<string>();
     }
 
     public sealed class DocumentChangedEventArgs : System.EventArgs

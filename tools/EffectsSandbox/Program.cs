@@ -72,6 +72,7 @@ namespace EffectsSandbox
             Step("G39. Bilerek-boz: altın kare karşılaştırıcısı ve derleyici hata satırı kontrolün kendisini sınar", StepG39Sabotage);
             Step("G33. ShaderToy ilk parti (st_*): derleme, lisans üst bilgisi, uEnv=0, altın kare, 1080p hız + bilerek-boz", StepG33All);
             Step("G57-A. Efekt biçimi v3: çeşit, adet, tutamak, hızlı stil, zar", StepG57All);
+            Step("G58. Çok geçişli efekt (@pass) + glow / lightrays / gaussblur", StepG58All);
             total.Stop();
 
             Console.WriteLine();
@@ -91,6 +92,9 @@ namespace EffectsSandbox
 
         private static void Step(string title, Action body)
         {
+            // geliştirme kolaylığı: EFFECTSSANDBOX_ONLY=G58 yalnız başlığı "G58" ile başlayan adımları koşar (check.ps1 bunu ayarlamaz: hepsi koşar)
+            string only = Environment.GetEnvironmentVariable("EFFECTSSANDBOX_ONLY");
+            if (only != null && !title.StartsWith(only, StringComparison.Ordinal)) return;
             Console.WriteLine();
             Console.WriteLine("== " + title + " ==");
             try { body(); }
@@ -239,7 +243,7 @@ namespace EffectsSandbox
             Check("Prelude satır sayısı dosyadan hesaplandı (G41: prelude büyüdü; sayı = metindeki \n sayısı)", EffectCompiler.PreludeLineCount == EffectCompiler.Prelude.Count(ch => ch == (char)10), "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal)) == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code)) == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Genel",

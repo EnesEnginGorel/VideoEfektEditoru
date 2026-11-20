@@ -33,6 +33,8 @@ namespace MyProject.Engine.Render
         /// <summary>"hafif" | "orta" | "ağır" | "çok ağır"; ölçülemediyse (hata) boş.</summary>
         public string Weight { get; set; } = "";
         public string WeightText { get; set; } = "";
+        /// <summary>G58: efektin geçiş sayısı (tek geçişli efekt = 1; çok geçişli "// @pass" bölümleri sayısı).</summary>
+        public int PassCount { get; set; } = 1;
     }
 
     /// <summary>
@@ -72,6 +74,7 @@ namespace MyProject.Engine.Render
                 return result;
             }
             result.Descriptor = parsed.Descriptor;
+            result.PassCount = parsed.Descriptor.IsMultiPass ? parsed.Descriptor.Passes.Count : 1;
 
             // (b) SkSL derlemesi (hata satırları prelude kaydırması düzeltilmiş, kullanıcının dosyasındaki satırlardır)
             CompileResult compiled = EffectCompiler.Compile(parsed.Descriptor.Sksl);
@@ -139,7 +142,8 @@ namespace MyProject.Engine.Render
             // 10 sn'lik 30 fps klip = 300 kare
             double exportSeconds = r.Estimated1080pMs * 300.0 / 1000.0;
             r.WeightText = "Tahmini 1080p: " + FormatMs(r.Estimated1080pMs) + " ms/kare (480p önizleme ≈ " + FormatMs(r.Estimated480pMs)
-                + " ms). 10 sn'lik 30 fps klip ≈ " + exportSeconds.ToString("0", Turkish) + " sn'de dışa aktarılır.";
+                + " ms). 10 sn'lik 30 fps klip ≈ " + exportSeconds.ToString("0", Turkish) + " sn'de dışa aktarılır."
+                + (r.PassCount > 1 ? " Çok geçişli efekt (" + r.PassCount + " geçiş): ölçüm bütün geçişleri kapsar." : "");
         }
 
         private static EffectInstance NewInstance(CompiledEffect effect, EffectDescriptor d, PresetValues values)

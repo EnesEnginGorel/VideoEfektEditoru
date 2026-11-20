@@ -168,7 +168,8 @@ kullanıcı parametresi sayılmaz.
 | `uIntensity` | `float` | Şiddet çarpanı (varsayılan 1) |
 | `uSeed` | `float` | Bu efekt örneğinin tohumu |
 | `uFrame` | `float` | Küresel kare numarası |
-| `uScale` | `float` | `uResolution.y / 1080` |
+| `uScale` | `float` | `uResolution.y / 1080` (çok geçişli efektte HER geçişte KARE'nin oranı; bkz. §14) |
+| `uPassScale` | `float` | Yalnız çok geçişli efektte (§14): bu geçişin ölçeği (1, 0.5, 0.25 ya da 0.125). Tek geçişli efektte kullanma |
 
 ## 5. Kullanıcı parametreleri
 
@@ -257,6 +258,8 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 - [ ] Döngüler sabit sınırlı, yardımcı adları yeniden tanımlanmamış
 - [ ] Işık efekti (parlama, halka, kıvılcım, sızıntı) → `blend` `add` ya da `screen`; shader siyah zeminde ışık döndürüyor, `uEnv = 0` → siyah
 - [ ] Parametre adı SkSL yerleşik fonksiyonuyla çakışmıyor (ör. `degrees`, `radians`, `sin`, `step`, `mix` yasak: "symbol already defined" hatası verir)
+- [ ] Geniş bulanıklık / parıltı / ışık huzmesi gerekiyorsa **çok geçişli** yaz (§14): bulanıklığı küçük dokuda yap, son geçiş `scale` yazmasın; küçük geçişte piksel uzunluğunu `uPassScale` ile çevir
+- [ ] Çok geçişli efektte: her geçiş yalnız kendi `uniform shader`'larını bildiriyor (`image` + `in=` adları), son geçiş tam çözünürlükte, `uEnv = 0` → kare aynen (motor ara geçişleri hiç çalıştırmaz)
 
 ## 11. Yerleşik efektler
 
@@ -308,6 +311,9 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `sketch` | Kara Kalem | Görüntüyü kâğıt üzerine kara kalemle çizilmiş gibi gösterir: yalnız nesnelerin kenarları koyu çizgi olarak kalır. |
 | `emboss` | Kabartma | Görüntüyü gri bir yüzeye kabartılmış gibi gösterir: kenarların bir yanı aydınlanır, öbür yanı gölgede kalır. |
 | `dither` | Titreşimli Renk (Bayer) | Renkleri birkaç basamağa indirir ama geçişleri düzenli bir nokta deseniyle taklit eder; eski oyun konsolu ve GIF görünümü. |
+| `glow` | Parıltı (Bloom) | **Çok geçişli (§14).** Karenin en parlak yerlerinden yumuşak, geniş bir ışıma yayar; eşik, yarıçap, şiddet, ışık rengi, geniş hale payı; 4 stil. |
+| `lightrays` | Işık huzmesi | **Çok geçişli (§14).** Parlak yerlerden, seçilen merkezden dışa doğru uzanan ışık huzmeleri (god rays); merkez önizlemede sürüklenir; 4 stil. |
+| `gaussblur` | Bulanıklık (kaliteli) | **Çok geçişli (§14).** Pürüzsüz Gauss bulanıklığı, yarıçap 0–80 px; 0 = kare aynen; 4 stil. |
 
 ## 12. Işık efektleri (G41: lineer toplama, yumuşak tavan, sıcaklık rampası, iki genişlikli hale) ve GPU/CPU tutarlılığı
 
@@ -429,3 +435,115 @@ Tutamakları tuvalde çizen/sürükleyen arayüz G57-B'dir; bu tanım yalnız s�
 | `flash` | Şekil Tam ekran (eski görünüm) · Işınsal · Yatay şerit; merkez noktası |
 | `zoomblur` `swirl` `bulge` `ripple` `zoompunch` `squash` | Yalnız `handles` + 3 stil (gövde aynı) |
 | `shake` `rgbsplit` `vhs` `colorgrade` `blockglitch` `vignette` | Yalnız `styles` + `@group advanced` + `@dice` (gövde aynı) |
+
+## 14. Çok geçişli efektler (G58 · `// @pass`)
+
+Bir efekt şimdiye kadar TEK shader'dı: `main`, karenin her pikseli için bir kez çalışır. Geniş ve yumuşak bir parıltı için ise yüzlerce komşu pikseli okumak gerekir;
+CPU'da 1080p'de her `image.eval` ≈ 15 ms olduğundan bu imkânsızdır. Çözüm: efekti **birkaç küçük shader'a** böl. Ara sonuçlar KÜÇÜK dokulara (1/2, 1/4, 1/8 boyut) çizilir;
+küçük dokuda aynı bulanıklık 4–64 kat az piksel işler; son geçiş tam çözünürlükte hepsini birleştirir. Efekt yine **TEK `.sksl` dosyasıdır**.
+
+### 14.1 Biçim
+
+```
+/*{ "schemaVersion":1, "code":"glow", ..., "blend":"normal", ... }*/
+// @pass bright scale=0.5                 ← 1. geçiş: yarı boyutlu doku
+uniform shader image;                     ← her geçişte: efektin GİRDİ karesi
+uniform float threshold;                  // @label "Eşik" @min 0 @max 1 @default 0.7 @desc "..."
+half4 main(float2 p) { ... }              ← parlak kısmı ayır
+
+// @pass blurH scale=0.25 in=bright       ← 2. geçiş: çeyrek boyut, 'bright'ı okur
+uniform shader bright;                    ← önceki geçişin çıktısı, ADIYLA
+uniform float radius;                     // @label "Yarıçap" @unit px @min 4 @max 120 @default 32 @desc "..."
+half4 main(float2 p) { ... }
+
+// @pass final in=blurH                   ← SON geçiş (scale verilmez = 1): efektin çıktısı
+uniform shader image;
+uniform shader blurH;
+half4 main(float2 p) { ... }
+```
+- `// @pass` satırı yoksa dosya eskisi gibi tek geçiştir (eski yerleşik efektlerin hiçbiri değişmedi; çıktıları bayt bayt aynı).
+- `// @pass ad [scale=…] [in=a,b,c]` — `ad` harfle başlar (harf/rakam/`_`), `image` olamaz, eşsiz olmalı. `scale` ∈ **1, 0.5, 0.25, 0.125** (her kenarda; verilmezse 1).
+  Ara doku boyutu = ceil(genişlik × scale) × ceil(yükseklik × scale). `in=` en çok **3** ad; yalnız **ÖNCEKİ** geçişleri okuyabilir (döngü olmaz). En çok **8** geçiş.
+- İlk `// @pass`'tan ÖNCEKİ kısım (üst bilgi, yorumlar, yardımcı fonksiyonlar) HER geçişe eklenir; orada `uniform shader` ve `main` olmaz.
+- **SON bölüm efektin çıktısıdır** ve tam çözünürlükte olmalıdır (`scale` yazma). Zarf, `Mix` ve `blend` yalnız son geçişin çıktısına, tek geçişli efektteki gibi uygulanır.
+- Her bölüm AYRI derlenir (başına `_prelude` eklenir). Hata satırı yine **dosyadaki satırdır** ve mesaj geçişi söyler: `Satır 42: [geçiş 'blurH'] unknown identifier 'x'`.
+  Biçim hataları anlaşılırdır: bilinmeyen `in=` (önceki geçişlerin adları + "bunu mu demek istediniz"), ileri başvuru, yinelenen ad, geçersiz `scale` (geçerli değerler + öneri),
+  8'den fazla geçiş, geçişin okuma listesinde olmayan `uniform shader`.
+- **Kullanıcı parametreleri TEK listede toplanır.** Parametreyi ilk kullandığın geçişte tam tanımla (`// @label … @min … @default …`); öteki geçişlerde yalnız `uniform float radius;` yaz (işaretsiz).
+  Başka bir geçişte tam tanımı tekrarlarsan AYNI olmalı; farklıysa hata ("FARKLI tanımlanmış"). Tür her geçişte aynı olmalı. Her geçişe yalnız KENDİ bildirdiği uniform'lar atanır.
+- Standart uniform'lar (`uEnv`, `uIntensity`, `uSeed`, `uTime`, …) her geçişte kullanılabilir; kullanan geçiş bildirir.
+
+### 14.2 Koordinat kuralı (tek cümle)
+**Her geçişte `p`, O GEÇİŞİN KENDİ çıktı dokusunun pikselidir ve okuduğun her doku (`image` dahil) `p` ile okunur; ölçeği motor halleder.**
+Yani `bright.eval(p)` her zaman "bu pikselin tam karşısındaki" noktadır; küçük dokuyu büyütürken motor doğrusal süzme (bilinear) kullanır, tam çözünürlükten küçüğe okurken 2×2 ortalama alır.
+Bu geçişte `uResolution` o geçişin kendi boyutudur. İki ince nokta:
+- `uScale` HER geçişte karenin `yükseklik/1080` oranıdır (`@unit px` parametreleri 1080p pikselidir ve zaten ×`uScale` gelir). Bir piksel uzunluğunu BU geçişin pikseline çevirmek için **`uPassScale` ile çarp**:
+  `float st = radius * uPassScale;` (1/4 geçişte radius = 32 → 8 doku pikseli).
+- Okuduğun doku BU geçişle aynı boyutta ise okuma en yakın pikseldir (bayt bayt aynı); farklıysa doğrusal.
+
+### 14.3 Ne zaman çok geçişli yazılır, ne kadar tutar
+Çok geçişli yazma nedenleri: (1) geniş bulanıklık/parıltı (küçük dokuda ucuz), (2) bir geçişin sonucunu ötekinin girdisi yapma (ayrılabilir Gauss: yatay sonra dikey = N yerine 2N örnek).
+Maliyet pikseldir: bir geçişin süresi ≈ **piksel sayısı × `image.eval` sayısı** (CPU'da bir `image.eval` ≈ 7 ns/piksel).
+
+| Geçiş boyutu | Piksel (1080p'de) | 9 örnekli geçiş (≈) |
+|---|---|---|
+| 1 (tam) | 2 073 600 | 135 ms |
+| 0.5 | 518 400 | 34 ms |
+| 0.25 | 129 600 | 8 ms |
+| 0.125 | 32 400 | 2 ms |
+
+Ölçülen (1080p, CPU, "paralel yükte": başka bir iş de koşuyordu; sınır = BM hedefi):
+
+| Efekt | Geçiş | ms/kare | Hedef |
+|---|---|---|---|
+| `glow` varsayılan | 7 (1/2, 1/4, 1/4, 1/8, 1/8, 1/4, tam) | ≈ 53 | ≤ 60 |
+| `glow` yarıçap 120 | 7 | ≈ 53 | ≤ 100 |
+| `lightrays` varsayılan | 3 (1/2, 1/4, tam) | ≈ 68 | ≤ 80 |
+| `gaussblur` 12 px | 6 | ≈ 60 | ≤ 60 |
+| `gaussblur` 80 px | 6 | ≈ 61 | ≤ 100 |
+
+Ara dokular efekt örneği başına bir kez ayrılır ve kareden kareye yeniden kullanılır; bir çıktı, onu okuyan SON geçişten sonra "ölür" ve dokusu sonraki geçişe verilir
+(glow 1080p'de ≈ karenin %33'ü kadar bellek). Efektin zarfı 0 iken (`uEnv = 0`) ara geçişler **hiç çalışmaz**: kare aynen geçer.
+`vfxcli check-effect` çok geçişli dosyayı da dener ve tüm geçişleri kapsayan ağırlık ölçümü verir.
+
+### 14.4 Tam örnek (glow, kısaltılmış)
+```
+// @pass bright scale=0.5
+uniform shader image;
+uniform float threshold;  // @label "Eşik" @min 0 @max 1 @default 0.7 @desc "Yalnız beyaza yakın yerler parlar."
+half4 main(float2 p) {
+    half3 c = image.eval(p).rgb;
+    float w = smoothstep(threshold - 0.1, threshold + 0.1, luma(c));   // eşiğin altı 0 (siyah), üstü 1
+    return half4(c * half(w), 1.0);                                     // yalnız parlak yerler kalır
+}
+
+// @pass blurH scale=0.25 in=bright
+uniform shader bright;
+uniform float uPassScale;
+uniform float radius;     // @label "Yarıçap" @unit px @min 4 @max 120 @default 32 @desc "Parıltının yayılma genişliği."
+half4 main(float2 p) {
+    float st = radius * 0.5 * uPassScale * 0.6;       // örnekler arası adım (bu dokunun pikseli)
+    float2 d = float2(st, 0.0);                       // yatay; dikey geçiş float2(0, st)
+    float3 s = float3(bright.eval(p).rgb) * 0.2408;                                                          // orta
+    s += (float3(bright.eval(p + d).rgb) + float3(bright.eval(p - d).rgb)) * 0.2012;                         // ... her iki yana 4'er örnek (kısaltıldı)
+    return half4(half3(s), 1.0);
+}
+
+// @pass final in=blurH
+uniform shader image;
+uniform shader blurH;
+uniform float uEnv;
+half4 main(float2 p) {
+    float3 c = float3(image.eval(p).rgb);
+    float3 g = float3(blurH.eval(p).rgb);
+    g = g * g * uEnv;                                 // ışımayı lineere aç (kodlu²) ve zarfla çarp
+    return half4(half3(sqrt(c * c + g)), 1.0);        // kareyi lineere aç, ışımayı ekle, geri kodla
+}
+```
+Gerçek dosyalar: `MyProject.Effects\BuiltIn\glow.sksl`, `lightrays.sksl`, `gaussblur.sksl` (formüllerin gözle ne yaptığı yorumlarda).
+
+### 14.5 Kavramlar (neden böyle?)
+- **Bloom neden küçük dokuda yapılır?** Geniş yumuşak ışık yüzlerce komşu ister; 1/4 boyutlu dokuda 16 kat az piksel var, 1/8'de 64 kat. Sonuç zaten bulanık olduğundan küçük dokudan büyütmek gözle fark edilmez.
+- **Ayrılabilir Gauss:** 2B Gauss çanı x ve y çanlarının çarpımıdır; önce yalnız yatay (N örnek), sonra yalnız dikey (N örnek) = 2N okuma. N² değil, SONUÇ AYNI.
+- **Örnek adımı = 0.6–0.75 × sigma:** örnekleri sigma ile orantılı seyrek koymak ağırlıkları her yarıçapta aynı yapar; kaynak önceden yumuşatıldığından tarak izi oluşmaz (bu yüzden geniş hale ZATEN bulanık olan çıktıdan beslenir).
+- **Neden lineer ışık?** Kodlu (gamma'lı) sayılar gerçek ışığın ≈ karekökü gibidir. Işıklar lineerde toplanır: kodluları doğrudan toplamak orta tonları patlatır. Bu motor kodlu² ile lineere açar, toplar, √ ile geri kodlar.

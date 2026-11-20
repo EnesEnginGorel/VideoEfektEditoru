@@ -83,6 +83,17 @@ namespace MyProject.Effects
         /// <summary>Tutmanın 1'den HoldEndLevel'e gidiş eğrisi (herhangi bir Easing adı ya da cubic-bezier). Varsayılan linear.</summary>
         public string HoldCurve { get; set; } = DefaultHoldCurve;
 
+        /// <summary>
+        /// C63: efekt toplam totalMs sürsün istenirse tutma süresi = totalMs − attack − decay. Negatif çıkarsa (süre yükseliş+sönümden kısa)
+        /// 0 döner: çağıran "durationMs" için hata verir, "untilEnd" için sessizce 0 kullanır. int taşmasına karşı kıstırılır.
+        /// </summary>
+        public static int HoldToReach(long totalMs, int attackMs, int decayMs)
+        {
+            long hold = totalMs - attackMs - decayMs;
+            if (hold < 0) return 0;
+            return hold > int.MaxValue ? int.MaxValue : (int)hold;
+        }
+
         /// <summary>Zarfın toplam süresi (ms); efekt bu süre bitince pasif olur.</summary>
         public int TotalMs { get { return AttackMs + HoldMs + DecayMs; } }
 

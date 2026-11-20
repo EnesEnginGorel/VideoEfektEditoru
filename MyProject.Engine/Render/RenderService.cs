@@ -31,6 +31,21 @@ namespace MyProject.Engine.Render
         public RenderBackend Backend { get; set; } = RenderBackend.Cpu;
         /// <summary>Ses karıştırıcının kaynağı (G42). Varsayılan null = ffmpeg (FfmpegAudioSource); testte sentetik kaynak verilebilir.</summary>
         public MyProject.Engine.Audio.IAudioSource AudioSource { get; set; }
+        /// <summary>
+        /// C58 kısmi render: yalnız [FromMs, ToMs) aralığı yazılır (proje zamanı, tamsayı ms). İkisi de null = eski davranış (bayt bayt aynı).
+        /// FromMs yoksa 0, ToMs yoksa sona kadar. Kare indeksi/efekt zamanı/tohum PROJE zamanından sürer; ses de aynı aralıktan kesilir.
+        /// </summary>
+        public long? FromMs { get; set; }
+        public long? ToMs { get; set; }
+        /// <summary>
+        /// Tanı/test: yazılan HER karenin (kare numarası PROJE zamanından, ham BGRA tampon) hemen önce çağrılır; tampon yeniden kullanılır, çağıran kopyalamalı/özetlemelidir.
+        /// Kısmi render'ın karesinin tam render'ın aynı numaralı karesiyle bayt bayt aynı olduğu böyle sınanır. Varsayılan null = maliyet yok.
+        /// </summary>
+        public Action<long, byte[]> FrameTap { get; set; }
+        /// <summary>C59: ses çıkışına tepe sınırlayıcı (alimiter, −1 dBFS). Varsayılan false: eski çıktı bayt bayt aynı.</summary>
+        public bool Limiter { get; set; }
+        /// <summary>C59: kaynak sesi aac olsa bile aac 192k'ye yeniden kodla (preset çıktıları için).</summary>
+        public bool ForceAudioReencode { get; set; }
     }
 
     public sealed class ExportResult
@@ -90,8 +105,17 @@ namespace MyProject.Engine.Render
         /// <summary>Belgenin atMs anındaki karesini efektlerle işleyip PNG yazar (önizleme ile çıktı aynı Renderer'dan geçer).</summary>
         public static RenderFrameResult RenderFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight = null)
         {
+            return RenderFrameCore(doc, effects, atMs, pngPath, maxHeight, null);
+        }
+
+        /// <summary>
+        /// RenderFrameToPng ile AYNI yol; frameSink verilirse PNG yazılmaz, bitmiş BGRA kare (tampon, genişlik, yükseklik) ona verilir.
+        /// Tampon yalnız çağrı süresince geçerlidir (contact-sheet kareyi hemen kopyalar/çizer).
+        /// </summary>
+        internal static RenderFrameResult RenderFrameCore(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight, Action<byte[], int, int> frameSink)
+        {
             // Basit olmayan belge (çok klip, görsel, dönüşüm, kamera…) Compositor ile çizilir; basit belge eski yoldan (bayt bayt aynı çıktı)
-            if (UsesCompositor(doc)) return RenderComposedFrameToPng(doc, effects, atMs, pngPath, maxHeight);
+            if (UsesCompositor(doc)) return RenderComposedFrameToPng(doc, effects, atMs, pngPath, maxHeight, frameSink);
 
             var result = new RenderFrameResult();
             if (!CheckMedia(doc, result.Errors)) return result;
@@ -146,7 +170,8 @@ namespace MyProject.Engine.Render
                 }
 
                 renderer.RenderFrame(inBuf, outBuf, size.Width, size.Height, frame);
-                WritePng(outBuf, size.Width, size.Height, pngPath);
+                if (frameSink != null) frameSink(outBuf, size.Width, size.Height);
+                else WritePng(outBuf, size.Width, size.Height, pngPath);
             }
             return result;
         }
@@ -187,6 +212,7 @@ namespace MyProject.Engine.Render
                 result.Errors.Add(new EngineError(ErrorCodes.MissingArg, "Çıktı yolu verilmedi.", "ExportOptions.OutputPath (ör. C:\\video\\cikti.mp4)", "outputPath"));
                 return result;
             }
+            if (!ExportPresets.CheckCrf(opt.Crf, result.Errors)) return result;   // FrameWriter'ın istisnası yerine anlaşılır hata
             if (UsesCompositor(doc)) return ExportComposed(doc, effects, opt, progress, ct);
             if (!CheckMedia(doc, result.Errors)) return result;
 
@@ -211,8 +237,12 @@ namespace MyProject.Engine.Render
                 }
 
                 FrameSize size = FitHeight(doc.Media.Width, doc.Media.Height, opt.MaxHeight);
-                long expected = Math.Max(1, TimeMap.FrameAtMs(fps, doc.Media.DurationMs));
+                long fullFrames = Math.Max(1, TimeMap.FrameAtMs(fps, doc.Media.DurationMs));
+                ExportRange range;
+                if (!ResolveRange(fps, doc.Media.DurationMs, fullFrames, opt, result, out range)) return result;
+                long expected = range.FrameCount;   // kısmi renderda yazılacak kare sayısı (tam renderda eski değer)
                 string audio = opt.IncludeAudio ? doc.Media.Path : null;
+                var encode = new EncodeOptions { Crf = opt.Crf, Limiter = opt.Limiter, ForceAudioReencode = opt.ForceAudioReencode };
 
                 // G42: basit projede de iz/klip ses ayarı (düzey, sessiz, solo, sönme) varsa kaynağı KOPYALAMAK onları yok sayardı: karıştırıcı devreye girer.
                 // Ayar yoksa eski yol aynen (kaynağın sesi bayt bayt kopyalanır).
@@ -220,9 +250,15 @@ namespace MyProject.Engine.Render
                 if (opt.IncludeAudio && AudioNeedsMixer(doc))
                 {
                     long durationMs = Timeline.ProjectDurationMs(doc);
-                    mixedWav = MixAudioToTemp(doc, opt, fps, expected, durationMs, progress == null ? null : new ScaledProgress(progress, 0.0, 0.1), ct, result);
+                    mixedWav = MixAudioToTemp(doc, opt, fps, range, durationMs, progress == null ? null : new ScaledProgress(progress, 0.0, 0.1), ct, result);
                     audio = mixedWav;   // null = karıştırılacak ses yok / yazılamadı: sessiz çıktı (+ uyarı)
                     if (mixedWav != null && progress != null) progress = new ScaledProgress(progress, 0.1, 0.9);
+                }
+                else if (audio != null && range.Partial)
+                {
+                    // Kaynağın sesi doğrudan kullanılıyor: çıktının 0. anı = ilk karenin anı olacak şekilde ffmpeg'e kestir
+                    encode.AudioStartSeconds = AudioStartSeconds(fps, range.FirstFrame);
+                    encode.AudioDurationSeconds = (double)(range.FrameCount * fps.Den) / fps.Num;
                 }
 
                 // İki tampon döngüden ÖNCE bir kez ayrılır (1080p kare 8,3 MB; kare başına ayırmak büyük nesne yığınını parçalar)
@@ -230,25 +266,28 @@ namespace MyProject.Engine.Render
                 byte[] outBuf = new byte[inBuf.Length];
 
                 using (var audioTemp = new TempFileGuard(mixedWav))
-                using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, 0, "bt709"))
-                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, audio, opt.Crf))
+                using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, range.Partial ? AudioStartSeconds(fps, range.FirstFrame) : 0, "bt709"))
+                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, audio, encode))
                 {
-                    long frameIndex = 0;
+                    long written = 0;
                     double lastReported = -1;
                     long lastReportTicks = -1;
                     if (progress != null) { progress.Report(0.0); lastReported = 0.0; lastReportTicks = sw.ElapsedTicks; }
 
-                    while (true)
+                    // Tam renderda akış bitene kadar (eski davranış); kısmi renderda FrameCount kare yazılınca durur
+                    while (!range.Partial || written < range.FrameCount)
                     {
                         ct.ThrowIfCancellationRequested();
                         if (!reader.ReadFrame(inBuf)) break;
-                        renderer.RenderFrame(inBuf, outBuf, size.Width, size.Height, frameIndex);
+                        // Efekt zamanı PROJE zamanındandır: kısmi render'ın karesi, tam render'ın aynı numaralı karesidir
+                        renderer.RenderFrame(inBuf, outBuf, size.Width, size.Height, range.FirstFrame + written);
+                        if (opt.FrameTap != null) opt.FrameTap(range.FirstFrame + written, outBuf);
                         writer.WriteFrame(outBuf);
-                        frameIndex++;
+                        written++;
 
                         if (progress != null && sw.ElapsedTicks - lastReportTicks >= Stopwatch.Frequency / 10)
                         {
-                            double p = Math.Min(1.0, (double)frameIndex / expected);
+                            double p = Math.Min(1.0, (double)written / expected);
                             if (p > lastReported) { progress.Report(p); lastReported = p; }
                             lastReportTicks = sw.ElapsedTicks;
                         }
@@ -256,9 +295,20 @@ namespace MyProject.Engine.Render
 
                     ct.ThrowIfCancellationRequested();
 
+                    // Kısmi render istenen kareyi sayısını okudu: akış bitmedi, Finish çağrılamaz (ffmpeg Dispose'da kapanır)
+                    FrameReadOutcome read = null;
+                    if (!range.Partial || reader.EndOfStream) read = reader.Finish(expected);
+                    // Süre yuvarlaması: tam renderdaki gibi en çok 2 kare eksik kabul (kaynağın son karesi)
+                    if (range.Partial && written < range.FrameCount - FrameReadOutcome.DefaultFrameTolerance && (read == null || !read.Failed))
+                    {
+                        result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Kısmi render " + written + " kare yazabildi, " + range.FrameCount + " bekleniyordu: kaynak aralığın sonundan önce bitti.",
+                            FrameReadOutcome.Hint, "media.path"));
+                        return result;
+                    }
+                    if (read == null) read = new FrameReadOutcome(0, written, expected, FrameReadOutcome.DefaultFrameTolerance, 0, "");
+
                     // G39 (A2): akışın bitmesi "başarılı" demek değil. ffmpeg kesik dosyada 0 ile çıkıp kareleri eksik verir;
                     // öldürülürse kod ≠ 0. Başarısızsa writer.Finish ÇAĞRILMAZ: Dispose ffmpeg'i öldürür ve yarım mp4'ü siler.
-                    FrameReadOutcome read = reader.Finish(expected);
                     result.ReadOutcome = read;
                     if (read.Failed)
                     {

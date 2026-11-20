@@ -38,10 +38,14 @@ namespace VfxCli
             new[] { "check-effect <dosya.sksl>", "                  Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer — JSON" },
             new[] { "import <video>", "                             Videoyu çalışma kopyasına çevirir (önbellekli)" },
             new[] { "new <proje.vfxproj> <video> [--force]", "      Videoyu içe aktarıp boş proje oluşturur" },
+            new[] { "new <proje.vfxproj> --empty [--aspect 9:16|16:9|1:1|4:5] [--width W --height H] [--fps 30] [--duration-ms 10000] [--force]", " Videosuz boş proje (varsayılan 9:16, 1080x1920, 30 fps, 10000 ms)" },
             new[] { "apply <proje> <komut.json|-> [--dry-run]", "   Komut(lar)ı uygular ve projeyi kaydeder (- = stdin)" },
             new[] { "describe <proje>", "                           Projenin kısa metin özeti" },
             new[] { "frame <proje> --at <ms> --out <png> [--height N]", " Tek kareyi efektlerle PNG yazar" },
+            new[] { "contact-sheet <proje> --at <ms,ms,...> | --every <ms> --out <png> [--cols 3] [--height 360]", " Birkaç anı tek PNG'de ızgara + zaman yazısıyla gösterir (en çok 48 kare)" },
             new[] { "render <proje> --out <mp4> [--height N] [--no-audio] [--gpu]", " Tüm videoyu efektlerle mp4 yazar (--gpu: GPU varsa GPU'da çiz; varsayılan CPU, belirlenimli)" },
+            new[] { "render <proje> --out <mp4|gif> --from <ms> --to <ms>", " Yalnız [from, to) aralığını yazar (ikisi de isteğe bağlı: from yoksa 0, to yoksa sona kadar; ses de kesilir)" },
+            new[] { "render <proje> --out <mp4> [--crf 0-51] [--preset reels|tiktok|youtube] [--limiter on|off]", " Kodlama kalitesi, hazır çıkış ayarı, ses tepe sınırlayıcı (preset verilince varsayılan on)" },
             new[] { "render <proje> --out <x.gif> [--fps 15] [--width 480]", " Tüm videoyu efektlerle GIF yazar (sessiz)" },
             new[] { "scenes <video|proje> [--threshold 0.4] [--json]", "  Sahne kesmelerini bulur" },
             new[] { "scenes <proje> --add-markers [--label kesme]", "      Her kesmeye işaret koyar (tek adım, kaydeder)" },
@@ -49,7 +53,7 @@ namespace VfxCli
             new[] { "help", "                                       Bu liste" }
         };
 
-        private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "render", "scenes", "help" };
+        private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes", "help" };
 
         private static int Main(string[] argv)
         {
@@ -78,10 +82,11 @@ namespace VfxCli
                     case "text-styles": return CmdTextStyles(Parse(rest, 0, 0));
                     case "check-effect": return CmdCheckEffect(Parse(rest, 1, 1));
                     case "import": return CmdImport(Parse(rest, 1, 1));
-                    case "new": return CmdNew(Parse(rest, 2, 2, "force"));
+                    case "new": return CmdNew(Parse(rest, 1, 2, "force", "empty"));
                     case "apply": return CmdApply(Parse(rest, 2, 2, "dry-run"));
                     case "describe": return CmdDescribe(Parse(rest, 1, 1));
                     case "frame": return CmdFrame(Parse(rest, 1, 1));
+                    case "contact-sheet": return CmdContactSheet(Parse(rest, 1, 1));
                     case "render": return CmdRender(Parse(rest, 1, 1, "no-audio", "gpu"));
                     case "scenes": return CmdScenes(Parse(rest, 1, 1, "json", "add-markers"));
                     default: return 2;
@@ -199,8 +204,51 @@ namespace VfxCli
             return 0;
         }
 
+        /// <summary>C60: new --empty — video verilmeden, yalnız tuval + süreyle proje açar.</summary>
+        private static int CmdNewEmpty(Args a)
+        {
+            if (a.Positional.Count != 1)
+                throw new UsageException("--empty ile video verilmez: yalnız proje yolu.", "örnek: vfxcli new proje.vfxproj --empty --aspect 9:16 --duration-ms 15000");
+            string project = a.Positional[0];
+            if (File.Exists(project) && !a.Flags.Contains("force"))
+                return Fail(ErrorCodes.InvalidValue, "Proje dosyası zaten var: " + project, "üzerine yazmak için --force ekleyin", "project");
+
+            int? width = a.Has("width") ? (int?)ParseInt(a.Options["width"], "--width", "1080") : null;
+            int? height = a.Has("height") ? (int?)ParseInt(a.Options["height"], "--height", "1920") : null;
+            long? duration = a.Has("duration-ms") ? (long?)ParseLong(a.Options["duration-ms"], "--duration-ms", "15000") : null;
+            var errors = new List<EngineError>();
+            ProjectDocument doc;
+            if (!ProjectDocument.TryCreateVideoless(a.Has("aspect") ? a.Options["aspect"] : null, width, height, a.Has("fps") ? a.Options["fps"] : null, duration, out doc, errors))
+            {
+                WriteErrors(errors);
+                return 1;
+            }
+            ProjectFile.Save(project, doc);
+            var o = new JObject
+            {
+                ["ok"] = true,
+                ["project"] = Path.GetFullPath(project),
+                ["empty"] = true,
+                ["width"] = doc.Canvas.Width,
+                ["height"] = doc.Canvas.Height,
+                ["fps"] = doc.Fps,
+                ["durationMs"] = doc.Canvas.DurationMs,
+                ["warnings"] = new JArray()
+            };
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
+            return 0;
+        }
+
         private static int CmdNew(Args a)
         {
+            bool empty = a.Flags.Contains("empty");
+            if (empty) return CmdNewEmpty(a);
+            foreach (string only in new[] { "aspect", "duration-ms", "width", "height", "fps" })
+                if (a.Has(only))
+                    throw new UsageException("--" + only + " yalnız --empty ile kullanılır (video verilen projede boyut/süre videodan gelir).",
+                        "örnek: vfxcli new proje.vfxproj --empty --" + only + " " + (only == "aspect" ? "9:16" : only == "duration-ms" ? "15000" : only == "fps" ? "30" : "1080"));
+            if (a.Positional.Count != 2)
+                throw new UsageException("Video verilmedi: 'new' proje yolu ve video ister.", "örnek: vfxcli new proje.vfxproj klip.mp4  (videosuz proje için: vfxcli new proje.vfxproj --empty)");
             ApplyCacheDir(a);
             string project = a.Positional[0];
             string video = a.Positional[1];
@@ -290,7 +338,12 @@ namespace VfxCli
         {
             string outPath = a.Require("out", "--out <dosya.mp4>");
             int? height = a.Has("height") ? (int?)ParseInt(a.Options["height"], "--height", "360") : null;
-            if (outPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) return CmdRenderGif(a, outPath, height);
+            if (outPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (string mp4Only in new[] { "crf", "preset", "limiter" })
+                    if (a.Has(mp4Only)) throw new UsageException("--" + mp4Only + " yalnız mp4 çıktısında kullanılır (GIF sessizdir, renk paleti kendi ayarlıdır).", "örnek: vfxcli render proje.vfxproj --out cikti.mp4 --" + mp4Only + " " + (mp4Only == "crf" ? "20" : mp4Only == "preset" ? "reels" : "on"));
+                return CmdRenderGif(a, outPath, height);
+            }
             if (a.Has("fps") || a.Has("width"))
                 throw new UsageException("--fps ve --width yalnız GIF çıktısında kullanılır.", "örnek: vfxcli render proje.vfxproj --out cikti.gif --fps 15 --width 480");
 
@@ -299,6 +352,22 @@ namespace VfxCli
 
             var options = new ExportOptions { OutputPath = outPath, MaxHeight = height, IncludeAudio = !a.Flags.Contains("no-audio"),
                 Backend = a.Flags.Contains("gpu") ? RenderBackend.Auto : RenderBackend.Cpu };   // varsayılan CPU: LLM doğrulaması belirlenimli olsun
+            ReadRange(a, options);
+
+            // C59: kodlama ayarı / hazır / sınırlayıcı (hiçbiri verilmezse eski çıktı bayt bayt aynı)
+            string preset = a.Has("preset") ? a.Options["preset"] : null;
+            int? crf = a.Has("crf") ? (int?)(int)Math.Max(-1000, Math.Min(1000, ParseLong(a.Options["crf"], "--crf", "20"))) : null;
+            bool? limiter = null;
+            if (a.Has("limiter"))
+            {
+                string lv = a.Options["limiter"];
+                if (lv != "on" && lv != "off") throw new UsageException("--limiter için 'on' ya da 'off' bekleniyordu, verilen: '" + lv + "'.", "örnek: --limiter on");
+                limiter = lv == "on";
+            }
+            var presetErrors = new List<EngineError>();
+            var presetNotes = new List<string>();
+            if (!ExportPresets.Apply(options, preset, crf, height, limiter, presetErrors, presetNotes)) { WriteErrors(presetErrors); return 1; }
+            foreach (string note in presetNotes) Console.Error.WriteLine("UYARI: " + note);
             using (var cts = new CancellationTokenSource())
             {
                 ConsoleCancelEventHandler onCancel = (s, e) => { e.Cancel = true; cts.Cancel(); };
@@ -317,6 +386,8 @@ namespace VfxCli
                         ["warnings"] = ErrorsJson(r.Warnings),
                         ["errors"] = ErrorsJson(r.Errors.Concat(r.PrepareErrors))
                     };
+                    if (preset != null) { o["preset"] = preset; o["presetNotes"] = new JArray(presetNotes); }
+                    AddRangeJson(o, options);
                     foreach (EngineError w in r.Warnings) Console.Error.WriteLine("UYARI: " + w);
                     Console.Out.WriteLine(o.ToString(Formatting.Indented));
                     if (!r.Ok) WriteErrorJsonToStderr(r.Errors.Concat(r.PrepareErrors));   // G39: hata stderr'de de makinece okunur
@@ -332,6 +403,67 @@ namespace VfxCli
                     Console.CancelKeyPress -= onCancel;
                 }
             }
+        }
+
+        /// <summary>C58: --from / --to (tamsayı ms) → ExportOptions.FromMs/ToMs. Doğrulama (aralık, süre) Engine'de; burada yalnız sayı biçimi.</summary>
+        private static void ReadRange(Args a, ExportOptions options)
+        {
+            if (a.Has("from")) options.FromMs = ParseLong(a.Options["from"], "--from", "17000");
+            if (a.Has("to")) options.ToMs = ParseLong(a.Options["to"], "--to", "20000");
+        }
+
+        private static void AddRangeJson(JObject o, ExportOptions options)
+        {
+            if (!options.FromMs.HasValue && !options.ToMs.HasValue) return;   // eski çıktı aynı
+            o["fromMs"] = options.FromMs ?? 0;
+            if (options.ToMs.HasValue) o["toMs"] = options.ToMs.Value;
+        }
+
+        /// <summary>C64: contact-sheet — birkaç anı tek PNG'de ızgara + zaman yazısıyla gösterir.</summary>
+        private static int CmdContactSheet(Args a)
+        {
+            string outPath = a.Require("out", "--out <dosya.png>");
+            if (a.Has("at") == a.Has("every"))
+                throw new UsageException("--at ve --every'den TAM BİRİ verilmeli.", "örnek: --at 3000,18300,23000  ya da  --every 2000");
+            int cols = a.Has("cols") ? ParseRange(a.Options["cols"], "--cols", 1, 12, "3") : RenderService.ContactSheetDefaultCols;
+            int height = a.Has("height") ? ParseInt(a.Options["height"], "--height", "360") : RenderService.ContactSheetDefaultHeight;
+
+            ProjectDocument doc;
+            if (!LoadProject(a.Positional[0], out doc)) return 1;
+
+            var times = new List<long>();
+            if (a.Has("at"))
+            {
+                foreach (string part in a.Options["at"].Split(','))
+                    times.Add(ParseLong(part.Trim(), "--at", "3000,18300,23000"));
+            }
+            else
+            {
+                var everyErrors = new List<EngineError>();
+                if (!RenderService.TryEveryTimes(doc, ParseLong(a.Options["every"], "--every", "2000"), times, everyErrors)) { WriteErrors(everyErrors); return 1; }
+            }
+
+            ContactSheetResult r = RenderService.RenderContactSheet(doc, OpenEffects(a), times, outPath, cols, height);
+            foreach (EngineError w in r.PrepareErrors) Console.Error.WriteLine("UYARI: " + w);
+            var frames = new JArray();
+            foreach (ContactSheetFrame f in r.Frames) frames.Add(new JObject { ["atMs"] = f.AtMs, ["frameIndex"] = f.FrameIndex });
+            var o = new JObject
+            {
+                ["ok"] = r.Ok,
+                ["out"] = Path.GetFullPath(outPath),
+                ["frames"] = frames,
+                ["width"] = r.Width,
+                ["height"] = r.Height,
+                ["frameWidth"] = r.FrameWidth,
+                ["frameHeight"] = r.FrameHeight,
+                ["cols"] = r.Cols,
+                ["rows"] = r.Rows,
+                ["warnings"] = ErrorsJson(r.PrepareErrors),
+                ["errors"] = ErrorsJson(r.Errors)
+            };
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
+            if (!r.Ok) WriteErrorJsonToStderr(r.Errors);
+            return r.Ok ? 0 : 1;
         }
 
         /// <summary>render --out x.gif: önce %TEMP%'e sessiz mp4 (aynı Renderer), sonra GifEncoder; geçici mp4 her durumda silinir.</summary>
@@ -353,8 +485,10 @@ namespace VfxCli
                 {
                     // İlerleme: mp4 %0–80, GIF %80–100
                     var options = new ExportOptions { OutputPath = tempMp4, MaxHeight = height, IncludeAudio = false, Backend = a.Flags.Contains("gpu") ? RenderBackend.Auto : RenderBackend.Cpu };
+                    ReadRange(a, options);   // C58: GIF'te de --from/--to
                     ExportResult r = RenderService.Export(doc, OpenEffects(a), options, new ScaledProgress(progress, 0.0, 0.8), cts.Token);
                     var o = new JObject { ["ok"] = r.Ok, ["out"] = Path.GetFullPath(outPath), ["format"] = "gif", ["fps"] = fps, ["width"] = width };
+                    AddRangeJson(o, options);
                     var errors = r.Errors.Concat(r.PrepareErrors).ToList();
                     if (r.Ok)
                     {
@@ -635,7 +769,8 @@ namespace VfxCli
 
         // ---------------------------------------------------------------- Argüman ayrıştırma
 
-        private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height", "fps", "width", "threshold", "label", "place", "offset-ms" };
+        private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height", "fps", "width", "threshold", "label", "place", "offset-ms",
+            "from", "to", "crf", "preset", "limiter", "aspect", "duration-ms", "every", "cols" };
 
         private sealed class Args
         {

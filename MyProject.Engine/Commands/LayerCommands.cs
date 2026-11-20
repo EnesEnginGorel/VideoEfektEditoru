@@ -19,6 +19,8 @@ namespace MyProject.Engine
         /// <summary>Ken Burns: bütün klip boyunca ölçek çarpanı ve kayma (tuval oranı).</summary>
         public const double KenBurnsZoom = 1.15, KenBurnsDx = 0.02, KenBurnsDy = -0.01;
         public const int DefaultDurationMs = 500;
+        /// <summary>C62: kenBurns 'amount' aralığı (ölçek çarpanı).</summary>
+        public const double KenBurnsMinAmount = 1.0, KenBurnsMaxAmount = 2.0;
 
         internal static JObject FitProps()
         {
@@ -37,7 +39,9 @@ namespace MyProject.Engine
                 ["preset"] = S.Enum("Hazır: fade (belir/sön) · slideLeft/Right/Up/Down (kayarak; yön = hareket yönü) · zoomIn (büyüyerek) · zoomOut (küçülerek) · spin (dönerek) · bounce (zıplayarak) · kenBurns (tüm klip boyunca yavaş yakınlaş + kay; foto için).", Presets),
                 ["kind"] = S.Enum("in = girişte (klibin başından), out = çıkışta (klibin sonuna doğru). kenBurns için verilmez (tüm klibi kaplar).", Kinds),
                 ["durationMs"] = S.Int("Animasyon süresi, ms (varsayılan " + DefaultDurationMs + "); klip süresinden uzun olamaz.", 1),
-                ["ease"] = S.Str("İlk parçanın eğrisi (varsayılan: giriş outCubic, çıkış inCubic). Eğri adları: listCurves.")
+                ["ease"] = S.Str("İlk parçanın eğrisi (varsayılan: giriş outCubic, çıkış inCubic). Eğri adları: listCurves."),
+                ["amount"] = S.Num("Yalnız kenBurns: yakınlaşma çarpanı 1,0–2,0 (varsayılan 1,15; 1,0 = yakınlaşma yok). Ölçek hiçbir an mevcut ölçeğin altına inmez (kenar açılmaz).", 1.0, 2.0),
+                ["direction"] = S.Enum("Yalnız kenBurns: in = mevcut ölçekten amount'a yakınlaş (varsayılan), out = amount'tan mevcut ölçeğe uzaklaş.", "in", "out")
             };
         }
 
@@ -128,6 +132,27 @@ namespace MyProject.Engine
                 c.Err(ErrorCodes.InvalidValue, "kenBurns tüm klip boyunca sürer: 'kind' verilmez.", "kind'ı kaldırın (ya da giriş/çıkış için fade, zoomIn… kullanın)", p + ".kind");
                 return;
             }
+            // C62: kenBurns'e özel 'amount' (yakınlaşma çarpanı) ve 'direction' (in|out)
+            double amount = KenBurnsZoom;
+            bool kenIn = true;
+            if (!kenBurns && (a["amount"] != null || a["direction"] != null))
+            {
+                string field = a["amount"] != null ? "amount" : "direction";
+                c.Err(ErrorCodes.InvalidValue, "'" + field + "' yalnız kenBurns için kullanılır; '" + preset + "' giriş/çıkışı 'kind' ile belirlenir.",
+                    "kenBurns'te yakınlaşmayı amount (1,0–2,0), yönünü direction (in|out) verir", p + "." + field);
+                return;
+            }
+            if (kenBurns && a["amount"] != null)
+            {
+                amount = CommandContext.Double(a, "amount");
+                if (double.IsNaN(amount) || amount < KenBurnsMinAmount || amount > KenBurnsMaxAmount)
+                {
+                    c.Err(ErrorCodes.OutOfRange, "'amount' " + KenBurnsMinAmount.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "–" + KenBurnsMaxAmount.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                        + " aralığında olmalı, verilen " + Suggest.Num(amount) + ".", "1,0 = yakınlaşma yok, 1,15 = varsayılan hafif yakınlaşma, 2,0 = iki kat", p + ".amount");
+                    return;
+                }
+            }
+            if (kenBurns && a["direction"] != null) kenIn = (string)a["direction"] != "out";
             long dur = a["durationMs"] != null ? CommandContext.Long(a, "durationMs") : DefaultDurationMs;
             if (kenBurns) dur = length;
             if (dur > length)
@@ -191,10 +216,25 @@ namespace MyProject.Engine
 
             if (kenBurns)
             {
+                // Ölçek HER ZAMAN mevcut ölçekten (s0) büyüğe gider, hiçbir an s0'ın altına inmez: fitClip "fill" ile kenara oturtulmuş
+                // görselde (s0 = tuvali tam kaplayan ölçek) kenarda siyah açılmaz. "in": s0 → s0×amount; "out": s0×amount → s0 (yakından başlar, sonda s0'a oturur).
                 double s0 = t.Scale, x0 = t.X, y0 = t.Y;
-                Write(owner, "transform.scale", new[] { Key(0, s0, "linear"), Key(length, s0 * KenBurnsZoom, "linear") });
-                Write(owner, "transform.x", new[] { Key(0, x0, "linear"), Key(length, x0 + KenBurnsDx, "linear") });
-                Write(owner, "transform.y", new[] { Key(0, y0, "linear"), Key(length, y0 + KenBurnsDy, "linear") });
+                double sBig = s0 * amount;
+                // Kayma yakınlaştırma payıyla orantılı: pay (amount−1)/2 kadar kenar boşluğu doğar, kayma onu aşarsa kenar açılır.
+                // Varsayılan amount (1,15) için sabitler AYNEN kullanılır (eski çıktı bayt bayt aynı); başka amount'ta kayma (amount−1)/0,15 ile ölçeklenir.
+                double shiftFactor = amount == KenBurnsZoom ? 1.0 : (amount - 1.0) / (KenBurnsZoom - 1.0);
+                double dx = KenBurnsDx * shiftFactor, dy = KenBurnsDy * shiftFactor;
+                if (!kenIn)
+                {
+                    // out: aynı yolun TERSİ — büyük ölçek + kaymış konumdan başlayıp s0 / x0 / y0'a döner
+                    Write(owner, "transform.scale", new[] { Key(0, sBig, "linear"), Key(length, s0, "linear") });
+                    Write(owner, "transform.x", new[] { Key(0, x0 + dx, "linear"), Key(length, x0, "linear") });
+                    Write(owner, "transform.y", new[] { Key(0, y0 + dy, "linear"), Key(length, y0, "linear") });
+                    return;
+                }
+                Write(owner, "transform.scale", new[] { Key(0, s0, "linear"), Key(length, sBig, "linear") });
+                Write(owner, "transform.x", new[] { Key(0, x0, "linear"), Key(length, x0 + dx, "linear") });
+                Write(owner, "transform.y", new[] { Key(0, y0, "linear"), Key(length, y0 + dy, "linear") });
                 return;
             }
 

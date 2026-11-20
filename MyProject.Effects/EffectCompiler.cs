@@ -68,6 +68,14 @@ namespace MyProject.Effects
             var result = new CompileResult();
             if (sksl == null) { result.Errors.Add(new CompileError { Message = "Efekt metni boş (null)." }); return result; }
 
+            string text = sksl.TrimStart('﻿');
+
+            // G58: "// @pass" bölümleri varsa çok geçişli derleme; yoksa AŞAĞIDAKİ eski tek geçişli yol (bayt bayt aynı)
+            var passErrors = new List<CompileError>();
+            List<EffectPassSpec> specs = EffectPassSpec.ParseAll(text, passErrors);
+            if (passErrors.Count > 0) { result.Errors.AddRange(passErrors); return result; }
+            if (specs.Count > 0) return CompileMulti(text, specs, result);
+
             string full = Prelude + sksl.TrimStart('﻿');
             string errorText;
             SKRuntimeEffect effect = SKRuntimeEffect.CreateShader(full, out errorText);
@@ -78,6 +86,42 @@ namespace MyProject.Effects
                 return result;
             }
             result.Effect = new CompiledEffect(effect);
+            return result;
+        }
+
+        /// <summary>
+        /// Çok geçişli derleme: her bölüm AYRI bir shader olarak derlenir (başına prelude). Bölüm metni dosyanın aynısıdır, yalnız öteki
+        /// bölümlerin satırları boştur (EffectPassSpec.MaskedSource) → hata satırı doğrudan dosya satırıdır; mesaja geçiş adı eklenir.
+        /// </summary>
+        private static CompileResult CompileMulti(string text, List<EffectPassSpec> specs, CompileResult result)
+        {
+            var effects = new List<SKRuntimeEffect>();
+            var raws = new List<string>();
+            for (int k = 0; k < specs.Count; k++)
+            {
+                string err;
+                SKRuntimeEffect fx = SKRuntimeEffect.CreateShader(Prelude + EffectPassSpec.MaskedSource(text, specs, k), out err);
+                if (fx == null)
+                {
+                    var one = new CompileResult { RawError = err ?? "(Skia hata metni vermedi)" };
+                    FillErrors(one);
+                    foreach (CompileError e in one.Errors)
+                    {
+                        string msg = "[geçiş '" + specs[k].Name + "'] " + e.Message;
+                        // ortak bölümdeki hata her geçişte tekrarlanır: aynı satır+metni bir kez göster
+                        if (!result.Errors.Any(x => x.Line == e.Line && x.Message.EndsWith(e.Message))) result.Errors.Add(new CompileError { Line = e.Line, Message = msg });
+                    }
+                    raws.Add(one.RawError);
+                }
+                effects.Add(fx);
+            }
+            if (result.Errors.Count > 0)
+            {
+                foreach (SKRuntimeEffect fx in effects) if (fx != null) fx.Dispose();   // builder henüz yok: efekt doğrudan bırakılabilir
+                result.RawError = string.Join("\n", raws);
+                return result;
+            }
+            result.Effect = new CompiledEffect(specs, effects);
             return result;
         }
 

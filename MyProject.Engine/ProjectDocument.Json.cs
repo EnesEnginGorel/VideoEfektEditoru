@@ -25,7 +25,9 @@ namespace MyProject.Engine
             var root = new JObject();
             root["schemaVersion"] = SchemaVersion;
             root["fps"] = Fps;
-            root["canvas"] = new JObject { ["width"] = Canvas.Width, ["height"] = Canvas.Height, ["background"] = Canvas.Background };
+            var canvasObj = new JObject { ["width"] = Canvas.Width, ["height"] = Canvas.Height, ["background"] = Canvas.Background };
+            if (Canvas.DurationMs.HasValue) canvasObj["durationMs"] = Canvas.DurationMs.Value;   // yalnız videosuz projede; eski projeler bayt bayt aynı
+            root["canvas"] = canvasObj;
 
             var media = new JArray();
             foreach (MediaRef m in MediaPool)
@@ -126,6 +128,7 @@ namespace MyProject.Engine
             o["sourcePackId"] = i.SourcePackId.HasValue ? new JValue(i.SourcePackId.Value) : JValue.CreateNull();
             if (i.Mask != null) o["mask"] = MaskJson(i, i.Mask);   // isteğe bağlı: yalnız varsa yazılır (v1 öğeleri aynen kalsın)
             if (!string.IsNullOrEmpty(i.Blend)) o["blend"] = i.Blend;   // G57-B: yalnız kullanıcı seçtiyse
+            if (i.UntilEnd) o["untilEnd"] = true;   // C63: yalnız true ise yazılır (eski projeler bayt bayt aynı)
             return o;
         }
 
@@ -299,6 +302,7 @@ namespace MyProject.Engine
                 ReadGroups(root, doc);
                 ReadMarkers(root, doc);
                 ReadCounters(root, doc);
+                doc.ResolveUntilEnd();   // C63: "projenin sonuna kadar" efektlerin tutma süresi güncel olsun (dışarıda düzenlenen dosya dahil)
                 return doc;
             }
 
@@ -312,6 +316,11 @@ namespace MyProject.Engine
                 string bg;
                 if (ReadLong(co, "width", "canvas.width", _errs, true, 2, out w)) doc.Canvas.Width = (int)w;
                 if (ReadLong(co, "height", "canvas.height", _errs, true, 2, out h)) doc.Canvas.Height = (int)h;
+                if (co["durationMs"] != null && co["durationMs"].Type != JTokenType.Null)
+                {
+                    long dur;
+                    if (ReadLong(co, "durationMs", "canvas.durationMs", _errs, false, 1, out dur)) doc.Canvas.DurationMs = dur;
+                }
                 if (ReadString(co, "background", "canvas.background", _errs, false, out bg) && bg != null)
                 {
                     if (!HexColor.IsMatch(bg)) _errs.Add(new EngineError(ErrorCodes.InvalidColor, "'canvas.background' geçerli bir renk değil: '" + bg + "'.", "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#000000\"", "canvas.background"));
@@ -545,6 +554,12 @@ namespace MyProject.Engine
                 }
                 item.Mask = ReadMask(o, path, item);
                 item.Blend = ReadBlend(o, path);   // G57-B
+                JToken ue = o["untilEnd"];
+                if (ue != null && ue.Type != JTokenType.Null)
+                {
+                    if (ue.Type != JTokenType.Boolean) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".untilEnd' true ya da false olmalı.", null, path + ".untilEnd"));
+                    else item.UntilEnd = (bool)ue;
+                }
                 return _errs.Count == before ? item : null;
             }
 

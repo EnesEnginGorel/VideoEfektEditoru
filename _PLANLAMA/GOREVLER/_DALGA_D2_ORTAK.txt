@@ -1,0 +1,18 @@
+(BM notu: Dalga D2 promptlarının (G45, G64) ikisinin de okuduğu ortak dosya.)
+
+## Ortak kurallar
+- _DALGA_D1_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (oku: C:\Proje\_PLANLAMA\GOREVLER\_DALGA_D1_ORTAK.txt, yalnız "Ortak kurallar" bölümü;
+  oradaki dosya sahipliği tablosu D1'indir, SENİN tablon aşağıda). _PLANLAMA'da başka dosya okuma.
+- Bu dalgada aynı anda çalışan iki worker: G45 analiz katmanı (ses/görüntü anlama + lint; Video/Engine/vfxcli/MCP) ve G64 editör güvenliği + görünürlük (otomatik kaydetme, önce/sonra perdesi, geçmiş + komut kutusu; EditorSession + UI).
+- Arayüz işinde (G64) onay PNG ile: `tools\Shared\ScreenCapture` ile koyu + açık temada `screen_*.png`. GL kontrolü PrintWindow'da siyah çıkar → sandbox'ta `PreviewBackend = Cpu`.
+  Tıklama/sürükleme testleri GERÇEK fare yolundan (WM_ mesajı ya da SendInput); PerformClick RoundButton'da çift Click'i gizledi. Ekran kilitliyse BİLGİ ile atla, "BM kilitsiz koşsun" yaz.
+  Arayüz kuralları CLAUDE.md "Arayüz (WinForms)" bölümü: renk/yazı/boşluk yalnız UiTheme'den, kit kontrolleri, form iş mantığı içermez. Yeni özellik editörde YAZILI düğmeyle görünür (öğrenci simge-yalnız düğmeleri bulamadı).
+
+## Dosya sahipliği (Dalga D2)
+| Görev | Yalnız o yazar |
+|---|---|
+| G45 analiz katmanı | YENİ MyProject.Video\Analysis\ (ses okuma/FFT/onset/vuruş/sessizlik/ses yüksekliği; Skia ve efekt bilmez), MyProject.Video\SceneDetector.cs (yalnız EKLE), YENİ MyProject.Engine\Analysis\ (analysis.json önbelleği, ProjectLint, işaret/efekt yerleştirme yardımcıları — komut DEĞİL, mevcut komutları Batch ile çağırır), tools\vfxcli\ (hepsi), tools\vfxmcp\ (hepsi), docs\VFXCLI.md, docs\MCP.md, YENİ docs\ANALIZ.md, YENİ tools\VideoSandbox\Program.G45.cs, YENİ tools\EngineSandbox\Program.G45.cs, McpSandbox (yalnız EKLE: G45 bölümü + araç sayısı) |
+| G64 editör güvenliği + görünürlük | MyProject.Engine\EditorSession.cs (geçmiş etiketleri, geçmişte bir ana atlama; public üyeler korunur), YENİ MyProject.Engine\Autosave\ (ya da Engine\ProjectAutosave.cs), MyProject.UI\Editor\ (EditorForm, PreviewView, EffectListView, Project\ProjectController, YENİ History\ klasörü: HistoryPanel, CommandBox …), MyProject.UI\UiTheme.cs (yalnız yeni belirteç EKLE), MyProject.Engine\Preview\ (yalnız EKLE: önce/sonra için efektsiz kare), Engine\Render\ (yalnız efekt-atla bayrağını geçiren en küçük EKLEME; raporda listele), YENİ tools\EditorUiSandbox\Program.G64.cs (+ G64Tests.cs), YENİ tools\EngineSandbox\Program.G64.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | tools\EngineSandbox\Program.cs ve tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), *.csproj (yalnız yeni Compile/Content satırları), docs\PROJE_BICIMI.md (G64: autosave dosyası notu; G45: analysis.json'a atıf) |
+- Burada adı geçmeyen dosyaya (CLAUDE.md, check.ps1, MyProject.Effects\, Engine\Commands\, Engine\Render\, Engine\Model\, giriş/güvenlik kodu, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek" yaz.
+- Public imzalar korunur (EditorSession, RenderService, TimelineView, PreviewView public üyeleri; sandbox'lar kullanır).

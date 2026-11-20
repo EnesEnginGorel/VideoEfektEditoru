@@ -32,6 +32,9 @@ namespace MyProject.Effects
         public List<EffectHandle> Handles { get; set; } = new List<EffectHandle>();
         /// <summary>Üst bilgideki "styles": hızlı stil kartları. Yoksa boş liste.</summary>
         public List<EffectStyle> Styles { get; set; } = new List<EffectStyle>();
+        /// <summary>G58: "// @pass" bölümleri (çok geçişli efekt). Boş liste = klasik tek geçiş. docs\EFEKT_YAZMA.md §14.</summary>
+        public List<EffectPassSpec> Passes { get; set; } = new List<EffectPassSpec>();
+        public bool IsMultiPass { get { return Passes.Count > 0; } }
 
         private static readonly Regex HeaderRegex = new Regex(@"\A\s*/\*\s*(\{.*?\})\s*\*/", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex UniformRegex = new Regex(@"^\s*uniform\s+(\w+)\s+(\w+)\s*;\s*(//(.*))?$", RegexOptions.Compiled);
@@ -64,7 +67,11 @@ namespace MyProject.Effects
 
             JObject headerObject;
             var meta = ParseHeader(m.Groups[1].Value, LineOf(sksl, m.Groups[1].Index), result.Errors, out headerObject);
-            var parameters = ParseParams(sksl, m.Index + m.Length, result.Errors);
+            // G58: @pass bölümleri (yoksa boş liste → eskisi gibi tek geçiş)
+            var passErrors = new List<CompileError>();
+            List<EffectPassSpec> passes = EffectPassSpec.ParseAll(sksl, passErrors);
+            foreach (CompileError pe in passErrors) result.Errors.Add("Satır " + pe.Line + ": " + pe.Message);
+            var parameters = ParseParams(sksl, m.Index + m.Length, result.Errors, passes);
 
             // G57-A: handles ve styles parametrelere başvurur, bu yüzden parametrelerden sonra denetlenir
             List<EffectHandle> handles = new List<EffectHandle>();
@@ -77,9 +84,16 @@ namespace MyProject.Effects
 
             if (result.Errors.Count == 0)
             {
-                result.Descriptor = new EffectDescriptor { Meta = meta, Sksl = sksl, Params = parameters, Handles = handles, Styles = styles };
+                result.Descriptor = new EffectDescriptor { Meta = meta, Sksl = sksl, Params = parameters, Handles = handles, Styles = styles, Passes = passes };
             }
             return result;
+        }
+
+        /// <summary>Üst bilginin bittiği satır (1 tabanlı); üst bilgi yoksa 0. @pass satırları bundan sonra aranır.</summary>
+        internal static int HeaderEndLine(string sksl)
+        {
+            Match m = HeaderRegex.Match(sksl.TrimStart('﻿'));
+            return m.Success ? LineOf(sksl.TrimStart('﻿'), m.Index + m.Length) : 0;
         }
 
         /// <summary>Metindeki bir konumun 1 tabanlı satır numarası.</summary>
@@ -223,11 +237,14 @@ namespace MyProject.Effects
 
         // ---------- Parametreler ----------
 
-        private static List<EffectParam> ParseParams(string sksl, int startIndex, List<string> errors)
+        private static List<EffectParam> ParseParams(string sksl, int startIndex, List<string> errors, List<EffectPassSpec> passes)
         {
             var list = new List<EffectParam>();
             string[] lines = sksl.Replace("\r\n", "\n").Split('\n');
             int firstLine = LineOf(sksl, startIndex); // üst bilginin bittiği satır; parametreler ondan sonra aranır
+            // G58: çok geçişte aynı uniform birkaç bölümde bildirilebilir (her geçiş kendi uniform'larını bildirir); parametre TEK listede toplanır
+            var firstSeen = new Dictionary<string, KeyValuePair<int, string>>();   // ad → (satır, tür)
+            var bare = new Dictionary<string, bool>();                              // ad → ilk bildirimde hiç @işaret yok mu
 
             for (int i = firstLine - 1; i < lines.Length; i++)
             {
@@ -242,12 +259,58 @@ namespace MyProject.Effects
                 if (name.Length >= 2 && name[0] == 'u' && char.IsUpper(name[1])) continue;
 
                 string comment = um.Groups[4].Success ? um.Groups[4].Value : "";
+                bool isBare = comment.IndexOf('@') < 0;
+
+                int existing = list.FindIndex(x => x.Name == name);
+                if (existing >= 0 && passes.Count > 0)
+                {
+                    // Aynı ad başka bölümde yeniden bildirildi: yalnız TÜR ve (varsa) TANIM aynıysa geçerli
+                    KeyValuePair<int, string> first = firstSeen[name];
+                    string secName = SectionName(passes, lineNo), firstName = SectionName(passes, first.Key);
+                    if (first.Value != type)
+                        errors.Add("Satır " + lineNo + ": '" + name + "' parametresi '" + firstName + "' geçişinde " + first.Value + ", '" + secName + "' geçişinde " + type + " bildirilmiş (satır " + first.Key + "); tür aynı olmalı.");
+                    else if (isBare) { /* yalın yeniden bildirim: ilk tanımı kullanır */ }
+                    else if (bare[name])
+                    {
+                        // ilk bildirimde işaret yoktu, bu tam tanım: tam tanım geçerli olur
+                        var np = ParseOneParam(type, name, comment, lineNo, errors);
+                        if (np != null) { list[existing] = np; bare[name] = false; firstSeen[name] = new KeyValuePair<int, string>(lineNo, type); }
+                    }
+                    else
+                    {
+                        var np = ParseOneParam(type, name, comment, lineNo, errors);
+                        if (np != null && !SameDefinition(list[existing], np))
+                            errors.Add("Satır " + lineNo + ": '" + name + "' parametresi '" + secName + "' geçişinde '" + firstName + "' geçişindekinden (satır " + first.Key + ") FARKLI tanımlanmış. " +
+                                       "Aynı tanımı kopyalayın ya da ikinci geçişte yalnız 'uniform " + type + " " + name + ";' yazın (işaretsiz).");
+                    }
+                    continue;
+                }
+
                 var p = ParseOneParam(type, name, comment, lineNo, errors);
                 if (p == null) continue;
-                if (list.Any(x => x.Name == p.Name)) { errors.Add("Satır " + lineNo + ": '" + p.Name + "' parametresi iki kez tanımlanmış."); continue; }
+                if (existing >= 0) { errors.Add("Satır " + lineNo + ": '" + p.Name + "' parametresi iki kez tanımlanmış."); continue; }
+                firstSeen[name] = new KeyValuePair<int, string>(lineNo, type);
+                bare[name] = isBare;
                 list.Add(p);
             }
             return list;
+        }
+
+        private static string SectionName(List<EffectPassSpec> passes, int lineNo)
+        {
+            int k = EffectPassSpec.SectionOf(passes, lineNo);
+            return k < 0 ? "(ortak bölüm)" : passes[k].Name;
+        }
+
+        /// <summary>İki parametre tanımı aynı mı (ad, tür, aralık, varsayılan, birim, seçenekler, grup, zar)?</summary>
+        private static bool SameDefinition(EffectParam a, EffectParam b)
+        {
+            if (a.Type != b.Type || a.Unit != b.Unit || a.Group != b.Group || a.IsInt != b.IsInt || a.HasDice != b.HasDice) return false;
+            if (a.Label != b.Label || a.Description != b.Description) return false;
+            if (a.Type == "color") return a.DefaultColor == b.DefaultColor;
+            if (a.Min != b.Min || a.Max != b.Max || a.Default != b.Default || a.DiceMin != b.DiceMin || a.DiceMax != b.DiceMax) return false;
+            if ((a.Choices == null) != (b.Choices == null)) return false;
+            return a.Choices == null || a.Choices.SequenceEqual(b.Choices);
         }
 
         private static EffectParam ParseOneParam(string type, string name, string comment, int lineNo, List<string> errors)
@@ -486,6 +549,8 @@ namespace MyProject.Effects
             }
             o["params"] = arr;
             if (Handles.Count > 0) o["handles"] = new JArray(Handles.Select(h => (JToken)h.ToJson()));
+            if (Passes.Count > 0)   // G58: yalnız çok geçişli efektte yazılır (eski efektlerin dökümü değişmez)
+                o["passes"] = new JArray(Passes.Select(ps => (JToken)new JObject { ["name"] = ps.Name, ["scale"] = ps.Scale, ["in"] = new JArray(ps.Inputs) }));
             if (Styles.Count > 0) o["styles"] = new JArray(Styles.Select(s => (JToken)s.ToJson(this)));
             return o.ToString(Formatting.Indented);
         }

@@ -102,3 +102,17 @@ Böylece asistan çalışırken sonucu editörün zaman çizgisinde ve önizleme
 - Elle deneme: `npx @modelcontextprotocol/inspector C:\Proje\tools\vfxmcp\bin\Debug\net48\vfxmcp.exe`.
 
 Katman komutları (G57-B): `apply_commands` içinde `fitClip` (`{"id":"cl_1","mode":"fit|fill"}`), `applyAnimation` (`{"id":"cl_1","preset":"fade|slideLeft|slideRight|slideUp|slideDown|zoomIn|zoomOut|spin|bounce|kenBurns","kind":"in|out","durationMs":500}`) ve `setClip`/`setText`/`setItem` için `"blend"` (`normal, screen, add, multiply, overlay, softlight, darken, lighten`).
+
+## G65: yapay zekâ ile hızlı kurgu (vfxcli ile aynı Engine kodu; ayrıntı: [VFXCLI.md](VFXCLI.md))
+- `export_video`: `fromMs`/`toMs` (kısmi render), `crf` (0–51), `preset` (`reels`|`tiktok`|`youtube`), `limiter` (boolean; preset'te varsayılan true).
+- `new_project`: `empty:true` (+ `aspect`/`width`/`height`/`fps`/`durationMs`) video vermeden boş proje açar.
+- `contact_sheet` (yeni araç): `atMs:[3000,18300]` ya da `everyMs:2000` (en çok 48 kare), `cols`, `height`; tek PNG ızgarası görüntü olarak döner, `frames:[{atMs,frameIndex}]` listelenir.
+- `apply_commands`: Batch'te `"as":"c1"` / `"$c1"` takma adı. Örnek — tek çağrıda klip ekle (as v1) → ona efekt koy → yazı koy:
+```json
+{"project":"C:\p\proje.vfxproj","commands":[
+ {"command":"addMedia","as":"m","args":{"path":"C:\p\foto.png","kind":"image","width":1080,"height":1920}},
+ {"command":"addClip","as":"v1","args":{"media":"$m","startMs":0,"durationMs":5000}},
+ {"command":"addEffect","args":{"effect":"shake","startMs":0,"clip":"$v1"}},
+ {"command":"addText","args":{"text":"Merhaba","startMs":500,"durationMs":3000}}]}
+```
+  Sonuçta `aliases` ve `results[i].as` döner. `addEffect`/`setItem` `durationMs`/`untilEnd`, `applyAnimation` `kenBurns` `amount`/`direction` alır.

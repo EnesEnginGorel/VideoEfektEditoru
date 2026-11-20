@@ -93,3 +93,62 @@ Hatalıysa çıkış 1 ve `{"ok":false,"errors":[{"code":"COMPILE_ERROR","line":
 Dosya yoksa çıkış 2. `weight`: hafif (≤ 40 ms/kare, 1080p) · orta (≤ 120) · ağır · çok ağır.
 
 Katman komutları (G57-B): `{"command":"fitClip","args":{"id":"cl_1","mode":"fill"}}` (tuvali doldur) · `{"command":"applyAnimation","args":{"id":"cl_1","preset":"fade","kind":"in","durationMs":500}}` (hazır giriş/çıkış, `kenBurns`) · karışım modu: `setClip`/`setText`/`setItem` içinde `"blend":"multiply"` (`normal, screen, add, multiply, overlay, softlight, darken, lighten`).
+
+## G65: yapay zekâ ile hızlı kurgu paketi
+
+### Kısmi render: `--from` / `--to` (C58)
+```
+vfxcli render proje.vfxproj --out parca.mp4 --from 17000 --to 20000     # yalnız [17000, 20000) ms → 90 kare @30 fps
+vfxcli render proje.vfxproj --out parca.gif --from 1000 --to 2000       # GIF'te de çalışır
+```
+Tamsayı ms; ikisi de isteğe bağlı (`--from` yoksa 0, `--to` yoksa sona kadar). Kare numarası, efekt zamanı ve rastgelelik tohumu PROJE zamanından sürer:
+kısmi render'ın ilk karesi, tam render'ın aynı numaralı karesiyle **bayt bayt aynıdır** (ham kare; mp4 sıkıştırması farklı olabilir). Ses de aynı aralıktan kesilir
+(çıktının 0. anı = ilk karenin anı). Hatalar: `from < 0`, `to ≤ from`, `from ≥ süre` → `OUT_OF_RANGE` + geçerli aralık (`0–44033 ms`); `to > süre` → süreye kıstırılır + `RANGE_CLAMPED` uyarısı.
+
+### Batch içinde takma ad: `"as"` ve `"$ad"` (C61)
+Bir ekleme komutuna `"as":"v1"` yaz; sonraki komutların args'ında TAM DEĞER olan `"$v1"` o komutun ürettiği İLK kimlikle (`createdIds[0]`) değişir.
+```json
+[{"command":"addMedia","as":"m","args":{"path":"C:\foto.png","kind":"image","width":1080,"height":1920}},
+ {"command":"addClip","as":"v1","args":{"media":"$m","startMs":0,"durationMs":5000}},
+ {"command":"fitClip","args":{"id":"$v1","mode":"fill"}},
+ {"command":"addEffect","args":{"effect":"shake","startMs":0,"clip":"$v1"}},
+ {"command":"addText","args":{"text":"Merhaba","startMs":500,"durationMs":3000}}]
+```
+Kurallar: yalnız tam eşleşen metin değerleri değişir (iç içe nesne/dizi dahil); `"$$x"` = düz `"$x"` metni; `"$5"` gibi ad kuralına uymayan metin takma ad sayılmaz.
+Ad: `[A-Za-z][A-Za-z0-9_]{0,31}`. Hatalar (Batch atomik, hiçbir şey uygulanmaz): tanımsız ad (`'$c2' tanımlı değil; tanımlı adlar: c1, v1`), yinelenen `as`,
+kimlik üretmeyen komuta `as`, geçersiz ad. Batch'te hiç `as` yoksa değerler işlenmez (eski Batch'ler aynı). Sonuçta `aliases` ({"v1":"cl_1"}); tek geri al adımı.
+
+### Videosuz boş proje (C60)
+```
+vfxcli new proje.vfxproj --empty [--aspect 9:16|16:9|1:1|4:5] [--width 1080 --height 1920] [--fps 30] [--duration-ms 10000] [--force]
+```
+Video verilmez; `--aspect` ile `--width/--height` birlikte verilmez. Varsayılan 9:16 (1080×1920), 30 fps, 10000 ms. Gerekli `effects` izi hazır gelir.
+`frame`/`render`/`describe` çalışır; arka plan tuval rengi (`setCanvas background`, varsayılan siyah); süre = `--duration-ms` ya da en geç biten öğe (hangisi büyükse).
+`addClip` `track` verilmezse aynı türde aralığı boş MEVCUT iz (en üstteki) kullanılır, yoksa yeni iz açılır.
+
+### Çok kareli önizleme: `contact-sheet` (C64)
+```
+vfxcli contact-sheet proje.vfxproj --at 3000,18300,23000 --out sheet.png [--cols 3] [--height 360]
+vfxcli contact-sheet proje.vfxproj --every 2000 --out sheet.png      # 0, 2000, 4000 … sona kadar (en çok 48 kare)
+```
+Her kare `frame` ile aynı yoldan çizilir; altında zaman (`00:18.300`). Boşluk 8 px, zemin `#202020`, şerit 28 px. PNG genişliği = cols·w + (cols+1)·8; yüksekliği = rows·(h+28) + (rows+1)·8.
+48'den fazla kare → hata + `--every N deneyin`. Çıktı: `{ok,out,frames:[{atMs,frameIndex}],width,height,frameWidth,frameHeight,cols,rows}`.
+
+### Kodlama ayarları: `--crf`, `--preset`, `--limiter` (C59)
+`vfxcli render proje.vfxproj --out x.mp4 [--crf 0-51] [--preset reels|tiktok|youtube] [--limiter on|off]`
+
+| preset | yükseklik | crf | ses | sınırlayıcı |
+|---|---|---|---|---|
+| `reels`, `tiktok` | ≤ 1920 (oran korunur, büyütmez, siyah kenar yok; `--height` ile aynı mekanizma) | 20 | AAC 192k | on |
+| `youtube` | ≤ 1080 | 18 | AAC 192k | on |
+
+Kare hızı kaynağınki kalır. Açık seçenek (`--crf`, `--height`, `--limiter`) preset'i ezer (stderr'e not düşer). Preset YOKSA hiçbir şey değişmez (crf 18, sınırlayıcı kapalı, eski çıktı bayt bayt aynı).
+`--limiter on`: ffmpeg `alimiter` (tavan ≈ 0,891 = −1 dBFS); preset verilince varsayılan on.
+
+### Efekt süresi: `durationMs` / `untilEnd` (C63)
+`addEffect`/`setItem` args'ında: `"durationMs":2000` (attack+hold+decay toplamı; hold = durationMs − attack − decay, negatif olursa hata) ya da `"untilEnd":true`
+(efekt projenin sonuna kadar sürer; proje uzayınca/kısalınca tutma kendiliğinden uyar; vinyet/gren için). İkisi (ve `envelope.holdMs`) birlikte verilmez; `untilEnd` yalnız effects izinde.
+
+### Hazır animasyonlar (C62)
+`zoomIn`/`zoomOut` MEVCUT ölçeğin 0,5 katı ↔ mevcut ölçek arasında gider. `kenBurns` `"amount"` (1,0–2,0; varsayılan 1,15) ve `"direction"` (`in`|`out`) alır;
+ölçek hiçbir an mevcut ölçeğin altına inmez (fitClip `fill` ile oturtulmuş görselde kenar siyah açılmaz).

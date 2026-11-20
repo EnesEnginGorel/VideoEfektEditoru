@@ -27,7 +27,15 @@ namespace MyProject.Video
         public string LastError { get { return _ffmpeg.Stderr; } }
 
         public FrameWriter(string outputPath, int width, int height, FrameRate fps, string audioSourcePath = null, int crf = 18)
+            : this(outputPath, width, height, fps, audioSourcePath, new EncodeOptions { Crf = crf })
         {
+        }
+
+        /// <summary>G65: kodlama ayarlı kurucu (ses kesme, sınırlayıcı, yeniden kodlama zorlaması). Varsayılan ayarlar eski çıktıyı bayt bayt korur.</summary>
+        public FrameWriter(string outputPath, int width, int height, FrameRate fps, string audioSourcePath, EncodeOptions encode)
+        {
+            if (encode == null) encode = new EncodeOptions();
+            int crf = encode.Crf;
             if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("Çıktı yolu boş olamaz.", "outputPath");
             if (width < 2 || height < 2 || width % 2 != 0 || height % 2 != 0)
                 throw new ArgumentException("Genişlik ve yükseklik çift sayı olmalı (libx264 + yuv420p tek sayı kabul etmez). Verilen: "
@@ -59,8 +67,17 @@ namespace MyProject.Video
                 string codec = VideoInfo.ProbeAudioCodec(audioSourcePath);
                 if (codec != null)
                 {
-                    audioInput = " -i " + FfmpegProcess.Quote(audioSourcePath);
-                    audioOptions = " -map 0:v -map 1:a? " + (codec == "aac" ? "-c:a copy" : "-c:a aac -b:a 192k") + " -shortest";
+                    // Kesme (-ss/-t) giriş seçeneğidir: -i'den ÖNCE yazılır. Kesilen ya da süzülen ses kopyalanamaz, yeniden kodlanır.
+                    string cut = "";
+                    if (encode.AudioStartSeconds > 0) cut += " -ss " + encode.AudioStartSeconds.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+                    if (encode.AudioDurationSeconds.HasValue) cut += " -t " + encode.AudioDurationSeconds.Value.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+                    bool copy = codec == "aac" && !encode.AudioIsCut && !encode.Limiter && !encode.ForceAudioReencode;
+                    // alimiter: tepe tavanı; level=false = otomatik kazanç YOK (varsayılanı sesi yükseltir). Lookahead'i kendi hizalar.
+                    string limiter = encode.Limiter
+                        ? " -af alimiter=limit=" + encode.LimiterCeiling.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + ":level=false"
+                        : "";
+                    audioInput = cut + " -i " + FfmpegProcess.Quote(audioSourcePath);
+                    audioOptions = " -map 0:v -map 1:a? " + (copy ? "-c:a copy" : "-c:a aac -b:a 192k" + limiter) + " -shortest";
                 }
             }
 

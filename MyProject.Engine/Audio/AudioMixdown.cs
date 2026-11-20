@@ -27,6 +27,15 @@ namespace MyProject.Engine.Audio
 
         public static AudioMixdownResult WriteWav(ProjectDocument doc, IAudioSource source, string wavPath, long totalFrames, CancellationToken ct, IProgress<double> progress)
         {
+            return WriteWav(doc, source, wavPath, 0, totalFrames, ct, progress);
+        }
+
+        /// <summary>
+        /// startSample: karıştırmaya proje zamanının bu örneğinden (48 kHz) başlanır — kısmi render: WAV'ın 0. örneği = proje FromMs anı.
+        /// totalFrames yine YAZILAN örnek sayısıdır.
+        /// </summary>
+        public static AudioMixdownResult WriteWav(ProjectDocument doc, IAudioSource source, string wavPath, long startSample, long totalFrames, CancellationToken ct, IProgress<double> progress)
+        {
             var result = new AudioMixdownResult();
             string part = wavPath + ".part";
             try
@@ -47,7 +56,7 @@ namespace MyProject.Engine.Audio
                     {
                         ct.ThrowIfCancellationRequested();
                         int n = (int)Math.Min(BlockFrames, totalFrames - done);
-                        mixer.RenderSamples(doc, done, n, block);
+                        mixer.RenderSamples(doc, startSample + done, n, block);
                         ToS16(block, n * 2, bytes);
                         fs.Write(bytes, 0, n * 4);
                         done += n;

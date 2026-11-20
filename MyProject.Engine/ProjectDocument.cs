@@ -105,6 +105,11 @@ namespace MyProject.Engine
         /// <summary>İsteğe bağlı: efekt yalnız bu bölgeye uygulanır (null = her yere).</summary>
         /// <summary>G57-B: kullanıcının seçtiği karışım modu (BlendModes.Names). null = efektin üst bilgisindeki sabit mod geçerli (eski çıktı bayt bayt aynı); belgede yalnız doluysa yazılır.</summary>
         public string Blend { get; set; }
+        /// <summary>
+        /// C63: efekt PROJENİN SONUNA kadar sürer: tutma süresi = projeSonu − startMs − attack − decay (en az 0). Proje uzayınca/kısalınca kendiliğinden uyar
+        /// (<see cref="ProjectDocument.ResolveUntilEnd"/> HoldMs'i günceller). Yalnız true ise belgeye yazılır; proje sonunu efektin kendisi belirlemez.
+        /// </summary>
+        public bool UntilEnd { get; set; }
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(StringComparer.Ordinal);
     }
@@ -190,6 +195,23 @@ namespace MyProject.Engine
             foreach (string p in CounterPrefixes) doc.IdCounters[p] = 0;
             doc.IdCounters["trk"] = 1;
             return doc;
+        }
+
+        /// <summary>
+        /// C63: "untilEnd" efektlerin tutma süresini güncel proje sonuna göre yeniden hesaplar: hold = projeSonu − start − attack − decay (en az 0).
+        /// Proje sonu, untilEnd OLMAYAN öğelerden hesaplanır (aksi halde efekt kendi sonunu uzatırdı). Hiç untilEnd efekt yoksa hiçbir şeye dokunmaz.
+        /// </summary>
+        public void ResolveUntilEnd()
+        {
+            List<EffectItem> targets = null;
+            foreach (Track t in Tracks)
+                foreach (EffectItem e in t.Items)
+                    if (e.UntilEnd && e.Envelope != null) { if (targets == null) targets = new List<EffectItem>(); targets.Add(e); }
+            if (targets == null) return;
+
+            long end = Timeline.ProjectDurationMs(this);
+            foreach (EffectItem e in targets)
+                e.Envelope.HoldMs = EnvelopeSpec.HoldToReach(end - e.StartMs, e.Envelope.AttackMs, e.Envelope.DecayMs);
         }
 
         /// <summary>Derin kopya (JSON gidiş-dönüşü).</summary>

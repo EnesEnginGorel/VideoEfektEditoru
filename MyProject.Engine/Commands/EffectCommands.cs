@@ -52,6 +52,12 @@ namespace MyProject.Engine
             p["label"] = S.Str("İsteğe bağlı kısa ad.");
         }
 
+        private static void AddDurationFields(JObject p)
+        {
+            p["durationMs"] = S.Int("C63: efektin TOPLAM süresi, ms (attack+hold+decay); tutma = durationMs − attackMs − decayMs. envelope.holdMs ve untilEnd ile birlikte verilmez.", 1, 60000);
+            p["untilEnd"] = new JObject { ["type"] = "boolean", ["description"] = "true: efekt PROJENİN SONUNA kadar sürer (tutma süresi proje sonuna göre kendiliğinden hesaplanır; proje uzayınca/kısalınca uyar). Yalnız effects izindeki efektte; vinyet/gren gibi tüm videoyu kaplayan efektler için. false: bayrağı kaldırır." };
+        }
+
         internal static JObject ItemProps(bool forAdd)
         {
             var p = new JObject
@@ -61,6 +67,7 @@ namespace MyProject.Engine
             };
             AddCommonFields(p);
             p["index"] = S.Int("Zincirdeki yer, 0 tabanlı (verilmezse sona eklenir).", 0);
+            AddDurationFields(p);
             if (forAdd)
             {
                 p["track"] = S.Str("İsteğe bağlı: hangi effects izine (verilmezse ilk effects izi).");
@@ -88,6 +95,7 @@ namespace MyProject.Engine
                 ["startMs"] = S.Int("Yeni başlangıç anı, ms.", 0)
             };
             p["envelope"] = EnvelopeSchema();
+            AddDurationFields(p);
             p["intensity"] = S.Num("Genel şiddet çarpanı, 0..4.", 0, 4);
             p["mix"] = S.Num("Orijinalle karışım, 0..1.", 0, 1);
             p["seed"] = S.Int("Rastgelelik tohumu, 1..16777215.", 1, 16777215);
@@ -157,7 +165,17 @@ namespace MyProject.Engine
                 }
                 chain = t.Items;
             }
-            else chain = c.Doc.EffectsTrack.Items;
+            else
+            {
+                // Elle yazılmış / videosuz projede effects izi hiç olmayabilir: önceden NullReferenceException atardı; şimdi iz kendiliğinden açılır
+                Track fxTrack = c.Doc.EffectsTrack;
+                if (fxTrack == null)
+                {
+                    fxTrack = new Track { Id = c.Doc.NextTrackId(ProjectDocument.EffectsKind), Kind = ProjectDocument.EffectsKind };
+                    c.Doc.Tracks.Add(fxTrack);
+                }
+                chain = fxTrack.Items;
+            }
 
             int index = chain.Count;
             if (a["index"] != null)
@@ -280,10 +298,68 @@ namespace MyProject.Engine
             if (a["label"] != null) item.Label = LabelOrNull((string)a["label"]);
             if (a["envelope"] != null)
             {
-                EnvelopeData env = ResolveEnvelope(c, item.Envelope, (JObject)a["envelope"], p + ".envelope");
+                // untilEnd efektte kayıtlı tutma süresi proje sonundan türetilmiştir; taban olarak 0'dan başla (60000 ms sınırı yanlışlıkla takılmasın)
+                EnvelopeData baseEnv = item.Envelope;
+                if (item.UntilEnd)
+                {
+                    baseEnv = item.Envelope.Clone();
+                    baseEnv.HoldMs = baseEnv.AttackMs + baseEnv.DecayMs == 0 ? 1 : 0;
+                }
+                EnvelopeData env = ResolveEnvelope(c, baseEnv, (JObject)a["envelope"], p + ".envelope");
                 if (env == null) return;
                 item.Envelope = env;
             }
+            if (a["durationMs"] != null || a["untilEnd"] != null)
+            {
+                bool onEffectsTrack = c.Doc.Tracks.Any(t => t.Items.Contains(item));
+                bool untilEnd;
+                if (!ApplyDurationArgs(c, a, p, item.Envelope, onEffectsTrack, out untilEnd)) return;
+                item.UntilEnd = untilEnd;
+            }
+        }
+
+        /// <summary>
+        /// C63: addEffect/setItem 'durationMs' (attack+hold+decay toplamı) ve 'untilEnd' (projenin sonuna kadar). env'in tutma süresini ayarlar.
+        /// untilEnd = true ise tutma sonradan EditorSession tarafından proje sonuna göre hesaplanır (ProjectDocument.ResolveUntilEnd).
+        /// </summary>
+        private static bool ApplyDurationArgs(CommandContext c, JObject a, string p, EnvelopeData env, bool allowUntilEnd, out bool untilEnd)
+        {
+            untilEnd = false;
+            JObject given = a["envelope"] as JObject;
+            bool wantsUntilEnd = a["untilEnd"] != null && (bool)((JValue)a["untilEnd"]).Value;
+            if (wantsUntilEnd && a["durationMs"] != null)
+            {
+                c.Err(ErrorCodes.InvalidValue, "'durationMs' ile 'untilEnd' birlikte verilmez.", "ya sabit süre (durationMs) ya da projenin sonuna kadar (untilEnd:true)", p + ".untilEnd");
+                return false;
+            }
+            if ((wantsUntilEnd || a["durationMs"] != null) && given != null && given["holdMs"] != null)
+            {
+                c.Err(ErrorCodes.InvalidValue, "'" + (wantsUntilEnd ? "untilEnd" : "durationMs") + "' ile 'envelope.holdMs' birlikte verilmez: tutma süresini bunlar belirler.",
+                    "envelope'tan holdMs'i çıkarın (attackMs/decayMs verilebilir)", p + ".envelope.holdMs");
+                return false;
+            }
+            if (wantsUntilEnd)
+            {
+                if (!allowUntilEnd)
+                {
+                    c.Err(ErrorCodes.InvalidValue, "'untilEnd' yalnız effects izindeki efektte kullanılır (klip efektinin sonu kliptir).", "klip efekti için 'durationMs' verin ya da efekti effects izine koyun", p + ".untilEnd");
+                    return false;
+                }
+                untilEnd = true;
+                return true;   // tutma, belge her değiştiğinde ResolveUntilEnd ile hesaplanır
+            }
+            if (a["durationMs"] == null) return true;   // untilEnd:false: yalnız bayrağı kaldırır
+
+            long duration = CommandContext.Long(a, "durationMs");
+            long fixedPart = (long)env.AttackMs + env.DecayMs;
+            if (duration < fixedPart || duration < 1 || duration > 60000)
+            {
+                c.Err(ErrorCodes.OutOfRange, "durationMs " + duration + " geçersiz: attackMs (" + env.AttackMs + ") + decayMs (" + env.DecayMs + ") = " + fixedPart + " ms'den kısa olamaz, en çok 60000.",
+                    "geçerli aralık " + Math.Max(1, fixedPart) + ".." + 60000 + " ms (daha kısa istiyorsanız envelope.attackMs/decayMs'i de küçültün)", p + ".durationMs");
+                return false;
+            }
+            env.HoldMs = EnvelopeSpec.HoldToReach(duration, env.AttackMs, env.DecayMs);
+            return true;
         }
 
         public static void MoveItem(CommandContext c, JObject a, string p)
@@ -364,9 +440,12 @@ namespace MyProject.Engine
             JObject prms = ResolveParams(c, desc, given, null, p + ".params");
             EnvelopeData env = ResolveEnvelope(c, ToData(desc.Meta.Envelope), a["envelope"] as JObject, p + ".envelope");
             if (c.Errors.Count > errorsBefore) return null;
+            bool untilEnd;
+            if (!ApplyDurationArgs(c, a, p, env, checkMedia, out untilEnd)) return null;   // C63: durationMs / untilEnd
 
             return new EffectItem
             {
+                UntilEnd = untilEnd,
                 Effect = (string)a["effect"],
                 Label = a["label"] != null ? LabelOrNull((string)a["label"]) : null,
                 StartMs = startMs,

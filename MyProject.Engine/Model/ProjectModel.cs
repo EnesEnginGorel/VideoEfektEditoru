@@ -17,6 +17,11 @@ namespace MyProject.Engine
         public int Height { get; set; } = DefaultHeight;
         /// <summary>"#RRGGBB" (büyük harf).</summary>
         public string Background { get; set; } = DefaultBackground;
+        /// <summary>
+        /// C60: VİDEOSUZ proje süresi, ms (vfxcli new --empty --duration-ms). null = yok (eski projeler; JSON'a yazılmaz).
+        /// Proje süresi = bunun ile en geç biten öğenin bitişinden büyük olanı. Doluysa ve videosuzsa proje Compositor ile çizilir (arka plan = Background).
+        /// </summary>
+        public long? DurationMs { get; set; }
     }
 
     public sealed class CropData

@@ -27,7 +27,7 @@ namespace MyProject.Engine
                 TimelineCommands.AddMedia, null);
 
             Add("addClip",
-                "Havuzdaki bir medyayı zaman çizgisine klip olarak koyar: kaynağın [inMs, outMs) aralığı startMs'ten başlar. 'track' verilmezse uygun türde YENİ iz açılır. Aynı izde klipler üst üste binemez (hata ipucunda en yakın boş yer). Kimlik (cl_N) döner.",
+                "Havuzdaki bir medyayı zaman çizgisine klip olarak koyar: kaynağın [inMs, outMs) aralığı startMs'ten başlar. 'track' verilmezse aynı türde (video/görüntü ya da ses) aralığı boş MEVCUT iz (en üstteki) kullanılır, hiçbirinde yer yoksa YENİ iz açılır. Aynı izde klipler üst üste binemez (hata ipucunda en yakın boş yer). Kimlik (cl_N) döner.",
                 S.Obj(new JObject
                 {
                     ["track"] = S.Str("İsteğe bağlı iz kimliği (video/görüntü → \"video\" izi, ses → \"audio\" izi)."),

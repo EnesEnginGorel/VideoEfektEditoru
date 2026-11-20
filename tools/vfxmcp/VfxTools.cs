@@ -94,15 +94,23 @@ namespace VfxMcp
             {
                 Name = "new_project",
                 Description = "Videoyu içe aktarır (çalışma kopyasına çevirir, önbellekli) ve efektsiz yeni bir proje dosyası (.vfxproj) yazar. "
-                    + "Sonuç videonun boyutunu, kare hızını (kesir) ve süresini (ms) verir.",
+                    + "Sonuç videonun boyutunu, kare hızını (kesir) ve süresini (ms) verir. "
+                    + "empty=true ise VİDEO VERİLMEZ: videosuz boş proje açılır (yalnız tuval + süre; varsayılan 9:16 1080x1920, 30 fps, 10000 ms); "
+                    + "sonra apply_commands ile görsel/yazı/efekt eklenir, render_frame/export_video çalışır (arka plan düz siyah).",
                 InputSchema = Schema(new JObject
                 {
                     ["project"] = Str("Yazılacak proje dosyası, tam yol, .vfxproj uzantılı (örn. " + ProjectExample + ")."),
-                    ["video"] = Str("Kaynak video, tam yol (örn. " + VideoExample + ")."),
+                    ["video"] = Str("Kaynak video, tam yol (örn. " + VideoExample + "). empty=true iken verilmez."),
                     ["force"] = Bool("Proje dosyası zaten varsa üzerine yazılsın mı (varsayılan false)."),
+                    ["empty"] = Bool("true: videosuz boş proje (video verilmez). Varsayılan false."),
+                    ["aspect"] = new JObject { ["type"] = "string", ["enum"] = new JArray("9:16", "16:9", "1:1", "4:5"), ["description"] = "Yalnız empty=true: hazır oran (width/height ile birlikte verilmez). Varsayılan 9:16." },
+                    ["width"] = Int("Yalnız empty=true: tuval genişliği, piksel (çift sayı; height ile birlikte).", 2, 8192),
+                    ["height"] = Int("Yalnız empty=true: tuval yüksekliği, piksel (çift sayı; width ile birlikte).", 2, 8192),
+                    ["fps"] = Str("Yalnız empty=true: kare hızı, örn. \"30\", \"60\", \"30000/1001\" (varsayılan 30)."),
+                    ["durationMs"] = Int("Yalnız empty=true: proje süresi, ms (varsayılan 10000; eklenen öğe daha geç bitiyorsa o geçerli).", 1, 3600000),
                     ["effectsDir"] = Str("İsteğe bağlı: kullanıcı efektleri klasörü, tam yol."),
                     ["cacheDir"] = Str("İsteğe bağlı: çalışma kopyalarının önbellek klasörü, tam yol (varsayılan: uygulamanın önbelleği).")
-                }, "project", "video"),
+                }, "project"),
                 Run = NewProject
             },
             new ToolDef
@@ -175,9 +183,31 @@ namespace VfxMcp
                     ["out"] = Str("Çıktı videosu, tam yol, .mp4 uzantılı (örn. " + OutExample + "). Varsa üzerine yazılır."),
                     ["height"] = Int("İsteğe bağlı en çok yükseklik, piksel (örn. 720; oran korunur, büyütmez). Verilmezse videonun kendi boyutu.", 2, 4320),
                     ["audio"] = Bool("Ses eklensin mi (varsayılan true)."),
+                    ["fromMs"] = Int("Kısmi render: başlangıç, proje zamanı ms (varsayılan 0). Kareler/efekt zamanı tam render'la AYNI kalır; ses de bu andan kesilir.", 0),
+                    ["toMs"] = Int("Kısmi render: bitiş (dahil değil), ms (varsayılan proje sonu; süreyi aşarsa kıstırılır + uyarı). fromMs'ten büyük olmalı.", 1),
+                    ["crf"] = Int("x264 kalitesi 0–51 (varsayılan 18; küçük = daha iyi/büyük dosya, 23 = x264 varsayılanı).", 0, 51),
+                    ["preset"] = new JObject { ["type"] = "string", ["enum"] = new JArray("reels", "tiktok", "youtube"), ["description"] = "Hazır çıkış ayarı. reels/tiktok: yükseklik ≤1920, crf 20, ses AAC 192k; youtube: yükseklik ≤1080, crf 18, ses AAC 192k. Hepsinde ses tepe sınırlayıcı (−1 dBFS) varsayılan AÇIK. Açıkça verilen height/crf/limiter preset'i ezer." },
+                    ["limiter"] = Bool("Ses çıkışına tepe sınırlayıcı (alimiter, −1 dBFS). Varsayılan: preset verildiyse true, verilmediyse false (eski çıktı bayt bayt aynı)."),
                     ["effectsDir"] = Str("İsteğe bağlı: kullanıcı efektleri klasörü, tam yol.")
                 }, "project", "out"),
                 Run = ExportVideo
+            },
+            new ToolDef
+            {
+                Name = "contact_sheet",
+                Description = "Birkaç anı TEK PNG'de ızgara olarak çizer (her karenin altında zaman, örn. 00:18.300) ve görüntü olarak döndürür: videoyu kare kare istemeden tek bakışta gözden geçir. "
+                    + "Kareler render_frame ile aynı yoldan çizilir. 'atMs' listesi YA DA 'everyMs' ver (en çok 48 kare). PNG ayrıca %TEMP%\\vfxmcp altına kaydedilir.",
+                InputSchema = Schema(new JObject
+                {
+                    ["project"] = Str("Proje dosyası, tam yol (örn. " + ProjectExample + ")."),
+                    ["atMs"] = new JObject { ["type"] = "array", ["items"] = new JObject { ["type"] = "integer", ["minimum"] = 0 }, ["description"] = "Kare anları, ms (örn. [3000, 18300, 23000]). everyMs ile birlikte verilmez." },
+                    ["everyMs"] = Int("0'dan sona kadar her N ms'de bir kare (örn. 2000). 48'den fazla kare çıkarsa hata + önerilen aralık. atMs ile birlikte verilmez.", 1),
+                    ["cols"] = Int("Izgara sütun sayısı (varsayılan 3).", 1, 12),
+                    ["height"] = Int("Her karenin yüksekliği, piksel (varsayılan 360, en çok 1080).", 2, MaxFrameHeight),
+                    ["effectsDir"] = Str("İsteğe bağlı: kullanıcı efektleri klasörü, tam yol.")
+                }, "project"),
+                ReadOnly = true,
+                Run = ContactSheet
             }
         };
 
@@ -214,13 +244,21 @@ namespace VfxMcp
         private static ToolOutput NewProject(ToolArgs a, IProgress<double> progress, CancellationToken ct)
         {
             string project = a.Path("project", ".vfxproj", ProjectExample);
-            string video = a.ExistingFile("video", null, VideoExample);
+            bool empty = a.Bool("empty", false);
             bool force = a.Bool("force", false);
-            string cacheDir = a.Path("cacheDir", null, DirExample);
             var warnings = new List<string>();
-            IEffectSource effects = OpenEffects(a, warnings);
             if (File.Exists(project) && !force)
                 throw new ToolException(ErrorCodes.InvalidValue, "Proje dosyası zaten var: " + project, "üzerine yazmak için force=true verin ya da başka ad seçin", "project");
+            if (empty) return NewEmptyProject(a, project);
+            foreach (string emptyOnly in new[] { "aspect", "width", "height", "fps", "durationMs" })
+                if (a.Raw(emptyOnly) != null)
+                    throw new ToolException(ErrorCodes.InvalidValue, "'" + emptyOnly + "' yalnız empty=true ile kullanılır (video verilen projede boyut/süre videodan gelir).",
+                        "videosuz proje için empty=true verin", emptyOnly);
+            if (a.Raw("video") == null)
+                throw new ToolException(ErrorCodes.MissingArg, "'video' verilmedi.", "kaynak videonun tam yolunu verin (örn. " + VideoExample + ") ya da videosuz proje için empty=true", "video");
+            string video = a.ExistingFile("video", null, VideoExample);
+            string cacheDir = a.Path("cacheDir", null, DirExample);
+            IEffectSource effects = OpenEffects(a, warnings);
 
             string previousCache = MediaImporter.CacheDirectory;
             ImportResult r;
@@ -264,6 +302,32 @@ namespace VfxMcp
             media["warnings"] = new JArray(warnings);
             return Success(media, "Proje oluşturuldu: " + Path.GetFileName(project) + " (" + media["width"] + "x" + media["height"] + ", "
                 + media["fps"] + " fps, " + media["durationMs"] + " ms).");
+        }
+
+        /// <summary>C60: videosuz boş proje (vfxcli new --empty ile aynı Engine kodu).</summary>
+        private static ToolOutput NewEmptyProject(ToolArgs a, string project)
+        {
+            if (a.Raw("video") != null)
+                throw new ToolException(ErrorCodes.InvalidValue, "empty=true iken 'video' verilmez.", "videolu proje için empty'yi kaldırın", "video");
+            int? width = (int?)a.Long("width", 2, 8192);
+            int? height = (int?)a.Long("height", 2, 8192);
+            long? duration = a.Long("durationMs", 1, 3600000);
+            var errors = new List<EngineError>();
+            ProjectDocument doc;
+            if (!ProjectDocument.TryCreateVideoless(a.String("aspect"), width, height, a.String("fps"), duration, out doc, errors))
+                return Failure(errors, "Boş proje oluşturulamadı.");
+            ProjectFile.Save(project, doc);
+            var o = new JObject
+            {
+                ["project"] = project,
+                ["empty"] = true,
+                ["width"] = doc.Canvas.Width,
+                ["height"] = doc.Canvas.Height,
+                ["fps"] = doc.Fps,
+                ["durationMs"] = doc.Canvas.DurationMs,
+                ["warnings"] = new JArray()
+            };
+            return Success(o, "Boş proje oluşturuldu: " + Path.GetFileName(project) + " (" + doc.Canvas.Width + "x" + doc.Canvas.Height + ", " + doc.Fps + " fps, " + doc.Canvas.DurationMs + " ms).");
         }
 
         private static ToolOutput DescribeProject(ToolArgs a, IProgress<double> progress, CancellationToken ct)
@@ -322,7 +386,7 @@ namespace VfxMcp
                 };
             }
 
-            o["results"] = PerCommandResults(original, effects, commands);
+            o["results"] = PerCommandResults(original, effects, commands, result);
             if (!dryRun)
             {
                 ProjectFile.Save(project, session.Document);   // atomik kayıt
@@ -338,9 +402,28 @@ namespace VfxMcp
         /// Batch tek sonuç döndürür; LLM hangi kimliğin hangi komuttan geldiğini görsün diye komutları aynı başlangıç
         /// belgesinde TEK TEK yeniden oynatır (yalnız bilgi; kaydedilen belge atomik Batch'inkidir, kimlik sayaçları aynıdır).
         /// </summary>
-        private static JArray PerCommandResults(string originalJson, IEffectSource effects, JToken commands)
+        private static JArray PerCommandResults(string originalJson, IEffectSource effects, JToken commands, CommandResult batchResult)
         {
             var list = commands as JArray ?? new JArray(commands);
+            // C61: Batch'te takma ad ("as" / "$ad") varsa komutlar tek tek yeniden oynatılamaz (öncekinin kimliğine bağlıdır);
+            // bilgiyi Engine'in Batch çekirdeği zaten verir (CommandResult.Steps). Takma adsız Batch eski yoldan (yeniden oynatma) gider.
+            if (batchResult.Steps.Count == list.Count && list.Any(c => c is JObject && ((JObject)c)["as"] != null))
+            {
+                var fromSteps = new JArray();
+                foreach (CommandStep s in batchResult.Steps)
+                {
+                    var step = new JObject
+                    {
+                        ["index"] = s.Index,
+                        ["command"] = s.Command,
+                        ["createdIds"] = new JArray(s.CreatedIds),
+                        ["warnings"] = new JArray(s.Warnings)
+                    };
+                    if (s.Alias != null) step["as"] = s.Alias;
+                    fromSteps.Add(step);
+                }
+                return fromSteps;
+            }
             var replay = new EditorSession(ProjectDocument.Parse(originalJson).Document, effects);
             var arr = new JArray();
             for (int i = 0; i < list.Count; i++)
@@ -385,6 +468,57 @@ namespace VfxMcp
                 Ok = true,
                 Json = Ok(o),
                 Summary = atMs + " ms (kare " + r.FrameIndex + "), " + r.Width + "x" + r.Height + " PNG" + (r.PrepareErrors.Count > 0 ? "; " + r.PrepareErrors.Count + " efekt hatası atlandı" : "") + ".",
+                Png = File.ReadAllBytes(png)
+            };
+        }
+
+        /// <summary>C64: vfxcli contact-sheet ile aynı Engine kodu; PNG'yi görüntü olarak da döndürür.</summary>
+        private static ToolOutput ContactSheet(ToolArgs a, IProgress<double> progress, CancellationToken ct)
+        {
+            string project = a.ExistingFile("project", ".vfxproj", ProjectExample);
+            List<long> at = a.LongList("atMs", 0, long.MaxValue);
+            long? every = a.Long("everyMs", 1, long.MaxValue);
+            if ((at != null) == every.HasValue)
+                throw new ToolException(ErrorCodes.InvalidValue, "'atMs' ve 'everyMs'ten TAM BİRİ verilmeli.", "örn. atMs [3000, 18300, 23000] ya da everyMs 2000", "atMs");
+            int cols = (int)(a.Long("cols", 1, 12) ?? RenderService.ContactSheetDefaultCols);
+            int height = (int)(a.Long("height", 2, MaxFrameHeight) ?? RenderService.ContactSheetDefaultHeight);
+            var warnings = new List<string>();
+            IEffectSource effects = OpenEffects(a, warnings);
+            ProjectDocument doc = LoadProject(project, warnings);
+
+            var times = new List<long>();
+            if (at != null) times.AddRange(at);
+            else
+            {
+                var everyErrors = new List<EngineError>();
+                if (!RenderService.TryEveryTimes(doc, every.Value, times, everyErrors)) return Failure(everyErrors, "Contact sheet çizilemedi.");
+            }
+
+            string png = Path.Combine(FrameDirectory, Path.GetFileNameWithoutExtension(project) + "_sheet_"
+                + string.Join("-", times.Take(6).Select(t => t.ToString(CultureInfo.InvariantCulture))) + (times.Count > 6 ? "-etc" + times.Count.ToString(CultureInfo.InvariantCulture) : "")
+                + "_" + cols.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture) + "p.png");
+            ContactSheetResult r = RenderService.RenderContactSheet(doc, effects, times, png, cols, height);
+            if (!r.Ok) return Failure(r.Errors, "Contact sheet çizilemedi.");
+
+            var frames = new JArray();
+            foreach (ContactSheetFrame f in r.Frames) frames.Add(new JObject { ["atMs"] = f.AtMs, ["frameIndex"] = f.FrameIndex });
+            var o = new JObject
+            {
+                ["png"] = png,
+                ["frames"] = frames,
+                ["width"] = r.Width,
+                ["height"] = r.Height,
+                ["frameWidth"] = r.FrameWidth,
+                ["frameHeight"] = r.FrameHeight,
+                ["cols"] = r.Cols,
+                ["rows"] = r.Rows,
+                ["warnings"] = new JArray(warnings.Concat(r.PrepareErrors.Select(e => e.ToString())))
+            };
+            return new ToolOutput
+            {
+                Ok = true,
+                Json = Ok(o),
+                Summary = r.Frames.Count + " kare, " + r.Cols + "x" + r.Rows + " ızgara, " + r.Width + "x" + r.Height + " PNG.",
                 Png = File.ReadAllBytes(png)
             };
         }
@@ -447,6 +581,15 @@ namespace VfxMcp
             ProjectDocument doc = LoadProject(project, warnings);
 
             var options = new ExportOptions { OutputPath = outPath, MaxHeight = (int?)height, IncludeAudio = audio };
+            options.FromMs = a.Long("fromMs", 0, long.MaxValue);   // C58: doğrulama (aralık/süre) Engine'de
+            options.ToMs = a.Long("toMs", 1, long.MaxValue);
+            // C59: kodlama ayarı / hazır / sınırlayıcı (vfxcli ile aynı Engine kodu)
+            string preset = a.String("preset");
+            int? crf = (int?)a.Long("crf", 0, 51);
+            bool? limiter = a.Raw("limiter") != null ? (bool?)a.Bool("limiter", false) : null;
+            var presetErrors = new List<EngineError>();
+            var presetNotes = new List<string>();
+            if (!ExportPresets.Apply(options, preset, crf, (int?)height, limiter, presetErrors, presetNotes)) return Failure(presetErrors, "Dışa aktarma başarısız.");
             ExportResult r;
             try
             {
@@ -465,8 +608,14 @@ namespace VfxMcp
                 ["framesWritten"] = r.FramesWritten,
                 ["elapsedMs"] = (long)r.Elapsed.TotalMilliseconds,
                 ["framesPerSecond"] = Math.Round(r.FramesPerSecond, 1),
-                ["warnings"] = new JArray(warnings)
+                ["warnings"] = new JArray(warnings.Concat(r.Warnings.Select(w => w.ToString())).Concat(presetNotes))
             };
+            if (preset != null) o["preset"] = preset;
+            if (options.FromMs.HasValue || options.ToMs.HasValue)
+            {
+                o["fromMs"] = options.FromMs ?? 0;
+                if (options.ToMs.HasValue) o["toMs"] = options.ToMs.Value;
+            }
             return Success(o, Path.GetFileName(outPath) + " yazıldı: " + r.FramesWritten + " kare, " + Math.Round(r.Elapsed.TotalSeconds, 1).ToString(CultureInfo.InvariantCulture) + " sn.");
         }
 

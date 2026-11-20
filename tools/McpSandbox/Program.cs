@@ -24,7 +24,7 @@ namespace McpSandbox
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string[] ExpectedTools =
-            { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video" };
+            { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video", "contact_sheet" };
 
         private static int _failed;
         private static int _passed;
@@ -74,11 +74,11 @@ namespace McpSandbox
             Check("tools yeteneği bildirildi", init.SelectToken("result.capabilities.tools") != null);
             c.Notify("notifications/initialized", null);
 
-            Section("2) tools/list: 10 araç, şemalar geçerli");
+            Section("2) tools/list: 11 araç, şemalar geçerli");
             JObject list = c.Request("tools/list", new JObject());
             var tools = (JArray)list.SelectToken("result.tools") ?? new JArray();
             var names = tools.Select(t => (string)t["name"]).ToList();
-            Check("10 araç (G44: + list_text_styles)", tools.Count == 10, tools.Count + ": " + string.Join(", ", names));
+            Check("11 araç (G44: + list_text_styles, G65: + contact_sheet)", tools.Count == 11, tools.Count + ": " + string.Join(", ", names));
             Check("araç adları beklenen", ExpectedTools.All(names.Contains), string.Join(", ", ExpectedTools.Except(names)));
             foreach (JToken t in tools)
             {

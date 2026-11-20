@@ -1,0 +1,145 @@
+/*{
+  "schemaVersion": 1,
+  "code": "gaussblur",
+  "name": "Bulanıklık (kaliteli)",
+  "category": "Bozulma",
+  "description": "Kareyi pürüzsüz bir Gauss bulanıklığıyla yumuşatır; yarıçap 80 piksele kadar hızlı ve basamaksız çalışır. Yarıçap 0 ise kare olduğu gibi kalır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Hafif yumuşatma", "params": { "radius": 5 } },
+    { "name": "Orta", "params": { "radius": 14 } },
+    { "name": "Güçlü", "params": { "radius": 36 } },
+    { "name": "Rüya gibi", "params": { "radius": 70 } }
+  ]
+}*/
+// KALİTELİ BULANIKLIK (Gauss) — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+//
+// Büyük yarıçaplı bir bulanıklığı tam çözünürlükte yapmak çok yavaştır (her piksel yüzlerce komşu okur). Çözüm: kareyi önce
+// KÜÇÜK dokuya indirip orada bulanıklaştırmak. Küçük dokuda az piksel olduğundan aynı bulanıklık çok ucuzdur; sonuç tam boyuta
+// doğrusal süzmeyle büyütülür (zaten bulanık olduğu için büyütme gözle fark edilmez).
+//
+// Seçimim: ölçek geçiş başına SABİT olduğundan iki ZİNCİR kurdum, yarıçap hangisinin çalışacağını seçer:
+//   zincir A (1/4 çözünürlük): yarıçap küçük/orta iken (sigma ≤ 14 px) tek başına yeter
+//   zincir B (1/8 çözünürlük): büyük yarıçapta A'nın ÜSTÜNE biner (Gauss'lar birleşince varyanslar toplanır: sigma² = A² + B²)
+// Kullanılmayan zincir ilk satırdaki `if` ile hemen çıkar (neredeyse bedava).
+// Çok küçük yarıçapta (< 4 px) 1/4'te bulanıklaştırma gereğinden fazla yumuşatırdı: sonuç kare ile karıştırılır, yarıçap 0 = kare AYNEN.
+//
+// sigma = 0.75 × yarıçap (Gauss çanının genişliği; kenar geçişi yaklaşık 1.9 × yarıçap piksel yayılır).
+// AYRILABİLİR Gauss: önce yatay, sonra dikey. Zincir A (en pahalı: 1/4 dokuda) 7 örnek (7+7 = 14 okuma; 2 boyutlu yapılsaydı 49), adım 0.75 × sigma,
+// ağırlıklar (orta, ±1, ±2, ±3): 0.3014, 0.2275, 0.0979, 0.0240. Zincir B (1/8, çok küçük doku) 9 örnek, adım 0.6 × sigma,
+// ağırlıklar: 0.2408, 0.2012, 0.1172, 0.0477, 0.0135. (Adım sigma ile orantılı → ağırlıklar her yarıçapta aynı.)
+
+// @pass down scale=0.5
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float radius;     // @label "Yarıçap" @unit px @min 0 @max 80 @default 12 @dice 4 40 @desc "Bulanıklığın genişliği (1080p pikseli). 0 = kare değişmez; 12 hafif, 40+ güçlü bulanıklık."
+half4 main(float2 p) {
+    if (radius * uEnv * uIntensity < 0.001) return half4(0.0, 0.0, 0.0, 1.0);   // etkisiz: hiç okuma yapma
+    return image.eval(p);                                         // kareyi yarıya indir: 2×2 piksel ortalaması (doğrusal süzme)
+}
+
+// @pass blurHa scale=0.25 in=down
+uniform shader down;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float radius;
+half4 main(float2 p) {
+    float sigma = radius * uEnv * uIntensity * 0.75;
+    float sa = min(sigma, 14.0 * uScale);                         // zincir A en çok 14 px (1080p) sigma taşır
+    float st = sa * uPassScale * 0.75;                            // zincir A: 7 örnek, adım 0.75 × sigma (kaynak 'down' zaten yumuşak)
+    float2 d = float2(st, 0.0);
+    float3 s = float3(down.eval(p).rgb) * 0.3014;
+    s += (float3(down.eval(p + d).rgb) + float3(down.eval(p - d).rgb)) * 0.2275;
+    s += (float3(down.eval(p + 2.0 * d).rgb) + float3(down.eval(p - 2.0 * d).rgb)) * 0.0979;
+    s += (float3(down.eval(p + 3.0 * d).rgb) + float3(down.eval(p - 3.0 * d).rgb)) * 0.0240;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurVa scale=0.25 in=blurHa
+uniform shader blurHa;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float radius;
+half4 main(float2 p) {
+    float sigma = radius * uEnv * uIntensity * 0.75;
+    float sa = min(sigma, 14.0 * uScale);
+    float st = sa * uPassScale * 0.75;
+    float2 d = float2(0.0, st);
+    float3 s = float3(blurHa.eval(p).rgb) * 0.3014;
+    s += (float3(blurHa.eval(p + d).rgb) + float3(blurHa.eval(p - d).rgb)) * 0.2275;
+    s += (float3(blurHa.eval(p + 2.0 * d).rgb) + float3(blurHa.eval(p - 2.0 * d).rgb)) * 0.0979;
+    s += (float3(blurHa.eval(p + 3.0 * d).rgb) + float3(blurHa.eval(p - 3.0 * d).rgb)) * 0.0240;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurHb scale=0.125 in=blurVa
+uniform shader blurVa;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float radius;
+half4 main(float2 p) {
+    float sigma = radius * uEnv * uIntensity * 0.75;
+    float sa = 14.0 * uScale;
+    if (sigma <= sa) return half4(0.0, 0.0, 0.0, 1.0);           // zincir B gerekmiyor: hiç okuma yapma
+    float sb = sqrt(sigma * sigma - sa * sa);                     // varyanslar toplanır: sigma² = sa² + sb²
+    float st = sb * uPassScale * 0.6;
+    float2 d = float2(st, 0.0);
+    float3 s = float3(blurVa.eval(p).rgb) * 0.2408;
+    s += (float3(blurVa.eval(p + d).rgb) + float3(blurVa.eval(p - d).rgb)) * 0.2012;
+    s += (float3(blurVa.eval(p + 2.0 * d).rgb) + float3(blurVa.eval(p - 2.0 * d).rgb)) * 0.1172;
+    s += (float3(blurVa.eval(p + 3.0 * d).rgb) + float3(blurVa.eval(p - 3.0 * d).rgb)) * 0.0477;
+    s += (float3(blurVa.eval(p + 4.0 * d).rgb) + float3(blurVa.eval(p - 4.0 * d).rgb)) * 0.0135;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurVb scale=0.125 in=blurHb
+uniform shader blurHb;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float radius;
+half4 main(float2 p) {
+    float sigma = radius * uEnv * uIntensity * 0.75;
+    float sa = 14.0 * uScale;
+    if (sigma <= sa) return half4(0.0, 0.0, 0.0, 1.0);
+    float sb = sqrt(sigma * sigma - sa * sa);
+    float st = sb * uPassScale * 0.6;
+    float2 d = float2(0.0, st);
+    float3 s = float3(blurHb.eval(p).rgb) * 0.2408;
+    s += (float3(blurHb.eval(p + d).rgb) + float3(blurHb.eval(p - d).rgb)) * 0.2012;
+    s += (float3(blurHb.eval(p + 2.0 * d).rgb) + float3(blurHb.eval(p - 2.0 * d).rgb)) * 0.1172;
+    s += (float3(blurHb.eval(p + 3.0 * d).rgb) + float3(blurHb.eval(p - 3.0 * d).rgb)) * 0.0477;
+    s += (float3(blurHb.eval(p + 4.0 * d).rgb) + float3(blurHb.eval(p - 4.0 * d).rgb)) * 0.0135;
+    return half4(half3(s), 1.0);
+}
+
+// @pass final in=blurVa,blurVb
+uniform shader image;
+uniform shader blurVa;
+uniform shader blurVb;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float radius;
+half4 main(float2 p) {
+    float r = radius * uEnv * uIntensity;
+    if (r < 0.001) return image.eval(p);                          // yarıçap 0: kare bayt bayt aynı
+    half4 b;
+    if (r * 0.75 > 14.0 * uScale) b = blurVb.eval(p);             // büyük yarıçap: zincir B (A'nın üstüne biniyor)
+    else b = blurVa.eval(p);                                      // küçük/orta: zincir A
+    if (r < 4.0 * uScale) {
+        // çok küçük yarıçap: 1/4 dokuda bulanıklaştırma gereğinden çok yumuşatır → kare ile karıştır (0'da kare, 4 px'te tam bulanık)
+        float k = smoothstep(0.0, 4.0 * uScale, r);
+        return half4(mix(image.eval(p).rgb, b.rgb, half(k)), 1.0);
+    }
+    return half4(b.rgb, 1.0);
+}
