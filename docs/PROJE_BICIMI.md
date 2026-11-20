@@ -285,3 +285,6 @@ Dışa aktarma süresi `Timeline.ProjectDurationMs`.
 - **Batch `"as"`:** komut nesnesine `"as":"ad"` (yalnız Batch'te); sonraki args'ta tam değer `"$ad"` = o komutun `createdIds[0]`'ı, `"$$x"` = düz `"$x"`. Belgeye yazılmaz.
 - **`addClip` iz seçimi:** `track` yoksa aynı türde, kilitsiz, aralığı boş en üstteki mevcut iz; yoksa yeni iz.
 - **`applyAnimation`:** `kenBurns` + `amount` (1,0–2,0, varsayılan 1,15) ve `direction` (`in`|`out`); varsayılan çağrı eski keyframe'lerle aynı. `zoomIn/zoomOut` mevcut ölçeğe oranlıdır.
+
+## G45: analysis.json (proje dosyası DEĞİL, medyanın yanında)
+Ses/video analizi (vuruş, sessizlik, ses yüksekliği, sahne kesmesi) proje belgesine yazılmaz; çalışma kopyasının yanında `<dosya adı>.analysis.json` olarak saklanır ve kaynak değişince yenilenir. Biçim, algoritmalar ve lint kuralları: [ANALIZ.md](ANALIZ.md). Projeye yalnız mevcut komutlar (`addMarker`, `addEffect`) yazar (`vfxcli beats --place`).

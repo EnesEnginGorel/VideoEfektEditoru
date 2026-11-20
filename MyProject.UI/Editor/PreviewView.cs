@@ -35,6 +35,13 @@ namespace MyProject.UI.Editor
         private long _shownFrame = -1;
         private int _paintCount;
         private GizmoController _gizmo;   // G57-B: tuvalde tut-sürükle (yok = eski davranış: yalnız görüntü)
+        // G64: önce/sonra perdesi. Kapalıyken bu alanların hiçbiri çizimi ya da fareyi etkilemez (önizleme eskisi gibi).
+        private bool _compareVisible;
+        private double _comparePos = 0.5;
+        private bool _compareDrag;
+        private byte[] _beforeBuffer;
+        private SKBitmap _beforeBitmap;
+        private bool _beforeValid;
 
         public PreviewView()
         {
@@ -61,6 +68,131 @@ namespace MyProject.UI.Editor
         private void OnGizmoChanged(object s, EventArgs e)
         {
             if (!IsDisposed) _surface.Invalidate();
+        }
+
+        // ---------------------------------------------------------------- G64: önce/sonra perdesi
+
+        /// <summary>
+        /// Perde açık mı. Açıkken oynatıcıdan efektsiz kare de istenir; çizgiden SOLDA efektsiz, SAĞDA efektli kare görünür.
+        /// Yalnız önizleme: dışa aktarma etkilenmez.
+        /// </summary>
+        public bool CompareVisible
+        {
+            get { return _compareVisible; }
+            set
+            {
+                if (_compareVisible == value) return;
+                _compareVisible = value;
+                _compareDrag = false;
+                _beforeValid = false;
+                if (_player != null) _player.SetBeforeFrameEnabled(value);
+                if (!IsDisposed) _surface.Invalidate();
+            }
+        }
+
+        /// <summary>Çizginin konumu: görüntünün solundan sağına 0–1 (varsayılan 0,5).</summary>
+        public double ComparePosition
+        {
+            get { return _comparePos; }
+            set
+            {
+                double v = Math.Max(0.0, Math.Min(1.0, value));
+                if (v == _comparePos) return;
+                _comparePos = v;
+                if (!IsDisposed) _surface.Invalidate();
+                var h = ComparePositionChanged;
+                if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        public event EventHandler ComparePositionChanged;
+
+        /// <summary>Efektsiz kare şu an çizilebiliyor mu (oynatma yavaşlayınca perde yalnız çizgi olarak kalır).</summary>
+        public bool CompareHasBeforeFrame { get { return _beforeValid; } }
+
+        /// <summary>Çizginin yüzey pikselindeki x'i (görüntü yoksa NaN). Test/tanı için.</summary>
+        public float CompareLineX
+        {
+            get
+            {
+                RectangleF r = ImageRect;
+                return r.Width < 2 ? float.NaN : r.Left + (float)_comparePos * r.Width;
+            }
+        }
+
+        private bool OnCompareLine(Point p)
+        {
+            if (!_compareVisible || Borderless) return false;
+            RectangleF r = ImageRect;
+            if (r.Width < 2) return false;
+            float x = r.Left + (float)_comparePos * r.Width;
+            return Math.Abs(p.X - x) <= UiTheme.CompareGrabPx && p.Y >= r.Top && p.Y <= r.Bottom;
+        }
+
+        private void MoveCompareTo(Point p)
+        {
+            RectangleF r = ImageRect;
+            if (r.Width < 2) return;
+            ComparePosition = (p.X - r.Left) / r.Width;
+        }
+
+        /// <summary>Çizgi, tutamak ve "Önce"/"Sonra" etiketleri (görüntünün üstüne, köşe kırpmasının dışına).</summary>
+        private void DrawCompareOverlay(SKCanvas canvas, SKRect dest)
+        {
+            float x = dest.Left + (float)_comparePos * dest.Width;
+            Color line = UiTheme.GizmoHandleFill;
+            Color shade = UiTheme.WithOpacity(UiTheme.PreviewBackground, 0.55);
+            using (var p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke })
+            {
+                p.StrokeWidth = UiTheme.CompareLineWidth + 2;
+                p.Color = new SKColor(shade.R, shade.G, shade.B, shade.A);
+                canvas.DrawLine(x, dest.Top, x, dest.Bottom, p);   // koyu kenar: açık görüntüde de seçilsin
+                p.StrokeWidth = UiTheme.CompareLineWidth;
+                p.Color = new SKColor(line.R, line.G, line.B, line.A);
+                canvas.DrawLine(x, dest.Top, x, dest.Bottom, p);
+            }
+            float cy = (dest.Top + dest.Bottom) / 2f, rad = UiTheme.CompareHandleRadius;
+            Color accent = UiTheme.Accent;
+            using (var p = new SKPaint { IsAntialias = true })
+            {
+                p.Color = new SKColor(line.R, line.G, line.B, line.A);
+                canvas.DrawCircle(x, cy, rad, p);
+                p.Style = SKPaintStyle.Stroke;
+                p.StrokeWidth = UiTheme.CompareLineWidth;
+                p.Color = new SKColor(accent.R, accent.G, accent.B, accent.A);
+                canvas.DrawCircle(x, cy, rad, p);
+                // iki yöne bakan küçük üçgen: sağa-sola sürükle
+                p.Style = SKPaintStyle.Fill;
+                float a = rad * 0.4f;
+                using (var path = new SKPath())
+                {
+                    path.MoveTo(x - 2, cy); path.LineTo(x - 2 - a, cy - a); path.LineTo(x - 2 - a, cy + a); path.Close();
+                    path.MoveTo(x + 2, cy); path.LineTo(x + 2 + a, cy - a); path.LineTo(x + 2 + a, cy + a); path.Close();
+                    canvas.DrawPath(path, p);
+                }
+            }
+            DrawCompareLabel(canvas, "Önce", dest, x, true);
+            DrawCompareLabel(canvas, "Sonra", dest, x, false);
+        }
+
+        private static void DrawCompareLabel(SKCanvas canvas, string text, SKRect dest, float lineX, bool leftOfLine)
+        {
+            Color back = UiTheme.WithOpacity(UiTheme.PreviewBackground, 0.6);
+            Color fore = UiTheme.GizmoHandleFill;
+            using (var tf = SKTypeface.FromFamilyName(UiTheme.BodyFont.Name, SKFontStyle.Bold))
+            using (var p = new SKPaint { IsAntialias = true, Typeface = tf, TextSize = UiTheme.BodyFont.SizeInPoints * 96f / 72f })
+            {
+                float tw = p.MeasureText(text), pad = UiTheme.CompareLabelPad;
+                float w = tw + 2 * pad, h = p.TextSize + pad;
+                float top = dest.Top + UiTheme.Space2;
+                float left = leftOfLine ? lineX - UiTheme.Space2 - w : lineX + UiTheme.Space2;
+                // sığmıyorsa (çizgi kenara yakın) etiketi çizme
+                if (left < dest.Left + 2 || left + w > dest.Right - 2) return;
+                using (var bp = new SKPaint { IsAntialias = true, Color = new SKColor(back.R, back.G, back.B, back.A) })
+                    canvas.DrawRoundRect(new SKRect(left, top, left + w, top + h), UiTheme.RadiusSmall, UiTheme.RadiusSmall, bp);
+                p.Color = new SKColor(fore.R, fore.G, fore.B, fore.A);
+                canvas.DrawText(text, left + pad, top + h - pad * 0.75f, p);
+            }
         }
 
         private void HookMouse(Control c)
@@ -104,6 +236,14 @@ namespace MyProject.UI.Editor
         {
             if (e.Button != MouseButtons.Left || e.Clicks != 1) return;
             _surface.Focus();   // oklar (1 px kaydır) önizleme odaktayken çalışır
+            if (OnCompareLine(e.Location))
+            {
+                // G64: perde çizgisi tutuldu: tuval tutamakları devre dışı, çizgi fareyi izler
+                _compareDrag = true;
+                ((Control)sender).Capture = true;
+                MoveCompareTo(e.Location);
+                return;
+            }
             PointD canvas; double scale;
             if (!ToCanvas(e.Location, out canvas, out scale)) return;
             _leftDown = true;
@@ -112,6 +252,8 @@ namespace MyProject.UI.Editor
 
         private void OnSurfaceMouseMove(object sender, MouseEventArgs e)
         {
+            if (_compareDrag) { MoveCompareTo(e.Location); return; }
+            if (OnCompareLine(e.Location)) { ((Control)sender).Cursor = Cursors.SizeWE; return; }
             PointD canvas; double scale;
             if (!ToCanvas(e.Location, out canvas, out scale)) return;
             GizmoCursor c = _gizmo.MouseMove(canvas, ModsNow(), scale, _leftDown);   // e.Button gerçek fare durumundan gelir; basılı bilgisini kendimiz tutarız
@@ -120,6 +262,12 @@ namespace MyProject.UI.Editor
 
         private void OnSurfaceMouseUp(object sender, MouseEventArgs e)
         {
+            if (_compareDrag)
+            {
+                _compareDrag = false;
+                ((Control)sender).Capture = false;
+                return;
+            }
             _leftDown = false;
             if (_gizmo == null) return;
             _gizmo.MouseUp();
@@ -225,6 +373,28 @@ namespace MyProject.UI.Editor
             if (_player.IsGpu && !_glFailed && _glSurface == null) TrySwitchToGl();
             if (IsGlSurface) _bitmap.NotifyPixelsChanged();   // GPU doku önbelleği eski kareyi tutmasın
 
+            // G64: perde açıksa aynı karenin efektsiz halini de al (başka kareye aitse ya da yoksa perde yalnız çizgi olarak kalır)
+            _beforeValid = false;
+            if (_compareVisible)
+            {
+                if (_beforeBuffer == null || _beforeBuffer.Length != bytes) _beforeBuffer = new byte[bytes];
+                if (_beforeBitmap == null || _beforeBitmap.Width != w || _beforeBitmap.Height != h)
+                {
+                    if (_beforeBitmap != null) _beforeBitmap.Dispose();
+                    _beforeBitmap = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+                }
+                long beforeFrame;
+                if (_player.TryCopyLatestBeforeFrame(_beforeBuffer, out beforeFrame) && beforeFrame == frame)
+                {
+                    IntPtr bdst = _beforeBitmap.GetPixels();
+                    if (_beforeBitmap.RowBytes == rowBytes) Marshal.Copy(_beforeBuffer, 0, bdst, bytes);
+                    else
+                        for (int y = 0; y < h; y++) Marshal.Copy(_beforeBuffer, y * rowBytes, bdst + y * _beforeBitmap.RowBytes, rowBytes);
+                    if (IsGlSurface) _beforeBitmap.NotifyPixelsChanged();
+                    _beforeValid = true;
+                }
+            }
+
             Interlocked.Exchange(ref _shownFrame, frame);
             _surface.Invalidate();
         }
@@ -309,10 +479,23 @@ namespace MyProject.UI.Editor
                 if (_bitmap != null)
                 {
                     using (var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium })
-                        canvas.DrawBitmap(_bitmap, FitRect(area, _bitmap.Width, _bitmap.Height), paint);
+                    {
+                        SKRect dest = FitRect(area, _bitmap.Width, _bitmap.Height);
+                        canvas.DrawBitmap(_bitmap, dest, paint);
+                        if (_compareVisible && _beforeValid && _beforeBitmap != null)
+                        {
+                            // G64: çizginin solu efektsiz kare (aynı hedef dikdörtgen, yalnız kırpma farklı → pikseller birebir)
+                            float cx = dest.Left + (float)_comparePos * dest.Width;
+                            canvas.Save();
+                            canvas.ClipRect(new SKRect(dest.Left, dest.Top, cx, dest.Bottom));
+                            canvas.DrawBitmap(_beforeBitmap, dest, paint);
+                            canvas.Restore();
+                        }
+                    }
                 }
                 canvas.Restore();
             }
+            if (_compareVisible && !Borderless && _bitmap != null) DrawCompareOverlay(canvas, FitRect(area, _bitmap.Width, _bitmap.Height));
             if (_gizmo != null && !Borderless && _bitmap != null) _gizmo.Draw(canvas, FitRect(area, _bitmap.Width, _bitmap.Height));   // G57-B: tutamaklar aynı PaintSurface'te (GL'de de görünür), köşe yuvarlatma kırpmasının dışında
         }
 
@@ -339,6 +522,7 @@ namespace MyProject.UI.Editor
                 if (_player != null) _player.FrameReady -= OnFrameReady;
                 _player = null;
                 if (_bitmap != null) { _bitmap.Dispose(); _bitmap = null; }
+                if (_beforeBitmap != null) { _beforeBitmap.Dispose(); _beforeBitmap = null; }
                 if (_glSurface != null && !_glSurface.IsDisposed) _glSurface.Dispose();
                 if (!_cpuSurface.IsDisposed) _cpuSurface.Dispose();
             }

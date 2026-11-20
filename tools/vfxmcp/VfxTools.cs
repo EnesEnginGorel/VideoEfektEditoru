@@ -36,7 +36,7 @@ namespace VfxMcp
     /// MCP araçları. Her biri Engine'i doğrudan çağırır (vfxcli ile aynı işler, aynı JSON biçimleri; docs\MCP.md).
     /// Durum tutmaz: her çağrı projeyi diskten okur, gerekirse atomik kaydeder. Böylece açık editör ve LLM aynı dosyada buluşur.
     /// </summary>
-    internal static class VfxTools
+    internal static partial class VfxTools
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private const int DefaultFrameHeight = 360;
@@ -209,7 +209,7 @@ namespace VfxMcp
                 ReadOnly = true,
                 Run = ContactSheet
             }
-        };
+        }.Concat(AnalysisToolDefs()).ToList();   // G45: analyze, beats, silence, loudness, lint, moments (VfxTools.Analysis.cs)
 
         // ---------------------------------------------------------------- Araçlar
 

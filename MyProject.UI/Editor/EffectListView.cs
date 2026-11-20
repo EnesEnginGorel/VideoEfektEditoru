@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Text;
 using System.Windows.Forms;
@@ -26,6 +27,7 @@ namespace MyProject.UI.Editor
         private sealed class Row
         {
             public string Id;
+            public string Code;
             public long StartMs;
             public string Text;
             public override string ToString() { return Text; }
@@ -83,6 +85,11 @@ namespace MyProject.UI.Editor
             }
             _list.Dock = DockStyle.Fill;
             _list.IntegralHeight = false;
+            // G64: her satırın sağında efekt maliyet rozeti ("≈ 23 ms"); satırı biz çizeriz
+            _list.DrawMode = DrawMode.OwnerDrawFixed;
+            _list.ItemHeight = UiTheme.RowHeight;
+            _list.DrawItem += OnDrawItem;
+            _list.MouseMove += OnListMouseMove;
 
             var top = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, RowCount = 1, Height = UiTheme.ButtonHeight + UiTheme.Gap };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.LabelWidth / 2));
@@ -122,6 +129,63 @@ namespace MyProject.UI.Editor
             _up.Click += (s, e) => MoveSelected(-1);
             _down.Click += (s, e) => MoveSelected(1);
             _list.DoubleClick += (s, e) => SeekToSelected();
+        }
+
+        // ---------------------------------------------------------------- G64: maliyet rozeti
+
+        private readonly ToolTip _costTip = new ToolTip();
+
+        /// <summary>Satırın efekt maliyeti ölçüldüyse ms; ölçülmediyse false (rozet yok).</summary>
+        public bool TryGetRowCost(int index, out double ms)
+        {
+            ms = 0;
+            var row = index >= 0 && index < _list.Items.Count ? _list.Items[index] as Row : null;
+            return row != null && EffectCost.TryGet(_effects, row.Code, out ms);
+        }
+
+        /// <summary>Satırın rozet dikdörtgeni (liste istemci pikseli); rozet yoksa boş.</summary>
+        public Rectangle RowBadgeRect(int index)
+        {
+            double ms;
+            if (!TryGetRowCost(index, out ms)) return Rectangle.Empty;
+            Rectangle item = _list.GetItemRectangle(index);
+            Size size = CostBadge.Measure(ms);
+            return new Rectangle(item.Right - UiTheme.Space2 - size.Width, item.Top + (item.Height - size.Height) / 2, size.Width, size.Height);
+        }
+
+        public ListBox ListControl { get { return _list; } }
+
+        private void OnDrawItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _list.Items.Count) return;
+            var row = (Row)_list.Items[e.Index];
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            Color back = selected ? UiTheme.Accent : _list.BackColor;
+            Color fore = selected ? UiTheme.AccentText : _list.ForeColor;
+            using (var br = new SolidBrush(back)) e.Graphics.FillRectangle(br, e.Bounds);
+
+            Rectangle textArea = new Rectangle(e.Bounds.Left + UiTheme.Space1, e.Bounds.Top, e.Bounds.Width - UiTheme.Space1, e.Bounds.Height);
+            double ms;
+            if (EffectCost.TryGet(_effects, row.Code, out ms))
+            {
+                Rectangle area = new Rectangle(e.Bounds.Left, e.Bounds.Top, e.Bounds.Width - UiTheme.Space2, e.Bounds.Height);
+                Rectangle badge = CostBadge.DrawRight(e.Graphics, area, ms, selected);
+                textArea.Width = Math.Max(0, badge.Left - UiTheme.Space1 - textArea.Left);
+            }
+            TextRenderer.DrawText(e.Graphics, row.Text, _list.Font, textArea, fore,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
+        private void OnListMouseMove(object sender, MouseEventArgs e)
+        {
+            int index = _list.IndexFromPoint(e.Location);
+            string tip = index >= 0 && RowBadgeRect(index).Contains(e.Location) ? CostBadge.Tooltip : "";
+            if (_costTip.GetToolTip(_list) != tip) _costTip.SetToolTip(_list, tip);
+        }
+
+        private void OnCostMeasured(string code)
+        {
+            if (!IsDisposed) _list.Invalidate();
         }
 
         private static Label MakeRowLabel(string text)
@@ -193,11 +257,23 @@ namespace MyProject.UI.Editor
                 if (((Choice)o).Code == code) { _picker.SelectedItem = o; return; }
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                EffectCost.Measured -= OnCostMeasured;
+                _costTip.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
         public void Attach(EditorSession session, IEffectSource effects, Func<long> playheadMs, Action<long> seekMs, IEditorLibrary library = null)
         {
             _session = session;
             _effects = effects;
             _library = library;
+            EffectCost.Measured -= OnCostMeasured;
+            EffectCost.Measured += OnCostMeasured;
             _playheadMs = playheadMs;
             _seekMs = seekMs;
             ReloadPresets();
@@ -226,7 +302,8 @@ namespace MyProject.UI.Editor
                 if (track != null)
                     foreach (EffectItem item in track.Items)
                     {
-                        var row = new Row { Id = item.Id, StartMs = item.StartMs, Text = Describe(item) };
+                        var row = new Row { Id = item.Id, Code = item.Effect, StartMs = item.StartMs, Text = Describe(item) };
+                        EffectCost.Request(_effects, item.Effect);   // ilk gösterimde bir kez, arka planda ölçülür
                         int at = _list.Items.Add(row);
                         if (item.Id == selectedId) _list.SelectedIndex = at;
                     }

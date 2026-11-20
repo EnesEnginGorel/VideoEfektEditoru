@@ -82,6 +82,20 @@ namespace VfxMcp
             return v;
         }
 
+        /// <summary>Ondalıklı sayı (JSON'da 0.3 ya da 1); min..max dışı OUT_OF_RANGE.</summary>
+        public double? Double(string name, double min, double max)
+        {
+            JToken t = Raw(name);
+            if (t == null) return null;
+            if (t.Type != JTokenType.Integer && t.Type != JTokenType.Float)
+                throw new ToolException(ErrorCodes.BadType, "'" + name + "' sayı olmalı, verilen: " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", "örn. 0.3", name);
+            double v = (double)t;
+            if (double.IsNaN(v) || v < min || v > max)
+                throw new ToolException(ErrorCodes.OutOfRange, "'" + name + "' = " + v.ToString(System.Globalization.CultureInfo.InvariantCulture) + " aralık dışında.",
+                    "geçerli aralık " + min.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".." + max.ToString(System.Globalization.CultureInfo.InvariantCulture), name);
+            return v;
+        }
+
         /// <summary>Tamsayı dizisi (örn. [3000, 18300]); yoksa null. Her öğe min..max içinde olmalı.</summary>
         public List<long> LongList(string name, long min, long max)
         {

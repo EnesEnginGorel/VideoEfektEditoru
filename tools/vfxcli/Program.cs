@@ -25,7 +25,7 @@ namespace VfxCli
     /// stdout = makine çıktısı (JSON), stderr = ilerleme ve uyarılar.
     /// Çıkış kodu: 0 başarı, 1 komut/doğrulama hatası, 2 kullanım hatası.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
@@ -50,10 +50,18 @@ namespace VfxCli
             new[] { "scenes <video|proje> [--threshold 0.4] [--json]", "  Sahne kesmelerini bulur" },
             new[] { "scenes <proje> --add-markers [--label kesme]", "      Her kesmeye işaret koyar (tek adım, kaydeder)" },
             new[] { "scenes <proje> --place <efekt> [--offset-ms -40]", "   Her kesmeye efekt koyar (tek adım, kaydeder)" },
+            new[] { "analyze <video|proje> [--force]", "                   Sesi/görüntüyü bir kez analiz eder (vuruş, sessizlik, ses yüksekliği, sahne kesmesi) → analysis.json yolu + özet" },
+            new[] { "beats <video|proje> [--json] [--min-strength 0.3] [--accents-only] [--every 1|2|4] [--media md_2]", " Müziğin vuruşları (BPM, güven, vuruş listesi; projede PROJE zamanında)" },
+            new[] { "beats <proje> --add-markers [--label vuruş]  |  --place <efekt> [--offset-ms -40] [--every 2|4]", " Vuruşlara işaret / efekt koyar (tek adım, kaydeder; güven < 0.3 ise durur: --min-confidence)" },
+            new[] { "silence <video|proje> [--threshold-db -35] [--min-ms 400] [--json]", " Sessiz aralıklar (yalnız öneri; kesme UYGULANMAZ)" },
+            new[] { "loudness <video|proje>", "                  Ses yüksekliği: entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON" },
+            new[] { "lint <proje> [--fast] [--json]", "           Proje denetimi (art arda efekt, strobe riski, boşluk, siyah ilk kare, donmuş görüntü, ses seviyesi); error varsa çıkış 1" },
+            new[] { "moments <proje> [--count 6] [--sheet out.png]", " En önemli N an (güçlü vuruş, sahne kesmesi, en yüksek ses, efekt başlangıcı) + isteğe bağlı contact sheet" },
             new[] { "help", "                                       Bu liste" }
         };
 
-        private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes", "help" };
+        private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes",
+            "analyze", "beats", "silence", "loudness", "lint", "moments", "help" };
 
         private static int Main(string[] argv)
         {
@@ -89,6 +97,12 @@ namespace VfxCli
                     case "contact-sheet": return CmdContactSheet(Parse(rest, 1, 1));
                     case "render": return CmdRender(Parse(rest, 1, 1, "no-audio", "gpu"));
                     case "scenes": return CmdScenes(Parse(rest, 1, 1, "json", "add-markers"));
+                    case "analyze": return CmdAnalyze(Parse(rest, 1, 1, "force"));
+                    case "beats": return CmdBeats(Parse(rest, 1, 1, "json", "add-markers", "accents-only"));
+                    case "silence": return CmdSilence(Parse(rest, 1, 1, "json"));
+                    case "loudness": return CmdLoudness(Parse(rest, 1, 1));
+                    case "lint": return CmdLint(Parse(rest, 1, 1, "json", "fast"));
+                    case "moments": return CmdMoments(Parse(rest, 1, 1));
                     default: return 2;
                 }
             }
@@ -770,7 +784,8 @@ namespace VfxCli
         // ---------------------------------------------------------------- Argüman ayrıştırma
 
         private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height", "fps", "width", "threshold", "label", "place", "offset-ms",
-            "from", "to", "crf", "preset", "limiter", "aspect", "duration-ms", "every", "cols" };
+            "from", "to", "crf", "preset", "limiter", "aspect", "duration-ms", "every", "cols",
+            "min-strength", "threshold-db", "min-ms", "count", "sheet", "media", "min-confidence" };
 
         private sealed class Args
         {

@@ -142,6 +142,10 @@ namespace EditorUiSandbox
                 {
                     RunG57bTests(landscape);   // hızlı yineleme (yalnız G57-B); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G64_ONLY") == "1")
+                {
+                    RunG64Tests(landscape);   // hızlı yineleme (yalnız G64); check.ps1 bu değişkeni kurmaz
+                }
                 else if (Environment.GetEnvironmentVariable("G49_ONLY") == "1")
                 {
                     RunG49Tests(landscape);   // hızlı yineleme (yalnız G49); check.ps1 bu değişkeni kurmaz
@@ -165,6 +169,7 @@ namespace EditorUiSandbox
                     RunG43Tests(landscape);
                     RunG44Tests(landscape);
                     RunG57bTests(landscape);
+                    RunG64Tests(landscape);
                 }
             }
             catch (Exception ex)
@@ -988,8 +993,8 @@ namespace EditorUiSandbox
                 lib.Left <= 1 && lib.Right <= prev.Left && prev.Right <= tabs.Left && tabs.Right >= form.ClientSize.Width - 1);
             Check("zaman çizgisi altta, tam genişlik, önizleme + oynatma çubuğunun altında",
                 tl.Top >= tr.Bottom - 1 && tl.Top >= prev.Bottom - 1 && tl.Left <= 1 && tl.Right >= form.ClientSize.Width - 1);
-            Check("sağ sekmeler 'Parametreler' (varsayılan) ve 'Liste'", form.Tabs.TabPages.Count == 2 && form.Tabs.SelectedIndex == 0
-                && form.Tabs.TabPages[0].Text == "Parametreler" && form.Tabs.TabPages[1].Text == "Liste");
+            Check("sağ sekmeler 'Parametreler' (varsayılan), 'Liste' ve (G64) 'Geçmiş'", form.Tabs.TabPages.Count == 3 && form.Tabs.SelectedIndex == 0
+                && form.Tabs.TabPages[0].Text == "Parametreler" && form.Tabs.TabPages[1].Text == "Liste" && form.Tabs.TabPages[2].Text == "Geçmiş");
             bool inside = true;
             string outside = "";
             foreach (Control c in new Control[] { form.Library, form.Tabs, form.Preview, form.Transport, form.Timeline })
@@ -1270,14 +1275,14 @@ namespace EditorUiSandbox
             Check("araç şeridinde Windows ToolStrip yok", strips.Count == 0);
             var segs = new List<MyProject.UI.Controls.SegmentedTabs>();
             CollectControls(form, segs);
-            MyProject.UI.Controls.SegmentedTabs right = segs.FirstOrDefault(s => s.Items.Count == 2 && s.Items[0] == "Parametreler");
-            Check("sağ sekmeler SegmentedTabs ('Parametreler', 'Liste')", right != null && right.Items[1] == "Liste");
+            MyProject.UI.Controls.SegmentedTabs right = segs.FirstOrDefault(s => s.Items.Count == 3 && s.Items[0] == "Parametreler");   // G64: üçüncü sekme 'Geçmiş'
+            Check("sağ sekmeler SegmentedTabs ('Parametreler', 'Liste', 'Geçmiş')", right != null && right.Items[1] == "Liste" && right.Items[2] == "Geçmiş");
             form.Tabs.SelectedIndex = 1;
             Application.DoEvents();
             Check("TabControl → SegmentedTabs eşlemesi (Liste)", right != null && right.SelectedIndex == 1);
             if (right != null) right.SelectedIndex = 0;
             Application.DoEvents();
-            Check("SegmentedTabs → TabControl eşlemesi (Parametreler)", form.Tabs.SelectedIndex == 0 && form.Tabs.TabPages.Count == 2);
+            Check("SegmentedTabs → TabControl eşlemesi (Parametreler)", form.Tabs.SelectedIndex == 0 && form.Tabs.TabPages.Count == 3);
             Check("tüm düğmeler RoundButton: Video Aç, Geri Al, Yinele, PNG, Dışa Aktar, tema",
                 new Control[] { form.OpenButton, form.UndoButton, form.RedoButton, form.ExportButton, form.ThemeButton }.All(c => c is MyProject.UI.Controls.RoundButton));
             var search = new List<MyProject.UI.Controls.RoundInputBox>();

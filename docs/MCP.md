@@ -47,6 +47,12 @@ Claude Desktop'ı yeniden başlat.
 | `render_frame` | `project, atMs, height? (360, en çok 1080), effectsDir?` | Kareyi efektlerle çizer, **PNG görüntü** olarak döndürür; `%TEMP%\vfxmcp\` altına da kaydeder |
 | `check_effect` | `sksl` | Efekt metnini ayrıştırır, derler, 1080p ağırlık tahmini verir (`vfxcli check-effect` ile aynı JSON) |
 | `export_video` | `project, out, height?, audio?, effectsDir?` | mp4 yazar; ilerleme bildirimi (`notifications/progress`) gönderir, iptale uyar (yarım dosya silinir) |
+| `analyze` | `input, force?, cacheDir?` | (G45) Sesi/görüntüyü bir kez analiz edip `analysis.json` yazar (önbellekli): vuruşlar + BPM + güven, onset, sessizlik, LUFS, sahne kesmesi. `input` = proje ya da video/ses dosyası |
+| `beats` | `input, minStrength?, accentsOnly?, every?, media?, addMarkers?, label?, place?, offsetMs?, minConfidence?, effectsDir?, cacheDir?` | (G45) Müziğin vuruşları (`{atMs, strength, downbeat, accent}`, BPM, güven; projede proje zamanı). `place:"flash"` (+ `every:2`) vuruşlara efekti TEK atomik adımda koyar ve kaydeder; `addMarkers:true` işaret koyar. Güven < 0,3 → `LOW_CONFIDENCE` (`minConfidence:0` ile zorlanır) |
+| `silence` | `input, thresholdDb?, minMs?, media?, cacheDir?` | (G45) Sessiz aralıklar (varsayılan −35 dB, 400 ms) — yalnız öneri, kesme uygulanmaz |
+| `loudness` | `input, media?, cacheDir?` | (G45) Entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an |
+| `lint` | `project, fast?, effectsDir?` | (G45) Proje denetimi: art arda efekt, 60 sn'de tekrar, saniyede > 3 flaş (ışığa duyarlılık), boşluk, tekdüze süre; `fast:false` ayrıca ≤ 480p render eder (ilk/son kare siyah, donmuş görüntü, çıktı ses yüksekliği/tepe). `ok:false` yalnız `error` varsa |
+| `moments` | `project, count?, sheet?, cols?, height?, effectsDir?, cacheDir?` | (G45) En önemli N an + nedenleri; `sheet:true` ise aynı anları contact sheet PNG olarak da döndürür |
 
 Zaman çizgisi (G43): `apply_commands` içinde `removeTrack` (`{"id":"trk_a2"}`, yalnız boş iz) ve `moveKeyframe` (`{"id":"cl_2","fromMs":600,"toMs":800}`; `path` verilmezse o andaki bütün yollar, değer/eğri korunur); ikisi de `list_commands`'ta kendiliğinden görünür.
 G43-b: `trimClip` isteğe bağlı `keepContentAnimation: true` alır — baş kırpmada (`inMs` değişirken) klibin keyframe'leri ve klip içi efektleri kaynak içeriğe göre yerinde kalır; varsayılan `false` (eski davranış).
@@ -116,3 +122,16 @@ Katman komutları (G57-B): `apply_commands` içinde `fitClip` (`{"id":"cl_1","mo
  {"command":"addText","args":{"text":"Merhaba","startMs":500,"durationMs":3000}}]}
 ```
   Sonuçta `aliases` ve `results[i].as` döner. `addEffect`/`setItem` `durationMs`/`untilEnd`, `applyAnimation` `kenBurns` `amount`/`direction` alır.
+
+## G45: videoyu "duymak" — analiz araçları (vfxcli ile aynı Engine kodu; biçimler: [ANALIZ.md](ANALIZ.md), alt komutlar: [VFXCLI.md](VFXCLI.md))
+Altı araç: `analyze`, `beats`, `silence`, `loudness`, `lint`, `moments` (toplam 17 araç). Sonuç JSON'ları vfxcli çıktılarıyla birebir aynıdır. `input` bir proje (`.vfxproj`) ya da video/ses dosyası, **tam yol**.
+Analiz `analysis.json` olarak çalışma kopyasının yanında önbelleklenir; araçlar eksikse analizi kendileri alır (uzun videoda ilk çağrı birkaç saniye sürebilir), ikinci çağrı ≤ 200 ms.
+
+**Uçtan uca örnek — "müziğin her ikinci vuruşuna flaş":**
+1. `new_project` (video ya da müzikli klip) → `beats {"input":"C:\p\proje.vfxproj"}`: `source.bpm`, `source.confidence`, `beats[]` — önce **güveni oku** (`lowConfidence:true` ise vuruş yok/belirsiz).
+2. `beats {"input":"C:\p\proje.vfxproj","place":"flash","every":2}` → efektler vuruştan 40 ms önce (`offsetMs`, varsayılan −40) başlar, TEK atomik adım, kaydedilir; `createdIds` döner. Efekt kodu `list_effects`'ten (`flash`).
+3. `lint {"project":"C:\p\proje.vfxproj","fast":true}` → `flash_rate`/`stacked_effect`/`repeated_effect` bulguları; her bulgunun `message`'ı nasıl düzelteceğini söyler (ör. `every:4` ile seyrelt).
+4. `contact_sheet` ya da `moments {"project":"…","count":6,"sheet":true}` ile gözle kontrol; kurgu bitince `lint` (`fast` verilmez) ve `export_video`.
+
+**Hata kodları (makine okur):** `LOW_CONFIDENCE` (vuruşsuz ses; `minConfidence:0` zorlar), `NO_AUDIO` (ses izi yok), `UNKNOWN_EFFECT` (hiçbir şey eklenmez, dosya değişmez), `OUT_OF_RANGE` (`every` 1–16, `thresholdDb` −120..0, `minMs` 50–600000, `count` 1–48),
+`UNKNOWN_ARG` (yazım hatası → "bunu mu demek istediniz"). `silence` yalnız öneri verir: **kesme uygulanmaz**, kullanıcı onayı gerekir. `lint` aracı çalıştıysa `isError:false` döner; projede `error` bulgusu varsa JSON'da `"ok": false` olur.

@@ -34,6 +34,8 @@ namespace VfxMcp
             "Video Efekt Editörü: videolara matematikle üretilen (SkSL) efektler uygular. Tipik akış: list_effects (efekt kodları ve parametreleri) → "
             + "new_project (video + .vfxproj yolu, tam yol) → apply_commands (ör. {\"command\":\"addEffect\",\"args\":{\"effect\":\"shake\",\"startMs\":3000}}) → "
             + "render_frame ile kareyi GÖR (birkaç an için contact_sheet: tek PNG'de ızgara) ve değerlendir → gerekirse setParam/setItem ile düzelt → export_video (fromMs/toMs ile yalnız bir aralık). "
+            + "Müzikle senkron kurgu: beats (BPM + vuruşlar; place=\"flash\" every=2 ile her ikinci vuruşa efekt) → lint (art arda efekt, strobe/ışık riski, siyah ilk kare, ses seviyesi) → contact_sheet; "
+            + "analyze/silence/loudness/moments videoyu 'duymak' ve nereye bakacağını bulmak içindir. "
             + "Videosuz iş: new_project empty=true. Tek Batch'te önceki komutun kimliğini kullanmak için komuta \"as\":\"c1\", sonrakilerde \"$c1\" yazın. Zamanlar milisaniye tamsayı; "
             + "hatalar {code, message, hint, path} biçimindedir ve hint düzeltmeyi söyler. Editör açıksa .vfxproj değişince kendiliğinden yeniden yüklenir.";
 

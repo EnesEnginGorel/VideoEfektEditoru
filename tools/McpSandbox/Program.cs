@@ -20,11 +20,12 @@ namespace McpSandbox
     /// (gerçek bir LLM istemcisi gibi). Argümansız çalışır, çıktıyı %TEMP%\McpSandbox'a yazar; ffmpeg/ffprobe PATH'te olmalı.
     /// Her kontrol GEÇTİ/KALDI yazar; sonda "TÜM KONTROLLER GEÇTİ", çıkış kodu 0/1.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string[] ExpectedTools =
-            { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video", "contact_sheet" };
+            { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video", "contact_sheet",
+              "analyze", "beats", "silence", "loudness", "lint", "moments" };   // G45: + 6 analiz aracı
 
         private static int _failed;
         private static int _passed;
@@ -74,11 +75,11 @@ namespace McpSandbox
             Check("tools yeteneği bildirildi", init.SelectToken("result.capabilities.tools") != null);
             c.Notify("notifications/initialized", null);
 
-            Section("2) tools/list: 11 araç, şemalar geçerli");
+            Section("2) tools/list: 17 araç, şemalar geçerli");
             JObject list = c.Request("tools/list", new JObject());
             var tools = (JArray)list.SelectToken("result.tools") ?? new JArray();
             var names = tools.Select(t => (string)t["name"]).ToList();
-            Check("11 araç (G44: + list_text_styles, G65: + contact_sheet)", tools.Count == 11, tools.Count + ": " + string.Join(", ", names));
+            Check("17 araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments)", tools.Count == 17, tools.Count + ": " + string.Join(", ", names));
             Check("araç adları beklenen", ExpectedTools.All(names.Contains), string.Join(", ", ExpectedTools.Except(names)));
             foreach (JToken t in tools)
             {
@@ -257,6 +258,8 @@ namespace McpSandbox
             Check("iptalden sonra sunucu yanıt veriyor", after.Ok, after.Raw);
             Check("yarım çıktı dosyası silindi", !File.Exists(cancelled));
             Check("iptal edilen istek başarıyla bitmedi", !c.Responses.Any(r => (int?)r["id"] == exportId && r.SelectToken("result.isError") != null && !(bool)r.SelectToken("result.isError")));
+
+            RunG45(c);   // G45: analiz araçları (Program.G45.cs)
 
             Section("13) stdout yalnız protokol");
             Check("stdout'taki her satır JSON-RPC 2.0 (" + c.LineCount + " satır)", c.BadLines.Count == 0, string.Join(" | ", c.BadLines.Take(3)));

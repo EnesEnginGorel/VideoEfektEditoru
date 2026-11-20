@@ -1,0 +1,129 @@
+# Analiz katmanı ("anlama katmanı"): vuruş, sessizlik, ses yüksekliği, lint (G45)
+
+Yapay zekâ (ve kullanıcı) videoyu **duyamaz**: müziğin vuruşu nerede, nerede sessizlik var, ses ne kadar yüksek, çıktıda göze batan bir hata var mı?
+Bu katman sesi ve görüntüyü **bir kez** analiz edip makinece okunur `analysis.json` yazar; `vfxcli` ve MCP bu dosyayı kullanır
+("müziğin her vuruşuna flaş" gibi kurgu bu olmadan yapılamaz).
+
+Kod: `MyProject.Video\Analysis\` (ses okuma, FFT, onset, tempo, ffmpeg ölçümleri; Skia/efekt bilmez) ·
+`MyProject.Engine\Analysis\` (analysis.json + önbellek, proje zamanına çevirme, vuruşa yerleştirme, `ProjectLint`, `Moments`) ·
+`vfxcli analyze|beats|silence|loudness|lint|moments` ve aynı adlı MCP araçları (aynı Engine kodu: `AnalysisReports`).
+
+**Belirlenimli:** aynı dosya → bayt bayt aynı `analysis.json` (tek iş parçacığı, float toplama sırası sabit, `System.Random` yok, dosyaya saat/tarih yazılmaz).
+
+## 1. analysis.json biçimi
+
+Dosya, analiz edilen medyanın (çalışma kopyasının) yanındadır: `<dosya adı uzantılı>.analysis.json` (örn. `5ad5fff25e3884c2.mp4.analysis.json`).
+Önbellek: şema + çözümleyici sürümü aynı **ve** kaynağın boyutu ile son değişiklik zamanı aynıysa dosya olduğu gibi okunur (ffmpeg çalışmaz, dosya yeniden yazılmaz;
+ikinci çağrı ≤ 200 ms). Kaynak değişirse ya da dosya bozuksa yeniden hesaplanıp düzeltilir. Yazma `.part` → geri okuyup doğrula → taşı. Zamanlar tamsayı **ms**, alan adında birim vardır.
+
+| Alan | Anlam |
+|---|---|
+| `schemaVersion` | 1 |
+| `analyzerVersion` | Algoritma sürümü (değişince eski analizler geçersiz olur) |
+| `source.sizeBytes`, `source.modifiedUnixMs`, `source.durationMs` | Kaynağın parmak izi; ilk ikisi eşleşmezse yeniden hesaplanır |
+| `warnings[]` | Düşük güven, bozuk dosya, sahne taraması uyarıları (Türkçe metin) |
+| `audio.hasAudio` | Ses izi var mı. Yoksa yalnız bu alan (`false`) yazılır — hata değildir |
+| `audio.bpm` | Tempo, 1 ondalık |
+| `audio.confidence` | Tempo/vuruş güveni 0–1 (< 0,3 = düşük, `warnings`'te uyarı) |
+| `audio.beats[]` | `{atMs, strength 0–1, downbeat, accent}` — tempo ızgarasındaki vuruşlar |
+| `audio.onsets[]` | `{atMs, strength 0–1}` — bütün ani ses artışları (vuruşlardan çok olabilir) |
+| `audio.silenceParams` | `{thresholdDb, minMs}` — `silences` hangi ayarla bulundu (varsayılan −35 dB, 400 ms) |
+| `audio.silences[]` | `{startMs, endMs}` |
+| `audio.loudness` | `{integratedLufs, lra, truePeakDbtp, shortTermLufs[{atMs, lufs}]}` |
+| `video.sceneCuts[]` | `{atMs, score}` — yalnız video medyasında (`SceneDetector`, eşik 0,4) |
+
+```json
+{
+  "schemaVersion": 1,
+  "analyzerVersion": 1,
+  "source": { "sizeBytes": 3060959, "modifiedUnixMs": 1790000000000, "durationMs": 30016 },
+  "warnings": [],
+  "audio": {
+    "hasAudio": true,
+    "bpm": 120.0,
+    "confidence": 0.978,
+    "beats": [ { "atMs": 301, "strength": 0.83, "downbeat": false, "accent": false }, { "atMs": 801, "strength": 0.8, "downbeat": true, "accent": false } ],
+    "onsets": [ { "atMs": 301, "strength": 1.0 } ],
+    "silenceParams": { "thresholdDb": -35.0, "minMs": 400 },
+    "silences": [ { "startMs": 309, "endMs": 800 } ],
+    "loudness": { "integratedLufs": -26.7, "lra": 0.3, "truePeakDbtp": -2.9, "shortTermLufs": [ { "atMs": 1000, "lufs": -31.2 } ] }
+  },
+  "video": { "sceneCuts": [ { "atMs": 2000, "score": 0.724 } ] }
+}
+```
+`shortTermLufs`: her saniyede biten **400 ms'lik anlık** (momentary) ses yüksekliği — "en yüksek an"ı bulmak için (EBU'nun 3 sn'lik "short-term" değeri değil; ad şemaya baştan böyle verildi).
+
+**Proje düzeyi:** projedeki her ses/video medyası ayrı analiz edilir (yeniden hesaplama yok). Klip zamanları proje zamanına çevrilir:
+`proje anı = klibin startMs'i + (kaynak anı − inMs) için geçen süre` (hız sabitse fark / hız; keyframe'li hızda `Timeline` ile aynı integral çözülür).
+Klibin kırpılan (inMs–outMs dışı) kısmındaki vuruşlar/sessizlikler atılır; sessiz (muted) izdeki klipler sayılmaz. Birden çok ses varsa **zaman çizgisinde en çok yer kaplayan** medya esas alınır
+(vuruşlar için: onun güveni < 0,3 ise güveni yeterli başka medya); `--media md_2` / `media: "md_2"` ile açıkça seçilir.
+
+## 2. Algoritmalar — "kulakla ne yapar"
+
+### FFT (Fourier dönüşümü) neyi gösterir?
+Bir ses parçası (2048 örnek ≈ 43 ms) tek bir dalga gibi görünür ama aslında çok sayıda sinüsün toplamıdır. FFT bu toplamı ayırır: "hangi frekansta ne kadar enerji var".
+Bas davul 40–80 Hz'de, trampet 200 Hz–5 kHz'de, hi-hat 8 kHz'in üstünde görünür. Kendi yazdığımız radix-2 FFT, pencereyi Hann çan eğrisiyle çarpar (kenarlardaki ani kesilme sahte frekans üretmesin).
+
+### Onset (ani ses artışı) — "vuruş = birden çok frekansta aynı anda enerji sıçraması"
+48 kHz stereo → mono; 2048'lik pencereler 512 örnek (10,7 ms) adımla kaydırılır. Her pencerede 20 frekans bandının logaritmik genliği alınır (kulak sesi logaritmik duyar).
+**Spectral flux** = bir önceki pencereye göre bantlardaki yalnız ARTIŞLARIN toplamı: davul vuruşunda birçok bant aynı anda yükselir, flux tepe yapar; sürekli bir ton ya da gürültüde flux düşük kalır.
+Tepe seçimi: çevresindeki ±32 ms'nin en yükseği, yerel ortalama + 0,8 standart sapmanın üstünde ve genel tepenin %8'inden büyük. Zaman, 1 ms'lik ince zarfta (ardışık örnek farklarının kareleri: kısa keskin sesi vurgular) en sert yükselişin olduğu milisaniyeye ince ayarlanır
+(sonuç gerçek vuruşa genellikle 1–2 ms yakın). `strength` = flux / en güçlü onsetin fluxu.
+
+### Tempo — "neden öz-ilinti (autocorrelation)?"
+Her onset 1 ms çözünürlüklü bir vuruş sinyaline küçük bir tepecik olarak konur. Müzik tekrarlıdır: sinyali bir vuruş süresi kadar kaydırınca tepecikler yeniden üst üste biner ve çarpımlarının toplamı büyür.
+Bütün kaydırmalar (300–1000 ms = 200–60 BPM) denenir; en yüksek olan vuruş aralığıdır. Yarım/çift tempo karışmasın diye 120 BPM civarına hafif öncelik verilir.
+Sonra **faz + hafif tempo araması**: ızgaranın (başlangıç + k·aralık) onsetlere en çok oturduğu başlangıç ve aralık bulunur; her ızgara noktası ±60 ms içindeki onsete yapıştırılır ve yapışanlara doğru çizgi uydurulur (BPM ince ayarı; sabit tempoda hata ≪ 0,1 BPM).
+`confidence` = onsetlerin gücünün ne kadarının ızgaraya oturduğu (rastgele bir ızgaranın tutturacağının üstü) ile öz-ilinti tepesinin geometrik ortalaması: düzenli tıkta ≈ 1, gürültüde ≈ 0.
+
+### Vuruş şiddeti (C41-M4) ve accent
+`strength = 0,45·onset + 0,25·spektral kontrast + 0,20·RMS + 0,10·bas enerjisi` — her bileşen, vuruşların arasındaki en büyük değere bölünerek 0–1'e normalize edilir (ağırlıklar sabit).
+Onset = flux, kontrast = 6 frekans grubunda tepe/çukur oranı, RMS = pencerenin ses şiddeti, bas = 23–140 Hz. **Accent** = en güçlü %10 vuruş ("drop" adayı); ortancanın en az 0,15 üstünde olmayan vuruş accent olmaz (düz tık izinde accent beklenmez).
+**Downbeat** (ölçü başı): 4/4 varsayılır; 4 olası fazdan şiddet toplamı en büyük olan.
+
+### Sessizlik
+ffmpeg `silencedetect` (eşik −35 dB ≈ tepe genliğin %1,8'i, en kısa 400 ms; `--threshold-db`, `--min-ms` ile değişir). Başka ayarla sorulursa yeniden taranır, önbelleğe yazılmaz. Dosya sessizlikle bitiyorsa son aralık dosya sonuna kadar kapatılır.
+**Yalnız öneri listesidir; hiçbir kesme uygulanmaz** (o kullanıcı onayı gerektirir).
+
+### Ses yüksekliği
+ffmpeg `ebur128=peak=true` (EBU R128): entegre LUFS (kapılı tüm parça), LRA (ses yüksekliği aralığı, LU), gerçek tepe dBTP. Sosyal medya hedefi entegre **−14 LUFS (±2)**, gerçek tepe **≤ −1 dBTP**.
+
+## 3. Lint (C46) — `ProjectLint`
+Bulgu: `{kind, severity: "error"|"warning"|"info", atMs, message}`; `message` Türkçe: ne yanlış + nasıl düzelir. `ok` = hiç `error` yok. Tür başına en çok 20 bulgu (fazlası "…ve N daha" bilgisi).
+
+**Render'sız (`--fast` yalnız bunlar; proje JSON'u, isteğe bağlı analysis.json):**
+
+| kind | severity | Kural |
+|---|---|---|
+| `stacked_effect` | warning | Aynı efekt kodu, başlangıçlar arası < 300 ms |
+| `repeated_effect` | warning | 60 sn içinde aynı efekt > 2 kez. **Muaf (sürekli görünüm efektleri):** vignette, colorgrade, filmgrain, letterbox, tint, duotone, mono, exposure, hueshift, crt, scanline, vhs, dither, posterize, halftone, sketch, emboss, threshold, invert, lightleak |
+| `flash_rate` | warning | Saniyede > 3 "darbe" (flash, strobe, shockring, zoompunch): ışığa duyarlılık / nöbet riski (WCAG 2.3.1) |
+| `gap` | warning | ≥ 100 ms boyunca hiçbir görüntü öğesi (video/görsel klibi, yazı) yok → arka plan (siyah) görünür. Hiç görüntü öğesi olmayan (videosuz) projede bildirilmez |
+| `monotone` | warning | En az 5 klipten fazlasının (> %60) süresi aynı (±250 ms) → kesme ritmi tekdüze |
+| `pulse_in_silence` | info | Darbe efekti müziğin ≥ 2 sn sessiz olduğu yerde başlıyor (yalnız önbellekte analiz varsa) |
+
+**Render'lı** (varsayılan; projeyi ≤ 480p geçici dosyaya dışa aktarır — `RenderService.Export` + `FrameTap`; geçici dosya her durumda silinir):
+
+| kind | severity | Kural |
+|---|---|---|
+| `first_frame_black` | **error** | İlk karenin ortalama parlaklığı < 8/255 ya da çeşitliliği (std) < 3 (siyah / düz renk): paylaşım kapağı boş çıkar |
+| `last_frame_black` | warning | Son kare için aynı kural |
+| `frozen_frame` | warning | 10 kare/sn örnekte gri kare farkı ≈ 0 olan aralık > 600 ms (son 1 sn hariç) |
+| `output_loudness` | info | Çıktı sesi −14 LUFS ±2 dışında |
+| `true_peak` | warning | Çıktının gerçek tepesi > −1 dBTP (kırpma riski) |
+| `render_failed` | error | Proje çizilemedi; render kontrolleri yapılamadı |
+
+## 4. `moments` (C47 ilk parça)
+En önemli N an: en güçlü accent vuruşlar, en büyük sahne kesmeleri, en yüksek ses anı, efekt başlangıçları. Öncelik: accent vuruş > en yüksek ses > sahne kesmesi > efekt başlangıcı; 250 ms'den yakın anlar birleşir (nedenler toplanır).
+`{atMs, reasons[]}` listesi; `--sheet` / `sheet:true` ile aynı anlar contact sheet (tek PNG) olur.
+
+## 5. Sınırlar (dürüst liste)
+- **Gerçek müzikte:** testler sentetik seslerle (tık izi, davul+hi-hat+bas, gürültü) yapıldı; canlı kayıt, rubato (esneyen tempo), yavaş girişli yaylı/ambiyans müzikte vuruşlar yanlış olabilir.
+  `confidence` bunun için var: < 0,3 ise `vfxcli beats --place` durur (`LOW_CONFIDENCE`; `--min-confidence 0` ile zorlanır).
+- Tempo **tek sayıdır** (tüm parça için): tempo değişen parçada ızgara kaymaya başlar; ±2 vuruş içinde onset bulunmayan bölgelerin vuruşları atılır.
+- Yarım/çift tempo (60 ↔ 120 ↔ 240) karışabilir; 60–200 BPM aralığı ve 120 önceliği bunu azaltır, tamamen çözmez.
+- Downbeat: yalnız 4/4 varsayımı (3/4 valste yanlış faz seçilir).
+- `silence`, kısık konuşma/ambiyansı sessizlik sayabilir (eşiği `--threshold-db` ile ayarlayın).
+- Ses yüksekliği ve sessizlik **kaynak sesi** içindir (efektler sesi değiştirmez ama ses karıştırıcı/ses düzeyi ayarı bunu etkiler): çıktı sesi için render'lı `lint` bakar.
+- Lint `frozen_frame`, bilerek durağan (fotoğraf) bölümleri de bildirir; son 1 sn hariç tutulur. İlk kare siyah açılışlı (fade-in) videoyu da `error` sayar (kural böyle: kapak boş çıkar).
+- Analiz bir kez yapılır ve önbelleğe alınır; ffmpeg yoksa (kurulum: `winget install Gyan.FFmpeg`) analiz yapılamaz.

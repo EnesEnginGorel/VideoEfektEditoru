@@ -90,6 +90,9 @@ namespace MyProject.UI.Editor
         private readonly Panel _canvasBar = new Panel();
         private readonly EditStripButton _cameraButton = new EditStripButton { Glyph = "E714", Label = "Kamera", AccessibleName = "Kamerayı tuvalde düzenle" };
         private readonly EditStripButton _autoKeyButton = new EditStripButton { Glyph = "◆", GlyphIsText = true, Label = "Otomatik keyframe", AccessibleName = "Otomatik keyframe" };
+        // G64: önce/sonra perdesi düğmesi (yazılı) ve sağ paneldeki Geçmiş sekmesi
+        private readonly EditStripButton _compareButton = new EditStripButton { Label = "Önce/Sonra", AccessibleName = "Önce/Sonra perdesi" };
+        private readonly HistoryPanel _historyPanel = new HistoryPanel();
         private readonly LibraryPanel _libraryPanel = new LibraryPanel();
         private readonly EmptyStateView _emptyView = new EmptyStateView();
         private readonly IEditorLibrary _library;
@@ -212,6 +215,8 @@ namespace MyProject.UI.Editor
             _gizmo.StateChanged += (s, e) => { _autoKeyButton.Checked = _gizmo.AutoKeyframe; _cameraButton.Checked = _gizmo.CameraMode; };
             _cameraButton.Click += (s, e) => { _gizmo.CameraMode = !_gizmo.CameraMode; UpdateInspectorKind(); };
             _autoKeyButton.Click += (s, e) => _gizmo.AutoKeyframe = !_gizmo.AutoKeyframe;
+            _compareButton.Click += (s, e) => { _preview.CompareVisible = !_preview.CompareVisible; _compareButton.Checked = _preview.CompareVisible; };
+            _historyPanel.Attach(Session);
             _addTextButton.Click += (s, e) => AddTextFromUi();
             _timeline.SelectedItemChanged += (s, e) => { if (_gizmo.CameraMode && _timeline.SelectedIds.Count > 0) _gizmo.CameraMode = false; };   // başka öğe seçilince kamera kipi kapanır
             _timeline.SelectedItemChanged += (s, e) => UpdateInspectorKind();
@@ -281,8 +286,12 @@ namespace MyProject.UI.Editor
         public GizmoController Gizmo { get { return _gizmo; } }
         public EditStripButton CameraButton { get { return _cameraButton; } }
         public EditStripButton AutoKeyButton { get { return _autoKeyButton; } }
+        /// <summary>G64: önizleme üstündeki "Önce/Sonra" düğmesi (perdeyi açar/kapatır).</summary>
+        public EditStripButton CompareButton { get { return _compareButton; } }
+        /// <summary>G64: sağ paneldeki Geçmiş sekmesi (geçmiş listesi + komut kutusu).</summary>
+        public HistoryPanel HistoryPanel { get { return _historyPanel; } }
         public Control CanvasBar { get { return _canvasBar; } }
-        /// <summary>Sağ paneldeki sekmeler: 0 = Parametreler (varsayılan), 1 = Liste.</summary>
+        /// <summary>Sağ paneldeki sekmeler: 0 = Parametreler (varsayılan), 1 = Liste, 2 = Geçmiş.</summary>
         public TabControl Tabs { get { return _tabs; } }
         public LibraryPanel Library { get { return _libraryPanel; } }
         /// <summary>Editörün efekt kaynağı (kullanıcı efektleri kaydedilince kendiliğinden güncellenir).</summary>
@@ -359,12 +368,17 @@ namespace MyProject.UI.Editor
             _effectList.Dock = DockStyle.Fill;
             listTab.Controls.Add(_effectList);
             tabs.TabPages.Add(paramsTab);
+            var historyTab = new TabPage("Geçmiş");
+            _historyPanel.Dock = DockStyle.Fill;
+            historyTab.Controls.Add(_historyPanel);
             tabs.TabPages.Add(listTab);
+            tabs.TabPages.Add(historyTab);
             _tabs = tabs;
 
             _rightTabs = new SegmentedTabs { Dock = DockStyle.Fill, AccessibleName = "Sağ panel sekmeleri" };
             _rightTabs.Items.Add("Parametreler");
             _rightTabs.Items.Add("Liste");
+            _rightTabs.Items.Add("Geçmiş");
             tabs.SelectedIndex = 0;          // TabControl tutamak oluşmadan -1 verebilir: iki yanı açıkça 0'a eşitle
             _rightTabs.SelectedIndex = 0;
             _rightTabs.SelectedIndexChanged += (s, e) => { if (_tabs.SelectedIndex != _rightTabs.SelectedIndex) _tabs.SelectedIndex = _rightTabs.SelectedIndex; };
@@ -436,7 +450,7 @@ namespace MyProject.UI.Editor
             _canvasBar.Height = UiTheme.ControlHeight + UiTheme.Space1 * 2;
             _canvasBar.Padding = new Padding(UiTheme.Space2, UiTheme.Space1, UiTheme.Space2, UiTheme.Space1);
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            foreach (EditStripButton b in new[] { _cameraButton, _autoKeyButton })
+            foreach (EditStripButton b in new[] { _cameraButton, _autoKeyButton, _compareButton })
             {
                 b.ShowText = true;
                 b.Width = b.NaturalWidth(true);
@@ -445,6 +459,7 @@ namespace MyProject.UI.Editor
                 flow.Controls.Add(b);
             }
             _toolTip.SetToolTip(_cameraButton, "Kamera: tüm tuvale uygulanan kamerayı önizlemede düzenleyin — gövdeyi sürükleyin (kaydır), köşeyi (yakınlaştır), üst topuzu (döndür). Tekrar basınca kapanır.");
+            _toolTip.SetToolTip(_compareButton, "Önce/Sonra: önizlemede dikey bir çizgi açar. Çizginin solu efektsiz, sağı efektli görünür; çizgiyi sürükleyerek karşılaştırın. Yalnız önizlemedir, dışa aktarılan videoyu etkilemez.");
             _toolTip.SetToolTip(_autoKeyButton, "Otomatik keyframe: açıkken tuvaldeki sürüklemeler ve denetçi kutuları, anahtarı olmayan alanlara da kafadaki ana anahtar koyar. Kapalıyken yalnız zaten anahtarı olan alanlar anahtarlanır.");
             _canvasBar.Controls.Add(flow);
         }

@@ -109,6 +109,12 @@ namespace MyProject.Engine.Render
         /// <summary>Tanı: şimdiye kadarki gerçek shader derleme sayısı.</summary>
         public int CompileCount { get { return _cache.CompileCount; } }
 
+        /// <summary>
+        /// G64 (önce/sonra perdesi): true iken efekt izleri VE klip efektleri atlanır; klip, yazı, dönüşüm, kamera aynen çizilir.
+        /// YALNIZ önizleme kullanır (PreviewPlayer, bir kareyi iki kez çizer); dışa aktarma bunu hiç açmaz → çıktı değişmez.
+        /// </summary>
+        public bool SkipEffects { get; set; }
+
         /// <summary>Çizim sırasında görülen kaynak okuma hataları (kesik/bozuk video, açılamayan görsel). Dolu ise çıktı güvenilmez.</summary>
         public List<EngineError> ReadErrors { get; } = new List<EngineError>();
 
@@ -578,6 +584,7 @@ namespace MyProject.Engine.Render
         /// </summary>
         private RenderTarget RunEffects(List<EffectItem> items, double baseMs, RenderTarget input, string chainKey, int w, int h, bool canvasSpace)
         {
+            if (SkipEffects) return input;   // G64: önce/sonra perdesi — efektsiz kare
             _activeScratch.Clear();
             foreach (EffectItem item in items)
             {

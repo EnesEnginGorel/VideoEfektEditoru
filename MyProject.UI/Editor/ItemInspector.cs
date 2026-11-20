@@ -252,6 +252,10 @@ namespace MyProject.UI.Editor
 
         /// <summary>Başlık şeridindeki metin: "fx_2 · Flaş" (kimlik + efekt adı).</summary>
         public string TitleText { get { return _titleText; } }
+        /// <summary>G64: başlıktaki maliyet rozetinin dikdörtgeni (ölçülmediyse boş) ve ms değeri (-1 = yok). Test/tanı için.</summary>
+        public Rectangle HeaderBadgeRect { get { return _header.BadgeRect; } }
+        public double HeaderCostMs { get { return _header.CostMs; } }
+        public Control HeaderControl { get { return _header; } }
         public string WarningText { get { return _warning.Visible ? _warning.Text : null; } }
         public string EmptyText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
         public ParamPanel ParamPanel { get { return _panel; } }
@@ -383,6 +387,7 @@ namespace MyProject.UI.Editor
             string name = desc != null ? desc.Meta.Name : item.Effect;
             _titleText = item.Id + " · " + name;
             _header.SetContent(name, item.Id, UiTheme.CategoryColor(desc != null ? desc.Meta.Category : null));
+            _header.SetCost(_effects, item.Effect);   // G64: maliyet rozeti (ilk gösterimde arka planda ölçülür)
 
             _loading = true;
             try
@@ -920,6 +925,35 @@ namespace MyProject.UI.Editor
             private string _name = string.Empty;
             private string _id = string.Empty;
             private Color _color = Color.Empty;
+            // G64: efekt maliyet rozeti (ölçülene kadar yok)
+            private IEffectSource _costSource;
+            private string _costCode;
+            private readonly ToolTip _costTip = new ToolTip();
+
+            /// <summary>Rozetin gösterildiği dikdörtgen (ölçülmediyse boş). Test/tanı için.</summary>
+            public Rectangle BadgeRect { get; private set; }
+            public double CostMs { get; private set; } = -1;
+
+            public void SetCost(IEffectSource source, string code)
+            {
+                _costSource = source;
+                _costCode = code;
+                EffectCost.Measured -= OnMeasured;
+                EffectCost.Measured += OnMeasured;
+                EffectCost.Request(source, code);
+                Invalidate();
+            }
+
+            private void OnMeasured(string code)
+            {
+                if (!IsDisposed && code == _costCode) Invalidate();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { EffectCost.Measured -= OnMeasured; _costTip.Dispose(); }
+                base.Dispose(disposing);
+            }
 
             public HeaderStrip()
             {
@@ -954,7 +988,19 @@ namespace MyProject.UI.Editor
                 int left = UiTheme.CardStripWidth + UiTheme.Space2;
                 int idWidth = TextRenderer.MeasureText(_id, UiTheme.BodyFont, new Size(int.MaxValue, Height), flags & ~TextFormatFlags.EndEllipsis).Width;
                 var idRect = new Rectangle(Width - idWidth, 0, idWidth, Height);
-                var nameRect = new Rectangle(left, 0, Math.Max(0, idRect.Left - UiTheme.Space2 - left), Height);
+                int nameRight = idRect.Left - UiTheme.Space2;
+                double ms;
+                BadgeRect = Rectangle.Empty;
+                CostMs = -1;
+                if (_costCode != null && EffectCost.TryGet(_costSource, _costCode, out ms))
+                {
+                    Rectangle badge = CostBadge.DrawRight(g, new Rectangle(0, 0, nameRight, Height), ms);
+                    BadgeRect = badge;
+                    CostMs = ms;
+                    nameRight = badge.Left - UiTheme.Space2;
+                    if (_costTip.GetToolTip(this) != CostBadge.Tooltip) _costTip.SetToolTip(this, CostBadge.Tooltip);
+                }
+                var nameRect = new Rectangle(left, 0, Math.Max(0, nameRight - left), Height);
                 TextRenderer.DrawText(g, _name, UiTheme.HeaderFont, nameRect, UiTheme.Text, flags | TextFormatFlags.Left);
                 TextRenderer.DrawText(g, _id, UiTheme.BodyFont, idRect, UiTheme.MutedText, flags | TextFormatFlags.Right);
             }

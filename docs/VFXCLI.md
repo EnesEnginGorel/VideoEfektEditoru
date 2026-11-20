@@ -21,6 +21,13 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 | `vfxcli scenes <video\|proje.vfxproj> [--threshold 0.4] [--json]` | Sahne kesmelerini bulur. `--json`: `[{"atMs":1000,"score":0.724}]` (`score` yoksa `null`); yoksa metin liste |
 | `vfxcli scenes <proje> --add-markers [--label kesme]` | Her kesmeye `addMarker`; hepsi TEK Batch (atomik, tek geri alma adımı), proje atomik kaydedilir |
 | `vfxcli scenes <proje> --place <efekt> [--offset-ms -40]` | Her kesmeye `addEffect` (tek Batch); başlangıç = kesme + offset (0'ın altı 0'a kıstırılır). `--add-markers` ile birlikte verilebilir |
+| `vfxcli analyze <video\|proje> [--force]` | (G45) Sesi/görüntüyü bir kez analiz eder → `analysis.json` yolu + özet (BPM, güven, vuruş/sessizlik sayısı, LUFS, sahne kesmesi); önbellekli. Ayrıntı: [ANALIZ.md](ANALIZ.md) |
+| `vfxcli beats <video\|proje> [--json] [--min-strength 0.3] [--accents-only] [--every 1\|2\|4] [--media md_2]` | (G45) Müziğin vuruşları: BPM, güven, `{atMs, strength, downbeat, accent}`; projede PROJE zamanında |
+| `vfxcli beats <proje> --add-markers [--label vuruş]` · `--place <efekt> [--offset-ms -40] [--every 2\|4] [--min-confidence 0.3]` | (G45) Vuruşlara işaret / efekt (tek Batch, atomik, kaydeder; `scenes` ile aynı desen). Güven < eşik ise `LOW_CONFIDENCE` ile durur |
+| `vfxcli silence <video\|proje> [--threshold-db -35] [--min-ms 400] [--json]` | (G45) Sessiz aralıklar `{startMs,endMs,durationMs}` — YALNIZ ÖNERİ, kesme uygulanmaz |
+| `vfxcli loudness <video\|proje> [--media md_1]` | (G45) Entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON |
+| `vfxcli lint <proje> [--fast] [--json]` | (G45) Proje denetimi; `error` varsa çıkış 1. `--fast` yalnız render'sız kontroller; yoksa ≤ 480p render + ilk/son kare, donmuş görüntü, çıktı sesi |
+| `vfxcli moments <proje> [--count 6] [--sheet out.png] [--cols 3] [--height 360]` | (G45) En önemli N an (güçlü vuruş, sahne kesmesi, en yüksek ses, efekt başlangıcı) + isteğe bağlı contact sheet |
 
 Ortak seçenekler: `--effects-dir <klasör>` (klasördeki `*.sksl` dosyaları `user/<kod>` olur), `--cache-dir <klasör>` (çalışma kopyaları; import/new).
 
@@ -152,3 +159,30 @@ Kare hızı kaynağınki kalır. Açık seçenek (`--crf`, `--height`, `--limite
 ### Hazır animasyonlar (C62)
 `zoomIn`/`zoomOut` MEVCUT ölçeğin 0,5 katı ↔ mevcut ölçek arasında gider. `kenBurns` `"amount"` (1,0–2,0; varsayılan 1,15) ve `"direction"` (`in`|`out`) alır;
 ölçek hiçbir an mevcut ölçeğin altına inmez (fitClip `fill` ile oturtulmuş görselde kenar siyah açılmaz).
+
+## G45: videoyu "duymak" — analiz katmanı (vuruş, sessizlik, ses yüksekliği, lint, moments)
+Biçimler, algoritmalar ve sınırlar: [ANALIZ.md](ANALIZ.md). Hepsi aynı `analysis.json` önbelleğini kullanır (çalışma kopyasının yanında; ikinci çağrı ≤ 200 ms).
+Girdi bir proje (`.vfxproj`; zamanlar PROJE zamanı) ya da tek video/ses dosyası (zamanlar kaynak zamanı) olabilir; video dosyası önce çalışma kopyasına çevrilir (`--cache-dir`).
+
+### Uçtan uca: "müziğin her ikinci vuruşuna flaş"
+```
+vfxcli new proje.vfxproj klip.mp4
+vfxcli analyze proje.vfxproj                                  # BPM 120.0, güven 0.98, 60 vuruş, LUFS, sessizlik … → klip.mp4.analysis.json
+vfxcli beats proje.vfxproj --every 4                          # önce bak: ölçü başı vuruşlar (metin); --json makine biçimi
+vfxcli beats proje.vfxproj --place flash --every 2            # her ikinci vuruşa flash, TEK atomik adım, kaydedildi (40 ms önce başlar)
+vfxcli lint proje.vfxproj --fast                              # art arda efekt? saniyede > 3 flaş? boşluk? (render'sız, anında)
+vfxcli moments proje.vfxproj --count 6 --sheet anlar.png      # nereye bakmalı: 6 an + tek PNG
+vfxcli contact-sheet proje.vfxproj --every 2000 --out sheet.png
+vfxcli lint proje.vfxproj                                     # render'lı: ilk kare siyah mı, donmuş görüntü, çıktı sesi (−14 LUFS)
+```
+- **`beats --json`:** `{"ok", "source":{"mediaId","path","bpm","confidence","lowConfidence"}, "timeBase":"project|source", "totalBeats", "count", "beats":[{"atMs","strength","downbeat","accent"}], "warnings"}`.
+- **`--every N`:** ilk ölçü başından (downbeat) sayılır: 2 = her ikinci vuruş, 4 = yalnız ölçü başları. Önce `--every`, sonra `--min-strength` (0–1) ve `--accents-only` (en güçlü %10) uygulanır. `N` 1–16.
+- **`--place`/`--add-markers`:** çıktı `apply` ile aynı (`ok, revision, createdIds, warnings, errors`) + `beats`, `source`, `commands` (uygulanan Batch). Bilinmeyen efekt (`--place flsh`) → `UNKNOWN_EFFECT`, hiçbir şey eklenmez, çıkış 1.
+  **Güven** < 0,3 ise (vuruşsuz ses: konuşma, gürültü) `LOW_CONFIDENCE` ile durur, proje değişmez, çıkış 1; vuruşları yine de koymak için `--min-confidence 0`. Seçilen vuruş yoksa proje değişmez, çıkış 0, `warnings`'te açıklama.
+- **`silence`:** `--json` `{"ok","source","timeBase","thresholdDb","minMs","count","silences":[{"startMs","endMs","durationMs"}],"note"}`. Varsayılan ayar (−35 dB, 400 ms) önbellekten gelir, başka ayar yeniden taranır.
+- **`loudness`:** `{"ok","source","timeBase","integratedLufs","lra","truePeakDbtp","shortTermLufs":[{"atMs","lufs"}],"loudest":{"atMs","lufs"}}`. Ses izi yoksa çıkış 1, kod `NO_AUDIO`.
+- **`lint`:** metin ya da `--json` `{"ok","fast","errorCount","warningCount","infoCount","findings":[{"kind","severity","atMs","message"}]}`; çıkış kodu: `error` varsa 1, yoksa 0. `--fast` ffmpeg çalıştırmaz (yalnız önbellekteki analizi kullanır).
+  Render'lı kontroller projeyi ≤ 480p geçici dosyaya yazar (süre ≈ proje süresinin %10'u), Ctrl+C iptal eder.
+- **`moments`:** `{"ok","count","moments":[{"atMs","reasons":["güçlü vuruş (accent), güç 0.93","efekt başlangıcı: flash (fx_3)"]}],"sheet","sheetWidth","sheetHeight"}`.
+- **`analyze`:** `{"ok","media":[{"id","kind","path","analysisPath","fromCache","durationMs","hasAudio","bpm","confidence","beatCount","downbeatCount","accentCount","onsetCount","silenceCount","loudness","sceneCutCount","warnings"}],"errors"}`. `--force` önbelleği yok sayar.
+- Ses izi olmayan videoda `analyze` başarılıdır (`hasAudio:false`); `beats/silence/loudness` ise `NO_AUDIO` (çıkış 1, hint: ses izli klip ekleyin).

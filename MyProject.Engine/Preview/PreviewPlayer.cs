@@ -67,6 +67,10 @@ namespace MyProject.Engine
         private readonly object _latestLock = new object();
         private byte[] _latest;
         private long _latestFrame = -1;
+        // G64 önce/sonra perdesi: aynı karenin EFEKTSİZ hali (yalnız perde açıkken dolar; -1 = yok/geçersiz). _latestLock altında.
+        private byte[] _latestBefore;
+        private long _latestBeforeFrame = -1;
+        private volatile bool _beforeWanted;
 
         // Seek birleştirme ("son istek kazanır"): UI en son istenen kareyi buraya yazar, kuyrukta en çok BİR uygula-seek bekler.
         // Hepsi _targetLock altında: istenen kare, "bekleyen istek var mı" ve "değişti mi" bayrakları tutarlı kalsın.
@@ -98,6 +102,8 @@ namespace MyProject.Engine
         private Compositor _compositor;
         private bool _compMode;
         private byte[] _compOut;
+        private byte[] _compBefore;         // G64: efektsiz kare için geçici tampon (yalnız perde açıkken ayrılır)
+        private bool _docHasEffects;        // G64: belgede (iz ya da klip) en az bir efekt öğesi var mı
         private bool _compErrorReported;
         private string _openPath;
         private FrameRate _openFps;
@@ -459,6 +465,7 @@ namespace MyProject.Engine
             {
                 if (_latest == null || _latest.Length != bytes) _latest = new byte[bytes];
                 _latestFrame = -1;
+                _latestBeforeFrame = -1;
                 _width = w;
                 _height = h;
             }
@@ -492,6 +499,7 @@ namespace MyProject.Engine
         {
             if (snapshot == null) return;
             _doc = snapshot;
+            _docHasEffects = HasAnyEffect(snapshot);
             _mixDoc = snapshot;   // oynayan karıştırıcı bir sonraki bloğunda bunu okur (ses düzeyi kaydırıcısı birkaç yüz ms içinde duyulur)
             if (_playing && !_compMode && RenderService.AudioNeedsMixer(snapshot) != _audioMixedMode)
                 StartClock(Interlocked.Read(ref _currentFrame));   // sessiz/solo/düzey ayarı ilk kez geldi (ya da kalktı): ses yolu değişir
@@ -657,6 +665,8 @@ namespace MyProject.Engine
                 Buffer.BlockCopy(_out, 0, _latest, 0, _latest.Length);
                 _latestFrame = frame;
             }
+            // G64: basit yolda efektsiz kare = ham kare (basit belgede dönüşüm yok); yalnız bellek kopyası
+            if (_beforeWanted) PublishBefore(_slots[slot], frame);
             Interlocked.Increment(ref _framesRendered);
             var handler = FrameReady;
             if (handler != null) handler(this, EventArgs.Empty);
@@ -699,6 +709,7 @@ namespace MyProject.Engine
             {
                 if (_latest == null || _latest.Length != bytes) _latest = new byte[bytes];
                 _latestFrame = -1;
+                _latestBeforeFrame = -1;
                 _width = w;
                 _height = h;
             }
@@ -736,14 +747,104 @@ namespace MyProject.Engine
                 RaiseError("Kare okunamadı (kare " + frame + "): " + _compositor.ReadErrors[0].Message, _compositor.ReadErrors);
             }
 
+            long mainTicks = Stopwatch.GetTimestamp() - t0;
             lock (_latestLock)
             {
                 Buffer.BlockCopy(_compOut, 0, _latest, 0, _latest.Length);
                 _latestFrame = frame;
             }
+            if (_beforeWanted) RenderBeforeComposed(frame, mainTicks);
             Interlocked.Increment(ref _framesRendered);
             var handler = FrameReady;
             if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        // ---------------------------------------------------------------- G64: önce/sonra perdesi (yalnız önizleme)
+
+        /// <summary>
+        /// Önce/sonra perdesi için efektsiz kareyi de üret (true) ya da bırak (false). Perde kapalıyken hiçbir ek iş yapılmaz:
+        /// önizleme bayt bayt eskisi gibidir. Açıldığında duraklatılmışsa mevcut kare hemen yeniden çizilir.
+        /// </summary>
+        public void SetBeforeFrameEnabled(bool enabled)
+        {
+            _beforeWanted = enabled;
+            if (!enabled)
+            {
+                lock (_latestLock) _latestBeforeFrame = -1;
+                return;
+            }
+            Enqueue(() => { if (_hasMedia && _doc != null && !_playing) DrawCurrent(); });
+        }
+
+        public bool BeforeFrameEnabled { get { return _beforeWanted; } }
+
+        /// <summary>
+        /// Son karenin EFEKTSİZ halini çağıranın tamponuna kopyalar. Perde kapalıysa, bu kare için üretilmediyse
+        /// (oynatma yavaşladı) ya da kare yoksa false. frameIndex = bu efektsiz karenin numarası (TryCopyLatestFrame'inkiyle eşleşmeli).
+        /// </summary>
+        public bool TryCopyLatestBeforeFrame(byte[] target, out long frameIndex)
+        {
+            frameIndex = -1;
+            if (target == null) throw new ArgumentNullException("target");
+            lock (_latestLock)
+            {
+                if (_latestBeforeFrame < 0 || _latestBefore == null) return false;
+                if (target.Length < _latestBefore.Length)
+                    throw new ArgumentException("Tampon çok küçük: " + target.Length + " bayt, en az " + _latestBefore.Length + " gerekir.", "target");
+                Buffer.BlockCopy(_latestBefore, 0, target, 0, _latestBefore.Length);
+                frameIndex = _latestBeforeFrame;
+                return true;
+            }
+        }
+
+        private void PublishBefore(byte[] source, long frame)
+        {
+            lock (_latestLock)
+            {
+                if (_latestBefore == null || _latestBefore.Length != _latest.Length) _latestBefore = new byte[_latest.Length];
+                Buffer.BlockCopy(source, 0, _latestBefore, 0, _latest.Length);
+                _latestBeforeFrame = frame;
+            }
+        }
+
+        /// <summary>
+        /// Kompozisyon kipinde efektsiz kare: aynı Compositor aynı kareyi efektler atlanarak bir kez daha çizer (kaynak kareler zaten çözülü).
+        /// Oynarken iki kare çizmek kare hızını düşürürse (ilk çizim kare süresinin %40'ından uzun sürdüyse) efektsiz kare ÜRETİLMEZ
+        /// (geçersiz işaretlenir; perde yalnız duraklatınca yenilenir). Belgede hiç efekt yoksa iki görüntü zaten aynıdır: kopya yeter.
+        /// </summary>
+        private void RenderBeforeComposed(long frame, long mainTicks)
+        {
+            if (_playing)
+            {
+                double mainMs = mainTicks * 1000.0 / Stopwatch.Frequency;
+                double frameMs = 1000.0 * _fps.Den / Math.Max(1, _fps.Num);
+                if (mainMs > 0.4 * frameMs)
+                {
+                    lock (_latestLock) _latestBeforeFrame = -1;
+                    return;
+                }
+            }
+            byte[] source = _compOut;
+            if (_docHasEffects)
+            {
+                if (_compBefore == null || _compBefore.Length != _compOut.Length) _compBefore = new byte[_compOut.Length];
+                _compositor.SkipEffects = true;
+                try { _compositor.RenderFrame(_compBefore, frame); }
+                finally { _compositor.SkipEffects = false; }
+                source = _compBefore;
+            }
+            PublishBefore(source, frame);
+        }
+
+        private static bool HasAnyEffect(ProjectDocument doc)
+        {
+            foreach (Track t in doc.Tracks)
+            {
+                if (t.Items.Count > 0) return true;
+                foreach (ClipItem c in t.Clips)
+                    if (c.Effects != null && c.Effects.Count > 0) return true;
+            }
+            return false;
         }
 
         /// <summary>Ham (efektsiz) karenin havuz yuvasını verir; önbellekte yoksa çözer. Okunamazsa -1.</summary>

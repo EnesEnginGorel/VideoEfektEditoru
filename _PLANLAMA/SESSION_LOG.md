@@ -20,6 +20,10 @@
   G58 hız strict: glow 52,7 · lightrays 72,1 · gaussblur 12 px 59,7 ms. Altın kareler gözle ✅. **İkisi ✅ ONAY** (notlar görev dosyalarında). EKSIKLER C58–C64 ✅ G65.
 - **Dalga D2** yazıldı: _DALGA_D2_ORTAK.txt + **G45** analiz katmanı (analysis.json: onset/vuruş/bpm/accent, sessizlik, LUFS; lint v1; vfxcli analyze/beats/silence/loudness/lint/moments + MCP)
   ‖ **G64** geçmiş paneli + komut kutusu (EditorSession etiketleri + JumpTo), önce/sonra perdesi, maliyet rozeti; C34 otomatik kaydetme G49'da zaten var → yalnız test.
+- Otomatik turda start_session yine REDDEDİLDİ → G45 ve G64 BM içinde arka plan Sonnet/medium alt ajanı. Ö: "devam et, commit te et" (G58 oturumunu yanlışlıkla durdurdu; iş zaten bitmişti).
+  Commit **b86f72c** = D1 + belgeler (EditorSession.cs hariç: G64 yarım kodu vardı → takma ad bağlantısı D2 commit'inde).
+- G45 ✅, G64 ✅ (koşullu). BM strict GEÇERSİZ: ekran kilitli + öğrencinin ComfyUI/AI_Hub/Steam yükü → EditorUi 16 gerçek-fare KALDI, wiggle/heathaze hız; fare dışı her şey GEÇTİ.
+  **Açık:** kilitsiz/boş makinede EditorUiSandbox + strict; gerçek müzikle beats denemesi (öğrenciden mp3).
 
 ---
 

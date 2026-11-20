@@ -36,6 +36,11 @@ namespace VideoSandbox
             Directory.CreateDirectory(_work);
             Console.WriteLine("Çalışma klasörü: " + _work);
             Console.WriteLine("ffmpeg: " + FfmpegLocator.FfmpegPath);
+            if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G45")   // yalnız G45 analiz adımı (geliştirme kolaylığı)
+            {
+                Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
+                return Failed.Count == 0 ? 0 : 1;
+            }
 
             Step("0. FrameRate matematiği ve hata mesajları", StepBasics);
             Step("1. Test videosu üret (1280x720, 30 fps, 5 sn, ses)", Step1Generate);
@@ -68,6 +73,7 @@ namespace VideoSandbox
             Step("G34. Zaman çizgisi şeritleri (küçük resim + dalga formu)", Step28MediaStrips);
             Step("G32. Sahne kesmesi + GIF", StepG32ScenesGif);
             Step("G39. ffmpeg okuma hatası denetimi (bilerek-boz)", StepG39);
+            Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
             total.Stop();
 
             Console.WriteLine();

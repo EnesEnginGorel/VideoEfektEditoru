@@ -122,6 +122,10 @@ namespace MyProject.UI
         public static Color DangerText { get { return _palette.DangerText; } }
         public static Color Success { get { return _palette.Success; } }
         public static Color Warning { get { return _palette.Warning; } }
+        // G64: efekt maliyet rozeti renkleri (anlamı belirteçle: hızlı / orta / ağır)
+        public static Color CostFast { get { return _palette.Success; } }
+        public static Color CostMedium { get { return _palette.Warning; } }
+        public static Color CostSlow { get { return _palette.Danger; } }
         public static Color PreviewBackground { get { return _palette.PreviewBackground; } }
 
         // G57-B: tuvaldeki tutamaklar. Çizgi/kılavuz = Accent, maske/efekt çerçevesi = Warning; dolgu açık, kilitli iz gri.
@@ -270,6 +274,22 @@ namespace MyProject.UI
         public const int GizmoKnobOffset = 26;       // döndürme topuzunun kutudan uzaklığı
         public const float GizmoLineWidth = 1.5f;
         public const int GizmoSnapPx = 6;            // yapışma eşiği
+
+        // G64: önce/sonra perdesi (önizleme üstünde sürüklenebilir dikey çizgi)
+        public const float CompareLineWidth = 2f;
+        public const int CompareHandleRadius = 12;   // çizginin ortasındaki tutamak
+        public const int CompareGrabPx = 10;         // çizgiyi yakalama toleransı (çizginin iki yanı)
+        public const int CompareLabelPad = 6;        // "Önce"/"Sonra" etiketinin iç boşluğu
+
+        // G64: Geçmiş paneli ve komut kutusu
+        public const int HistoryRowHeight = 36;      // iki satırlı geçmiş satırı (komut adı + özet)
+        public const double HistoryRedoOpacity = 0.45;   // geri alınmış (yinelenebilir) satırların yazı görünürlüğü
+        public const double HistoryCurrentOpacity = 0.22;   // şu anki konum satırının Accent zemini
+        public const int HistoryTimeWidth = 64;      // "14:02:31" sütunu
+
+        // G64: efekt maliyet rozeti (1080p kare başına tahmini ms): < Fast yeşil, < Medium sarı, aksi halde kırmızı
+        public const double CostFastMs = 30.0;
+        public const double CostMediumMs = 100.0;
 
         // G57-A: hızlı stil kartı (küçük resim 96×54, 16:9)
         public const int StyleCardWidth = 96;
