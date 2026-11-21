@@ -79,6 +79,7 @@ namespace MyProject.Engine.Analysis
             a.Confidence = audio.Confidence;
             a.Beats.AddRange(audio.Beats);
             a.Onsets.AddRange(audio.Onsets);
+            a.Levels = audio.Levels;   // G60
             a.Warnings.AddRange(audio.Warnings);
             try
             {

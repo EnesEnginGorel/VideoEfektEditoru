@@ -10,5 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\MyProject.Engine\MyProject.Engine.csproj" />
+    <!-- G46: vfxcli.exe bin klasörüne kopyalanır; "apply ile niyet komutu" testi onu süreç olarak çalıştırır -->
+    <ProjectReference Include="..\vfxcli\vfxcli.csproj" />
   </ItemGroup>
 </Project>

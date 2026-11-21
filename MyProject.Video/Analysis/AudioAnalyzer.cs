@@ -26,7 +26,7 @@ namespace MyProject.Video.Analysis
         public const double WeightOnset = 0.45, WeightContrast = 0.25, WeightRms = 0.20, WeightBass = 0.10;
 
         /// <summary>Analiz sürümü; algoritma değişince artırılır (önbellekteki analysis.json bununla eşleşmezse yeniden hesaplanır).</summary>
-        public const int Version = 1;
+        public const int Version = 2;   // 2: G60 — analysis.json'a 10 ms adımlı ses düzeyi zarfları (levels) eklendi
 
         public static AudioAnalysisResult Analyze(string path, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken))
         {
@@ -79,6 +79,7 @@ namespace MyProject.Video.Analysis
         /// <summary>Öznitelikleri onset → tempo → vuruş listesine çevirir.</summary>
         private static void Finish(FrameFeatures fx, AudioAnalysisResult result)
         {
+            result.Levels = BuildLevels(fx, result.DurationMs);   // G60: kısa sesde de zarf olsun (onset/tempo atlansa bile)
             if (result.DurationMs < 1000)
             {
                 result.Warnings.Add("Ses çok kısa (" + result.DurationMs + " ms); onset/tempo analizi yapılmadı.");
@@ -196,6 +197,57 @@ namespace MyProject.Video.Analysis
             return fallback;
         }
 
+        // ------------------------------------------------------------------ Ses düzeyi zarfları (G60)
+
+        /// <summary>Sınır frekansları (Hz): bass ≤ 150, mid 150–2000, high &gt; 2000. FFT kutusu genişliği = 48000/2048 ≈ 23,4 Hz.</summary>
+        internal const double BassMaxHz = 150.0, MidMaxHz = 2000.0;
+
+        /// <summary>
+        /// Kare özniteliklerinden (her biri 42 ms'lik pencere, 10,7 ms adım) 10 ms'lik ızgarada dört bant zarfı üretir.
+        /// Her ızgara anı, çevresindeki iki pencerenin merkezleri arasında DOĞRUSAL ara değerle okunur. Sonra bant başına %95'lik dilime bölünüp
+        /// 0–255'e çevrilir. Belirlenimli: toplama/sıralama sabit, rastgelelik yok.
+        /// </summary>
+        internal static LevelEnvelope BuildLevels(FrameFeatures fx, long durationMs)
+        {
+            var env = new LevelEnvelope();
+            int frames = fx.Rms.Count;
+            if (frames == 0) return env;
+            int steps = (int)Math.Max(1, durationMs / env.StepMs + 1);
+            env.Full = Resample(fx.Rms, steps, env.StepMs);
+            env.Bass = Resample(fx.Bass, steps, env.StepMs);
+            env.Mid = Resample(fx.Mid, steps, env.StepMs);
+            env.High = Resample(fx.High, steps, env.StepMs);
+            return env;
+        }
+
+        private static byte[] Resample(List<float> perFrame, int steps, int stepMs)
+        {
+            int n = perFrame.Count;
+            var raw = new double[steps];
+            for (int k = 0; k < steps; k++)
+            {
+                // 10 ms'lik k'ıncı anın örnek numarası; pencere f'nin merkezi = f·Hop + Window/2
+                double pos = ((double)k * stepMs * (SampleRate / 1000) - Window / 2.0) / Hop;
+                if (pos <= 0) raw[k] = perFrame[0];
+                else if (pos >= n - 1) raw[k] = perFrame[n - 1];
+                else
+                {
+                    int i = (int)pos;
+                    double f = pos - i;
+                    raw[k] = perFrame[i] + (perFrame[i + 1] - perFrame[i]) * f;
+                }
+            }
+            // %95'lik dilim: sıralı kopyadan
+            var sorted = (double[])raw.Clone();
+            Array.Sort(sorted);
+            double p95 = sorted[(int)Math.Min(steps - 1, Math.Floor(0.95 * (steps - 1)))];
+            var result = new byte[steps];
+            if (p95 <= 1e-6) return result;   // sessiz bant: hepsi 0
+            for (int k = 0; k < steps; k++)
+                result[k] = (byte)Math.Round(Math.Max(0.0, Math.Min(1.0, raw[k] / p95)) * 255.0);
+            return result;
+        }
+
         // ------------------------------------------------------------------ Vuruşlar
 
         private static void BuildBeats(FrameFeatures fx, List<long> times, List<BeatInfo> beats)
@@ -281,6 +333,9 @@ namespace MyProject.Video.Analysis
             public readonly List<float> Flux = new List<float>();
             public readonly List<float> Rms = new List<float>();
             public readonly List<float> Bass = new List<float>();
+            /// <summary>G60: orta (150 Hz–2 kHz) ve tiz (2 kHz üstü) bant genliği (kare başına).</summary>
+            public readonly List<float> Mid = new List<float>();
+            public readonly List<float> High = new List<float>();
             public readonly List<float> Contrast = new List<float>();
             /// <summary>Her 1 ms için ardışık örnek farklarının kareleri toplamı.</summary>
             public readonly List<float> Fine = new List<float>();
@@ -370,6 +425,15 @@ namespace MyProject.Video.Analysis
                 double bass = 0;
                 for (int k = 1; k <= 6; k++) bass += _mag[k] * _mag[k];
                 Bass.Add((float)Math.Sqrt(bass));
+
+                // G60 bant zarfları: bass = bin 1..6 (≤ 140 Hz; yukarıda), mid = 150 Hz–2 kHz, high = 2 kHz üstü (MaxBin'e kadar)
+                int midLo = (int)Math.Ceiling(BassMaxHz / (SampleRate / (double)Window));    // 7
+                int highLo = (int)Math.Ceiling(MidMaxHz / (SampleRate / (double)Window));    // 86
+                double midE = 0, highE = 0;
+                for (int k = midLo; k < highLo; k++) midE += _mag[k] * _mag[k];
+                for (int k = highLo; k <= MaxBin; k++) highE += _mag[k] * _mag[k];
+                Mid.Add((float)Math.Sqrt(midE));
+                High.Add((float)Math.Sqrt(highE));
 
                 // Spektral kontrast: 6 frekans grubunda tepe ile çukur arasındaki fark (tonlu/vurmalı sesler yüksek, düz gürültü düşük)
                 double contrast = 0;

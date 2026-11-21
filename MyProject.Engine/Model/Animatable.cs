@@ -28,6 +28,8 @@ namespace MyProject.Engine
     public interface IAnimatable
     {
         Dictionary<string, List<Keyframe>> Animations { get; }
+        /// <summary>G60: bu öğenin sayılarına eklenen zamanla değişen sinyaller (boşsa JSON'a yazılmaz; hedef başına en fazla bir tane).</summary>
+        List<ModulatorSpec> Modulators { get; }
     }
 
     /// <summary>

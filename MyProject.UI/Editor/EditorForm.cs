@@ -12,6 +12,7 @@ using MyProject.Engine.Gizmo;
 using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.UI.Controls;
+using MyProject.UI.Editor.Beats;
 using MyProject.UI.Editor.Project;
 using MyProject.UI.Effects;
 using MyProject.UI.Projects;
@@ -61,6 +62,7 @@ namespace MyProject.UI.Editor
         private readonly System.Windows.Forms.Timer _toolStateTimer = new System.Windows.Forms.Timer { Interval = 120 };
         private readonly ShortcutMap _shortcuts;
         private readonly RoundButton _themeButton = new RoundButton { Kind = ButtonKind.Ghost };
+        private BeatsToolbar _beats;   // G46: "♪ Vuruşlar ▾" ve "Platform ▾" (araç şeridi, yazılı düğmeler)
         private readonly RoundButton _exportButton = new RoundButton { Text = "Video olarak dışa aktar…", Kind = ButtonKind.Primary };
         private readonly ToolTip _toolTip = new ToolTip();
         private readonly List<Splitter> _splitters = new List<Splitter>();
@@ -166,6 +168,7 @@ namespace MyProject.UI.Editor
             _shortcuts = ShortcutMap.Load();   // kullanıcının shortcuts.json'u (yoksa varsayılanlar; bozuksa varsayılan + uyarı)
             _timeline.Shortcuts = _shortcuts;
             _shortcuts.Changed += (s, e) => UpdateShortcutTips();
+            _beats = new BeatsToolbar(this, () => Session, _timeline, _preview, ShowStatus, SetBeatsProgress);
             BuildLayout();
             UpdateShortcutTips();
             if (_shortcuts.LoadWarning != null) ShowStatus(_shortcuts.LoadWarning, true);
@@ -251,7 +254,7 @@ namespace MyProject.UI.Editor
             _saveButton.Click += (s, e) => Project.Save();
             _nameButton.Click += (s, e) => RenameProjectFromUi();
             _themeButton.Click += (s, e) => UiTheme.SetTheme(UiTheme.Current == ThemeKind.Dark ? ThemeKind.Light : ThemeKind.Dark);
-            _cancelLabel.Click += (s, e) => { if (_importCts != null) _importCts.Cancel(); };
+            _cancelLabel.Click += (s, e) => { if (_importCts != null) _importCts.Cancel(); else _beats.CancelRunning(); };
             _thumbTimer.Tick += (s, e) => UpdateThumbnailSource();
             _thumbTimer.Start();
 
@@ -301,6 +304,8 @@ namespace MyProject.UI.Editor
         /// <summary>Önizleme boşken görünen yönlendirme metni (görünmüyorsa null).</summary>
         public string EmptyPreviewText { get { return _emptyView.Visible ? _emptyView.Title : null; } }
         public PreviewView Preview { get { return _preview; } }
+        /// <summary>G46: ♪ Vuruşlar ve Platform düğmeleri/menüleri (test/tanı için).</summary>
+        public BeatsToolbar Beats { get { return _beats; } }
         public TransportBar Transport { get { return _transport; } }
         public TimelineView Timeline { get { return _timeline; } }
         public IconButton UndoButton { get { return _undoButton; } }
@@ -486,7 +491,7 @@ namespace MyProject.UI.Editor
             themeW = Math.Max(themeW, ButtonWidthFor(ThemeButtonText(ThemeKind.Light)));
 
             UpdateNameButton();
-            foreach (RoundButton b in new[] { _projectButton, _openButton, _pngButton, _exportButton })
+            foreach (RoundButton b in new[] { _projectButton, _openButton, _pngButton, _exportButton, _beats.BeatsButton, _beats.PlatformButton })
                 b.Size = new System.Drawing.Size(ButtonWidthFor(b.Text), UiTheme.ControlHeight);   // Geri al / Yinele: kare simge (IconButton)
             _themeButton.Size = new System.Drawing.Size(themeW, UiTheme.ControlHeight);
 
@@ -501,6 +506,10 @@ namespace MyProject.UI.Editor
                 b.Margin = new Padding(0, 0, 2, 0);
                 left.Controls.Add(b);
             }
+            _beats.BeatsButton.Margin = new Padding(UiTheme.Space2, 0, 2, 0);
+            _beats.PlatformButton.Margin = new Padding(0, 0, 2, 0);
+            left.Controls.Add(_beats.BeatsButton);
+            left.Controls.Add(_beats.PlatformButton);
             _projectButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
             _saveButton.Margin = new Padding(0, 0, UiTheme.Space1, 0);
             _openButton.Margin = new Padding(0, 0, UiTheme.Space4, 0);   // "Video Aç…" ile düzenleme düğmeleri arasında ayrım
@@ -748,6 +757,16 @@ namespace MyProject.UI.Editor
             _textLayerInspector.OnDocumentChanged();
             UpdateInspectorKind();
             UpdateButtons();
+            _beats.Refresh();   // G46: vuruş çizgileri (klip taşınınca kayar) ve güvenli alan
+        }
+
+        /// <summary>G46: vuruş analizi ilerlemesi (durum çubuğu): 0–100 göster, eksi = gizle. İptal bağlantısı aynı.</summary>
+        private void SetBeatsProgress(int percent)
+        {
+            if (IsDisposed) return;
+            _progress.Visible = percent >= 0;
+            _cancelLabel.Visible = percent >= 0;
+            if (percent >= 0) _progress.Value = Math.Max(0, Math.Min(100, percent));
         }
 
         // ---------------------------------------------------------------- Yazı (G44)
@@ -858,6 +877,7 @@ namespace MyProject.UI.Editor
             _splitButton.Enabled = idle;
             _deleteButton.Enabled = idle;
             _audioButton.Enabled = idle;
+            _beats.SetEnabled(idle);
             UpdateKeyframeButton();
             // Üst üste bindirmek yerine biri gösterilir (SKControl'ün üstüne çizilen etiket yazdırma/ekran görüntüsünde kayboluyordu)
             bool noVideo = Session.Document.Media == null;

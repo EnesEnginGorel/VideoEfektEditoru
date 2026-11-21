@@ -112,6 +112,7 @@ namespace MyProject.Engine
         public bool UntilEnd { get; set; }
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(StringComparer.Ordinal);
+        public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
     }
 
     /// <summary>

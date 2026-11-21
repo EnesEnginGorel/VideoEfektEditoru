@@ -102,6 +102,7 @@ namespace MyProject.Engine
         public string Blend { get; set; } = BlendModes.Normal;
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
+        public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
 
         public bool IsImage { get { return DurationMs.HasValue; } }
         public bool IsAudioOnly { get { return Transform == null; } }
@@ -121,6 +122,7 @@ namespace MyProject.Engine
         /// <summary>G44: kelime kelime altyazı (isteğe bağlı; null = yok). Zamanlar öğenin başına göre; varsa ekranda Text yerine kelimeler dizilir.</summary>
         public List<TextWord> Words { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
+        public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
     }
 
     /// <summary>Titreme: amp = tuvalin kısa kenarına oranla en büyük kayma (0–1), freq = saniyedeki salınım (Hz), seed = tohum.</summary>
@@ -142,10 +144,11 @@ namespace MyProject.Engine
         public double RotationDeg { get; set; }
         public ShakeData Shake { get; set; } = new ShakeData();
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
+        public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
 
         public bool IsDefault
         {
-            get { return X == 0.5 && Y == 0.5 && Zoom == 1.0 && RotationDeg == 0 && Shake.Amp == 0 && Animations.Count == 0; }
+            get { return X == 0.5 && Y == 0.5 && Zoom == 1.0 && RotationDeg == 0 && Shake.Amp == 0 && Animations.Count == 0 && Modulators.Count == 0; }
         }
     }
 

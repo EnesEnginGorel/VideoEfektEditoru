@@ -80,6 +80,7 @@ namespace MyProject.UI.Editor
                     int x = XAtMs(m.AtMs);
                     g.DrawLine(markerPen, x, HeaderHeight, x, CanvasHeight);
                 }
+            DrawBeatLines(g, cw, false);   // G46: ölçü başı / vurgulu vuruşların soluk çizgileri (analiz yoksa hiçbir şey)
 
             foreach (RowInfo row in _rows)
             {
@@ -721,6 +722,7 @@ namespace MyProject.UI.Editor
                         UiTheme.TimelineRulerText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 }
             }
+            DrawBeatLines(g, cw, true);   // G46: cetvelin alt şeridinde vuruş çizgileri
             // işaret bayrakları
             foreach (Marker m in _session.Document.Markers)
             {

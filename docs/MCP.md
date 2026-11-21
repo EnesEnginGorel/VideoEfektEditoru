@@ -135,3 +135,6 @@ Analiz `analysis.json` olarak çalışma kopyasının yanında önbelleklenir; a
 
 **Hata kodları (makine okur):** `LOW_CONFIDENCE` (vuruşsuz ses; `minConfidence:0` zorlar), `NO_AUDIO` (ses izi yok), `UNKNOWN_EFFECT` (hiçbir şey eklenmez, dosya değişmez), `OUT_OF_RANGE` (`every` 1–16, `thresholdDb` −120..0, `minMs` 50–600000, `count` 1–48),
 `UNKNOWN_ARG` (yazım hatası → "bunu mu demek istediniz"). `silence` yalnız öneri verir: **kesme uygulanmaz**, kullanıcı onayı gerekir. `lint` aracı çalıştıysa `isError:false` döner; projede `error` bulgusu varsa JSON'da `"ok": false` olur.
+
+## G46: niyet komutları
+`apply_commands` ile gönderilen dört niyet komutu LLM'in ilk tercihi olmalıdır (sunucu yönergesi ve araç açıklaması bunu söyler): `placeOnBeats` (her vuruşa efekt/paket), `alignToBeats` (vuruşa hizala), `cutSilences` (sessizliği kes; önce `dryRun`), `setPlatform` (reels/tiktok/shorts/youtube/square/portrait45 + güvenli alan). "Her 2 vuruşa flaş + sarsıntı, 9:16" = tek `apply_commands` çağrısı: `[{"command":"placeOnBeats","args":{"effect":"flash","every":2}},{"command":"placeOnBeats","args":{"effect":"shake","every":2}},{"command":"setPlatform","args":{"preset":"reels"}}]`. Önce `analyze` aracı çalışmalıdır; yoksa `ANALYSIS_MISSING` hatası ipucuyla döner. Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G46".

@@ -131,7 +131,8 @@ namespace VfxMcp
                 Name = "apply_commands",
                 Description = "Projeye komut uygular ve dosyayı kaydeder. 'commands' tek komut {\"command\":\"addEffect\",\"args\":{\"effect\":\"shake\",\"startMs\":3000}} "
                     + "ya da bunların dizisidir. Dizi ATOMİKTİR: biri hatalıysa hiçbiri uygulanmaz ve dosya DEĞİŞMEZ. Komut adları ve argümanları list_commands'ta. "
-                    + "Zaman milisaniye tamsayı; yeni öğe kimlikleri createdIds'te döner. dryRun=true yalnız dener, kaydetmez.",
+                    + "Zaman milisaniye tamsayı; yeni öğe kimlikleri createdIds'te döner. dryRun=true yalnız dener, kaydetmez. "
+                    + "Büyük işler için önce NİYET komutlarını seç (tek atomik adım): placeOnBeats (her vuruşa efekt/paket), alignToBeats (vuruşa hizala), cutSilences (sessizliği kes; kesmeden önce dryRun), setPlatform (reels/tiktok/shorts/youtube/square/portrait45 + güvenli alan). Bunlar önce analiz ister.",
                 InputSchema = Schema(new JObject
                 {
                     ["project"] = Str("Proje dosyası, tam yol (örn. " + ProjectExample + ")."),

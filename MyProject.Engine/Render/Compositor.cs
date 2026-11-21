@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using MyProject.Effects;
+using MyProject.Engine.Modulation;
 using MyProject.Video;
 using SkiaSharp;
 
@@ -58,6 +59,9 @@ namespace MyProject.Engine.Render
         private SKColor _background = SKColors.Black;
         private bool _isPrepared;
         private long _frameCounter;
+        // G60 modülatör: proje başına bir kez kurulur (modülatörsüz projede null → Val'e ek maliyet yok); _projectMs o karenin proje zamanı
+        private SignalProvider _signals;
+        private double _projectMs;
         private RenderTarget _cv;      // o anki tuval (havuzdan)
         private RenderTarget _layer;   // maskeli klip katmanı (havuzdan)
 
@@ -178,12 +182,12 @@ namespace MyProject.Engine.Render
                         if (firstEffectsIndex < 0) firstEffectsIndex = ti;
                     }
                     foreach (EffectItem e in t.Items)
-                        if (e.Mask != null || e.Animations.Count > 0) return false;
+                        if (e.Mask != null || e.Animations.Count > 0 || e.Modulators.Count > 0) return false;   // G60: modülatör yalnız Compositor'da
                 }
             }
             if (main == null || main.Media != media.Id || main.IsImage) return false;
             if (main.StartMs != 0 || main.InMs != 0 || main.OutMs != media.DurationMs || main.Speed != 1.0) return false;
-            if (main.Mask != null || main.Animations.Count > 0) return false;
+            if (main.Mask != null || main.Animations.Count > 0 || main.Modulators.Count > 0) return false;
             if (BlendModes.ForStorage(main.Blend) != null) return false;   // G57-B: karışım modu yalnız Compositor'da
             if (main.Effects != null && main.Effects.Count > 0) return false;
             TransformData tr = main.Transform;
@@ -227,6 +231,8 @@ namespace MyProject.Engine.Render
                 return result;
             }
             _doc = snapshot;
+            _signals = SignalProvider.Create(snapshot);   // G60: analiz önbellekten okunur (ffmpeg yok); eksikse uyarı + sinyal 0
+            if (_signals != null) foreach (EngineError w in _signals.Warnings) ReadWarnings.Add(w);
             _fps = fps;
             _w = canvasWidth;
             _h = canvasHeight;
@@ -290,43 +296,61 @@ namespace MyProject.Engine.Render
         {
             public readonly EffectItem Item;
             public readonly EffectInstance Inst;
-            private readonly List<KeyValuePair<string, EffectParam>> _animatedParams = new List<KeyValuePair<string, EffectParam>>();
+            // Yazılacak (keyframe'li ya da modülatörlü) her sayı parametresi için: yol, tanım ve TABAN değer. Taban kurulumda bir kez alınır:
+            // modülatör "taban + sinyal" verir; tabanı her karede Floats'tan okusaydık bir önceki karenin sonucunun üstüne eklenir ve değer kayardı.
+            private struct Slot
+            {
+                public string Key;
+                public EffectParam Param;
+                public double Base;
+            }
+            private readonly List<Slot> _animatedParams = new List<Slot>();
 
             public PreparedEffect(EffectItem item, EffectInstance inst)
             {
                 Item = item;
                 Inst = inst;
-                foreach (KeyValuePair<string, List<Keyframe>> kv in item.Animations)
+                foreach (EffectParam p in inst.Descriptor.Params)
                 {
-                    if (kv.Value.Count == 0 || !kv.Key.StartsWith("params.", StringComparison.Ordinal)) continue;
-                    string name = kv.Key.Substring(7);
-                    foreach (EffectParam p in inst.Descriptor.Params)
-                        if (p.Name == name && p.Type != "color") _animatedParams.Add(new KeyValuePair<string, EffectParam>(kv.Key, p));
+                    if (p.Type == "color") continue;
+                    string key = "params." + p.Name;
+                    List<Keyframe> keys;
+                    bool keyed = item.Animations.TryGetValue(key, out keys) && keys.Count > 0;
+                    bool modulated = false;
+                    foreach (ModulatorSpec m in item.Modulators) if (m.Target == key) modulated = true;
+                    if (!keyed && !modulated) continue;
+                    float current;
+                    double baseValue = inst.Values.Floats.TryGetValue(p.Name, out current) ? current : p.Default;
+                    _animatedParams.Add(new Slot { Key = key, Param = p, Base = baseValue });
                 }
             }
 
-            /// <summary>Efektin kendi başlangıcına göre localMs anındaki keyframe değerlerini yazar (zarf uEnv shader'da yine çarpandır).</summary>
-            public void Update(double localMs)
+            /// <summary>Efektin kendi başlangıcına göre localMs anındaki keyframe değerlerini (ve modülatörleri) yazar (zarf uEnv shader'da yine çarpandır).</summary>
+            public void Update(Compositor host, double localMs)
             {
-                Inst.Intensity = (float)Val(Item, "intensity", Item.Intensity, localMs);
-                Inst.Mix = (float)Val(Item, "mix", Item.Mix, localMs);
-                foreach (KeyValuePair<string, EffectParam> kv in _animatedParams)
+                Inst.Intensity = (float)host.Val(Item, "intensity", Item.Intensity, localMs);
+                Inst.Mix = (float)host.Val(Item, "mix", Item.Mix, localMs);
+                for (int i = 0; i < _animatedParams.Count; i++)
                 {
-                    double baseValue;
-                    float current;
-                    baseValue = Inst.Values.Floats.TryGetValue(kv.Value.Name, out current) ? current : kv.Value.Default;
-                    double v = Val(Item, kv.Key, baseValue, localMs);
-                    // parametre aralığına sıkıştır (anahtar değeri aralık dışıysa shader'a taşmasın)
-                    Inst.Values.Floats[kv.Value.Name] = (float)Math.Max(kv.Value.Min, Math.Min(kv.Value.Max, v));
+                    Slot slot = _animatedParams[i];
+                    double v = host.Val(Item, slot.Key, slot.Base, localMs);
+                    // parametre aralığına sıkıştır (anahtar/modülatör değeri aralık dışıysa shader'a taşmasın)
+                    Inst.Values.Floats[slot.Param.Name] = (float)Math.Max(slot.Param.Min, Math.Min(slot.Param.Max, v));
                 }
             }
         }
 
-        private static double Val(IAnimatable owner, string path, double baseValue, double localMs)
+        /// <summary>
+        /// Bir sayının o andaki değeri: keyframe varsa onlardan, yoksa taban; sonra (varsa) öğenin o yola bağlı modülatörleri eklenir (G60).
+        /// localMs öğenin kendi saati (keyframe için); modülatör sinyali PROJE zamanıyla (_projectMs) okunur, çünkü müzik projenin saatini izler.
+        /// Modülatörsüz öğede tek ek iş: Modulators.Count == 0 denetimi.
+        /// </summary>
+        private double Val(IAnimatable owner, string path, double baseValue, double localMs)
         {
             List<Keyframe> keys;
-            if (owner.Animations.TryGetValue(path, out keys) && keys.Count > 0) return Animatable.Evaluate(baseValue, keys, localMs);
-            return baseValue;
+            double v = owner.Animations.TryGetValue(path, out keys) && keys.Count > 0 ? Animatable.Evaluate(baseValue, keys, localMs) : baseValue;
+            if (_signals == null || owner.Modulators.Count == 0) return v;
+            return _signals.Apply(owner, path, v, _projectMs);
         }
 
         // ---------------------------------------------------------------- Kare çizimi
@@ -361,6 +385,7 @@ namespace MyProject.Engine.Render
         private void RenderFrameCore(byte[] output, long frame)
         {
             double tMs = TimeMap.MsOfFrame(_fps, frame);
+            _projectMs = tMs;   // G60: modülatörler bu karenin proje zamanını okur
             long ms = (long)Math.Floor(tMs + 1e-6);
             ActiveSet active = Timeline.ActiveAt(_doc, ms);
 
@@ -558,7 +583,7 @@ namespace MyProject.Engine.Render
             return null;
         }
 
-        private static MaskShaders.Params MakeMask(IAnimatable owner, MaskData m, double local, SKMatrix inverse, float boxW, float boxH)
+        private MaskShaders.Params MakeMask(IAnimatable owner, MaskData m, double local, SKMatrix inverse, float boxW, float boxH)
         {
             return new MaskShaders.Params
             {
@@ -592,7 +617,7 @@ namespace MyProject.Engine.Render
                 if (!_prepared.TryGetValue(item, out p)) continue;   // hatalı efekt çizime eklenmedi
                 double local = baseMs - item.StartMs;
                 if (local < 0 || local >= item.Envelope.TotalMs) continue;
-                p.Update(local);
+                p.Update(this, local);
                 if (p.Inst.Mix <= 0f) continue;
                 _activeScratch.Add(p);
             }

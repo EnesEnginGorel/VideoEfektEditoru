@@ -36,6 +36,9 @@ namespace VfxMcp
             + "render_frame ile kareyi GÖR (birkaç an için contact_sheet: tek PNG'de ızgara) ve değerlendir → gerekirse setParam/setItem ile düzelt → export_video (fromMs/toMs ile yalnız bir aralık). "
             + "Müzikle senkron kurgu: beats (BPM + vuruşlar; place=\"flash\" every=2 ile her ikinci vuruşa efekt) → lint (art arda efekt, strobe/ışık riski, siyah ilk kare, ses seviyesi) → contact_sheet; "
             + "analyze/silence/loudness/moments videoyu 'duymak' ve nereye bakacağını bulmak içindir. "
+            + "NİYET KOMUTLARI (apply_commands'ta önce bunları seç; tek atomik adım, tek geri al): placeOnBeats {effect|pack|preset, every 1|2|4, accentsOnly, minStrength, offsetMs} = müziğin vuruşlarına efekt; "
+            + "alignToBeats {ids|track, edge start|end} = klipleri/öğeleri vuruşa oturt; cutSilences {clip|media, dryRun} = sessiz yerleri kes; setPlatform {preset reels|tiktok|shorts|youtube|square|portrait45, fit} = tuval + güvenli alan. "
+            + "Önce analiz gerekir (analyze aracı); yoksa ANALYSIS_MISSING hatası gelir. Örn. 'her 2 vuruşa flaş, 9:16' = [{\"command\":\"placeOnBeats\",\"args\":{\"effect\":\"flash\",\"every\":2}},{\"command\":\"setPlatform\",\"args\":{\"preset\":\"reels\"}}]. "
             + "Videosuz iş: new_project empty=true. Tek Batch'te önceki komutun kimliğini kullanmak için komuta \"as\":\"c1\", sonrakilerde \"$c1\" yazın. Zamanlar milisaniye tamsayı; "
             + "hatalar {code, message, hint, path} biçimindedir ve hint düzeltmeyi söyler. Editör açıksa .vfxproj değişince kendiliğinden yeniden yüklenir.";
 

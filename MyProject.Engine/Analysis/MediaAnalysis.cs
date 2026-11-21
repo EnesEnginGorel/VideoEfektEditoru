@@ -44,6 +44,8 @@ namespace MyProject.Engine.Analysis
         public long SilenceMinMs { get; set; } = SilenceDetector.DefaultMinMs;
         /// <summary>Ses yüksekliği; ses yoksa null.</summary>
         public LoudnessResult Loudness { get; set; }
+        /// <summary>G60: 10 ms adımlı bant zarfları (full/bass/mid/high, 0–255); ses yoksa null. Modülatörün "level" kaynağı bunu okur.</summary>
+        public LevelEnvelope Levels { get; set; }
 
         /// <summary>Video bölümü var mı (medya video türünde ve sahne taraması yapıldı).</summary>
         public bool HasVideo { get; set; }
@@ -74,6 +76,20 @@ namespace MyProject.Engine.Analysis
                 var sil = new JArray();
                 foreach (SilenceSpan s in Silences) sil.Add(new JObject { ["startMs"] = s.StartMs, ["endMs"] = s.EndMs });
                 audio["silences"] = sil;
+                if (Levels != null)
+                {
+                    // Bantlar base64 (her bayt = 10 ms'lik bir örnek, 0–255): 4 dk'lık parça ≈ 130 KB (sayı dizisi olsaydı ~600 KB)
+                    audio["levels"] = new JObject
+                    {
+                        ["stepMs"] = Levels.StepMs,
+                        ["count"] = Levels.Count,
+                        ["encoding"] = "base64-u8",
+                        ["full"] = Convert.ToBase64String(Levels.Full),
+                        ["bass"] = Convert.ToBase64String(Levels.Bass),
+                        ["mid"] = Convert.ToBase64String(Levels.Mid),
+                        ["high"] = Convert.ToBase64String(Levels.High)
+                    };
+                }
                 if (Loudness != null)
                 {
                     var st = new JArray();
@@ -138,6 +154,16 @@ namespace MyProject.Engine.Analysis
                     a.SilenceMinMs = (long)sp["minMs"];
                     foreach (JObject s in (JArray)audio["silences"])
                         a.Silences.Add(new SilenceSpan { StartMs = (long)s["startMs"], EndMs = (long)s["endMs"] });
+                    JObject lv = audio["levels"] as JObject;
+                    if (lv == null) return null;   // G60: zarfsız (eski) dosya geçersiz; analyzerVersion zaten uyuşmazdı, bu ikinci güvence
+                    a.Levels = new LevelEnvelope
+                    {
+                        StepMs = (int)lv["stepMs"],
+                        Full = Convert.FromBase64String((string)lv["full"]),
+                        Bass = Convert.FromBase64String((string)lv["bass"]),
+                        Mid = Convert.FromBase64String((string)lv["mid"]),
+                        High = Convert.FromBase64String((string)lv["high"])
+                    };
                     JObject l = audio["loudness"] as JObject;
                     if (l != null)
                     {

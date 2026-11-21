@@ -28,6 +28,7 @@ namespace MyProject.Engine
             var canvasObj = new JObject { ["width"] = Canvas.Width, ["height"] = Canvas.Height, ["background"] = Canvas.Background };
             if (Canvas.DurationMs.HasValue) canvasObj["durationMs"] = Canvas.DurationMs.Value;   // yalnız videosuz projede; eski projeler bayt bayt aynı
             root["canvas"] = canvasObj;
+            if (Platform != null) root["platform"] = Platform;   // G46: yalnız setPlatform verilince; eski projeler bayt bayt aynı
 
             var media = new JArray();
             foreach (MediaRef m in MediaPool)
@@ -40,7 +41,7 @@ namespace MyProject.Engine
                 media.Add(o);
             }
             root["media"] = media;
-            root["camera"] = new JObject
+            var cameraObj = new JObject
             {
                 ["x"] = Anim(Camera, "x", Camera.X),
                 ["y"] = Anim(Camera, "y", Camera.Y),
@@ -53,6 +54,8 @@ namespace MyProject.Engine
                     ["seed"] = Camera.Shake.Seed
                 }
             };
+            AddModulators(cameraObj, Camera);   // G60: yalnız doluysa
+            root["camera"] = cameraObj;
 
             var tracks = new JArray();
             foreach (Track t in Tracks)
@@ -129,6 +132,7 @@ namespace MyProject.Engine
             if (i.Mask != null) o["mask"] = MaskJson(i, i.Mask);   // isteğe bağlı: yalnız varsa yazılır (v1 öğeleri aynen kalsın)
             if (!string.IsNullOrEmpty(i.Blend)) o["blend"] = i.Blend;   // G57-B: yalnız kullanıcı seçtiyse
             if (i.UntilEnd) o["untilEnd"] = true;   // C63: yalnız true ise yazılır (eski projeler bayt bayt aynı)
+            AddModulators(o, i);   // G60
             return o;
         }
 
@@ -154,6 +158,7 @@ namespace MyProject.Engine
                 o["mask"] = c.Mask == null ? (JToken)JValue.CreateNull() : MaskJson(c, c.Mask);
             }
             if (c.Transform != null && BlendModes.ForStorage(c.Blend) != null) o["blend"] = c.Blend;   // G57-B
+            AddModulators(o, c);   // G60
             return o;
         }
 
@@ -176,7 +181,17 @@ namespace MyProject.Engine
                 o["words"] = ws;
             }
             if (BlendModes.ForStorage(x.Blend) != null) o["blend"] = x.Blend;   // G57-B
+            AddModulators(o, x);   // G60
             return o;
+        }
+
+        /// <summary>G60: "modulators" dizisi yalnız boş değilse yazılır (modülatörsüz proje bayt bayt eskisi gibi).</summary>
+        private static void AddModulators(JObject o, IAnimatable owner)
+        {
+            if (owner.Modulators.Count == 0) return;
+            var arr = new JArray();
+            foreach (ModulatorSpec m in owner.Modulators) arr.Add(m.ToJson());
+            o["modulators"] = arr;
         }
 
         private static JObject TransformJson(IAnimatable owner, TransformData t)
@@ -281,7 +296,7 @@ namespace MyProject.Engine
             public ProjectDocument Read(JObject root)
             {
                 var doc = new ProjectDocument { SchemaVersion = CurrentSchemaVersion };
-                var known = new HashSet<string> { "schemaVersion", "fps", "canvas", "media", "camera", "tracks", "groups", "markers", "idCounters" };
+                var known = new HashSet<string> { "schemaVersion", "fps", "canvas", "platform", "media", "camera", "tracks", "groups", "markers", "idCounters" };
                 foreach (var p in root.Properties())
                     if (!known.Contains(p.Name)) _result.Warnings.Add("Bilinmeyen alan yok sayıldı: '" + p.Name + "'.");
 
@@ -296,6 +311,7 @@ namespace MyProject.Engine
                 }
 
                 ReadCanvas(root, doc);
+                ReadPlatform(root, doc);
                 ReadMedia(root, doc);
                 ReadCamera(root, doc);
                 ReadTracks(root, doc);
@@ -304,6 +320,20 @@ namespace MyProject.Engine
                 ReadCounters(root, doc);
                 doc.ResolveUntilEnd();   // C63: "projenin sonuna kadar" efektlerin tutma süresi güncel olsun (dışarıda düzenlenen dosya dahil)
                 return doc;
+            }
+
+            private void ReadPlatform(JObject root, ProjectDocument doc)
+            {
+                JToken pt = root["platform"];
+                if (pt == null || pt.Type == JTokenType.Null) return;
+                string name = pt.Type == JTokenType.String ? (string)pt : null;
+                if (name == null || PlatformTable.Find(name) == null)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'platform' geçerli bir ad değil: " + pt.ToString(Formatting.None) + ".",
+                        "geçerli adlar: " + string.Join(", ", PlatformTable.Names), "platform"));
+                    return;
+                }
+                doc.Platform = name;
             }
 
             private void ReadCanvas(JObject root, ProjectDocument doc)
@@ -386,6 +416,25 @@ namespace MyProject.Engine
                     if (ReadAnim(so, "amp", "camera.shake.amp", cam, "shake.amp", 0, out v)) cam.Shake.Amp = v;
                     if (ReadAnim(so, "freq", "camera.shake.freq", cam, "shake.freq", 8, out v)) cam.Shake.Freq = v;
                     if (ReadLong(so, "seed", "camera.shake.seed", _errs, false, 0, out seed) && so["seed"] != null) cam.Shake.Seed = (int)seed;
+                }
+                ReadModulators(co, "camera", cam);   // G60
+            }
+
+            /// <summary>G60: isteğe bağlı "modulators" dizisi. Her biri doğrulanır (hedef bu öğede geçerli mi, alan aralıkları); aynı hedefe ikinci modülatör hata.</summary>
+            private void ReadModulators(JObject o, string path, IAnimatable owner)
+            {
+                JToken mt = o["modulators"];
+                if (mt == null || mt.Type == JTokenType.Null) return;
+                var arr = mt as JArray;
+                if (arr == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".modulators' dizi olmalı.", "[{\"target\":\"intensity\",\"source\":\"lfo\",\"amount\":0.3,\"lfo\":{\"hz\":1}}]", path + ".modulators")); return; }
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    string mp = path + ".modulators[" + i + "]";
+                    ModulatorSpec m = ModulatorSpec.FromJson(arr[i], owner, mp, _errs);
+                    if (m == null) continue;
+                    if (owner.Modulators.Any(x => x.Target == m.Target))
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + mp + ".target': '" + m.Target + "' hedefine zaten bir modülatör bağlı (hedef başına en fazla bir tane).", "ikisini tek modülatörde birleştirin ya da birini silin", mp + ".target"));
+                    else owner.Modulators.Add(m);
                 }
             }
 
@@ -560,6 +609,7 @@ namespace MyProject.Engine
                     if (ue.Type != JTokenType.Boolean) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".untilEnd' true ya da false olmalı.", null, path + ".untilEnd"));
                     else item.UntilEnd = (bool)ue;
                 }
+                ReadModulators(o, path, item);   // G60 (hedefler params okunduktan sonra denetlenir)
                 return _errs.Count == before ? item : null;
             }
 
@@ -644,6 +694,7 @@ namespace MyProject.Engine
                 if (ReadLong(o, "fadeOutMs", path + ".fadeOutMs", _errs, false, 0, out n)) c.FadeOutMs = n;
                 string cb = ReadBlend(o, path);
                 if (cb != null) c.Blend = cb;   // G57-B
+                ReadModulators(o, path, c);   // G60
                 return _errs.Count == before ? c : null;
             }
 
@@ -702,6 +753,7 @@ namespace MyProject.Engine
                         }
                     }
                 }
+                ReadModulators(o, path, x);   // G60
                 return _errs.Count == before ? x : null;
             }
 

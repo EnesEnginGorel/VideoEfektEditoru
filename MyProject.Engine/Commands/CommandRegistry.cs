@@ -126,6 +126,8 @@ namespace MyProject.Engine
             AddTimelineCommands();
             AddTextCommands();   // G44
             AddLayerCommands();   // G57-B
+            AddIntentCommands();   // G46 niyet komutları
+            AddModulatorCommands();   // G60 modülatör
             Infos = Defs.Select(d => d.Info).ToList();
         }
 

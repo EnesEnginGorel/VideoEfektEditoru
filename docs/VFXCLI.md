@@ -186,3 +186,16 @@ vfxcli lint proje.vfxproj                                     # render'lı: ilk 
 - **`moments`:** `{"ok","count","moments":[{"atMs","reasons":["güçlü vuruş (accent), güç 0.93","efekt başlangıcı: flash (fx_3)"]}],"sheet","sheetWidth","sheetHeight"}`.
 - **`analyze`:** `{"ok","media":[{"id","kind","path","analysisPath","fromCache","durationMs","hasAudio","bpm","confidence","beatCount","downbeatCount","accentCount","onsetCount","silenceCount","loudness","sceneCutCount","warnings"}],"errors"}`. `--force` önbelleği yok sayar.
 - Ses izi olmayan videoda `analyze` başarılıdır (`hasAudio:false`); `beats/silence/loudness` ise `NO_AUDIO` (çıkış 1, hint: ses izli klip ekleyin).
+
+## G46: niyet komutları (`apply` ile)
+Büyük işler tek komut: `placeOnBeats`, `alignToBeats`, `cutSilences`, `setPlatform` (biçim: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G46"). Hepsi atomik ve tek geri al adımıdır; önce `vfxcli analyze proje.vfxproj` gerekir (yoksa `ANALYSIS_MISSING`).
+```
+vfxcli analyze proje.vfxproj
+# "her 2 vuruşa flaş, 9:16" artık TEK komut dosyası (komut.json):
+#   [{"command":"placeOnBeats","args":{"effect":"flash","every":2}},
+#    {"command":"setPlatform","args":{"preset":"reels"}}]
+vfxcli apply proje.vfxproj komut.json
+vfxcli apply proje.vfxproj kes.json --dry-run     # kes.json: {"command":"cutSilences","args":{"dryRun":true}} ya da --dry-run: dosyaya yazmaz
+vfxcli render proje.vfxproj --out reels.mp4 --height 1920 ; vfxcli lint proje.vfxproj --fast
+```
+`beats --place` aynen çalışmaya devam eder (çıktısı değişmedi); `placeOnBeats` ondan fazlasını yapar (paket, preset, güce göre şiddet, aralık).

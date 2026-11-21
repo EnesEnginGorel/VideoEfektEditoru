@@ -96,6 +96,7 @@ namespace RenderSandbox
                 T_G44_Render();
                 T_G57B_Blend();
                 T_G58_MultiPass();
+                T_G60_Modulator();
             }
             catch (Exception ex)
             {

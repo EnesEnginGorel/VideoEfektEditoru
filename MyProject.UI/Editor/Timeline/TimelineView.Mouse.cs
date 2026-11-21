@@ -134,6 +134,7 @@ namespace MyProject.UI.Editor
             var targets = new List<long> { 0 };
             if (_playheadMs != null) targets.Add(PlayheadNow);
             foreach (Marker m in _session.Document.Markers) targets.Add(m.AtMs);
+            AddBeatSnapTargets(targets);   // G46: analiz varsa vuruşlar da yakalama hedefi
             foreach (ItemInfo it in AllInfos())
             {
                 if (exclude != null && exclude.Contains(it.Id)) continue;

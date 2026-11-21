@@ -40,7 +40,8 @@ namespace MyProject.UI.Editor
         private readonly List<Row> _rows = new List<Row>();
         private readonly List<Section> _sections = new List<Section>();
         private readonly HashSet<Control> _off = new HashSet<Control>();   // kendi görünürlük bayrağımız (Control.Visible üst gizliyken false döner)
-        private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic;
+        private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic, _modulation;
+        private readonly ModulationSection _modSection = new ModulationSection();   // G60: ölçek/döndürme/opaklık/konum için "Bağla ▾"
 
         private readonly RoundComboBox _blend = new RoundComboBox();
         private readonly ToggleSwitch _flipH = new ToggleSwitch { Text = "" };
@@ -110,6 +111,7 @@ namespace MyProject.UI.Editor
             BuildTextBasic();
             BuildAnimation();
             BuildCamera();
+            BuildModulation();
             // Dock = Top: SON eklenen en üstte → görsel sıranın tersiyle
             for (int i = _sections.Count - 1; i >= 0; i--) _scroll.Controls.Add(_sections[i].Host);
             foreach (Section s in _sections) { Section sec = s; sec.Card.CollapsedChanged += (a, b) => LayoutSections(); }
@@ -149,7 +151,7 @@ namespace MyProject.UI.Editor
         /// <summary>Bölümlerin başlıkları (görünenler, görsel sırayla).</summary>
         public IList<string> VisibleSectionTitles
         {
-            get { return _sections.Where(s => s.Shown).Select(s => s.Card.HeaderText).ToList(); }
+            get { return _sections.Where(s => s.Shown && s != _modulation).Select(s => s.Card.HeaderText).ToList(); }
         }
 
         public CardPanel SectionCard(string title)
@@ -370,6 +372,17 @@ namespace MyProject.UI.Editor
             _cameraSection.Items.Add(new FlowRow(_cameraReset));
             Seal(_cameraSection);
         }
+
+        private void BuildModulation()
+        {
+            _modulation = NewSection("Modülasyon (müziğe bağla)");
+            _modulation.Items.Add(_modSection);
+            Seal(_modulation);
+            _modSection.ContentHeightChanged += (s, e) => LayoutSections();
+        }
+
+        /// <summary>G60 "Modülasyon" bölümü (test/tanı).</summary>
+        public ModulationSection Modulation { get { return _modSection; } }
 
         /// <summary>Yazıda yalnız eksik olanlar: opaklık + karışım modu (konum/ölçek/dönme TextInspector'da). Aynı satırlar ayrı bir bölümde.</summary>
         private void BuildTextBasic()
@@ -612,6 +625,9 @@ namespace MyProject.UI.Editor
             _anim.Shown = kind != Kind.Camera;
             _cameraSection.Shown = kind == Kind.Camera;
             _textBasic.Shown = kind == Kind.Text;
+            _modulation.Shown = true;
+            _modSection.Attach(_session, _effects, _playhead, _report);
+            if (_modSection.OwnerId == _id) _modSection.Reload(); else _modSection.Bind(_id);
             foreach (Section s in _sections) s.Host.Visible = s.Shown;
 
             // satır görünürlüğü

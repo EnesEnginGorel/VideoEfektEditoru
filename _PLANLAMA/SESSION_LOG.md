@@ -24,6 +24,14 @@
   Commit **b86f72c** = D1 + belgeler (EditorSession.cs hariç: G64 yarım kodu vardı → takma ad bağlantısı D2 commit'inde).
 - G45 ✅, G64 ✅ (koşullu). BM strict GEÇERSİZ: ekran kilitli + öğrencinin ComfyUI/AI_Hub/Steam yükü → EditorUi 16 gerçek-fare KALDI, wiggle/heathaze hız; fare dışı her şey GEÇTİ.
   **Açık:** kilitsiz/boş makinede EditorUiSandbox + strict; gerçek müzikle beats denemesi (öğrenciden mp3).
+- Commit **1395d25** = D2. **Dalga D3** (_DALGA_D3_ORTAK.txt): **G60** modülatör ‖ **G46** niyet komutları + ♪ Vuruşlar/Platform — arka plan Sonnet alt ajanları. G51 → D4'e kaydı.
+- ~03:00 5 saatlik limit doldu, ikisi de yarıda durdu. 2026-11-21 04:39 Ö: "kaldığın yerden devam, zamanlayıcı kur (30 dk, 1 sa, 5 sa 5 dk), full gaz" → ikisine SendMessage devam;
+  bekçi zamanlayıcıları 05:11, 05:43, 09:44 (oturuma bağlı, tek seferlik).
+- **Dalga D4 promptları hazır** (_DALGA_D4_ORTAK.txt): **G51** efekt fabrikası (14 yeni efekt) ‖ **G53** klip arası geçişler (kind: transition, 14 geçiş, Geçişler sekmesi). D3 bitince başlar (G53 Compositor/Timeline'a dokunur).
+  Sonra D5: G47 Kütüphanem + demo provası (+ G46'ya vuruşa geçiş).
+- G46 ✅, G60 ✅ (G60'a kırılan 3 eski denetçi testi SendMessage ile düzelttirildi). **BM strict tek başına (kilitsiz, boş): EditorUi gerçek fare dahil TAM GEÇTİ** → D2 fare açığı kapandı.
+  Tek KALDI gaussblur 12 px 60,5 ms (BM'nin 60 hedefi) → hedef 75 (kapı 100); EffectsSandbox strict yeniden GEÇTİ.
+- **G67 küçükler listesi:** splitAt modülatör kopyası; RenderFrameResult uyarıları; HistoryLabels niyet özeti; dryRun geçmiş adımı açmasın; dışa aktarma iletişimine platform preset'leri; check-effect passCount.
 
 ---
 

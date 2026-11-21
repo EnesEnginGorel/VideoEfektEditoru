@@ -44,6 +44,38 @@ namespace MyProject.Video.Analysis
         public List<LoudnessPoint> ShortTerm { get; } = new List<LoudnessPoint>();
     }
 
+    /// <summary>
+    /// G60: ses düzeyi zarfı — her 10 ms için dört bantta 0–255 tamsayı değer (değer/255 = 0–1 düzey). 0–1'e normalize edilmiştir: her bandın KENDİ parçasının
+    /// %95'lik dilimi 255'tir (en gürültülü %5 tavana yapışır; böylece tek bir ani tepe bütün zarfı bastırmaz).
+    /// Bantlar: full (tüm ses, RMS), bass (≤ 150 Hz), mid (150 Hz – 2 kHz), high (2 kHz üstü).
+    /// </summary>
+    public sealed class LevelEnvelope
+    {
+        public const int DefaultStepMs = 10;
+        public static readonly string[] Bands = { "full", "bass", "mid", "high" };
+
+        public int StepMs { get; set; } = DefaultStepMs;
+        public byte[] Full { get; set; } = new byte[0];
+        public byte[] Bass { get; set; } = new byte[0];
+        public byte[] Mid { get; set; } = new byte[0];
+        public byte[] High { get; set; } = new byte[0];
+
+        public int Count { get { return Full.Length; } }
+
+        /// <summary>Bant adından seri ("full" | "bass" | "mid" | "high"); bilinmeyen ad null.</summary>
+        public byte[] Band(string name)
+        {
+            switch (name)
+            {
+                case "full": return Full;
+                case "bass": return Bass;
+                case "mid": return Mid;
+                case "high": return High;
+            }
+            return null;
+        }
+    }
+
     /// <summary>Ses analizi sonucu (onset + tempo + vuruşlar). Ses izi yoksa HasAudio=false (hata değil).</summary>
     public sealed class AudioAnalysisResult
     {
@@ -53,6 +85,8 @@ namespace MyProject.Video.Analysis
         public double Confidence { get; set; }
         public List<BeatInfo> Beats { get; } = new List<BeatInfo>();
         public List<OnsetInfo> Onsets { get; } = new List<OnsetInfo>();
+        /// <summary>G60: 10 ms adımlı bant zarfları (ses varsa dolu).</summary>
+        public LevelEnvelope Levels { get; set; }
         public List<string> Warnings { get; } = new List<string>();
     }
 }

@@ -30,12 +30,13 @@ ikinci çağrı ≤ 200 ms). Kaynak değişirse ya da dosya bozuksa yeniden hesa
 | `audio.silenceParams` | `{thresholdDb, minMs}` — `silences` hangi ayarla bulundu (varsayılan −35 dB, 400 ms) |
 | `audio.silences[]` | `{startMs, endMs}` |
 | `audio.loudness` | `{integratedLufs, lra, truePeakDbtp, shortTermLufs[{atMs, lufs}]}` |
+| `audio.levels` | G60: `{stepMs 10, count, encoding "base64-u8", full, bass, mid, high}` — her bant 10 ms'de bir bayt (0–255 = 0–1 düzey), base64 |
 | `video.sceneCuts[]` | `{atMs, score}` — yalnız video medyasında (`SceneDetector`, eşik 0,4) |
 
 ```json
 {
   "schemaVersion": 1,
-  "analyzerVersion": 1,
+  "analyzerVersion": 2,
   "source": { "sizeBytes": 3060959, "modifiedUnixMs": 1790000000000, "durationMs": 30016 },
   "warnings": [],
   "audio": {
@@ -87,6 +88,10 @@ ffmpeg `silencedetect` (eşik −35 dB ≈ tepe genliğin %1,8'i, en kısa 400 m
 
 ### Ses yüksekliği
 ffmpeg `ebur128=peak=true` (EBU R128): entegre LUFS (kapılı tüm parça), LRA (ses yüksekliği aralığı, LU), gerçek tepe dBTP. Sosyal medya hedefi entegre **−14 LUFS (±2)**, gerçek tepe **≤ −1 dBTP**.
+
+### Ses düzeyi zarfları (G60 `audio.levels`) — modülatörün "level" kaynağı
+Aynı FFT penceresinden (2048 örnek, 10,7 ms adım) dört bant genliği çıkar: **full** (tüm sesin RMS'i), **bass** (≤ 150 Hz, FFT kutuları 1–6), **mid** (150 Hz–2 kHz), **high** (2 kHz üstü, 16 kHz'e kadar). Pencere merkezleri arasında doğrusal ara değerle **10 ms'lik ızgaraya** alınır, sonra her bant **kendi parçasının %95'lik dilimine** bölünüp 0–1'e (bayt: 0–255) kıstırılır: en gürültülü %5 tavana yapışır, tek bir ani tepe bütün zarfı bastırmaz.
+Gözle: bas bandı davul/bas gitar yükselince, tiz bandı hi-hat/cızırtı yükselince dolar; 60 Hz'lik saf sinüs yalnız bass'ı, 5 kHz'lik yalnız high'ı doldurur. `analyzerVersion` 1 → 2: eski analysis.json önbelleği geçersiz sayılır ve bir sonraki `analyze`'da kendiliğinden yenilenir (render sırasında hesaplanmaz).
 
 ## 3. Lint (C46) — `ProjectLint`
 Bulgu: `{kind, severity: "error"|"warning"|"info", atMs, message}`; `message` Türkçe: ne yanlış + nasıl düzelir. `ok` = hiç `error` yok. Tür başına en çok 20 bulgu (fazlası "…ve N daha" bilgisi).

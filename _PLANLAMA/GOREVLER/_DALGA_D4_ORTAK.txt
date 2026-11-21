@@ -1,0 +1,17 @@
+(BM notu: Dalga D4 promptlarının (G51, G53) ikisinin de okuduğu ortak dosya.)
+
+## Ortak kurallar
+- _DALGA_D1_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (yalnız o bölümü oku; oradaki sahiplik tablosu D1'indir). _DALGA_D2_ORTAK.txt'teki arayüz maddeleri de geçerli
+  (PNG, gerçek fare yolu, yazılı düğme, UiTheme). _PLANLAMA'da başka dosya okuma.
+- Bu dalgada aynı anda iki worker: G51 efekt fabrikası (yalnız YENİ tek dosyalık efektler) ve G53 klip arası geçişler (model + motor + arayüz + yerleşik geçişler).
+- Ekran KİLİTLİ olabilir: gerçek fare testleri o durumda BİLGİ ile atlanır, "BM kilitsiz koşsun" yazılır. Makine yüklü olabilir: hız ölçümleri "paralel yükte".
+- Çok geçişli efekt (`// @pass`, G58) ve modülatör (G60) mevcut; docs\EFEKT_YAZMA.md §13–§14 okunmalı.
+
+## Dosya sahipliği (Dalga D4)
+| Görev | Yalnız o yazar |
+|---|---|
+| G51 efekt fabrikası | YENİ MyProject.Effects\BuiltIn\<yeni>.sksl (mevcut .sksl dosyalarına DOKUNMA), YENİ tools\EffectsSandbox\Program.G51.cs, YENİ tools\RenderSandbox\Program.G51.cs + golden\g51_*.png, docs\EFEKT_YAZMA.md (yalnız §11 listesine EKLE), MyProject.Effects\EffectCategories.cs (yalnız gerekirse yeni kategori EKLE) |
+| G53 geçişler | MyProject.Effects\ (EffectDescriptor/EffectMeta/EffectCompiler/CompiledEffect/EffectChain: geçiş türü için EKLE; mevcut efekt yolu bayt bayt aynı), YENİ MyProject.Effects\BuiltIn\Transitions\*.sksl, MyProject.Engine\Model\ + ProjectDocument.Json.cs (geçiş modeli), MyProject.Engine\Render\Compositor.cs (geçiş çizimi), MyProject.Engine\Audio\ (yalnız EKLE: geçişte çapraz ses sönümü), Engine\Commands\TimelineCommands.cs (yalnız EKLE: klip taşınınca/kırpılınca/silinince geçiş güncelleme kancası), YENİ Engine\Commands\TransitionCommands.cs + CommandRegistry.Transition.cs, MyProject.UI\Editor\Timeline\ (klip kenarında geçiş tutamağı/bırakma), MyProject.UI\Editor\EditorForm.cs (yalnız sol panelde "Geçişler" sekmesi), YENİ MyProject.UI\Editor\Transitions\, docs\EFEKT_YAZMA.md (yalnız YENİ §15 "Geçiş yazma"), docs\PROJE_BICIMI.md (geçiş bölümü), YENİ tools\EngineSandbox\Program.G53.cs, YENİ tools\RenderSandbox\Program.G53.cs + golden\g53_*.png, YENİ tools\EditorUiSandbox\Program.G53.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır; EffectsSandbox'taki "yerleşik efekt sayısı" gibi sayımlara yeni efektleri hariç tutan koşul EKLENEBİLİR), *.csproj (yalnız yeni Compile/Content/EmbeddedResource satırları), Engine\Commands\CommandRegistry.cs (yalnız yeni partial kayıt satırı), BuiltInEffects.cs (yalnız yeni dosyaları tanıtan satır gerekiyorsa) |
+- Burada adı geçmeyen dosyaya (CLAUDE.md, check.ps1, EditorSession.cs, Engine\Analysis\, Engine\Modulation\, vfxcli/vfxmcp (yeni komutlar kendiliğinden görünür), giriş/güvenlik kodu, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek".
+- Eski davranış: geçişsiz projeler, eski 50 efekt ve bütün altın kareler bayt bayt aynı.

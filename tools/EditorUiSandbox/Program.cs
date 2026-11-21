@@ -146,6 +146,10 @@ namespace EditorUiSandbox
                 {
                     RunG64Tests(landscape);   // hızlı yineleme (yalnız G64); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G46_ONLY") == "1")
+                {
+                    RunG46Tests(landscape);   // hızlı yineleme (yalnız G46); check.ps1 bu değişkeni kurmaz
+                }
                 else if (Environment.GetEnvironmentVariable("G49_ONLY") == "1")
                 {
                     RunG49Tests(landscape);   // hızlı yineleme (yalnız G49); check.ps1 bu değişkeni kurmaz
@@ -170,6 +174,8 @@ namespace EditorUiSandbox
                     RunG44Tests(landscape);
                     RunG57bTests(landscape);
                     RunG64Tests(landscape);
+                    RunG46Tests(landscape);
+                    RunG60Tests(landscape);
                 }
             }
             catch (Exception ex)

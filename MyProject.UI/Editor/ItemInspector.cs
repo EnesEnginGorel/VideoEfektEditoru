@@ -76,6 +76,12 @@ namespace MyProject.UI.Editor
         private readonly Panel _commonHost = new Panel();
         private readonly Panel _paramsHost = new Panel();
         private readonly Panel _envelopeHost = new Panel();
+        // G60 modülatör: "Müziğe bağla" kısayolu + "Modülasyon" kartı (her sayı için yazılı "Bağla ▾")
+        private readonly Panel _musicHost = new Panel();
+        private readonly RoundButton _musicButton = new RoundButton { Text = "Müziğe bağla", Kind = ButtonKind.Secondary };
+        private readonly CardPanel _modCard = new CardPanel();
+        private readonly Panel _modHost = new Panel();
+        private readonly ModulationSection _modSection = new ModulationSection();
 
         private EditorSession _session;
         private IEffectSource _effects;
@@ -183,13 +189,25 @@ namespace MyProject.UI.Editor
             WrapCard(_commonHost, _commonCard);
             WrapCard(_paramsHost, _paramsCard);
             WrapCard(_envelopeHost, _envelopeCard);
+            _modCard.HeaderText = "Modülasyon (müziğe bağla)";
+            _modCard.Collapsible = true;
+            _modCard.Controls.Add(_modSection);
+            WrapCard(_modHost, _modCard);
+            _musicButton.Dock = DockStyle.Fill;
+            _musicHost.Dock = DockStyle.Top;
+            _musicHost.Padding = new Padding(0, 0, 0, UiTheme.Space2);
+            _musicHost.Height = UiTheme.ControlHeight + UiTheme.Space2;
+            _musicHost.Controls.Add(_musicButton);
+            _tips.SetToolTip(_musicButton, "Efektin ana parametresini müziğin vuruşlarına bağlar: her vuruşta tepe yapıp sönen bir etki (miktar = aralığın yarısı, sönüm 180 ms). Ayrıntı: Modülasyon kartı.");
             BuildStylesCard();
             WrapCard(_stylesHost, _stylesCard);
             // Dock = Top: SON eklenen en üstte → görsel sıranın tersiyle ekle
             _scroll.Controls.Add(_envelopeHost);
+            _scroll.Controls.Add(_modHost);
             _scroll.Controls.Add(_paramsHost);
             _scroll.Controls.Add(_stylesHost);
             _scroll.Controls.Add(_commonHost);
+            _scroll.Controls.Add(_musicHost);
             _scroll.Dock = DockStyle.Fill;
             _scroll.AutoScroll = true;
 
@@ -227,6 +245,9 @@ namespace MyProject.UI.Editor
             };
             _paramsCard.CollapsedChanged += (s, e) => { if (!_paramsCard.Collapsed) _noParams.Visible = _noParamsOn; LayoutCards(); };
             _envelopeCard.CollapsedChanged += (s, e) => LayoutCards();
+            _modCard.CollapsedChanged += (s, e) => LayoutCards();
+            _modSection.ContentHeightChanged += (s, e) => LayoutCards();
+            _musicButton.Click += (s, e) => ConnectToMusic();
             _start.ValueChanged += (s, e) => SendCommon("startMs", (long)_start.Value);
             _intensity.ValueChanged += (s, e) => SendCommon("intensity", _intensity.Value);
             _mix.ValueChanged += (s, e) => SendCommon("mix", _mix.Value / PercentScale);
@@ -365,7 +386,20 @@ namespace MyProject.UI.Editor
             if (_executing || _itemId == null) return;
             EffectItem item = _session.Document.FindItem(_itemId);
             if (item == null) { _itemId = null; ShowEmpty(); return; }
+            _modSection.Reload();   // G60: geri al / yinele modülasyonu da değiştirebilir
             if (!MatchesDocument(item)) LoadFromDocument();
+        }
+
+        /// <summary>G60 "Modülasyon" bölümü (test/tanı).</summary>
+        public ModulationSection Modulation { get { return _modSection; } }
+        public RoundButton MusicButton { get { return _musicButton; } }
+        public CardPanel ModulationCard { get { return _modCard; } }
+
+        /// <summary>"Müziğe bağla": efektin ana parametresine vuruş modülatörü (setModulator komutu; tek geri al adımı).</summary>
+        public void ConnectToMusic()
+        {
+            string target = _modSection.ConnectToMusic();
+            if (target != null) _report("Müziğe bağlandı: " + target + " her vuruşta tepe yapıyor (ses analizi gerekir: vfxcli analyze).", false);
         }
 
         // ---------------------------------------------------------------- Yükleme
@@ -388,6 +422,8 @@ namespace MyProject.UI.Editor
             _titleText = item.Id + " · " + name;
             _header.SetContent(name, item.Id, UiTheme.CategoryColor(desc != null ? desc.Meta.Category : null));
             _header.SetCost(_effects, item.Effect);   // G64: maliyet rozeti (ilk gösterimde arka planda ölçülür)
+            _modSection.Attach(_session, _effects, () => _playheadMs(), (t, err) => _report(t, err));
+            if (_modSection.OwnerId == _itemId) _modSection.Reload(); else _modSection.Bind(_itemId);
 
             _loading = true;
             try
@@ -842,7 +878,9 @@ namespace MyProject.UI.Editor
             int stylesContent = _stylesShown ? _strip.HeightForWidth(Math.Max(1, _stylesCard.Width - _stylesCard.Padding.Horizontal)) + UiTheme.Space2 + (_random.Visible ? _random.Height : 0) : 0;
             if (_stylesShown) total += SetHostHeight(_stylesHost, CardHeight(_stylesCard, stylesContent));
             total += SetHostHeight(_paramsHost, CardHeight(_paramsCard, paramsContent));
+            total += SetHostHeight(_modHost, CardHeight(_modCard, _modSection.Height));
             total += SetHostHeight(_envelopeHost, CardHeight(_envelopeCard, _panel.EnvelopeCardHeight - _envelopeCard.Padding.Vertical));
+            if (_paramsShown) total += _musicHost.Height;
             _scroll.AutoScrollMinSize = new Size(0, total);
         }
 

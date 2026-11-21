@@ -43,6 +43,55 @@ namespace MyProject.UI.Editor
         private SKBitmap _beforeBitmap;
         private bool _beforeValid;
 
+        // G46: güvenli alan katmanı (yalnız önizleme; dışa aktarmaya girmez). null = kapalı: çizim eskisi gibi, bayt bayt aynı.
+        private double[] _safeArea;   // x, y, genişlik, yükseklik (kare oranı, 0-1)
+
+        /// <summary>Güvenli alan dikdörtgeni (x, y, w, h; hepsi 0-1, görüntüye oran). null = katman kapalı.</summary>
+        public double[] SafeArea
+        {
+            get { return _safeArea; }
+            set
+            {
+                if (value != null && value.Length != 4) throw new ArgumentException("SafeArea 4 sayı olmalı: x, y, genişlik, yükseklik.");
+                if (value == null && _safeArea == null) return;   // kapalıyken her belge değişiminde yeniden çizdirme
+                _safeArea = value == null ? null : (double[])value.Clone();
+                if (!IsDisposed && _surface != null) _surface.Invalidate();
+            }
+        }
+
+        /// <summary>
+        /// Güvenli alan katmanı: alanın DIŞINDA kalan (arayüzün örteceği) bölgeler hafifçe karartılır, sınırı kesik çizgiyle gösterilir.
+        /// Kesik çizgi koyu kenar + açık çizgi olarak iki kez çizilir: açık da koyu da görüntüde seçilsin.
+        /// </summary>
+        private void DrawSafeAreaOverlay(SKCanvas canvas, SKRect dest)
+        {
+            double[] r = _safeArea;
+            float sx = dest.Left + (float)r[0] * dest.Width, sy = dest.Top + (float)r[1] * dest.Height;
+            var safe = new SKRect(sx, sy, sx + (float)r[2] * dest.Width, sy + (float)r[3] * dest.Height);
+            Color shade = UiTheme.WithOpacity(UiTheme.PreviewBackground, 0.45);
+            Color line = UiTheme.GizmoHandleFill;
+            Color edge = UiTheme.WithOpacity(UiTheme.PreviewBackground, 0.7);
+            using (var p = new SKPaint { IsAntialias = false, Style = SKPaintStyle.Fill, Color = new SKColor(shade.R, shade.G, shade.B, shade.A) })
+            {
+                // dört kenar bandı (üst, alt, sol, sağ); safe dikdörtgeni içeride kalır
+                if (safe.Top > dest.Top) canvas.DrawRect(new SKRect(dest.Left, dest.Top, dest.Right, safe.Top), p);
+                if (safe.Bottom < dest.Bottom) canvas.DrawRect(new SKRect(dest.Left, safe.Bottom, dest.Right, dest.Bottom), p);
+                if (safe.Left > dest.Left) canvas.DrawRect(new SKRect(dest.Left, safe.Top, safe.Left, safe.Bottom), p);
+                if (safe.Right < dest.Right) canvas.DrawRect(new SKRect(safe.Right, safe.Top, dest.Right, safe.Bottom), p);
+            }
+            float dash = UiTheme.Space2;
+            using (var effect = SKPathEffect.CreateDash(new[] { dash, dash }, 0))
+            using (var p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, PathEffect = effect })
+            {
+                p.StrokeWidth = UiTheme.CompareLineWidth + 2;
+                p.Color = new SKColor(edge.R, edge.G, edge.B, edge.A);
+                canvas.DrawRect(safe, p);
+                p.StrokeWidth = UiTheme.CompareLineWidth;
+                p.Color = new SKColor(line.R, line.G, line.B, line.A);
+                canvas.DrawRect(safe, p);
+            }
+        }
+
         public PreviewView()
         {
             _surface = _cpuSurface;
@@ -495,6 +544,7 @@ namespace MyProject.UI.Editor
                 }
                 canvas.Restore();
             }
+            if (_safeArea != null && !Borderless && _bitmap != null) DrawSafeAreaOverlay(canvas, FitRect(area, _bitmap.Width, _bitmap.Height));   // G46
             if (_compareVisible && !Borderless && _bitmap != null) DrawCompareOverlay(canvas, FitRect(area, _bitmap.Width, _bitmap.Height));
             if (_gizmo != null && !Borderless && _bitmap != null) _gizmo.Draw(canvas, FitRect(area, _bitmap.Width, _bitmap.Height));   // G57-B: tutamaklar aynı PaintSurface'te (GL'de de görünür), köşe yuvarlatma kırpmasının dışında
         }
