@@ -36,6 +36,15 @@
 - Ö (≈12:00): "kaydet, 5 saatlik limit dolacak, 14:30'da devam" → **ARA KAYIT commit'i** (D4 onaylı + G47/G67 YARIM kodu; G47 ile G53 EditorForm/LibraryPanel/UI csproj'u ortak değiştirdiği için ayrılamadı).
 - **DEVAM (14:37 zamanlayıcı ya da öğrenci "devam"):** G47 ve G67 alt ajanlarına SendMessage "kaldığın yerden devam, önce git status" (oturum kapandıysa yeni alt ajana görev dosyası + "ağaçta yarım kodun var, önce oku");
   bitince BM tam strict check tek başına (kilitsiz, boş makine) + PNG (%TEMP%\G47_png, G67_png) → commit → **demo provası** (tools\demo: "her 2 vuruşa flaş + sarsıntı, bas'a parıltı, 9:16, vuruşlarda geçiş"; öğrenciden gerçek mp3 iste).
+- 16:58 Ö: "workerları devam ettir, D5'i bitir, sonra DURALIM. Demo provası ve okul teslimi sonra (hoca diyene kadar vakit var). Sonra Aralık'a sığarlardan devam (G63 renk anahtarı, G59 üretici katman, G52 shaders.com, AMV C45/C55) + eklerken çıkacak düzeltmeler."
+  → G47, G67'ye SendMessage devam. D5 bitince: strict + PNG + commit → DUR (yeni dalga başlatma).
+- G47 ✅ (Kütüphanem 4 sekme, UiTerms Paket→Kombo, editör sol panel tekil başlıklar Efekt·Ayar·Kombo·Geçiş), G67 ✅ (7 madde; madde 4 dar kapsam: yalnız dryRun adım açmaz).
+- **G67-b / sonraki düzeltme listesi (BM PNG incelemesi + worker bulguları):** (a) Dışa aktarma: hazır ayar (Reels CRF 20) seçiliyken Kalite "Yüksek (CRF 18)" ve Çözünürlük "Kaynak" seçili kalıyor → hazır ayar alt seçimleri güncellesin/kilitlesin;
+  (b) ExportPresets'te "shorts" satırı yok (TikTok değerleri); (c) SplitEffect Blend + UntilEnd kopyalamıyor; (d) Kütüphanem Kombolar öğe tablosu sütunu "Preset" → "Ayar";
+  (e) dipwhite küçük resminde ad beyaz zeminde görünmüyor; (f) SegmentedTabs PillPadding (çoğul başlık isteğe bağlı); (g) VideoSandbox "iptal öncesi ffmpeg çalışıyor" kararsız (ffmpeg iptalden önce bitiyor → daha uzun kaynak).
+- **BM strict tek başına (kilitsiz): D4 + D5 → 13 program GEÇTİ + VideoSandbox tek başına GEÇTİ** (McpSandbox iki `ex` derleme hatası BM düzeltti). G47 ✅, G67 ✅. **D5 commit'i → DUR** (öğrenci isteği).
+- **SONRAKİ OTURUM (öğrenci "devam" deyince):** Aralık'a sığarlar: **G63** renk anahtarı / arka plan kaldırma (MIMARI §9.6, K-042) ‖ **G67-b** düzeltme listesi; sonra **G59** üretici katman ‖ **G52** shaders.com (~40, MIT);
+  sonra AMV (C45-2 hız rampası arayüzü + kare dondurma + ters oynatma, C55 darbe karesi kombosu). Demo provası ve okul teslimi (G56 paket, G55-b, F04–F10) öğrenci "hoca dedi" deyince.
 - **G67 küçükler listesi:** splitAt modülatör kopyası; RenderFrameResult uyarıları; HistoryLabels niyet özeti; dryRun geçmiş adımı açmasın; dışa aktarma iletişimine platform preset'leri; check-effect passCount.
 
 ---

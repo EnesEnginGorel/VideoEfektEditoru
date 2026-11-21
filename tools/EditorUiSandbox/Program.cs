@@ -1304,8 +1304,8 @@ namespace EditorUiSandbox
             var search = new List<MyProject.UI.Controls.RoundInputBox>();
             CollectControls(form.Library, search);
             Check("her sekmede yuvarlak çerçeveli arama kutusu (" + search.Count + ")", search.Count == 3);
-            Check("kütüphane sekmeleri SegmentedTabs (Efektler, Presetler, Paketler)",
-                FindSegmented(form.Library, "Efektler") != null);
+            Check("kütüphane sekmeleri SegmentedTabs (Efekt, Ayar, Kombo, Geçiş; G47: panel 320 px, kırpılmasın)",
+                FindSegmented(form.Library, "Efekt") != null);
 
             Section("35l) Kaynak kare okunamazsa kartlar örnek kareye düşer (hata yazısı değil görüntü)");
             int failures0 = form.Library.SourceFailureCount;

@@ -261,6 +261,54 @@ namespace McpSandbox
 
             RunG45(c);   // G45: analiz araçları (Program.G45.cs)
 
+            Section("12b) G65: boş proje, takma adlı Batch, contact_sheet, kısmi render + preset");
+            string eproj = Path.Combine(_dir, "bos.vfxproj");
+            ToolCall ne = c.Call("new_project", new JObject { ["project"] = eproj, ["empty"] = true, ["aspect"] = "9:16", ["durationMs"] = 3000 });
+            Check("new_project empty=true başarılı (video verilmeden)", ne.Ok && ne.Json != null && (int)ne.Json["width"] == 1080 && (int)ne.Json["height"] == 1920 && (long)ne.Json["durationMs"] == 3000, ne.Raw);
+            ToolCall badEmpty = c.Call("new_project", new JObject { ["project"] = Path.Combine(_dir, "bos2.vfxproj"), ["empty"] = true, ["video"] = src });
+            Check("bilerek-boz: empty + video birlikte → hata", !badEmpty.Ok && badEmpty.ErrorCode() == "INVALID_VALUE", badEmpty.Raw);
+            ToolCall noVideo = c.Call("new_project", new JObject { ["project"] = Path.Combine(_dir, "bos3.vfxproj") });
+            Check("video da empty de yok → MISSING_ARG", !noVideo.Ok && noVideo.ErrorCode() == "MISSING_ARG", noVideo.Raw);
+
+            string pngIn = Path.Combine(_dir, "g.png");
+            Ffmpeg("-f lavfi -i \"testsrc2=size=200x200:rate=1\" -frames:v 1 \"" + pngIn + "\"");
+            ToolCall al = c.Call("apply_commands", new JObject
+            {
+                ["project"] = eproj,
+                ["commands"] = new JArray(
+                    new JObject { ["command"] = "addMedia", ["as"] = "m", ["args"] = new JObject { ["path"] = pngIn, ["kind"] = "image", ["width"] = 200, ["height"] = 200 } },
+                    new JObject { ["command"] = "addClip", ["as"] = "v", ["args"] = new JObject { ["media"] = "$m", ["startMs"] = 0, ["durationMs"] = 2000 } },
+                    new JObject { ["command"] = "fitClip", ["args"] = new JObject { ["id"] = "$v", ["mode"] = "fill" } },
+                    new JObject { ["command"] = "addText", ["args"] = new JObject { ["text"] = "Merhaba", ["startMs"] = 0, ["durationMs"] = 1500 } })
+            });
+            Check("takma adlı Batch MCP'den uygulandı", al.Ok && al.Json != null && (string)al.Json.SelectToken("aliases.v") == "cl_1", al.Raw);
+            Check("results: takma adlı adımlar kimlik + 'as' ile döner", al.Json != null && (string)al.Json.SelectToken("results[1].createdIds[0]") == "cl_1" && (string)al.Json.SelectToken("results[1].as") == "v", al.Raw);
+            ToolCall alBad = c.Call("apply_commands", new JObject
+            {
+                ["project"] = eproj,
+                ["commands"] = new JArray(new JObject { ["command"] = "removeItem", ["args"] = new JObject { ["id"] = "$yok" } }, new JObject { ["command"] = "addMarker", ["as"] = "x", ["args"] = new JObject { ["atMs"] = 1 } })
+            });
+            Check("tanımsız takma ad → hata, dosya değişmez", !alBad.Ok && alBad.Raw.Contains("tanımlı"), alBad.Raw);
+
+            ToolCall cs = c.Call("contact_sheet", new JObject { ["project"] = eproj, ["atMs"] = new JArray(0, 500, 1000, 1500, 2000, 2500), ["cols"] = 3, ["height"] = 360 });
+            Bitmap csBmp = cs.Image();
+            Check("contact_sheet başarılı + PNG görüntü döndü", cs.Ok && csBmp != null, cs.Raw);
+            Check("PNG genişliği 3·w+4·8 (w=202) ve JSON ile uyumlu", cs.Json != null && csBmp != null && csBmp.Width == (int)cs.Json["width"] && csBmp.Width == 3 * (int)cs.Json["frameWidth"] + 32, cs.Raw);
+            ToolCall csEvery = c.Call("contact_sheet", new JObject { ["project"] = eproj, ["everyMs"] = 1000 });
+            Check("everyMs 1000 (3000 ms) → 3 kare", csEvery.Ok && csEvery.Json != null && ((JArray)csEvery.Json["frames"]).Count == 3, csEvery.Raw);
+            ToolCall csMany = c.Call("contact_sheet", new JObject { ["project"] = eproj, ["everyMs"] = 10 });
+            Check("everyMs 10 → 48 kare sınırı hatası + '--every' önerisi", !csMany.Ok && csMany.ErrorHint().Contains("deneyin"), csMany.Raw);
+            ToolCall csBoth = c.Call("contact_sheet", new JObject { ["project"] = eproj, ["everyMs"] = 1000, ["atMs"] = new JArray(0) });
+            Check("bilerek-boz: atMs + everyMs birlikte → hata", !csBoth.Ok && csBoth.ErrorCode() == "INVALID_VALUE", csBoth.Raw);
+
+            string partOut = Path.Combine(_dir, "parca.mp4");
+            ToolCall exPart = c.Call("export_video", new JObject { ["project"] = eproj, ["out"] = partOut, ["fromMs"] = 1000, ["toMs"] = 2000, ["preset"] = "reels" }, null, 120000);
+            Check("export_video fromMs/toMs/preset: 30 kare (± 1), preset geri bildirildi", exPart.Ok && exPart.Json != null && Math.Abs((long)exPart.Json["framesWritten"] - 30) <= 1 && (string)exPart.Json["preset"] == "reels" && File.Exists(partOut), exPart.Raw);
+            ToolCall exBad = c.Call("export_video", new JObject { ["project"] = eproj, ["out"] = Path.Combine(_dir, "k.mp4"), ["fromMs"] = 2000, ["toMs"] = 1000 });
+            Check("to ≤ from → hata + geçerli aralık", !exBad.Ok && exBad.ErrorHint().Contains("0–3000"), exBad.Raw);
+            ToolCall exPreset = c.Call("export_video", new JObject { ["project"] = eproj, ["out"] = Path.Combine(_dir, "k.mp4"), ["preset"] = "reeels" });
+            Check("bilinmeyen preset → 'bunu mu demek istediniz: reels'", !exPreset.Ok && exPreset.ErrorHint().Contains("reels"), exPreset.Raw);
+
             Section("13) stdout yalnız protokol");
             Check("stdout'taki her satır JSON-RPC 2.0 (" + c.LineCount + " satır)", c.BadLines.Count == 0, string.Join(" | ", c.BadLines.Take(3)));
 

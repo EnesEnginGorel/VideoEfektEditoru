@@ -376,11 +376,12 @@ namespace EditorUiSandbox
 
             FieldInfo tabsField = typeof(LibraryPanel).GetField("_tabs", BindingFlags.Instance | BindingFlags.NonPublic);
             var tabs = (SegmentedTabs)tabsField.GetValue(form.Library);
-            Check("editör sol panel sekmeleri: " + string.Join(" · ", tabs.Items), tabs.Items.SequenceEqual(new[] { "Efektler", "Presetler", "Kombolar", "Geçişler" }));
-            Check("4 sekme KIRPILMADAN sığar (gereken " + tabs.PreferredWidth + " px ≤ şerit " + tabs.Width + " px, panel " + form.Library.Width + " px)",
-                tabs.PreferredWidth <= tabs.Width && form.Library.Width >= form.Library.PreferredWidth);
-            Check("bilerek-boz: eski sabit genişlik (" + UiTheme.SidePanelWidth + " px) 4 sekmeye YETMEZDİ (gereken panel " + form.Library.PreferredWidth + " px)",
-                tabs.PreferredWidth + 2 * UiTheme.Space1 > UiTheme.SidePanelWidth);
+            Check("editör sol panel sekmeleri: " + string.Join(" · ", tabs.Items), tabs.Items.SequenceEqual(new[] { UiTerms.EditorTabEffects, UiTerms.EditorTabPresets, UiTerms.EditorTabCombos, UiTerms.EditorTabTransitions }));
+            Check("4 sekme KIRPILMADAN sığar (gereken " + tabs.PreferredWidth + " px ≤ şerit " + tabs.Width + " px; panel " + form.Library.Width + " px = " + UiTheme.SidePanelWidth + ")",
+                tabs.PreferredWidth <= tabs.Width && form.Library.Width == UiTheme.SidePanelWidth);
+            var plural = new SegmentedTabs();
+            foreach (string t in new[] { "Efektler", "Presetler", "Kombolar", "Geçişler" }) plural.Items.Add(t);
+            Check("bilerek-boz: eski çoğul başlıklar (" + plural.PreferredWidth + " px) bu şeride SIĞMAZDI (" + tabs.Width + " px)", plural.PreferredWidth > tabs.Width);
             Check("1280 px'te orta alan hâlâ makul (önizleme ≥ 400 px: " + form.Preview.Width + ")", form.Preview.Width >= 400);
 
             string file = "screen_g47_editor_tabs.png";

@@ -133,10 +133,10 @@ namespace MyProject.UI.Editor
             _tabs.Dock = DockStyle.Top;
             _tabs.Height = UiTheme.ControlHeight + 2 * (UiTheme.FocusRingWidth + UiTheme.FocusRingGap);
             _tabs.AccessibleName = "Kütüphane sekmeleri";
-            _tabs.Items.Add("Efektler");
-            _tabs.Items.Add("Presetler");
+            _tabs.Items.Add(UiTerms.EditorTabEffects);
+            _tabs.Items.Add(UiTerms.EditorTabPresets);
             _tabs.Items.Add(UiTerms.EditorTabCombos);
-            _tabs.Items.Add("Geçişler");   // G53
+            _tabs.Items.Add(UiTerms.EditorTabTransitions);   // G53
             Controls.Add(_transitions);
             var tabsWrap = Wrap(_tabs, _tabs.Height, UiTheme.Space2);
             Controls.Add(tabsWrap);
@@ -148,10 +148,10 @@ namespace MyProject.UI.Editor
         }
 
         /// <summary>
-        /// G47: dört sekme başlığının KIRPILMADAN sığdığı en dar panel genişliği (en az UiTheme.SidePanelWidth). Form sol paneli bu genişlikte açar:
-        /// "Geçişler" eklenince 320 px'te sekmeler taşıyordu.
+        /// G47: dört sekme başlığının KIRPILMADAN sığdığı panel genişliği. Panel UiTheme.SidePanelWidth'te kalır (genişletmek 1280 px'te
+        /// oynatma çubuğunun düğme yazılarını kırpıyordu); bunun yerine başlıklar kısadır (UiTerms.EditorTab*). Test bunu okur.
         /// </summary>
-        public int PreferredWidth { get { return Math.Max(UiTheme.SidePanelWidth, _tabs.PreferredWidth + Padding.Horizontal); } }
+        public int PreferredWidth { get { return _tabs.PreferredWidth + Padding.Horizontal; } }
 
         /// <summary>"+ Yeni efekt…" düğmesine basıldı.</summary>
         public event EventHandler NewEffectRequested;

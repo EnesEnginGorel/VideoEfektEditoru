@@ -82,6 +82,7 @@ namespace ExportUiSandbox
                 T08_BadEffect(m);
                 T13_CorruptSource(m);
                 T12_Controls(doc);
+                T14_G67(m, doc);
             }
             catch (Exception ex)
             {

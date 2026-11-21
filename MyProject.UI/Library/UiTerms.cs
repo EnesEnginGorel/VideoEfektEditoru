@@ -71,8 +71,12 @@ namespace MyProject.UI
         public const string TabPresets = "Ayarlar";
         public const string TabTransitions = "Geçişler";
 
-        /// <summary>Editör sol panelinin sekme başlıkları (Presetler adı orada aynı kalır; yalnız Paketler → Kombolar).</summary>
-        public const string EditorTabCombos = Combos;
+        // Editör sol panelinin sekme başlıkları: panel 320 px'tir ve dört başlık KIRPILMADAN sığmalı (çoğul başlıklar 339 px isterdi).
+        // Bu yüzden tekil ve kısadırlar; Kütüphanem penceresinin geniş sekmeleri çoğuldur (Efektler · Ayarlar · Kombolar · Geçişler).
+        public const string EditorTabEffects = "Efekt";
+        public const string EditorTabPresets = "Ayar";
+        public const string EditorTabCombos = "Kombo";
+        public const string EditorTabTransitions = "Geçiş";
 
         // ---------------------------------------------------------------- Hizmet iletilerini çevirme
 

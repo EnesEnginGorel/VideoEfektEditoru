@@ -43,9 +43,21 @@ WORKER RAPORU: değişen dosyalar, 6 madde ✅/❌, `git status --short`, sorunl
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Madde sonuçları:** 1 ✅ splitAt modülatör derin kopyası (efekt + klip; Undo tek öğe) · 2 ✅ RenderFrameResult.Warnings (Compose yolu, ComposedFrame); vfxcli frame `warnings` = PrepareErrors+Warnings; MCP render_frame JSON warnings + özet · 3 ✅ CommandResult.HistorySummary (+CommandContext.HistorySummary), IntentCommands.Note artık args["id"] yazmıyor; eski etiketler aynı · 4 ✅ (dar kapsam, aşağıya bak) dryRun geçmiş adımı açmaz, Revision artmaz, Changed atılmaz · 5 ✅ ExportDialog "Hazır ayar" sekmeleri (Özel · Instagram Reels · TikTok · YouTube Shorts · YouTube), proje platformu varsayılan, ExportUiSandbox G67 (WM_ fare tıkları) + PNG · 6 ✅ check-effect + MCP check_effect `passCount`, VFXCLI.md/MCP.md · 7 ✅ UiTheme.CategoryColor: Stil #B0487F, Doğa #5F8A3A, Geçiş #5A5FC0.
+
+**Değişen dosyalar:** Engine: Commands/TimelineCommands.cs, CommandContext.cs, CommandInfo.cs, IntentCommands.cs, EditorSession.cs, Render/RenderService.cs + RenderService.Compose.cs; UI: Export/ExportDialog.cs, UiTheme.cs (yalnız ekleme); tools: vfxcli/Program.cs, vfxmcp/VfxTools.cs, EngineSandbox/Program.G67.cs (+1 satır Program.cs), ExportUiSandbox/Program.G67.cs (+1 satır Program.cs); docs: VFXCLI.md, MCP.md, PROJE_BICIMI.md.
+
+**check.ps1:** derleme 0 hata; EngineSandbox 1256 GEÇTİ, ExportUiSandbox 69 GEÇTİ, öteki sandbox'lar GEÇTİ. Paralel KALDI'lar: PresetUiSandbox (tek başına 118 GEÇTİ), EditorUiSandbox (ilk koşuda G47 ile ortak %TEMP% önbelleği yüzünden; tek başına 897 geçti, 1 KALDI = G57B ekran görüntüsünde `CopyFromScreen` "İşleyici geçersiz": ekran kilitli, benim kodum değil; BM kilitsiz koşsun). Çıkış kodu bu yüzden 1.
+PNG: %TEMP%\G67_png\screen_g67_export_dark.png ve _light.png (kilit nedeniyle PrintWindow yedeği).
+
+**Kendi kararım:** (a) Madde 4: "bayt bayt aynı belge" genel kuralı uygulandığında G46 testi (ikinci placeOnBeats çakışıp hiçbir şey koymaz, ardından iki Undo) 3 kontrolde KALDI; eski test değişmesin diye kural yalnız komutun kendini "değiştirmem" diye işaretlediği dryRun'a (CommandContext.NoChange; belge de aynıysa; Batch'te hepsi dryRun ise) uygulandı. BM'den istek: genel kural istenirse G46 testindeki ikinci `s.Undo()` kaldırılmalı, sonra Commit'teki `noChange &&` koşulu silinmeli. (b) YouTube Shorts için ExportPresets tablosunda satır yok; iletişim "tiktok" değerlerini (1920, CRF 20) kullanıyor. (c) "Geçiş" kategorisi EffectCategories.All'da yok (Normalize "Genel" yapar), o yüzden CategoryColor'da ayrıca ele alındı. (d) SplitEffect/klip bölmede Blend/UntilEnd kopyalanmıyor (başka bir hata, dokunmadım).
+
+**Ne öğrendik?** Bir işlem belgeyi değiştirmiyorsa geri al listesine girmemeli; ama "değişmedi" kararını kim verir sorusu önemli: komutun kendi bildirimi güvenli yoldur. Modülatör gibi listeler bölünürken referans değil derin kopya alınmalı, yoksa iki parça birbirini etkiler. Bilerek-boz kontrolleri yanlış beklentiyi (kendi testimdeki iki hatayı da) yakaladı.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
 _(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G67-b)
+
+**2026-11-21 BM:** ✅ ONAY. Madde 4 dar kapsam (yalnız dryRun) kabul. BM strict tek başına: 13 program GEÇTİ; VideoSandbox "iptal öncesi ffmpeg çalışıyor" yarışıyla KALDI → tek başına GEÇTİ (kararsız test → G67-b).
+McpSandbox derleme hatası (iki `ex`) BM düzeltti (exPart). PNG: dışa aktarma "Hazır ayar" ✅ ama Reels seçiliyken Kalite "CRF 18" ve Çözünürlük "Kaynak" seçili kalıyor → G67-b (a).

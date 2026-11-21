@@ -54,9 +54,26 @@ WORKER RAPORU: değişen dosyalar, ✅/❌, `git status --short`, sorunlar, "Ken
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Sonuç: ✅ tamam.** dotnet build 0 hata; LibrarySandbox G47 (7 kontrol, bilerek-boz'lu) ve EditorUiSandbox G47 (49 kontrol) GEÇTİ; EditorUiSandbox tamamı 1243 GEÇTİ; EngineSandbox tek başına GEÇTİ; PackUi/PresetUi/ShaderUi eski testleri yalnız metin güncellemesiyle GEÇTİ. check.ps1 ilk koşu: EditorUiSandbox (benim ilk çözümümden, aşağıda) ve EngineSandbox (paralel worker ile ortak %TEMP% çakışması) KALDI; ikisi düzeltilip/tek başına yeniden koşuldu, GEÇTİ. Son tam check.ps1 koşusunun sonucu BM'ye ayrıca bildirilecek (log: %TEMP%\g47_check2.log).
+
+**Yeni dosyalar:** MyProject.UI\Library\UiTerms.cs ("Paket"→"Kombo" tek sözlüğü + `Localize()`), Library\KutuphanemForm.cs (tek örnek, 4 sekme, ortak arama, "Editörde kullan"), Effects\EffectManagerView.cs, Presets\PresetManagerView.cs, Packs\PackManagerView.cs (eski formların içeriği UserControl), tools\EditorUiSandbox\Program.G47.cs, tools\LibrarySandbox\Program.G47.cs.
+
+**Değişenler:** üç eski yönetici form ince kabuk (tüm public üyeler görünüme iletilir); MainMenuExtras (+AddLibraryButton, Projelerim'in altında); UserMainForm/AdminMainForm yalnız "Paketlerim" metni → Kombolarım; PackEditForm/PackTimeStrip/PackImportReportForm/LibraryPanel/EditorForm/EditorLibraryBridge/ItemInspector yalnız görünen metinler; EditorForm'a `UseLibraryItem`; testlerde yalnız metin uyumu; LibrarySandbox.csproj'a UI referansı (+UseWindowsForms).
+
+**Doğrulama:** gerçek fare mesajıyla ana menü→Kütüphanem, sekme tıkları, "Editörde kullan" (efekt/ayar/kombo editöre eklendi, TEK Geri Al; editör yok→soru; videosuz→uyarı). Derlenmiş UI'daki 4175 metin sabiti IL taramasıyla tarandı: kullanıcıya görünen "Paket" 0. Hız (paralel yükte, kapı yalnız VFX_PERF_STRICT=1): açılış ~101–124 ms (≤500), sekme geçişi ≤69 ms (≤100) 100 efekt+50 ayar+20 kombo ile. PNG: %TEMP%\G47_png\ (screen_g47_dark/light.png + her sekme dark/light + screen_g47_editor_tabs.png). BİLGİ: CopyFromScreen yerine PrintWindow yedeği kullanıldı (ekran kilitli/arkada); görüntüleri gözle kontrol ettim.
+
+**Sorunlar:** ilk denemede sol paneli 347 px'e genişlettim; 1280 px'te oynatma çubuğu yazılarını kırptı (G43-c) → geri aldım. Paralel G53-b'nin geçici ProjectDescriber derleme hatası için bekledim, dokunmadım. git commit atmadım (BM'nin ara commit'i 5f7ab6b çalışmamı içeriyor).
+
+**Kendi kararım:** (1) Eski Efektlerim/Presetlerim/Kombolarım düğmeleri kaldı, yalnız Kütüphanem eklendi. (2) "Editörde kullan" kartta değil alt şeritte, seçili öğe için; Geçişler sekmesinde gizli (iki klip ister; TransitionsView'ın kendi sürükle ipucu kullanıldı). (3) Editör sol panel (320 px) 4 sekmeyi çoğul başlıkla sığdıramıyordu (339 px) → editörde tekil kısa başlıklar: Efekt · Ayar · Kombo · Geçiş (UiTerms.EditorTab*); Kütüphanem'de çoğul. (4) BLL iletileri değişmedi, ekrana yazılmadan önce UiTerms.Localize çevirir (tırnaklı kullanıcı adı korunur). (5) Sekmeler tembel kurulur, pencere görünce boşta hazırlanır.
+
+**BM'den istek:** çoğul editör başlıkları istenirse Controls\SegmentedTabs.cs'e `PillPadding` eklenmeli (ortak dosya, dokunmadım); EditorForm.cs ve LibrarySandbox.csproj'daki küçük eklemeler sahiplik tablosu dışıdır; TransitionsView ipucu metni değiştirilecekse o dosyaya `HintText` gerekir.
+
+**Ne öğrendik?** İçeriği Form yerine UserControl'e koyunca aynı ekran hem kendi penceresinde hem başka bir pencerenin sekmesinde kullanılır; eski form ince kabuk kalınca eski testler bozulmaz, kod tek yerde yaşar. Görünen adı ("Kombo") tek sözlükten okumak adı sonra değiştirmeyi kolaylaştırır; veritabanı ve dosya biçimi ise programa ait olduğu için aynı kalır. Sol paneli genişletmek gibi küçük bir değişikliğin başka ekranı bozabildiğini testler yakaladı.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
 _(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G47-b)
+
+**2026-11-21 BM:** ✅ ONAY. BM strict tek başına (kilitsiz): EditorUi/Library/PackUi/PresetUi GEÇTİ. PNG: Kütüphanem 4 sekme + "Editörde kullan" ✅; editör sol paneli tekil başlıklar (Efekt·Ayar·Kombo·Geçiş) kırpılmıyor ✅.
+Kalan cila → G67-b: Kombolar öğe tablosu sütunu "Preset" → "Ayar"; isteğe bağlı SegmentedTabs PillPadding (çoğul başlık).

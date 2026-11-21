@@ -420,7 +420,7 @@ namespace MyProject.UI.Editor
             // Üst bölge: sol kütüphane | orta | sağ sekmeler. Dock sırası: Fill ilk eklenir, sonradan eklenen kenar önce yer alır;
             // her Splitter, boyutlandırdığı panelin hemen içinde durur.
             _libraryPanel.Dock = DockStyle.Left;
-            _libraryPanel.Width = _libraryPanel.PreferredWidth;   // 4 sekme başlığı (Efektler · Presetler · Kombolar · Geçişler) kırpılmasın
+            _libraryPanel.Width = UiTheme.SidePanelWidth;
             var leftSplitter = NewSplitter(DockStyle.Left, UiTheme.SidePanelWidth / 2);
             var rightSplitter = NewSplitter(DockStyle.Right, UiTheme.SidePanelWidth / 2);
             var upper = new Panel { Dock = DockStyle.Fill };
