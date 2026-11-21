@@ -104,22 +104,115 @@ namespace MyProject.UI.Editor
                     renderer.Render(inst, ta, tb, td, progress, u * 0.5, 0.5, 30);
                     var px = new byte[r.Width * r.Height * 4];
                     td.ReadBytes(px);
+                    DrawNameBand(px, r.Width, r.Height, inst.Descriptor.Meta.Name);
                     frames.Add(px);
                 }
             }
             return new ThumbnailResult { Key = r.Key, Loop = r.Loop, Width = r.Width, Height = r.Height, Frames = frames, FrameIntervalMs = r.Loop ? LoopIntervalMs : 0 };
         }
 
+        /// <summary>
+        /// Küçük resmin altına yarı saydam koyu şerit + geçişin adını (beyaz) yazar. Neden şerit? Beyaza geçen "dipwhite" gibi geçişlerde
+        /// resim beyazlaşır; beyaz yazı beyaz zeminde kaybolur. Koyu şeritle yazının ARKASI her zaman koyudur → okunur.
+        /// Şerit ve yazı rengi UiTheme belirteçleridir; resim BGRA ön-çarpımlı bayt dizisidir, doğrudan üstüne çizilir.
+        /// </summary>
+        internal static void DrawNameBand(byte[] bgra, int w, int h, string name)
+        {
+            RectangleBand(w, h, out int bandTop, out int bandH);
+            var handle = System.Runtime.InteropServices.GCHandle.Alloc(bgra, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
+                using (var bmp = new SKBitmap())
+                {
+                    bmp.InstallPixels(info, handle.AddrOfPinnedObject(), w * 4);
+                    using (var c = new SKCanvas(bmp))
+                    {
+                        Color(UiTheme.ThumbLabelBand, UiTheme.ThumbLabelBandOpacity, out SKColor band);
+                        using (var p = new SKPaint { Color = band })
+                            c.DrawRect(0, bandTop, w, bandH, p);
+                        using (var tf = SKTypeface.FromFamilyName(UiTheme.BoldFont.Name, SKFontStyle.Bold))
+                        using (var p = new SKPaint { Color = new SKColor(UiTheme.ThumbLabelText.R, UiTheme.ThumbLabelText.G, UiTheme.ThumbLabelText.B), IsAntialias = true, Typeface = tf })
+                        {
+                            p.TextSize = Math.Max(6f, bandH * 0.62f);
+                            string text = name ?? "";
+                            float maxW = w - 2f * Math.Max(2, w / 40);
+                            while (text.Length > 1 && p.MeasureText(text) > maxW) text = text.Substring(0, text.Length - 1);   // sığmazsa sondan kes
+                            // dikey ortalama: yazı tabanı = şerit ortası + yazı boyunun ~%35'i
+                            c.DrawText(text, Math.Max(2, w / 40), bandTop + bandH / 2f + p.TextSize * 0.35f, p);
+                        }
+                    }
+                }
+            }
+            finally { handle.Free(); }
+        }
+
+        private static void RectangleBand(int w, int h, out int top, out int height)
+        {
+            height = Math.Max(2, (int)Math.Round(h * UiTheme.ThumbLabelBandHeightRatio));
+            top = h - height;
+        }
+
+        private static void Color(System.Drawing.Color c, double opacity, out SKColor result)
+        {
+            result = new SKColor(c.R, c.G, c.B, (byte)Math.Round(255 * opacity));
+        }
+
+        /// <summary>
+        /// Test: şeridin YAZININ arkasındaki ortalama zemin rengi (resmin şerit bölgesindeki ortalaması, koyu şerit üstüne karışmış) ile
+        /// yazı rengi arasındaki WCAG kontrast oranı. Bayt dizisi DrawNameBand'den ÖNCEki resimdir.
+        /// WCAG: oran = (Laçık + 0,05) / (Lkoyu + 0,05); L = 0,2126 R + 0,7152 G + 0,0722 B (doğrusal ışığa çevrilmiş renkler).
+        /// </summary>
+        internal static double LabelContrast(byte[] bgraBefore, int w, int h)
+        {
+            return LabelContrast(bgraBefore, w, h, UiTheme.ThumbLabelBandOpacity);
+        }
+
+        /// <summary>Aynı ölçüm, şerit saydamlığı verilerek (test: şerit olmasaydı kontrast ne olurdu?).</summary>
+        internal static double LabelContrast(byte[] bgraBefore, int w, int h, double a)
+        {
+            RectangleBand(w, h, out int top, out int bandH);
+            double r = 0, g = 0, b = 0; long n = 0;
+            for (int y = top; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = (y * w + x) * 4;
+                    b += bgraBefore[i]; g += bgraBefore[i + 1]; r += bgraBefore[i + 2]; n++;
+                }
+            r /= n; g /= n; b /= n;
+            double rr = UiTheme.ThumbLabelBand.R * a + r * (1 - a), gg = UiTheme.ThumbLabelBand.G * a + g * (1 - a), bb = UiTheme.ThumbLabelBand.B * a + b * (1 - a);
+            double lBack = RelativeLuminance(rr, gg, bb);
+            double lText = RelativeLuminance(UiTheme.ThumbLabelText.R, UiTheme.ThumbLabelText.G, UiTheme.ThumbLabelText.B);
+            double hi = Math.Max(lBack, lText), lo = Math.Min(lBack, lText);
+            return (hi + 0.05) / (lo + 0.05);
+        }
+
+        private static double RelativeLuminance(double r, double g, double b)
+        {
+            return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
+        }
+
+        private static double Linear(double c8)
+        {
+            double c = c8 / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+
         private TransitionInstance InstanceFor(string code)
         {
             TransitionInstance inst;
             if (_instances.TryGetValue(code, out inst)) return inst;
+            inst = CompileInstance(code);
+            _instances[code] = inst;
+            return inst;
+        }
+
+        private static TransitionInstance CompileInstance(string code)
+        {
             BuiltInEffect be = BuiltInTransitions.LoadAll().First(e => e.Code == code);
             CompileResult cr = EffectCompiler.Compile(be.Sksl);
             if (!cr.Success) throw new InvalidOperationException(code + " derlenemedi: " + string.Join("; ", cr.Errors));
-            inst = new TransitionInstance { Effect = cr.Effect, Descriptor = be.Descriptor, Values = PresetValues.FromDefaults(be.Descriptor), Seed = 3 };
-            _instances[code] = inst;
-            return inst;
+            return new TransitionInstance { Effect = cr.Effect, Descriptor = be.Descriptor, Values = PresetValues.FromDefaults(be.Descriptor), Seed = 3 };
         }
 
         /// <summary>Test karesi (boyuta göre önbellekli).</summary>
@@ -128,6 +221,14 @@ namespace MyProject.UI.Editor
             string key = w + "x" + h + (isA ? "A" : "B");
             byte[] bytes;
             if (_frames.TryGetValue(key, out bytes)) return bytes;
+            bytes = MakeTestFrame(w, h, isA);
+            _frames[key] = bytes;
+            return bytes;
+        }
+
+        private static byte[] MakeTestFrame(int w, int h, bool isA)
+        {
+            byte[] bytes;
             using (var bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul)))
             {
                 using (var c = new SKCanvas(bmp))
@@ -151,8 +252,37 @@ namespace MyProject.UI.Editor
                 bytes = new byte[w * h * 4];
                 System.Runtime.InteropServices.Marshal.Copy(bmp.GetPixels(), bytes, 0, bytes.Length);
             }
-            _frames[key] = bytes;
             return bytes;
+        }
+
+        /// <summary>
+        /// Test: geçişin küçük resimde (ilerleme 0, .25, .5, .75, 1) EN KÖTÜ etiket kontrastı. Kendi Skia nesnelerini bu iş parçacığında
+        /// kurar ve bırakır (çizici iş parçacığına dokunmaz).
+        /// </summary>
+        internal static double MeasureWorstLabelContrast(string code, int w, int h)
+        {
+            TransitionInstance inst = CompileInstance(code);
+            double worst = double.MaxValue;
+            try
+            {
+                using (var renderer = new TransitionRenderer())
+                using (RenderTarget ta = RenderTarget.CreateCpu(w, h))
+                using (RenderTarget tb = RenderTarget.CreateCpu(w, h))
+                using (RenderTarget td = RenderTarget.CreateCpu(w, h))
+                {
+                    ta.WriteBytes(MakeTestFrame(w, h, true));
+                    tb.WriteBytes(MakeTestFrame(w, h, false));
+                    foreach (double u in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+                    {
+                        renderer.Render(inst, ta, tb, td, u, u * 0.5, 0.5, 30);
+                        var px = new byte[w * h * 4];
+                        td.ReadBytes(px);
+                        worst = Math.Min(worst, LabelContrast(px, w, h));
+                    }
+                }
+            }
+            finally { inst.Effect.Dispose(); }
+            return worst;
         }
 
         public void Dispose()

@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-11-21 · BM · Oturum 18 — Dalga D6 (G63 ‖ G67-b)
+- Ö: "devam" → **Dalga D6** (_DALGA_D6_ORTAK.txt): **G63** renk anahtarı (colorkey.sksl YCbCr + Otomatik/Renk/Parlaklık, Engine\Keying KeyColorEstimator/Service, editörde
+  "Arka planı kaldır", "Damlalık", "Otomatik renk", 3 lint kuralı, vfxcli keycolor, MCP key_color) ‖ **G67-b** (dışa aktarma hazır ayarı kilitli alt seçimler, shorts, bölmede Blend/UntilEnd, "Ayar" sütunu,
+  geçiş küçük resmi ad şeridi, PillPaddingX, VideoSandbox iptal testi 10/10). start_session Sonnet/medium (get_session doğrulandı).
+- İkisi ✅. **BM strict tek başına: 13 program GEÇTİ; EditorUiSandbox 13 KALDI = yalnız gerçek fare (ekran KİLİTLİ, LogonUI)** → kilitsiz ekranda yeniden koşulacak. colorkey strict 65,8 ms (kapı 100).
+  BM: vfxmcp preset enum + MCP.md'ye "shorts" (McpSandbox GEÇTİ). Commit = D6.
+- **Açık:** EditorUiSandbox kilitsiz koşu; **G63-b** (klip efektinde 60 sn sınırı → klip sonuna kadar; colorkey ≤ 40 ms; GPU alfa gözle); geçiş kartları ad tekrarı + "Silme" kartı kayması.
+- **SONRAKİ:** D7 = **G59** üretici katman ‖ **G52** shaders.com taşıma (+ G63-b).
+
+---
+
 ## 2026-11-20 · BM · Oturum 17 — durum + strict check
 - Ö: "nerede kaldık, yol haritası" → özet verildi (8 Kasım sonrası kod yok; EKSIKLER C45–C66 + KAYNAKLAR commit'siz).
 - Ö: "Unity ve Epic'i kapat, sen başlat" → Unity normal kapandı, Hub + Epic durduruldu (CPU %17).

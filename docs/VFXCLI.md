@@ -28,6 +28,7 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 | `vfxcli loudness <video\|proje> [--media md_1]` | (G45) Entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON |
 | `vfxcli lint <proje> [--fast] [--json]` | (G45) Proje denetimi; `error` varsa çıkış 1. `--fast` yalnız render'sız kontroller; yoksa ≤ 480p render + ilk/son kare, donmuş görüntü, çıktı sesi |
 | `vfxcli moments <proje> [--count 6] [--sheet out.png] [--cols 3] [--height 360]` | (G45) En önemli N an (güçlü vuruş, sahne kesmesi, en yüksek ses, efekt başlangıcı) + isteğe bağlı contact sheet |
+| `vfxcli keycolor <proje> --clip cl_1 [--at 1500]` | (G63) Klibin EFEKTSİZ karesinin kenar şeridinden zemin rengini tahmin eder (renk anahtarı için); JSON `{ok, clip, atMs, color, coverage, confidence, warning?}`. Projeyi DEĞİŞTİRMEZ |
 
 Ortak seçenekler: `--effects-dir <klasör>` (klasördeki `*.sksl` dosyaları `user/<kod>` olur), `--cache-dir <klasör>` (çalışma kopyaları; import/new).
 
@@ -143,11 +144,11 @@ Her kare `frame` ile aynı yoldan çizilir; altında zaman (`00:18.300`). Boşlu
 48'den fazla kare → hata + `--every N deneyin`. Çıktı: `{ok,out,frames:[{atMs,frameIndex}],width,height,frameWidth,frameHeight,cols,rows}`.
 
 ### Kodlama ayarları: `--crf`, `--preset`, `--limiter` (C59)
-`vfxcli render proje.vfxproj --out x.mp4 [--crf 0-51] [--preset reels|tiktok|youtube] [--limiter on|off]`
+`vfxcli render proje.vfxproj --out x.mp4 [--crf 0-51] [--preset reels|tiktok|shorts|youtube] [--limiter on|off]`
 
 | preset | yükseklik | crf | ses | sınırlayıcı |
 |---|---|---|---|---|
-| `reels`, `tiktok` | ≤ 1920 (oran korunur, büyütmez, siyah kenar yok; `--height` ile aynı mekanizma) | 20 | AAC 192k | on |
+| `reels`, `tiktok`, `shorts` | ≤ 1920 (oran korunur, büyütmez, siyah kenar yok; `--height` ile aynı mekanizma) | 20 | AAC 192k | on |
 | `youtube` | ≤ 1080 | 18 | AAC 192k | on |
 
 Kare hızı kaynağınki kalır. Açık seçenek (`--crf`, `--height`, `--limiter`) preset'i ezer (stderr'e not düşer). Preset YOKSA hiçbir şey değişmez (crf 18, sınırlayıcı kapalı, eski çıktı bayt bayt aynı).
@@ -200,3 +201,21 @@ vfxcli apply proje.vfxproj kes.json --dry-run     # kes.json: {"command":"cutSil
 vfxcli render proje.vfxproj --out reels.mp4 --height 1920 ; vfxcli lint proje.vfxproj --fast
 ```
 `beats --place` aynen çalışmaya devam eder (çıktısı değişmedi); `placeOnBeats` ondan fazlasını yapar (paket, preset, güce göre şiddet, aralık).
+
+## G63: arka planı kaldır — renk anahtarı (`keycolor`)
+`colorkey` efekti bir zemin rengini (yeşil/mavi perde, siyah, beyaz) saydam yapar; katmanları üst üste koymak için gerekir. Efekt biçimi: [EFEKT_YAZMA.md](EFEKT_YAZMA.md) §16.
+`keycolor` yalnız rengi hesaplar (belgeyi değiştirmez); sonra mevcut komutlarla TEK Batch'te uygulanır:
+```
+vfxcli keycolor proje.vfxproj --clip cl_2 --at 1500
+# {"ok":true,"clip":"cl_2","atMs":1500,"color":"#00B140","coverage":0.987,"confidence":1.0}
+# komut.json:
+#   [{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"durationMs":3000}},
+#    {"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]
+vfxcli apply proje.vfxproj komut.json
+vfxcli frame proje.vfxproj --at 1500 --out kare.png ; vfxcli lint proje.vfxproj --fast
+```
+- `--at` PROJE zamanı (verilmezse klibin ilk karesi; klibin dışındaysa klibe sıkıştırılır). Video ve foto klibi olur.
+- `warning` varsa (`coverage` < 0,35: kenarda tek baskın renk yok) rengi elle seçin; efekt yine de eklenebilir.
+- Hata: klip yok → `NOT_FOUND` + "bunu mu demek istediniz: cl_1"; medya dosyası yok → `NOT_FOUND`; çıkış kodu 1.
+- `lint`: `COLORKEY_ON_TRACK` (efekt izinde: tuval saydam olur), `COLORKEY_MIX` (Karışım % < 100 etkisiz), `COLORKEY_NOTHING_BELOW` (altında görüntü yok; bilgi).
+- `durationMs` en çok 60000: daha uzun klipte anahtar ilk 60 saniyeyi kapsar (klibi bölüp ikinci parçaya ayrıca ekleyin).

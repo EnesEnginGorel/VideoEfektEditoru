@@ -24,9 +24,9 @@ namespace MyProject.UI.Export
         private static readonly CultureInfo Tr = new CultureInfo("tr-TR");   // yalnız ekranda gösterilen sayılar (ondalık virgül)
         private static readonly int[] HeightSteps = { 480, 720, 1080 };       // sekmelerde küçükten büyüğe; kaynaktan büyük olanlar çıkarılır
         private static readonly int[] CrfSteps = { 18, 23, 28 };
-        /// <summary>G67: "Hazır ayar" sekmeleri: görünen ad (PlatformTable.Title) → ExportPresets adı. YouTube Shorts tablosu Reels/TikTok ile aynıdır (1080x1920, CRF 20), tabloda ayrı satırı yok.</summary>
+        /// <summary>G67: "Hazır ayar" sekmeleri: görünen ad (PlatformTable.Title) → ExportPresets adı. YouTube Shorts değerleri Reels/TikTok ile aynıdır (CRF 20, ≤ 1920) ama ExportPresets'te ayrı "shorts" satırı vardır (G67-b).</summary>
         private static readonly string[] PresetPlatforms = { "reels", "tiktok", "shorts", "youtube" };
-        private static readonly string[] PresetExportNames = { "reels", "tiktok", "tiktok", "youtube" };
+        private static readonly string[] PresetExportNames = { "reels", "tiktok", "shorts", "youtube" };   // G67-b: shorts artık kendi satırı
         public const string CustomPresetTitle = "Özel";
         private static readonly string[] QualityNames = { "Yüksek (CRF 18)", "Orta (CRF 23)", "Küçük dosya (CRF 28)" };
 
@@ -46,6 +46,12 @@ namespace MyProject.UI.Export
         private readonly SegmentedTabs _qualityTabs = new SegmentedTabs { AccessibleName = "Kalite" };
         private readonly ToggleSwitch _audioToggle = new ToggleSwitch { Text = "Sesi dahil et", AccessibleName = "Sesi dahil et" };
         private readonly Label _audioNote = new Label { AutoSize = true };
+        // G67-b: hazır ayar seçiliyken çözünürlük/kalite sekmeleri hazır ayarın DEĞERİNİ gösterir ve kilitlenir; "Özel"e dönünce eski seçim geri gelir.
+        private readonly Label _resolutionHint = new Label { AutoSize = false, Text = "Hazır ayardan", Visible = false };
+        private readonly Label _qualityHint = new Label { AutoSize = false, Text = "Hazır ayardan", Visible = false };
+        private bool _presetShown;                               // sekmelerde şu an hazır ayar değeri mi var?
+        private List<string> _savedResolutionItems, _savedQualityItems;
+        private int _savedResolutionIndex, _savedQualityIndex;   // kullanıcının son ÖZEL seçimi
         private readonly ToggleSwitch _openFolderToggle = new ToggleSwitch { Text = "Klasörü aç", AccessibleName = "Bitince klasörü aç" };
         // G54: varsayılan GPU (yoksa CPU); işaretlenirse bayt bayt kanonik CPU çizimi (daha yavaş)
         private readonly ToggleSwitch _exactCpuToggle = new ToggleSwitch { Text = "Tam doğru (CPU) — daha yavaş, bayt bayt kanonik", AccessibleName = "Tam doğru CPU çizimi" };
@@ -137,6 +143,10 @@ namespace MyProject.UI.Export
         public SegmentedTabs PresetTabs { get { return _presetTabs; } }
         /// <summary>G67: seçili hazır ayarın özet satırı ("en çok 1920 yükseklik · CRF 20 · …"); Özel'de boş.</summary>
         public string PresetNoteText { get { return _presetNote.Text; } }
+        /// <summary>G67-b (test): "Hazır ayardan" ipuçları görünüyor mu (çözünürlük ve kalite satırı)?</summary>
+        internal bool PresetHintsVisible { get { return _resolutionHint.Visible && _qualityHint.Visible; } }
+        /// <summary>G67-b (test): ses satırı notu.</summary>
+        internal string AudioNoteText { get { return _audioNote.Text; } }
         public CheckBox AudioCheck { get { return _audioToggle; } }
         public CheckBox OpenFolderCheck { get { return _openFolderToggle; } }
         /// <summary>"Tam doğru (CPU)" onay kutusu (varsayılan işaretsiz = GPU varsa GPU).</summary>
@@ -161,8 +171,9 @@ namespace MyProject.UI.Export
         /// <summary>Formdaki seçimlerden dışa aktarma ayarlarını kurar.</summary>
         public ExportOptions BuildOptions()
         {
-            int resIndex = Math.Max(0, _resolutionTabs.SelectedIndex);
-            int qualityIndex = Math.Max(0, _qualityTabs.SelectedIndex);
+            // Hazır ayar görünürken sekmeler tek "hazır ayar" öğesi gösterir; elle seçim saklıdır (hazır ayar zaten üstüne yazar: gönderilen değerler değişmez)
+            int resIndex = Math.Max(0, _presetShown ? _savedResolutionIndex : _resolutionTabs.SelectedIndex);
+            int qualityIndex = Math.Max(0, _presetShown ? _savedQualityIndex : _qualityTabs.SelectedIndex);
             var opt = new ExportOptions
             {
                 OutputPath = _pathBox.Text.Trim(),
@@ -193,6 +204,51 @@ namespace MyProject.UI.Export
             _resolutionTabs.Enabled = custom && !_running;
             _qualityTabs.Enabled = custom && !_running;
             _presetNote.Text = custom ? "" : "En çok " + p.MaxHeight + " yükseklik (büyütmez) · CRF " + p.Crf + " · ses AAC 192k · ses sınırlayıcı açık";
+            ShowPresetValues(p);
+        }
+
+        /// <summary>
+        /// G67-b: hazır ayar seçilince Çözünürlük/Kalite sekmeleri tek öğeye ("≤ 1920p (hazır ayar)", "CRF 20 (hazır ayar)") iner ve soluk kalır;
+        /// ses satırı AAC 192k + sınırlayıcıyı yazar. Özel'e dönünce önceki öğeler ve seçim geri yüklenir. Yalnız GÖRÜNTÜ: BuildOptions değişmez.
+        /// </summary>
+        private void ShowPresetValues(ExportPresets.Preset p)
+        {
+            if (_presetShown)
+            {
+                RestoreItems(_resolutionTabs, _savedResolutionItems, _savedResolutionIndex);
+                RestoreItems(_qualityTabs, _savedQualityItems, _savedQualityIndex);
+                _presetShown = false;
+            }
+            bool hasPreset = p != null;
+            _resolutionHint.Visible = hasPreset;
+            _qualityHint.Visible = hasPreset;
+            if (!hasPreset)
+            {
+                _audioNote.Text = _hasAudio || _doc.Media == null ? "" : "Videoda ses yok";
+                return;
+            }
+            _savedResolutionItems = new List<string>(_resolutionTabs.Items);
+            _savedQualityItems = new List<string>(_qualityTabs.Items);
+            _savedResolutionIndex = _resolutionTabs.SelectedIndex;
+            _savedQualityIndex = _qualityTabs.SelectedIndex;
+            _presetShown = true;
+            SetSingleItem(_resolutionTabs, "≤ " + p.MaxHeight + "p (hazır ayar)");
+            SetSingleItem(_qualityTabs, "CRF " + p.Crf + " (hazır ayar)");
+            if (_hasAudio) _audioNote.Text = "AAC 192k · sınırlayıcı açık (hazır ayardan)";
+        }
+
+        private static void SetSingleItem(SegmentedTabs tabs, string text)
+        {
+            tabs.Items.Clear();
+            tabs.Items.Add(text);
+            tabs.SelectedIndex = 0;
+        }
+
+        private static void RestoreItems(SegmentedTabs tabs, List<string> items, int index)
+        {
+            tabs.Items.Clear();
+            foreach (string s in items) tabs.Items.Add(s);
+            tabs.SelectedIndex = index;
         }
 
         /// <summary>"&lt;dizin&gt;\&lt;ad&gt;_efektli.mp4"; dosya varsa "_2", "_3"… eki (üzerine yazmaz).</summary>
@@ -371,9 +427,9 @@ namespace MyProject.UI.Export
             _presetNote.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             AddSpanRow(root, _presetNote, UiTheme.RowHeight);
             _resolutionTabs.Dock = DockStyle.Fill;
-            AddRow(root, "Çözünürlük:", _resolutionTabs, rowHeight);
+            AddRow(root, "Çözünürlük:", WithHint(_resolutionTabs, _resolutionHint), rowHeight);
             _qualityTabs.Dock = DockStyle.Fill;
-            AddRow(root, "Kalite:", _qualityTabs, rowHeight);
+            AddRow(root, "Kalite:", WithHint(_qualityTabs, _qualityHint), rowHeight);
 
             var audioRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = false };
             audioRow.Controls.Add(_audioToggle);
@@ -422,6 +478,20 @@ namespace MyProject.UI.Export
             AddSpanRow(root, buttons, UiTheme.ControlHeight + UiTheme.Space3);
 
             Controls.Add(root);
+        }
+
+        /// <summary>Sekmelerin sağına soluk "Hazır ayardan" ipucu koyan kap (ipucu yalnız hazır ayar seçiliyken görünür).</summary>
+        private static Control WithHint(SegmentedTabs tabs, Label hint)
+        {
+            var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+            tabs.Dock = DockStyle.Fill;
+            hint.Dock = DockStyle.Right;
+            hint.Width = UiTheme.LabelWidth;
+            hint.ForeColor = UiTheme.MutedText;
+            hint.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            host.Controls.Add(tabs);   // Fill önce eklenir: kenara yaslananlar yerleştikten sonra kalan alanı o doldurur
+            host.Controls.Add(hint);
+            return host;
         }
 
         private static void AddRow(TableLayoutPanel table, string label, Control control, int height)

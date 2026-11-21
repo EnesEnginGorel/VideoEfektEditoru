@@ -42,6 +42,21 @@ namespace VideoSandbox
                 return Failed.Count == 0 ? 0 : 1;
             }
 
+            if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G32CANCEL")   // G67-b: iptal testini tek başına N kez (VFX_REPEAT, vars. 10) koş
+            {
+                int repeat;
+                if (!int.TryParse(Environment.GetEnvironmentVariable("VFX_REPEAT"), out repeat) || repeat < 1) repeat = 10;
+                string hdOnly = Path.Combine(_work, "g32_60s_1080p.mp4");
+                Ffmpeg("-y -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 60 -c:v libx264 -g 15 -pix_fmt yuv420p " + Q(hdOnly));
+                for (int i = 1; i <= repeat; i++)
+                {
+                    Console.WriteLine("-- tekrar " + i + "/" + repeat);
+                    StepG32Cancel(hdOnly);
+                }
+                Console.WriteLine(Failed.Count == 0 ? "İPTAL TESTİ " + repeat + "/" + repeat + " GEÇTİ" : "İPTAL TESTİ KALDI: " + Failed.Count + " kontrol");
+                return Failed.Count == 0 ? 0 : 1;
+            }
+
             Step("0. FrameRate matematiği ve hata mesajları", StepBasics);
             Step("1. Test videosu üret (1280x720, 30 fps, 5 sn, ses)", Step1Generate);
             Step("2. Probe: boyut, fps, süre, kare sayısı, ses", Step2Probe);
@@ -496,23 +511,30 @@ namespace VideoSandbox
             StepG32Gif(three);
         }
 
+        /// <summary>
+        /// G67-b: kararlı iptal testi. Eskiden "ilk ilerleme olayı"nı bekliyordu; ama kesme bulunmayan videoda ffmpeg ilerlemeyi yalnız EN SONDA
+        /// ("progress=end") yazar (out_time_us=N/A): olay geldiğinde süreç çoktan bitmişti ve "iptal öncesi ffmpeg çalışıyor" bazen KALIYORDU.
+        /// Şimdi (1) kaynak ~10 dk'lık (60 sn'lik dosya -c copy ile 10 kez art arda): ffmpeg onlarca sn sürer, (2) iptal, ffmpeg SÜRECİ
+        /// başlar başlamaz (SceneDetector.LastProcessId değişince) verilir. Sabit bekleme (Sleep sabiti) yok; yalnız "oldu mu?" yoklaması.
+        /// </summary>
         private static void StepG32Cancel(string video)
         {
+            string longVideo = Path.Combine(_work, "g67b_long_cancel.mp4");
+            if (!File.Exists(longVideo)) Ffmpeg("-y -stream_loop 9 -i " + Q(video) + " -c copy " + Q(longVideo));
             int before = SceneDetector.LastProcessId;
             bool cancelled = false;
-            long killMs = -1;
             using (var cts = new System.Threading.CancellationTokenSource())
             {
-                var started = new System.Threading.ManualResetEventSlim(false);
-                var progress = new G32Progress(v => { if (v > 0) started.Set(); });
                 var worker = new System.Threading.Thread(() =>
                 {
-                    try { SceneDetector.Detect(video, 0.4, progress, cts.Token); }
+                    try { SceneDetector.Detect(longVideo, 0.4, null, cts.Token); }
                     catch (OperationCanceledException) { cancelled = true; }
-                    finally { started.Set(); }
+                    catch (Exception ex) { Console.WriteLine("    Detect beklenmeyen istisna: " + ex.Message); }
                 });
                 worker.Start();
-                started.Wait(15000);
+                var wait = Stopwatch.StartNew();
+                while (SceneDetector.LastProcessId == before && worker.IsAlive && wait.ElapsedMilliseconds < 20000) System.Threading.Thread.Sleep(1);
+
                 int pid = SceneDetector.LastProcessId;
                 Process ff = null;
                 try { ff = Process.GetProcessById(pid); } catch (ArgumentException) { }
@@ -522,7 +544,7 @@ namespace VideoSandbox
                 var sw = Stopwatch.StartNew();
                 cts.Cancel();
                 while (ff != null && !ff.HasExited && sw.ElapsedMilliseconds < 2000) System.Threading.Thread.Sleep(1);
-                killMs = sw.ElapsedMilliseconds;
+                long killMs = sw.ElapsedMilliseconds;
                 worker.Join(5000);
                 Console.WriteLine("    İptal → ffmpeg'in ölmesi: " + killMs + " ms");
                 Check("iptal 100 ms içinde ffmpeg'i öldürdü (" + killMs + " ms)", running && ff.HasExited && killMs <= 100);

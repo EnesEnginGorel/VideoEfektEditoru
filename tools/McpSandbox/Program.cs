@@ -25,7 +25,7 @@ namespace McpSandbox
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string[] ExpectedTools =
             { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video", "contact_sheet",
-              "analyze", "beats", "silence", "loudness", "lint", "moments" };   // G45: + 6 analiz aracı
+              "analyze", "beats", "silence", "loudness", "lint", "moments", "key_color" };   // G45: + 6 analiz aracı, G63: + key_color
 
         private static int _failed;
         private static int _passed;
@@ -75,11 +75,11 @@ namespace McpSandbox
             Check("tools yeteneği bildirildi", init.SelectToken("result.capabilities.tools") != null);
             c.Notify("notifications/initialized", null);
 
-            Section("2) tools/list: 17 araç, şemalar geçerli");
+            Section("2) tools/list: 18 araç, şemalar geçerli");
             JObject list = c.Request("tools/list", new JObject());
             var tools = (JArray)list.SelectToken("result.tools") ?? new JArray();
             var names = tools.Select(t => (string)t["name"]).ToList();
-            Check("17 araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments)", tools.Count == 17, tools.Count + ": " + string.Join(", ", names));
+            Check("18 araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments, G63: + key_color)", tools.Count == 18, tools.Count + ": " + string.Join(", ", names));
             Check("araç adları beklenen", ExpectedTools.All(names.Contains), string.Join(", ", ExpectedTools.Except(names)));
             foreach (JToken t in tools)
             {
@@ -260,6 +260,7 @@ namespace McpSandbox
             Check("iptal edilen istek başarıyla bitmedi", !c.Responses.Any(r => (int?)r["id"] == exportId && r.SelectToken("result.isError") != null && !(bool)r.SelectToken("result.isError")));
 
             RunG45(c);   // G45: analiz araçları (Program.G45.cs)
+            RunG63(c);   // G63: key_color (Program.G63.cs)
 
             Section("12b) G65: boş proje, takma adlı Batch, contact_sheet, kısmi render + preset");
             string eproj = Path.Combine(_dir, "bos.vfxproj");

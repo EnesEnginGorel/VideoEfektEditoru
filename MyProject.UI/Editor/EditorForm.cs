@@ -9,6 +9,7 @@ using System.Windows.Forms;
 using MyProject.BLL;
 using MyProject.Engine;
 using MyProject.Engine.Gizmo;
+using MyProject.Engine.Keying;
 using MyProject.Entities;
 using MyProject.Helpers;
 using MyProject.UI.Controls;
@@ -224,7 +225,8 @@ namespace MyProject.UI.Editor
             _historyPanel.Attach(Session);
             _addTextButton.Click += (s, e) => AddTextFromUi();
             _timeline.SelectedItemChanged += (s, e) => { if (_gizmo.CameraMode && _timeline.SelectedIds.Count > 0) _gizmo.CameraMode = false; };   // başka öğe seçilince kamera kipi kapanır
-            _timeline.SelectedItemChanged += (s, e) => UpdateInspectorKind();
+            _timeline.SelectedItemChanged += (s, e) => { _clipEffectFocus = null; UpdateInspectorKind(); };   // G63: başka öğe seçilince klip efekti odağı kalkar
+            WireColorKey();
             _splitButton.Click += (s, e) => _timeline.SplitSelectedAtPlayhead();
             _deleteButton.Click += (s, e) => DeleteFromUi();
             _keyframeButton.Click += (s, e) => _timeline.ToggleKeyframeAtPlayhead();
@@ -793,6 +795,10 @@ namespace MyProject.UI.Editor
             string textId = !camera && single != null && Session.Document.FindText(single) != null ? single : null;
             ClipItem clip = !camera && single != null ? Session.Document.FindClip(single) : null;
             string layerId = camera ? CameraData.Id : (clip != null && clip.Transform != null ? single : null);
+            // G63: klip efekti odağı (Arka planı kaldır → renk anahtarı ayarı): seçili klip aynı kaldıkça ItemInspector o efekti gösterir
+            if (_clipEffectFocus != null && (camera || clip == null || clip.Effects == null || !clip.Effects.Any(x => x.Id == _clipEffectFocus))) _clipEffectFocus = null;
+            if (_clipEffectFocus != null) layerId = null;
+            if (_preview.EyedropperMode && _eyedropperTarget != _clipEffectFocus) _preview.EyedropperMode = false;   // odak değişti: damlalık kapanır
 
             if (textId != _textInspector.ItemId) _textInspector.Bind(textId);
             if (textId != _textLayerInspector.ItemId) _textLayerInspector.Bind(textId);
@@ -806,6 +812,7 @@ namespace MyProject.UI.Editor
             if (_textLayerHost.Visible != showText) _textLayerHost.Visible = showText;
             if (_layerInspector.Visible != showLayer) _layerInspector.Visible = showLayer;
             bool showEffect = !showText && !showLayer && !showTransition;
+            if (_clipEffectFocus != null && _inspector.ItemId != _clipEffectFocus) _inspector.SetSelection(_clipEffectFocus);
             if (_inspector.Visible != showEffect) _inspector.Visible = showEffect;
         }
 
@@ -1158,6 +1165,125 @@ namespace MyProject.UI.Editor
             DataResult<UserProject> created = ProjectCreator.CreateNew(Project.Catalog, choice.Name, choice.Directory, choice.CanvasIndex);
             if (!created.Success) { ShowStatus(created.Message, true); return false; }
             return await Project.OpenPathAsync(created.Data.FilePath);
+        }
+
+        // ---------------------------------------------------------------- G63: arka planı kaldır (renk anahtarı)
+
+        private string _clipEffectFocus;     // ItemInspector'da gösterilen KLİP efekti (klip seçili kalır; zaman çizgisi klip efektini seçemez)
+        private string _eyedropperTarget;    // damlalığın rengini yazacağı colorkey öğesi
+
+        private void WireColorKey()
+        {
+            _layerInspector.RemoveBackgroundRequested += id => RemoveBackgroundFromUi(id);
+            _inspector.EyedropperRequested += id => ToggleEyedropper(id);
+            _inspector.AutoKeyColorRequested += id => AutoKeyColorFromUi(id);
+            _inspector.BackToClipRequested += id => { _clipEffectFocus = null; _inspector.SetSelection(_effectList.SelectedItemId); UpdateInspectorKind(); };
+            _preview.EyedropperModeChanged += (s, e) => _inspector.SetEyedropperActive(_preview.EyedropperMode);
+            _preview.ColorPicked += (x, y) => PickKeyColorFromUi(x, y);
+        }
+
+        /// <summary>Klip efektini denetçide gösterir (klip seçili kalır; "← Klip ayarlarına dön" geri getirir).</summary>
+        private void FocusClipEffect(string effectId)
+        {
+            _clipEffectFocus = effectId;
+            UpdateInspectorKind();
+        }
+
+        /// <summary>Efekt öğesinin ait olduğu klip (efekt izindeyse null).</summary>
+        private ClipItem OwnerClipOf(string effectId)
+        {
+            return Session.Document.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Effects != null && c.Effects.Any(x => x.Id == effectId));
+        }
+
+        /// <summary>
+        /// "Arka planı kaldır": klibe ZATEN renk anahtarı konmuşsa onu denetçide açar; değilse zemin rengini oynatma çizgisindeki kareden
+        /// ARKA PLANDA tahmin eder (KeyColorService; arayüz donmaz), sonra TEK Batch (= tek Geri Al adımı): colorkey efekti ekle + keyColor yaz; yeni efekt seçilir.
+        /// Güven düşükse efekt yine eklenir, uyarı durum çubuğunda ve denetçide görünür.
+        /// </summary>
+        private async void RemoveBackgroundFromUi(string clipId)
+        {
+            ClipItem clip = Session.Document.FindClip(clipId);
+            if (clip == null || clip.Effects == null) return;
+            EffectItem existing = clip.Effects.FirstOrDefault(e => e.Effect == "colorkey");
+            if (existing != null) { FocusClipEffect(existing.Id); return; }
+
+            ProjectDocument snap = Session.Snapshot();
+            long at = _transport.PlayheadMs;
+            ShowStatus("Zemin rengi aranıyor…", false);
+            KeyColorResult est;
+            try { est = await Task.Run(() => KeyColorService.EstimateForClip(snap, clipId, at)); }
+            catch (Exception ex) { ShowStatus("Zemin rengi bulunamadı: " + ex.Message, true); return; }
+            if (IsDisposed) return;
+            if (!est.Ok) { ShowStatus(est.Errors[0].Message + (est.Errors[0].Hint != null ? " (" + est.Errors[0].Hint + ")" : ""), true); return; }
+
+            clip = Session.Document.FindClip(clipId);   // beklerken silinmiş olabilir; her zaman güncel belgeyi oku
+            if (clip == null) return;
+            long length = MyProject.Engine.Timeline.ClipLengthMs(clip);
+            var cmds = new JArray
+            {
+                new JObject { ["command"] = "addEffect", ["as"] = "ck", ["args"] = new JObject { ["effect"] = "colorkey", ["clip"] = clipId, ["startMs"] = 0, ["durationMs"] = Math.Min(60000L, length) } },
+                new JObject { ["command"] = "setParam", ["args"] = new JObject { ["id"] = "$ck", ["name"] = "keyColor", ["value"] = est.Estimate.Color } }
+            };
+            CommandResult r = Session.ExecuteBatch(cmds);
+            if (!r.Ok) { ShowStatus(EffectListView.ErrorText(r), true); return; }
+            string fxId = r.CreatedIds.Count > 0 ? r.CreatedIds[0] : null;
+            string note = est.Estimate.Warning;
+            if (length > 60000) note = (note != null ? note + " " : "") + "Klip 60 sn'den uzun: renk anahtarı ilk 60 saniyeyi kapsar (klibi bölüp ikinci parçaya ayrıca ekleyin).";
+            _layerInspector.SetBackgroundNote(note);
+            if (fxId != null) FocusClipEffect(fxId);
+            if (fxId != null && note != null) _inspector.SetEyedropperActive(_preview.EyedropperMode, note);
+            ShowStatus(note ?? ("Arka plan kaldırıldı: zemin rengi " + est.Estimate.Color + " (kenarın %" + (int)Math.Round(est.Estimate.Coverage * 100) + "'i). Damlalık ve Tolerans ile ayarlayın."), note != null);
+        }
+
+        /// <summary>"Otomatik renk": kenardan rengi yeniden bulur (arka planda) ve keyColor'u yazar (tek Geri Al adımı).</summary>
+        private async void AutoKeyColorFromUi(string effectId)
+        {
+            ClipItem clip = OwnerClipOf(effectId);
+            if (clip == null) { ShowStatus("Renk anahtarı bir klibe bağlı değil: Otomatik renk yalnız klip efektinde çalışır.", true); return; }
+            string clipId = clip.Id;
+            ProjectDocument snap = Session.Snapshot();
+            long at = _transport.PlayheadMs;
+            ShowStatus("Zemin rengi aranıyor…", false);
+            KeyColorResult est;
+            try { est = await Task.Run(() => KeyColorService.EstimateForClip(snap, clipId, at)); }
+            catch (Exception ex) { ShowStatus("Zemin rengi bulunamadı: " + ex.Message, true); return; }
+            if (IsDisposed) return;
+            if (!est.Ok) { ShowStatus(est.Errors[0].Message + (est.Errors[0].Hint != null ? " (" + est.Errors[0].Hint + ")" : ""), true); return; }
+            CommandResult r = Session.Execute("setParam", new JObject { ["id"] = effectId, ["name"] = "keyColor", ["value"] = est.Estimate.Color });
+            if (!r.Ok) { ShowStatus(EffectListView.ErrorText(r), true); return; }
+            _inspector.SetEyedropperActive(_preview.EyedropperMode, est.Estimate.Warning);
+            ShowStatus(est.Estimate.Warning ?? ("Zemin rengi " + est.Estimate.Color + " (kenarın %" + (int)Math.Round(est.Estimate.Coverage * 100) + "'i)."), est.Estimate.Warning != null);
+        }
+
+        /// <summary>Damlalığı açar/kapatır (aynı düğmeye ikinci basış kapatır).</summary>
+        private void ToggleEyedropper(string effectId)
+        {
+            if (_preview.EyedropperMode) { _preview.EyedropperMode = false; return; }
+            _eyedropperTarget = effectId;
+            _preview.EyedropperMode = true;
+            _inspector.SetEyedropperActive(true);
+            ShowStatus(ItemInspector.EyedropperHintText + " (iptal: Esc).", false);
+        }
+
+        /// <summary>
+        /// Damlalık tıklaması: tıklanan noktanın EFEKTSİZ karedeki rengi anahtar rengi olur. KARARIM: tuval pikseli, efektler kapalı çizilir
+        /// (Compositor.SkipEffects; klibin renk anahtarı da kapalı → zemin görünür); klip en üstteyse bu onun rengidir.
+        /// </summary>
+        private async void PickKeyColorFromUi(double x01, double y01)
+        {
+            string target = _eyedropperTarget;
+            if (target == null || Session.Document.FindItem(target) == null) return;
+            ProjectDocument snap = Session.Snapshot();
+            long at = _transport.PlayheadMs;
+            KeyColorService.SampleResult res;
+            try { res = await Task.Run(() => KeyColorService.SampleCanvasColor(snap, _effects, at, x01, y01)); }
+            catch (Exception ex) { ShowStatus("Renk okunamadı: " + ex.Message, true); return; }
+            if (IsDisposed) return;
+            if (!res.Ok) { ShowStatus(res.Errors[0].Message, true); return; }
+            if (Session.Document.FindItem(target) == null) return;
+            CommandResult r = Session.Execute("setParam", new JObject { ["id"] = target, ["name"] = "keyColor", ["value"] = res.Color });
+            if (!r.Ok) { ShowStatus(EffectListView.ErrorText(r), true); return; }
+            ShowStatus("Anahtar rengi " + res.Color + " olarak seçildi.", false);
         }
 
         private void ShowStatus(string text, bool isError)
@@ -1554,6 +1680,7 @@ namespace MyProject.UI.Editor
                 if (keyData == (Keys.Control | Keys.S)) { Project.Save(); return true; }
                 if (keyData == (Keys.Control | Keys.Shift | Keys.S)) { Project.SaveAs(); return true; }
                 if (keyData == (Keys.Control | Keys.E)) { _exportButton.PerformClick(); return true; }
+                if (keyData == Keys.Escape && _preview.CancelEyedropper()) { ShowStatus("Damlalık iptal edildi; anahtar rengi değişmedi.", false); return true; }   // G63
                 if (keyData == Keys.Escape && _inspector.StopSweep()) return true;   // süren "Göster"i durdur
                 if (keyData == Keys.Escape && (_gizmo.CameraMode || _gizmo.Mode != GizmoMode.Transform) && !IsTypingFocused())
                 {

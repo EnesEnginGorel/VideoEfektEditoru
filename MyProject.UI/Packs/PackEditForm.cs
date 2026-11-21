@@ -350,7 +350,7 @@ namespace MyProject.UI.Packs
             var order = new DataGridViewTextBoxColumn { HeaderText = "Sıra", ReadOnly = true, FillWeight = 40 };
             var preset = new DataGridViewComboBoxColumn
             {
-                HeaderText = "Preset",
+                HeaderText = "Ayar",
                 FillWeight = 200,
                 DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing,   // düzenlenmeyen hücre düz metin gibi görünür (beyaz kutu yok)
                 DisplayStyleForCurrentCellOnly = true,

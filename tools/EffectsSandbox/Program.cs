@@ -74,6 +74,7 @@ namespace EffectsSandbox
             Step("G57-A. Efekt biçimi v3: çeşit, adet, tutamak, hızlı stil, zar", StepG57All);
             Step("G58. Çok geçişli efekt (@pass) + glow / lightrays / gaussblur", StepG58All);
             Step("G51. Efekt fabrikası: 14 yeni efekt (biçim, gözle ölçüm, belirlenimlilik, çözünürlük, hız)", StepG51All);
+            Step("G63. Renk anahtarı (colorkey): yeşil/mavi perde, siyah/beyaz zemin, taşma, ters, maske, hız", StepG63All);
             total.Stop();
 
             Console.WriteLine();
@@ -244,7 +245,7 @@ namespace EffectsSandbox
             Check("Prelude satır sayısı dosyadan hesaplandı (G41: prelude büyüdü; sayı = metindeki \n sayısı)", EffectCompiler.PreludeLineCount == EffectCompiler.Prelude.Count(ch => ch == (char)10), "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code)) == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey") == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Stil, Doğa, Genel (G51: Stil ve Doğa eklendi; ilk altı ve 'Genel' sonda aynı)",

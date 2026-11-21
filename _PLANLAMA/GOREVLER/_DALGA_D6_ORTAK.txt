@@ -1,0 +1,20 @@
+(BM notu: Dalga D6 promptlarının (G63, G67-b) ikisinin de okuduğu ortak dosya.)
+
+## Ortak kurallar
+- _DALGA_D1_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (oku: C:\Proje\_PLANLAMA\GOREVLER\_DALGA_D1_ORTAK.txt, yalnız "Ortak kurallar" bölümü;
+  oradaki dosya sahipliği tablosu D1'indir, SENİN tablon aşağıda). _PLANLAMA'da başka dosya okuma.
+- Arayüz kuralları (D2'den): onay PNG ile — `tools\Shared\ScreenCapture` ile koyu + açık temada `screen_*.png` (GL kontrolü PrintWindow'da siyah → sandbox'ta `PreviewBackend = Cpu`).
+  Tıklama/sürükleme testleri GERÇEK fare yolundan (WM_ mesajı ya da SendInput); PerformClick RoundButton'da çift Click'i gizledi. Ekran kilitliyse BİLGİ ile atla, "BM kilitsiz koşsun" yaz.
+  Renk/yazı/boşluk yalnız UiTheme'den, kit kontrolleri (RoundButton, ToggleSwitch, ColorSwatch …), form iş mantığı içermez. Yeni özellik editörde YAZILI düğmeyle görünür.
+- Bu dalgada aynı anda iki worker: G63 renk anahtarı / arka plan kaldırma (yeni efekt + Engine yardımcısı + editör) ve G67-b düzeltme listesi (dışa aktarma, bölme, metinler, kararsız test).
+- Makine yüklü olabilir: hız ölçümleri "paralel yükte" (BM boş makinede strict yeniden ölçer).
+
+## Dosya sahipliği (Dalga D6)
+| Görev | Yalnız o yazar |
+|---|---|
+| G63 renk anahtarı | YENİ MyProject.Effects\BuiltIn\colorkey.sksl (+ csproj gömülü kaynak satırı), docs\EFEKT_YAZMA.md (yalnız EKLE: colorkey satırı + "alfa üreten efekt" kısa bölümü), YENİ MyProject.Engine\Keying\ (KeyColorEstimator, KeyColorService …), MyProject.Engine\Analysis\ProjectLint.cs (yalnız EKLE: colorkey kuralı), tools\vfxcli\ (yalnız EKLE: keycolor alt komutu), tools\vfxmcp\ (yalnız EKLE: key_color aracı), docs\VFXCLI.md + docs\MCP.md (yalnız EKLE), MyProject.UI\Editor\LayerInspector.cs, MyProject.UI\Editor\ItemInspector.cs, MyProject.UI\Editor\PreviewView.cs (yalnız damlalık modu EKLE), MyProject.UI\Editor\EditorForm.cs (yalnız bağlantı), YENİ tools\EffectsSandbox\Program.G63.cs, YENİ tools\EngineSandbox\Program.G63.cs, YENİ tools\EditorUiSandbox\Program.G63.cs, YENİ tools\RenderSandbox\Program.G63.cs + golden\g63_*.png |
+| G67-b düzeltmeler | MyProject.UI\Export\ (ExportDialog …), MyProject.Engine\Render\ExportPresets.cs, MyProject.Engine\Commands\TimelineCommands.cs (yalnız bölme kopyası), MyProject.UI\Packs\PackManagerView.cs + PackEditForm.cs (yalnız sütun başlığı metni), MyProject.UI\Editor\Transitions\TransitionThumbRenderer.cs (+ TransitionsView.cs yalnız etiket çizimi), MyProject.UI\Controls\SegmentedTabs.cs (isteğe bağlı madde), tools\VideoSandbox\ (yalnız kararsız iptal testi), YENİ tools\EngineSandbox\Program.G67b.cs, YENİ tools\ExportUiSandbox\Program.G67b.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), *.csproj (yalnız yeni Compile/EmbeddedResource/Content satırları), MyProject.UI\UiTheme.cs (yalnız yeni belirteç), docs\PROJE_BICIMI.md (yalnız EKLE), docs\VFXCLI.md (G63 keycolor bölümü; G67-b yalnız hazır ayar listesine "shorts") |
+- Burada adı geçmeyen dosyaya (CLAUDE.md, check.ps1, MyProject.Effects\EffectChain.cs ve öteki Effects\*.cs, Engine\Render\Compositor.cs, Engine\Model\, EditorSession.cs, Modulation\, giriş/güvenlik kodu, Database\, BLL\, DAL\ …) DOKUNMA;
+  gerekirse raporda "BM'den istek" yaz.
+- Public imzalar korunur (EditorSession, RenderService, EffectChain, TimelineView, PreviewView, ItemInspector, LayerInspector, ExportDialog public üyeleri; sandbox'lar kullanır).

@@ -298,6 +298,7 @@ namespace MyProject.Engine
                 Volume = left.Volume,
                 FadeInMs = 0,
                 FadeOutMs = left.FadeOutMs,
+                Blend = left.Blend,   // G67-b: klip karışım modu iki parçada da aynı
                 Mask = left.Mask != null ? left.Mask.Clone() : null,
                 Effects = left.Effects != null ? new List<EffectItem>() : null
             };
@@ -362,8 +363,17 @@ namespace MyProject.Engine
                 Params = (JObject)e.Params.DeepClone(),
                 Envelope = ne,
                 SourcePackId = e.SourcePackId,
-                Mask = e.Mask != null ? e.Mask.Clone() : null
+                Mask = e.Mask != null ? e.Mask.Clone() : null,
+                Blend = e.Blend,           // G67-b: kullanıcı karışımı iki parçada da aynı
+                UntilEnd = e.UntilEnd      // G67-b: "sona kadar" bayrağını SAĞ parça taşır (aşağıda sol parça sabitlenir)
             };
+            if (e.UntilEnd)
+            {
+                // Sol parça artık "sona kadar" DEĞİL: bölme noktasında biter. Tutma süresi, zarfın toplamı tam 'elapsed' olacak
+                // şekilde sabitlenir (yükseliş + tutma + sönüm = kesime kadar geçen süre); bayrak kapanır ki proje sonu değişince uzamasın.
+                e.UntilEnd = false;
+                e.Envelope.HoldMs = EnvelopeSpec.HoldToReach(elapsed, e.Envelope.AttackMs, e.Envelope.DecayMs);
+            }
             CopyModulators(e, copy);   // G67: modülatörler iki parçada da geçerli (derin kopya)
             SplitAnimations(e, copy, elapsed);   // sol efektin kesimden sonrası klip dışında kalır (görünmez); süresi değişmez
             return copy;

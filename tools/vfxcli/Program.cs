@@ -57,11 +57,12 @@ namespace VfxCli
             new[] { "loudness <video|proje>", "                  Ses yüksekliği: entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON" },
             new[] { "lint <proje> [--fast] [--json]", "           Proje denetimi (art arda efekt, strobe riski, boşluk, siyah ilk kare, donmuş görüntü, ses seviyesi); error varsa çıkış 1" },
             new[] { "moments <proje> [--count 6] [--sheet out.png]", " En önemli N an (güçlü vuruş, sahne kesmesi, en yüksek ses, efekt başlangıcı) + isteğe bağlı contact sheet" },
+            new[] { "keycolor <proje> --clip cl_1 [--at 1500]", " Klibin efektsiz karesinin kenar şeridinden zemin rengini tahmin eder (renk anahtarı için) → JSON {color, coverage, confidence, warning?}" },
             new[] { "help", "                                       Bu liste" }
         };
 
         private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes",
-            "analyze", "beats", "silence", "loudness", "lint", "moments", "help" };
+            "analyze", "beats", "silence", "loudness", "lint", "moments", "keycolor", "help" };
 
         private static int Main(string[] argv)
         {
@@ -103,6 +104,7 @@ namespace VfxCli
                     case "loudness": return CmdLoudness(Parse(rest, 1, 1));
                     case "lint": return CmdLint(Parse(rest, 1, 1, "json", "fast"));
                     case "moments": return CmdMoments(Parse(rest, 1, 1));
+                    case "keycolor": return CmdKeyColor(Parse(rest, 1, 1));
                     default: return 2;
                 }
             }
@@ -795,7 +797,7 @@ namespace VfxCli
 
         private static readonly string[] ValueOptions = { "effects-dir", "cache-dir", "at", "out", "height", "fps", "width", "threshold", "label", "place", "offset-ms",
             "from", "to", "crf", "preset", "limiter", "aspect", "duration-ms", "every", "cols",
-            "min-strength", "threshold-db", "min-ms", "count", "sheet", "media", "min-confidence" };
+            "min-strength", "threshold-db", "min-ms", "count", "sheet", "media", "min-confidence", "clip" };
 
         private sealed class Args
         {

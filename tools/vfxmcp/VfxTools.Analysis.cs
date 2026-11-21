@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using MyProject.Engine;
 using MyProject.Engine.Analysis;
+using MyProject.Engine.Keying;
 using MyProject.Engine.Render;
 using MyProject.Video;
 using Newtonsoft.Json.Linq;
@@ -126,6 +127,24 @@ namespace VfxMcp
                     }, "project"),
                     ReadOnly = true,
                     Run = MomentsTool
+                },
+                new ToolDef
+                {
+                    Name = "key_color",
+                    Description = "Renk anahtarı (arka planı kaldır) için ZEMİN RENGİNİ tahmin eder: klibin EFEKTSİZ karesinin kenar şeridinde en sık görülen renk. "
+                        + "Yeşil/mavi perde, siyah fon, beyaz kâğıt hepsi olur. Sonuç {color '#RRGGBB', coverage 0–1 (kenarın bu renkte olan oranı), confidence 0–1, warning?}; "
+                        + "warning varsa (kenarda baskın renk yok) rengi damlalıkla/elle seçtir. Projeyi DEĞİŞTİRMEZ. Sonra apply_commands ile TEK adımda: "
+                        + "batch [addEffect {effect:'colorkey', clip:'cl_1', durationMs:<klip süresi, en çok 60000>}, setParam {id:'$fx', name:'keyColor', value:'#00B140'}] "
+                        + "(addEffect'e \"as\":\"fx\" verip setParam'da id:'$fx' yazın). colorkey YALNIZ klibe eklenir; efekt izine eklenirse tüm tuval saydam olur.",
+                    InputSchema = Schema(new JObject
+                    {
+                        ["project"] = Str("Proje dosyası, tam yol (örn. " + ProjectExample + ")."),
+                        ["clip"] = Str("Klip kimliği (örn. \"cl_1\"; describe_project'te görünür)."),
+                        ["atMs"] = new JObject { ["type"] = "integer", ["description"] = "Karenin PROJE zamanı, ms (varsayılan: klibin başı; klibin dışındaysa klibe sıkıştırılır)." },
+                        ["cacheDir"] = Str("İsteğe bağlı: video çalışma kopyalarının önbellek klasörü, tam yol.")
+                    }, "project", "clip"),
+                    ReadOnly = true,
+                    Run = KeyColorTool
                 }
             };
         }
@@ -264,6 +283,22 @@ namespace VfxMcp
                 Summary = errors + " hata, " + warns + " uyarı, " + infos + " bilgi" + (fast ? " (render'sız)" : "") + "."
                     + (report["findings"].HasValues ? " İlk bulgu: " + (string)((JArray)report["findings"])[0]["message"] : "")
             };
+        }
+
+        // G63: key_color — mantık MyProject.Engine\Keying'de (vfxcli keycolor ile ortak JSON)
+        private static ToolOutput KeyColorTool(ToolArgs a, IProgress<double> progress, CancellationToken ct)
+        {
+            string project = a.ExistingFile("project", ".vfxproj", ProjectExample);
+            string clipId = a.String("clip");
+            long? at = a.Long("atMs", 0, 100000000);
+            var warnings = new List<string>();
+            ProjectDocument doc = LoadProject(project, warnings);
+            ClipItem clip = doc.FindClip(clipId);
+            KeyColorResult r = KeyColorService.EstimateForClip(doc, clipId, at ?? (clip != null ? clip.StartMs : 0));
+            if (!r.Ok) return Failure(r.Errors, "Anahtar rengi tahmin edilemedi.");
+            JObject report = r.ToJObject(clipId);
+            report["warnings"] = new JArray(warnings);
+            return Success(report, "Zemin rengi " + r.Estimate.Color + " (kapsama %" + (int)Math.Round(r.Estimate.Coverage * 100) + ")." + (r.Estimate.Warning != null ? " UYARI: " + r.Estimate.Warning : ""));
         }
 
         private static ToolOutput MomentsTool(ToolArgs a, IProgress<double> progress, CancellationToken ct)

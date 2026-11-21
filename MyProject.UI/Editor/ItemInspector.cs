@@ -34,6 +34,10 @@ namespace MyProject.UI.Editor
         private const double MixTolerance = 0.0051;   // görünürlük % tamsayı gösterilir: belgede 0,855 → satırda 86 (yuvarlama farkı ≤ 0,005 sayılmaz)
         private const double PercentScale = 100.0;
         private const int StartSoftRangeMs = 60000;   // video yokken "Başlangıç" sürükleme ölçeği
+        public const string EyedropperText = "Damlalık";
+        public const string EyedropperActiveText = "Damlalık açık — iptal: Esc";
+        public const string EyedropperHintText = "Önizlemede zemine tıklayın";
+        public const string KeyDefaultHint = "Zemin rengini önizlemeden damlalıkla seçin ya da kenardan otomatik bulun.";
 
         private readonly Label _emptyLabel = new Label();
         private readonly Panel _content = new Panel();
@@ -81,6 +85,14 @@ namespace MyProject.UI.Editor
         private readonly RoundButton _musicButton = new RoundButton { Text = "Müziğe bağla", Kind = ButtonKind.Secondary };
         private readonly CardPanel _modCard = new CardPanel();
         private readonly Panel _modHost = new Panel();
+        // G63: renk anahtarı (colorkey) öğesi seçiliyken parametrelerin üstünde: Damlalık, Otomatik renk, klip ayarlarına dönüş
+        private readonly Panel _keyHost = new Panel();
+        private readonly TableLayoutPanel _keyRow = new TableLayoutPanel();
+        private readonly RoundButton _eyedropper = new RoundButton { Text = EyedropperText, Kind = ButtonKind.Secondary };
+        private readonly RoundButton _autoColor = new RoundButton { Text = "Otomatik renk", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _keyBack = new RoundButton { Text = "← Klip ayarlarına dön", Kind = ButtonKind.Secondary };
+        private readonly Label _keyHint = new Label();
+        private bool _keyShown;
         private readonly ModulationSection _modSection = new ModulationSection();
 
         private EditorSession _session;
@@ -208,6 +220,8 @@ namespace MyProject.UI.Editor
             _scroll.Controls.Add(_stylesHost);
             _scroll.Controls.Add(_commonHost);
             _scroll.Controls.Add(_musicHost);
+            BuildKeyHost();
+            _scroll.Controls.Add(_keyHost);   // en üstte: Damlalık / Otomatik renk
             _scroll.Dock = DockStyle.Fill;
             _scroll.AutoScroll = true;
 
@@ -267,6 +281,63 @@ namespace MyProject.UI.Editor
             _savePreset.Click += (s, e) => SavePreset();
 
             ShowEmpty();
+        }
+
+        /// <summary>G63: Damlalık + Otomatik renk (yan yana), ipucu satırı, "← Klip ayarlarına dön". Dock = Top: son eklenen en üstte.</summary>
+        private void BuildKeyHost()
+        {
+            _keyHost.Dock = DockStyle.Top;
+            _keyHost.Padding = new Padding(0, 0, 0, UiTheme.Space2);
+            _keyBack.Dock = DockStyle.Top;
+            _keyBack.Height = UiTheme.ControlHeight;
+            _keyHint.Dock = DockStyle.Top;
+            _keyHint.Height = UiTheme.ControlHeight * 2;
+            _keyHint.ForeColor = UiTheme.MutedText;
+            _keyHint.Padding = new Padding(0, UiTheme.Space1, 0, UiTheme.Space1);
+            _keyHint.Text = KeyDefaultHint;
+            _keyRow.Dock = DockStyle.Top;
+            _keyRow.Height = UiTheme.ControlHeight;
+            _keyRow.ColumnCount = 2;
+            _keyRow.RowCount = 1;
+            _keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            _keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            _eyedropper.Dock = DockStyle.Fill;
+            _autoColor.Dock = DockStyle.Fill;
+            _eyedropper.Margin = new Padding(0, 0, UiTheme.Space1, 0);
+            _autoColor.Margin = new Padding(UiTheme.Space1, 0, 0, 0);
+            _keyRow.Controls.Add(_eyedropper, 0, 0);
+            _keyRow.Controls.Add(_autoColor, 1, 0);
+            _keyHost.Height = UiTheme.ControlHeight * 4 + UiTheme.Space2;
+            _keyHost.Controls.Add(_keyBack);
+            _keyHost.Controls.Add(_keyHint);
+            _keyHost.Controls.Add(_keyRow);
+            _keyHost.Visible = false;
+            _tips.SetToolTip(_eyedropper, "Önizlemede zemin rengine tıklayın: anahtar rengi o pikselin (efektsiz) rengi olur. Esc iptal eder.");
+            _tips.SetToolTip(_autoColor, "Karenin kenar şeridinde en sık görülen rengi bulup anahtar rengi yapar (oynatma çizgisindeki kare).");
+            _tips.SetToolTip(_keyBack, "Klibin katman ayarlarına (konum, ölçek, Arka plan kartı) geri dön.");
+            _eyedropper.Click += (s, e) => { var h = EyedropperRequested; if (h != null && _itemId != null) h(_itemId); };
+            _autoColor.Click += (s, e) => { var h = AutoKeyColorRequested; if (h != null && _itemId != null) h(_itemId); };
+            _keyBack.Click += (s, e) => { var h = BackToClipRequested; if (h != null && _itemId != null) h(_itemId); };
+        }
+
+        /// <summary>G63: renk anahtarı kartı görünür mü (seçili öğe colorkey ise).</summary>
+        public bool KeyCardShown { get { return _keyShown; } }
+        public RoundButton EyedropperButton { get { return _eyedropper; } }
+        public RoundButton AutoColorButton { get { return _autoColor; } }
+        public RoundButton BackToClipButton { get { return _keyBack; } }
+        public string KeyHintText { get { return _keyShown ? _keyHint.Text : null; } }
+        /// <summary>G63: Damlalık düğmesine basıldı (efekt öğesi kimliği); EditorForm önizleme kipini açar.</summary>
+        public event Action<string> EyedropperRequested;
+        /// <summary>G63: "Otomatik renk" (efekt öğesi kimliği); EditorForm kenardan rengi bulup setParam gönderir.</summary>
+        public event Action<string> AutoKeyColorRequested;
+        /// <summary>G63: "← Klip ayarlarına dön" (efekt öğesi kimliği).</summary>
+        public event Action<string> BackToClipRequested;
+
+        /// <summary>G63: EditorForm damlalığı açınca/kapatınca düğme metni ve ipucu (hint null = varsayılan).</summary>
+        public void SetEyedropperActive(bool active, string hint = null)
+        {
+            _eyedropper.Text = active ? EyedropperActiveText : EyedropperText;
+            _keyHint.Text = hint ?? (active ? EyedropperHintText : KeyDefaultHint);
         }
 
         // ---------------------------------------------------------------- Dış yüz (form + sandbox)
@@ -417,6 +488,8 @@ namespace MyProject.UI.Editor
 
             _emptyLabel.Visible = false;
             _content.Visible = true;
+            _keyShown = item.Effect == "colorkey";   // G63
+            _keyHost.Visible = _keyShown;
             EffectDescriptor desc = _effects.Resolve(item.Effect);
             string name = desc != null ? desc.Meta.Name : item.Effect;
             _titleText = item.Id + " · " + name;
@@ -881,6 +954,7 @@ namespace MyProject.UI.Editor
             total += SetHostHeight(_modHost, CardHeight(_modCard, _modSection.Height));
             total += SetHostHeight(_envelopeHost, CardHeight(_envelopeCard, _panel.EnvelopeCardHeight - _envelopeCard.Padding.Vertical));
             if (_paramsShown) total += _musicHost.Height;
+            if (_keyShown) total += _keyHost.Height;
             _scroll.AutoScrollMinSize = new Size(0, total);
         }
 

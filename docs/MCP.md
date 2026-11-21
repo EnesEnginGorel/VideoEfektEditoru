@@ -53,6 +53,7 @@ Claude Desktop'ı yeniden başlat.
 | `loudness` | `input, media?, cacheDir?` | (G45) Entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an |
 | `lint` | `project, fast?, effectsDir?` | (G45) Proje denetimi: art arda efekt, 60 sn'de tekrar, saniyede > 3 flaş (ışığa duyarlılık), boşluk, tekdüze süre; `fast:false` ayrıca ≤ 480p render eder (ilk/son kare siyah, donmuş görüntü, çıktı ses yüksekliği/tepe). `ok:false` yalnız `error` varsa |
 | `moments` | `project, count?, sheet?, cols?, height?, effectsDir?, cacheDir?` | (G45) En önemli N an + nedenleri; `sheet:true` ise aynı anları contact sheet PNG olarak da döndürür |
+| `key_color` | `project, clip, atMs?, cacheDir?` | (G63) Renk anahtarı için ZEMİN RENGİNİ tahmin eder: klibin efektsiz karesinin kenar şeridinde en sık görülen renk → `{ok, clip, atMs, color, coverage, confidence, warning?}`; projeyi değiştirmez |
 
 Zaman çizgisi (G43): `apply_commands` içinde `removeTrack` (`{"id":"trk_a2"}`, yalnız boş iz) ve `moveKeyframe` (`{"id":"cl_2","fromMs":600,"toMs":800}`; `path` verilmezse o andaki bütün yollar, değer/eğri korunur); ikisi de `list_commands`'ta kendiliğinden görünür.
 G43-b: `trimClip` isteğe bağlı `keepContentAnimation: true` alır — baş kırpmada (`inMs` değişirken) klibin keyframe'leri ve klip içi efektleri kaynak içeriğe göre yerinde kalır; varsayılan `false` (eski davranış).
@@ -110,7 +111,7 @@ Böylece asistan çalışırken sonucu editörün zaman çizgisinde ve önizleme
 Katman komutları (G57-B): `apply_commands` içinde `fitClip` (`{"id":"cl_1","mode":"fit|fill"}`), `applyAnimation` (`{"id":"cl_1","preset":"fade|slideLeft|slideRight|slideUp|slideDown|zoomIn|zoomOut|spin|bounce|kenBurns","kind":"in|out","durationMs":500}`) ve `setClip`/`setText`/`setItem` için `"blend"` (`normal, screen, add, multiply, overlay, softlight, darken, lighten`).
 
 ## G65: yapay zekâ ile hızlı kurgu (vfxcli ile aynı Engine kodu; ayrıntı: [VFXCLI.md](VFXCLI.md))
-- `export_video`: `fromMs`/`toMs` (kısmi render), `crf` (0–51), `preset` (`reels`|`tiktok`|`youtube`), `limiter` (boolean; preset'te varsayılan true).
+- `export_video`: `fromMs`/`toMs` (kısmi render), `crf` (0–51), `preset` (`reels`|`tiktok`|`shorts`|`youtube`), `limiter` (boolean; preset'te varsayılan true).
 - `new_project`: `empty:true` (+ `aspect`/`width`/`height`/`fps`/`durationMs`) video vermeden boş proje açar.
 - `contact_sheet` (yeni araç): `atMs:[3000,18300]` ya da `everyMs:2000` (en çok 48 kare), `cols`, `height`; tek PNG ızgarası görüntü olarak döner, `frames:[{atMs,frameIndex}]` listelenir.
 - `apply_commands`: Batch'te `"as":"c1"` / `"$c1"` takma adı. Örnek — tek çağrıda klip ekle (as v1) → ona efekt koy → yazı koy:
@@ -138,3 +139,9 @@ Analiz `analysis.json` olarak çalışma kopyasının yanında önbelleklenir; a
 
 ## G46: niyet komutları
 `apply_commands` ile gönderilen dört niyet komutu LLM'in ilk tercihi olmalıdır (sunucu yönergesi ve araç açıklaması bunu söyler): `placeOnBeats` (her vuruşa efekt/paket), `alignToBeats` (vuruşa hizala), `cutSilences` (sessizliği kes; önce `dryRun`), `setPlatform` (reels/tiktok/shorts/youtube/square/portrait45 + güvenli alan). "Her 2 vuruşa flaş + sarsıntı, 9:16" = tek `apply_commands` çağrısı: `[{"command":"placeOnBeats","args":{"effect":"flash","every":2}},{"command":"placeOnBeats","args":{"effect":"shake","every":2}},{"command":"setPlatform","args":{"preset":"reels"}}]`. Önce `analyze` aracı çalışmalıdır; yoksa `ANALYSIS_MISSING` hatası ipucuyla döner. Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G46".
+
+## G63: arka planı kaldır (renk anahtarı) — `key_color` (toplam 18 araç)
+"Yeşil perdeyi kaldır, arkasına şu videoyu koy" gibi isteklerde: önce `key_color {"project":"…","clip":"cl_2"}` (zemin rengi + güven), sonra `apply_commands` ile TEK Batch:
+`[{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"durationMs":3000}},{"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]`
+(`durationMs` = klip süresi, en çok 60000). `colorkey` YALNIZ klibe eklenir; efekt izine eklenirse tüm tuval saydam olur (`lint` → `COLORKEY_ON_TRACK`). Altına başka bir video/foto klibi konmalıdır (`addClip`; aynı anda çakışan klip yeni üst iz açar).
+Sonra `contact_sheet`/`render_frame` ile gözle kontrol; `colorkey` parametreleri `tolerance`, `softness`, `spill`, `mode` (Otomatik·Renk·Parlaklık), `invert`, `view` (Sonuç·Maske·Önce). Biçim: [EFEKT_YAZMA.md](EFEKT_YAZMA.md) §16.

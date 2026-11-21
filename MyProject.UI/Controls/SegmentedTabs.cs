@@ -83,7 +83,7 @@ namespace MyProject.UI.Controls
 
         private int PillWidthFor(int i, bool iconOnly)
         {
-            if (_itemPainter == null) return TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.Space3;
+            if (_itemPainter == null) return TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.PillPaddingX;   // G67-b: yatay iç boşluk belirteçten
             if (iconOnly) return UiTheme.CurveIconWidth + 2 * UiTheme.Space3;
             return UiTheme.CurveIconWidth + UiTheme.Space1 + TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.Space2;
         }

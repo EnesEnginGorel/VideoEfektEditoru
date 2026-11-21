@@ -281,10 +281,59 @@ namespace MyProject.UI.Editor
             return r;
         }
 
+        // ---------------------------------------------------------------- G63: damlalık (renk seçme kipi)
+
+        private bool _eyedropper;
+        private bool _eyedropperSwallowUp;
+
+        /// <summary>
+        /// Damlalık kipi (renk anahtarı için zemin rengi seçme). Açıkken imleç artıdır; önizlemede SOL tık gizmo'ya gitmez, tıklanan nokta
+        /// <see cref="ColorPicked"/> olayıyla (x01, y01: görüntünün sol üstü 0,0; sağ altı 1,1) bildirilir ve kip kapanır. Kapalıyken önizleme eskisi AYNEN davranır.
+        /// </summary>
+        public bool EyedropperMode
+        {
+            get { return _eyedropper; }
+            set
+            {
+                if (_eyedropper == value) return;
+                _eyedropper = value;
+                _eyedropperSwallowUp = false;
+                if (!IsDisposed && _surface != null) _surface.Cursor = value ? Cursors.Cross : Cursors.Default;
+                var h = EyedropperModeChanged;
+                if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>Damlalık açıkken önizlemede tıklandı: (x01, y01) görüntüye oranla konum.</summary>
+        public event Action<double, double> ColorPicked;
+        /// <summary>Damlalık kipi açıldı ya da kapandı (renk seçildi, Esc, başka yerden kapatıldı).</summary>
+        public event EventHandler EyedropperModeChanged;
+
+        /// <summary>Damlalık açıksa kapatır (renk DEĞİŞMEZ) ve true döner; açık değilse false (Esc zinciri sürer).</summary>
+        public bool CancelEyedropper()
+        {
+            if (!_eyedropper) return false;
+            EyedropperMode = false;
+            return true;
+        }
+
         private void OnSurfaceMouseDown(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left || e.Clicks != 1) return;
             _surface.Focus();   // oklar (1 px kaydır) önizleme odaktayken çalışır
+            if (_eyedropper)
+            {
+                // damlalık: tıklama yalnız renk seçer (tutamaklar/perde çizgisi çalışmaz)
+                RectangleF ir = ImageRect;
+                if (ir.Width < 2 || e.X < ir.Left || e.X > ir.Right || e.Y < ir.Top || e.Y > ir.Bottom) return;   // görüntü dışı: kip açık kalır
+                double x01 = (e.X - ir.Left) / ir.Width, y01 = (e.Y - ir.Top) / ir.Height;
+                _eyedropperSwallowUp = true;
+                EyedropperMode = false;
+                _eyedropperSwallowUp = true;   // kip kapanırken sıfırlanır; bırakma olayı gizmo'ya gitmesin
+                var picked = ColorPicked;
+                if (picked != null) picked(x01, y01);
+                return;
+            }
             if (OnCompareLine(e.Location))
             {
                 // G64: perde çizgisi tutuldu: tuval tutamakları devre dışı, çizgi fareyi izler
@@ -301,6 +350,7 @@ namespace MyProject.UI.Editor
 
         private void OnSurfaceMouseMove(object sender, MouseEventArgs e)
         {
+            if (_eyedropper) { ((Control)sender).Cursor = Cursors.Cross; return; }   // G63: damlalık imleci
             if (_compareDrag) { MoveCompareTo(e.Location); return; }
             if (OnCompareLine(e.Location)) { ((Control)sender).Cursor = Cursors.SizeWE; return; }
             PointD canvas; double scale;
@@ -311,6 +361,7 @@ namespace MyProject.UI.Editor
 
         private void OnSurfaceMouseUp(object sender, MouseEventArgs e)
         {
+            if (_eyedropperSwallowUp) { _eyedropperSwallowUp = false; return; }   // G63: damlalık tıklamasının bırakması gizmo'ya gitmez
             if (_compareDrag)
             {
                 _compareDrag = false;

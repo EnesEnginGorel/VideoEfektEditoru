@@ -57,7 +57,8 @@ namespace MyProject.Engine.Analysis
         public static readonly string[] ContinuousEffects =
         {
             "vignette", "colorgrade", "filmgrain", "letterbox", "tint", "duotone", "mono", "exposure", "hueshift",
-            "crt", "scanline", "vhs", "dither", "posterize", "halftone", "sketch", "emboss", "threshold", "invert", "lightleak"
+            "crt", "scanline", "vhs", "dither", "posterize", "halftone", "sketch", "emboss", "threshold", "invert", "lightleak",
+            "colorkey"   // G63: renk anahtarı klip boyunca açık kalır; "tekrar" sayılmaz
         };
 
         public const long StackedWithinMs = 300;
@@ -104,6 +105,7 @@ namespace MyProject.Engine.Analysis
             CheckGaps(doc, findings);
             CheckMonotone(doc, findings);
             if (analyses != null) CheckPulsesInSilence(doc, occ, analyses, findings);
+            CheckColorKey(doc, findings);
             return findings.OrderBy(f => f.AtMs ?? long.MaxValue).ThenBy(f => f.Kind, StringComparer.Ordinal).ToList();
         }
 
@@ -259,6 +261,63 @@ namespace MyProject.Engine.Analysis
                 });
             }
             AddCapped(findings, found, "pulse_in_silence");
+        }
+
+        // G63 renk anahtarı: üç tuzak. (1) efekt izine konmuş (tuvalin tamamı saydam → çıktı siyah), (2) Karışım % < 100 (alfa kaybolur),
+        // (3) klibin altında başka görüntü yok (saydam alan siyah görünür; bilgi).
+        public const string ColorKeyCode = "colorkey";
+
+        private static void CheckColorKey(ProjectDocument doc, List<LintFinding> findings)
+        {
+            for (int ti = 0; ti < doc.Tracks.Count; ti++)
+            {
+                Track t = doc.Tracks[ti];
+                foreach (EffectItem e in t.Items)
+                    if (e.Effect == ColorKeyCode)
+                        findings.Add(new LintFinding
+                        {
+                            Kind = "COLORKEY_ON_TRACK", Severity = LintFinding.Warning, AtMs = e.StartMs,
+                            Message = "Renk anahtarı (" + e.Id + ") efekt izinde: zemin rengi tüm tuvalde saydam olur, çıktı siyah görünür. Renk anahtarını klibe ekleyin "
+                                + "(editörde klibi seçip \"Arka planı kaldır\"; komutla addEffect {\"effect\":\"colorkey\",\"clip\":\"cl_1\"})."
+                        });
+                foreach (ClipItem c in t.Clips)
+                {
+                    if (c.Effects == null) continue;
+                    foreach (EffectItem e in c.Effects)
+                    {
+                        if (e.Effect != ColorKeyCode) continue;
+                        long from = c.StartMs + e.StartMs;
+                        if (e.Mix < 1.0)
+                            findings.Add(new LintFinding
+                            {
+                                Kind = "COLORKEY_MIX", Severity = LintFinding.Warning, AtMs = from,
+                                Message = "Renk anahtarında (" + e.Id + ") Karışım % " + ((int)Math.Round(e.Mix * 100)).ToString(CultureInfo.InvariantCulture)
+                                    + ": bu efektte etkisiz (saydamlık kaybolur). Karışımı 100 yapın; kenarı inceltmek/yumuşatmak için Tolerans ve Kenar yumuşaklığı'nı kullanın."
+                            });
+                        long to = Math.Min(Timeline.ClipEndMs(c), from + (e.Envelope != null ? e.Envelope.TotalMs : 0));
+                        if (t.Kind == ProjectDocument.VideoKind && !HasImageBelow(doc, ti, from, to))
+                            findings.Add(new LintFinding
+                            {
+                                Kind = "COLORKEY_NOTHING_BELOW", Severity = LintFinding.Info, AtMs = from,
+                                Message = c.Id + " klibinin altında (" + from + "–" + to + " ms) başka video/foto yok: saydam alan siyah görünür. "
+                                    + "Altına bir video/foto koyun (Medya ekle) ya da arka plan rengini ayarlayın."
+                            });
+                    }
+                }
+            }
+        }
+
+        // ti. izin ALTINDAKİ (belgede daha önce gelen) görünür video izlerinde [from,to) aralığıyla çakışan klip var mı
+        private static bool HasImageBelow(ProjectDocument doc, int ti, long from, long to)
+        {
+            for (int i = 0; i < ti; i++)
+            {
+                Track b = doc.Tracks[i];
+                if (b.Hidden || b.Kind != ProjectDocument.VideoKind) continue;
+                foreach (ClipItem c in b.Clips)
+                    if (c.StartMs < to && Timeline.ClipEndMs(c) > from) return true;
+            }
+            return false;
         }
 
         private static void AddCapped(List<LintFinding> findings, List<LintFinding> found, string kind)

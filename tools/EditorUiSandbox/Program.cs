@@ -150,6 +150,10 @@ namespace EditorUiSandbox
                 {
                     RunG64Tests(landscape);   // hızlı yineleme (yalnız G64); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G63_ONLY") == "1")
+                {
+                    RunG63Tests(landscape);   // hızlı yineleme (yalnız G63); check.ps1 bu değişkeni kurmaz
+                }
                 else if (Environment.GetEnvironmentVariable("G47_ONLY") == "1")
                 {
                     RunG47Tests(landscape);   // hızlı yineleme (yalnız G47); check.ps1 bu değişkeni kurmaz
@@ -186,6 +190,7 @@ namespace EditorUiSandbox
                     RunG60Tests(landscape);
                     RunG53Tests(landscape);
                     RunG47Tests(landscape);   // G47: Kütüphanem
+                    RunG63Tests(landscape);   // G63: Arka planı kaldır (renk anahtarı)
                 }
             }
             catch (Exception ex)

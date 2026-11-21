@@ -322,6 +322,14 @@ namespace MyProject.UI
         public const int CollapseArrowSize = 8;
         public const int IconGap = 6;                 // düğmede ikon ile metin arası
         public const int SwatchChipWidth = 28;
+        public const int PillPaddingX = Space3;       // G67-b: SegmentedTabs hapında metnin iki yanındaki yatay iç boşluk (seçili hap ile metin arası)
+        // G67-b: geçiş küçük resminin altındaki ad şeridi. Resmin rengi ne olursa olsun (beyaza geçen dipwhite dahil) yazı okunsun diye
+        // resmin üstüne koyu, yarı saydam bir şerit çizilir; şerit ve yazı temadan bağımsız sabittir (arkasındaki resim temaya bağlı değil).
+        public static readonly Color ThumbLabelBand = Color.FromArgb(12, 12, 16);
+        public static readonly Color ThumbLabelText = Color.FromArgb(255, 255, 255);
+        public const double ThumbLabelBandOpacity = 0.72;      // şerit rengi %72, arkadaki resim %28 görünür
+        public const double ThumbLabelBandHeightRatio = 0.24;  // şerit yüksekliği = küçük resim yüksekliğinin %24'ü
+        public const double ThumbLabelMinContrast = 4.5;       // WCAG AA: normal yazı için en az 4,5:1
 
         // Parametre paneli, zarf grafiği, paket zaman şeridi (G22)
         public const int ValueBoxWidth = ButtonWidth * 3 / 4;   // dar panelde sayı kutusu (birim yazısı kadar genişler)

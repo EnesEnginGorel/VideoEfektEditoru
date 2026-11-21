@@ -83,6 +83,7 @@ namespace ExportUiSandbox
                 T13_CorruptSource(m);
                 T12_Controls(doc);
                 T14_G67(m, doc);
+                T15_G67b(m, doc);
             }
             catch (Exception ex)
             {

@@ -9,7 +9,7 @@ namespace MyProject.Engine.Render
     /// C59: dışa aktarma hazırları (vfxcli --preset, MCP preset). Tek uygulama burada; iki yüz yalnız çağırır.
     /// Hazır + açık seçenek birlikteyse AÇIK SEÇENEK KAZANIR (notes'a yazılır). Hazır verilmezse çıktı eskisiyle bayt bayt aynıdır.
     /// Tablo (docs\VFXCLI.md'deki ile aynı):
-    ///   reels, tiktok : yükseklik ≤ 1920 (oran korunur, büyütmez, siyah kenar YOK), crf 20, ses AAC 192k, sınırlayıcı açık
+    ///   reels, tiktok, shorts : yükseklik ≤ 1920 (oran korunur, büyütmez, siyah kenar YOK), crf 20, ses AAC 192k, sınırlayıcı açık
     ///   youtube       : yükseklik ≤ 1080, crf 18, ses AAC 192k, sınırlayıcı açık
     /// Kare hızı kaynağın kare hızıdır (hazır değiştirmez).
     /// </summary>
@@ -22,12 +22,14 @@ namespace MyProject.Engine.Render
             public int Crf { get; internal set; }
         }
 
-        public static readonly string[] Names = { "reels", "tiktok", "youtube" };
+        public static readonly string[] Names = { "reels", "tiktok", "shorts", "youtube" };
 
         private static readonly Preset[] Table =
         {
             new Preset { Name = "reels", MaxHeight = 1920, Crf = 20 },
             new Preset { Name = "tiktok", MaxHeight = 1920, Crf = 20 },
+            // YouTube Shorts: reels/tiktok ile aynı değerler, ayrı ad (G67-b)
+            new Preset { Name = "shorts", MaxHeight = 1920, Crf = 20 },
             new Preset { Name = "youtube", MaxHeight = 1080, Crf = 18 }
         };
 

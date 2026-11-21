@@ -25,6 +25,10 @@ namespace MyProject.UI.Editor
     public class LayerInspector : UserControl
     {
         private const int GlyphButtonWidth = 24;
+        public const string RemoveBackgroundText = "Arka planı kaldır";
+        public const string AdjustBackgroundText = "Arka plan kaldırıldı — ayarla";
+        public const string NothingBelowText = "Altına video/foto koyun (Medya ekle) — saydam alan şu an siyah görünür.";
+        public const string BackgroundHelpText = "Yeşil/mavi perde, siyah ya da beyaz zemini saydam yapar (renk anahtarı).";
 
         private static readonly string[] PresetLabels = { "Belir", "Kay ←", "Kay →", "Kay ↑", "Kay ↓", "Yakınlaş", "Uzaklaş", "Dön", "Zıpla" };
         private static readonly string[] PresetNames = { "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "zoomIn", "zoomOut", "spin", "bounce" };
@@ -40,7 +44,7 @@ namespace MyProject.UI.Editor
         private readonly List<Row> _rows = new List<Row>();
         private readonly List<Section> _sections = new List<Section>();
         private readonly HashSet<Control> _off = new HashSet<Control>();   // kendi görünürlük bayrağımız (Control.Visible üst gizliyken false döner)
-        private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic, _modulation;
+        private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic, _modulation, _background;
         private readonly ModulationSection _modSection = new ModulationSection();   // G60: ölçek/döndürme/opaklık/konum için "Bağla ▾"
 
         private readonly RoundComboBox _blend = new RoundComboBox();
@@ -62,6 +66,10 @@ namespace MyProject.UI.Editor
         private readonly RoundComboBox _animEase = new RoundComboBox();
         private readonly RoundButton _kenBurns = new RoundButton { Text = "Ken Burns uygula", Kind = ButtonKind.Secondary };
         private readonly RoundButton _cameraReset = new RoundButton { Text = "Kamerayı sıfırla", Kind = ButtonKind.Secondary };
+        // G63: arka plan kaldırma (renk anahtarı). Düğme olayı EditorForm'a gider (tahmin arka planda, komut orada); burada iş mantığı yok.
+        private readonly RoundButton _removeBg = new RoundButton { Text = RemoveBackgroundText, Kind = ButtonKind.Secondary };
+        private readonly Label _bgInfo = new Label();
+        private string _bgNote;   // EditorForm'un koyduğu geçici not (ör. "Kenarda baskın zemin rengi yok")
 
         private EditorSession _session;
         private IEffectSource _effects;
@@ -105,6 +113,7 @@ namespace MyProject.UI.Editor
             Controls.Add(_content);
             Controls.Add(_emptyLabel);
 
+            BuildBackground();   // G63: "Arka plan" kartı en üstte (düğme kaydırmadan görünsün)
             BuildBasic();
             BuildSpeed();
             BuildMask();
@@ -147,11 +156,25 @@ namespace MyProject.UI.Editor
         public ScrubSlider AnimMsBox { get { return _animMs; } }
         public RoundComboBox AnimEaseBox { get { return _animEase; } }
         public RoundButton CameraResetButton { get { return _cameraReset; } }
+        /// <summary>G63: "Arka planı kaldır" düğmesi (klibe colorkey zaten eklenmişse "Arka plan kaldırıldı — ayarla").</summary>
+        public RoundButton RemoveBackgroundButton { get { return _removeBg; } }
+        /// <summary>G63: "Arka plan" kartındaki bilgi/uyarı satırı (görünmüyorsa null).</summary>
+        public bool BackgroundSectionShown { get { return _background != null && _background.Shown; } }
+        public string BackgroundInfoText { get { return _background != null && _background.Shown ? _bgInfo.Text : null; } }
+        /// <summary>G63: düğmeye basıldı (klip kimliği). EditorForm: efekti ekler ya da mevcut renk anahtarını seçer.</summary>
+        public event Action<string> RemoveBackgroundRequested;
+
+        /// <summary>G63: EditorForm'un bilgi notu (otomatik renk uyarısı vb.); null = notu kaldır. Bilgi satırında altındaki "katman yok" bilgisinin önünde görünür.</summary>
+        public void SetBackgroundNote(string note)
+        {
+            _bgNote = note;
+            UpdateBackgroundCard();
+        }
 
         /// <summary>Bölümlerin başlıkları (görünenler, görsel sırayla).</summary>
         public IList<string> VisibleSectionTitles
         {
-            get { return _sections.Where(s => s.Shown && s != _modulation).Select(s => s.Card.HeaderText).ToList(); }
+            get { return _sections.Where(s => s.Shown && s != _modulation && s != _background).Select(s => s.Card.HeaderText).ToList(); }   // G63 "Arka plan" ve Modülasyon kartı eski bölüm listesini bozmaz: ayrı erişimci
         }
 
         public CardPanel SectionCard(string title)
@@ -193,6 +216,7 @@ namespace MyProject.UI.Editor
         /// <summary>Seçili öğe değişti (klip cl_ / yazı tx_ / "camera"). Desteklenmeyen kimlik: boş durum.</summary>
         public void Bind(string id)
         {
+            if (id != _id) _bgNote = null;   // G63: başka klibe geçince eski klibin uyarı notu kalkar
             _id = id;
             LoadFromDocument(true);
         }
@@ -275,6 +299,21 @@ namespace MyProject.UI.Editor
             var r = new ParamRow(label, hint, editor, editorWidth, null);
             s.Items.Add(r);
             return r;
+        }
+
+        /// <summary>G63: klip/foto için "Arka plan" kartı: yazılı düğme + bilgi satırı.</summary>
+        private void BuildBackground()
+        {
+            _background = NewSection("Arka plan");
+            _bgInfo.Dock = DockStyle.Top;
+            _bgInfo.Height = UiTheme.ControlHeight * 2;
+            _bgInfo.ForeColor = UiTheme.MutedText;
+            _bgInfo.Padding = new Padding(0, UiTheme.Space1, 0, 0);
+            _bgInfo.Text = BackgroundHelpText;
+            _tips.SetToolTip(_removeBg, "Zemin rengini otomatik bulup klibe Renk Anahtarı efekti ekler (tek Geri Al adımı). Sonra Damlalık ve Tolerans ile ayarlayın.");
+            _background.Items.Add(new FlowRow(_removeBg));
+            _background.Items.Add(_bgInfo);
+            Seal(_background);
         }
 
         private void BuildBasic()
@@ -422,6 +461,7 @@ namespace MyProject.UI.Editor
             _inApply.Click += (s, e) => ApplyPreset("in", _inPreset.SelectedIndex);
             _outApply.Click += (s, e) => ApplyPreset("out", _outPreset.SelectedIndex);
             _kenBurns.Click += (s, e) => RunSimple("applyAnimation", new JObject { ["id"] = _id, ["preset"] = "kenBurns" });
+            _removeBg.Click += (s, e) => { var h = RemoveBackgroundRequested; if (h != null && _id != null) h(_id); };
             _cameraReset.Click += (s, e) => RunSimple("setCamera", new JObject { ["x"] = 0.5, ["y"] = 0.5, ["zoom"] = 1.0, ["rotationDeg"] = 0.0 });
         }
 
@@ -619,6 +659,7 @@ namespace MyProject.UI.Editor
 
             // hangi bölümler görünür
             bool clipLike = kind == Kind.Clip || kind == Kind.Image;
+            _background.Shown = clipLike;
             _basic.Shown = clipLike;
             _speed.Shown = kind == Kind.Clip;
             _mask.Shown = clipLike;
@@ -690,6 +731,42 @@ namespace MyProject.UI.Editor
             RefreshKeyStates();
             UpdateAnimButtons();
             SyncModeButtons();
+            UpdateBackgroundCard();
+        }
+
+        /// <summary>
+        /// G63: "Arka plan" kartının metinleri belgeden: klipte colorkey varsa düğme "Arka plan kaldırıldı — ayarla"; efektin aktif olduğu
+        /// aralıkta klibin ALTINDA başka video/foto yoksa bilgi satırı "Altına video/foto koyun…" der (saydam alan siyah görünür).
+        /// </summary>
+        private void UpdateBackgroundCard()
+        {
+            if (_background == null || _session == null) return;
+            ClipItem clip = _id != null ? _session.Document.FindClip(_id) : null;
+            EffectItem key = clip != null && clip.Effects != null ? clip.Effects.FirstOrDefault(e => e.Effect == "colorkey") : null;
+            _removeBg.Text = key != null ? AdjustBackgroundText : RemoveBackgroundText;
+            string text;
+            if (key != null && !HasVisualBelow(clip))
+                text = (_bgNote != null ? _bgNote + " " : "") + NothingBelowText;
+            else if (_bgNote != null) text = _bgNote;
+            else text = key != null ? "Zemin saydam. Damlalık, Tolerans ve Kenar yumuşaklığı renk anahtarının ayarlarındadır." : BackgroundHelpText;
+            if (_bgInfo.Text != text) _bgInfo.Text = text;
+        }
+
+        // klibin bulunduğu izin ALTINDAKİ (belgede daha önce gelen) görünür video izlerinde, klibin süresiyle çakışan klip var mı
+        private bool HasVisualBelow(ClipItem clip)
+        {
+            ProjectDocument doc = _session.Document;
+            int ti = doc.Tracks.FindIndex(t => t.Clips.Contains(clip));
+            if (ti < 0) return true;
+            long from = clip.StartMs, to = MyProject.Engine.Timeline.ClipEndMs(clip);
+            for (int i = 0; i < ti; i++)
+            {
+                Track b = doc.Tracks[i];
+                if (b.Hidden || b.Kind != ProjectDocument.VideoKind) continue;
+                foreach (ClipItem c in b.Clips)
+                    if (c.StartMs < to && MyProject.Engine.Timeline.ClipEndMs(c) > from) return true;
+            }
+            return false;
         }
 
         private void UpdateAnimButtons()

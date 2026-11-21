@@ -61,6 +61,7 @@ namespace RenderSandbox
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G51") { T_G51_Factory(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G53") { T_G53_Transitions(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G53SPEED") { T_G53_SpeedOnly(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G63") { T_G63_Key(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G44") { T_G44_Render(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G42") { T_G42_Render(); T_G42_MixSpeed(); T_G42_PreviewLatency(); goto Summary; }
                 Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
@@ -102,6 +103,7 @@ namespace RenderSandbox
                 T_G51_Factory();
                 T_G60_Modulator();
                 T_G53_Transitions();
+                T_G63_Key();
             }
             catch (Exception ex)
             {

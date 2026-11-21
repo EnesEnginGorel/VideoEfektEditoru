@@ -1,0 +1,85 @@
+/*{
+  "schemaVersion": 1,
+  "code": "colorkey",
+  "name": "Renk Anahtarı (Arka Planı Kaldır)",
+  "category": "Renk",
+  "description": "Seçilen zemin rengini (yeşil perde, siyah, beyaz…) saydam yapar; altındaki katman görünür. Yalnız KLİBE eklenir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 60000, "decayMs": 0, "curve": "linear" }
+}*/
+// RENK ANAHTARI (chroma/luma key): zemin rengine yakın pikselleri saydam yapar, nesneyi bırakır.
+//
+// Fikir (YCbCr): bir rengi ikiye ayırırız —
+//   Y  = parlaklık ("ne kadar açık?"; siyah 0, beyaz 1),
+//   Cb, Cr = renk bilgisi ("hangi renk, ne kadar canlı?"; gri/siyah/beyazda ikisi de 0).
+// Piksel ile anahtar rengi arasındaki uzaklığa bakarız: yakınsa zemin (saydam), uzaksa nesne (opak).
+// ÖNEMLİ: siyah ve beyazın "rengi" yoktur (Cb = Cr = 0); onları yalnız PARLAKLIK farkı ayırır.
+// Bu yüzden "Otomatik" mod, anahtar gri/siyah/beyazsa parlaklığa, canlı bir renkse renk farkına bakar.
+//
+// ÇIKTI PREMULTIPLIED alfa: renk, alfa ile ÇARPILMIŞ döner (half4(rgb * a, a)). Skia böyle bekler ve
+// motor bu efektin sonucunu alfa korunarak yazar; saydam piksel altındaki katmanı gösterir.
+// Karışım % (Mix) bu efektte anlamsızdır (100 bırakın); inceltmek için Tolerans/Yumuşaklık kullanın.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform half3 keyColor;      // @color @label "Anahtar rengi" @default #00B140 @desc "Saydam yapılacak zemin rengi (yeşil perde #00B140). Damlalıkla ya da Otomatik renkle de seçilir."
+uniform float tolerance;     // @label "Tolerans" @min 0 @max 1 @default 0.25 @desc "Anahtara ne kadar yakın renkler tam saydam olsun; büyüdükçe daha çok renk silinir."
+uniform float softness;      // @label "Kenar yumuşaklığı" @min 0 @max 1 @default 0.10 @desc "Saydamdan opağa geçiş şeridinin genişliği; 0 sert kenar, büyük değer yumuşak kenar."
+uniform float spill;         // @label "Taşma bastırma" @min 0 @max 1 @default 0.5 @desc "Nesne kenarına sızan zemin rengini (yeşil ışıma) nötrler; yalnız canlı renkli anahtarda çalışır."
+uniform float mode;          // @choice "Otomatik|Renk|Parlaklık" @label "Ayırma" @default 0 @desc "Otomatik: gri/siyah/beyaz zeminde parlaklığa, canlı zeminde renge bakar. Renk: yalnız ton farkı. Parlaklık: yalnız açık-koyu farkı."
+uniform float invert;        // @choice "Hayır|Evet" @label "Ters çevir" @default 0 @desc "Evet: zemin kalır, nesne silinir (rengi tutan bölgeyi gösterir)."
+uniform float view;          // @choice "Sonuç|Maske|Önce" @label "Görünüm" @default 0 @desc "Sonuç: anahtarlanmış görüntü. Maske: siyah-beyaz alfa (beyaz kalır, siyah silinir). Önce: efektsiz kare."
+
+// Rec.709 parlaklığı: gözün yeşile çok, maviye az duyarlı olduğunu yansıtan ağırlıklar.
+float lumaOf(float3 c) {
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+// Renk farkı (Cb, Cr), her biri −0.5…0.5: mavi-sarı ekseni ve kırmızı-camgöbeği ekseni. Griler (0, 0).
+float2 chromaOf(float3 c, float y) {
+    return float2((c.b - y) * 0.538900, (c.r - y) * 0.635000);   // = (B−Y)/1.8556 ve (R−Y)/1.5748 (bölme yerine çarpma: hız)
+}
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float3 rgb = float3(src.rgb);                                // premultiplied renk (video/foto opak: alfa 1 → düz renk)
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);                // 0 = efekt etkisiz, kare aynen kalır
+
+    float3 key = float3(keyColor);
+    float yk = lumaOf(key);                                      // anahtarın parlaklığı
+    float2 ck = chromaOf(key, yk);                               // anahtarın rengi (Cb, Cr)
+    float sat = length(ck) * 2.0;                                // anahtar ne kadar canlı: 0 gri/siyah/beyaz, 1 tam doygun
+
+    // w = parlaklığın payı. Gri zeminde (sat ≈ 0) w = 1: yalnız açık-koyu farkı ayırır; canlı zeminde w = 0: yalnız renk.
+    float w = 1.0 - clamp(sat * 2.0, 0.0, 1.0);                  // Otomatik
+    if (mode > 0.5 && mode < 1.5) w = 0.0;                       // Renk: parlaklığı yok say
+    if (mode > 1.5) w = 1.0;                                     // Parlaklık: rengi yok say
+
+    // d = birleşik uzaklık (0 = anahtarla aynı renk): renk uzaklığı ile parlaklık uzaklığı w oranında karışır.
+    float yp = lumaOf(rgb);                                      // pikselin parlaklığı
+    float dC = 2.0 * length(chromaOf(rgb, yp) - ck);             // renk uzaklığı (×2: parlaklık farkıyla aynı ölçeğe getirir)
+    float dY = abs(yp - yk);                                     // parlaklık uzaklığı
+    float d = mix(dC, dY, w);
+
+    // alfa: d tolerans altında 0 (zemin, saydam), tolerans+yumuşaklık üstünde 1 (nesne, opak), arada yumuşak geçiş
+    float a = smoothstep(tolerance, tolerance + softness + 0.0001, d);
+    a = abs(invert - a);                                         // Ters çevir (invert 0/1): 1 − a → zemini tut, nesneyi sil
+    float af = mix(1.0, a, k);                                   // zarf/şiddet 0 iken alfa 1 (değişmez)
+
+    if (view > 1.5) return src;                                  // Önce: girdi kare aynen
+    if (view > 0.5) return half4(half(af), half(af), half(af), 1.0);   // Maske: beyaz = kalır, siyah = silinir
+    float fa = af * float(src.a);                                // kaynağın alfası da korunur
+
+    // Taşma bastırma: nesne kenarına karışan zemin rengini sök. Anahtarın BASKIN kanalı (yeşil perdede G, mavi perdede B, kırmızı zeminde R)
+    // kalan iki kanalın en büyüğünü aşamaz: G = min(G, max(R, B)). Gözle: kenardaki yeşil ışıma griye/nesnenin rengine döner.
+    // Baskın kanal yoksa (gri/siyah/beyaz ya da sarı/camgöbeği gibi iki kanallı anahtar) taşma bastırma atlanır.
+    // Koşullar yalnız uniform'a bağlı: seçilmeyen dal hiç çalışmaz (hız; her işlem 1080p'de ~1 ms).
+    float s = clamp(spill * k, 0.0, 1.0) * (1.0 - invert);       // bastırma payı (0 = hiç, 1 = tam); Ters çevirde zemin TUTULUR, boyası bozulmaz → 0
+    float r = rgb.r, g = rgb.g, b = rgb.b;
+    if (s > 0.0) {
+        if (key.g > max(key.r, key.b) + 0.06) g -= max(g - max(r, b), 0.0) * s;        // yeşil baskın: G'yi max(R, B)'ye doğru kıs
+        else if (key.b > max(key.r, key.g) + 0.06) b -= max(b - max(r, g), 0.0) * s;   // mavi baskın: B'yi max(R, G)'ye doğru kıs
+        else if (key.r > max(key.g, key.b) + 0.06) r -= max(r - max(g, b), 0.0) * s;   // kırmızı baskın: R'yi max(G, B)'ye doğru kıs
+    }
+    return half4(half(r * af), half(g * af), half(b * af), half(fa));   // Sonuç: premultiplied renk + alfa
+}

@@ -187,7 +187,7 @@ namespace VfxMcp
                     ["fromMs"] = Int("Kısmi render: başlangıç, proje zamanı ms (varsayılan 0). Kareler/efekt zamanı tam render'la AYNI kalır; ses de bu andan kesilir.", 0),
                     ["toMs"] = Int("Kısmi render: bitiş (dahil değil), ms (varsayılan proje sonu; süreyi aşarsa kıstırılır + uyarı). fromMs'ten büyük olmalı.", 1),
                     ["crf"] = Int("x264 kalitesi 0–51 (varsayılan 18; küçük = daha iyi/büyük dosya, 23 = x264 varsayılanı).", 0, 51),
-                    ["preset"] = new JObject { ["type"] = "string", ["enum"] = new JArray("reels", "tiktok", "youtube"), ["description"] = "Hazır çıkış ayarı. reels/tiktok: yükseklik ≤1920, crf 20, ses AAC 192k; youtube: yükseklik ≤1080, crf 18, ses AAC 192k. Hepsinde ses tepe sınırlayıcı (−1 dBFS) varsayılan AÇIK. Açıkça verilen height/crf/limiter preset'i ezer." },
+                    ["preset"] = new JObject { ["type"] = "string", ["enum"] = new JArray("reels", "tiktok", "shorts", "youtube"), ["description"] = "Hazır çıkış ayarı. reels/tiktok/shorts: yükseklik ≤1920, crf 20, ses AAC 192k; youtube: yükseklik ≤1080, crf 18, ses AAC 192k. Hepsinde ses tepe sınırlayıcı (−1 dBFS) varsayılan AÇIK. Açıkça verilen height/crf/limiter preset'i ezer." },
                     ["limiter"] = Bool("Ses çıkışına tepe sınırlayıcı (alimiter, −1 dBFS). Varsayılan: preset verildiyse true, verilmediyse false (eski çıktı bayt bayt aynı)."),
                     ["effectsDir"] = Str("İsteğe bağlı: kullanıcı efektleri klasörü, tam yol.")
                 }, "project", "out"),

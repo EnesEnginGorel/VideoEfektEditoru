@@ -223,7 +223,7 @@ Desteklenen tipler: `float` (kaydırıcı; `@int` ile tamsayı, `@choice` ile se
 3. **Çözünürlükten bağımsızlık:** piksel cinsinden parametreye `@unit px` koy; kodun içine gömülü piksel sabitlerini `uScale` ile çarp
    (`float block = 16.0 * uScale;`). Oransal konum için `float2 uv = p / uResolution;` (0–1, sol üst 0,0, **y aşağı**).
 4. **Döngüler sabit sınırlı:** `for (int i = 0; i < 8; i++)`. Sınırı uniform olamaz.
-5. Kareler opaktır; `half4` döndür ve alfayı 1 bırak (`c.a` girdiden gelir).
+5. Kareler opaktır; `half4` döndür ve alfayı 1 bırak (`c.a` girdiden gelir). (İstisna: alfa ÜRETEN efekt — bkz. §16.)
 6. Her formülün yanına kısa bir Türkçe yorumla **gözle ne olduğunu** yaz.
 
 ## 8. GLSL / ShaderToy'dan çeviri
@@ -328,6 +328,7 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `rain` | Yağmur | **Çok geçişli**, (screen) Eğik düşen yakın/uzak yağmur çizgileri (sütun hash'i). ≈ 56 ms |
 | `ledscreen` | LED Ekran | Hücre başına yuvarlak/kare/RGB şeritli LED, aralar siyah. ≈ 36 ms |
 | `glitchslice` | Kayan Dilim Glitch | İnce yatay dilimler tohumla sağa/sola fırlar, RGB ayrılır; kısa darbe. ≈ 80 ms |
+| `colorkey` | Renk Anahtarı (Arka Planı Kaldır) | (G63) Seçilen zemin rengini (yeşil/mavi perde, siyah, beyaz…) SAYDAM yapar; altındaki katman görünür. **Yalnız klibe eklenir** (§16). Tolerans, kenar yumuşaklığı, taşma bastırma, Otomatik·Renk·Parlaklık ayırma, ters çevir, Sonuç·Maske·Önce görünümü. ≈ 65 ms |
 
 ## 12. Işık efektleri (G41: lineer toplama, yumuşak tavan, sıcaklık rampası, iki genişlikli hale) ve GPU/CPU tutarlılığı
 
@@ -599,3 +600,31 @@ Standart uniform'lar (kullananı bildirir): `uResolution`, `uProgress`, `uTime` 
 
 ### 15.4 Yerleşik geçişler
 `fade` Çapraz geçiş · `dipblack` Siyaha kararma · `dipwhite` Flaşla geçiş · `push` İtme · `slide` Kayarak örtme · `wipe` Silme · `circle` Daire açılma · `zoomin` Yakınlaşma · `zoomout` Uzaklaşma · `spin` Dönme · `whip` Savrulma · `glitch` Glitch · `paint` Boyayla belirme · `shatter` Cam kırılması (12 Voronoi parça).
+
+## 16. Alfa üreten efekt (G63 · `colorkey` — arka planı kaldır)
+
+Bütün efektler şimdiye kadar opak kare döndürdü (§7 kural 5). **Alfa üreten efekt** bir piksele "burası saydam" der; motor o pikselde klibin ALTINDAKİ katmanı gösterir.
+`colorkey` bunun örneğidir: seçilen zemin rengini saydam yapar (yeşil perde, mavi perde, siyah fon, beyaz kâğıt). Kuralları:
+
+1. **Premultiplied döndür:** `return half4(rgb * a, a);` — renk, alfa ile ÇARPILMIŞ olmalı (Skia böyle bekler). Düz renk + alfa (`half4(rgb, a)`) dönersen saydam kenarlarda koyu/açık hale çıkar.
+   *Gözle:* `a = 0` → piksel tamamen yok (rgb de 0); `a = 1` → piksel olduğu gibi; arası yarı saydam.
+2. **Yalnız KLİP efekti olarak çalışır.** Klibin efektleri klibin kendi karesine uygulanır, sonra klip tuvale bindirilir: saydam yer altındaki katmanı gösterir.
+   Efekt İZİNE (tuvale) konursa tüm tuval saydam olur ve çıktı SİYAH çıkar — `vfxcli lint` bunu `COLORKEY_ON_TRACK` olarak yakalar. Arayüz ("Arka planı kaldır") hep klibe ekler.
+3. **Karışım (Mix) 1 olmalı, blend `normal`:** motor `normal` blend + Mix = 1 efektin çıktısını `Src` ile yazar (alfa korunur). Mix < 1'de önce girdi opak çizilir, efekt üstüne bindirilir → alfa kaybolur, zemin kalır
+   (`COLORKEY_MIX` uyarısı). Şiddeti Tolerans/Kenar yumuşaklığı ile ayarla, Mix ile değil.
+4. **Zarf:** efekt klip boyunca tam güçte olmalı: üst bilgide `attackMs 0 · holdMs 60000 · decayMs 0`; klibe eklerken `addEffect {"effect":"colorkey","clip":"cl_1","startMs":0,"durationMs":<klip süresi, en çok 60000>}`.
+   `uEnv = 0` (ya da `Güç` 0) iken alfa 1 kalır → kare bayt bayt aynıdır.
+5. Altında hiçbir katman yoksa saydam alan tuval rengi (varsayılan siyah) olarak görünür (`COLORKEY_NOTHING_BELOW`, bilgi düzeyi).
+
+### 16.1 `colorkey` nasıl ayırır? (YCbCr)
+Renk iki parçaya bölünür: **Y** parlaklık (`0,2126·R + 0,7152·G + 0,0722·B`, Rec.709) ve **Cb, Cr** renk bilgisi (`(B−Y)/1,8556`, `(R−Y)/1,5748`; griler `0, 0`).
+Piksel ile anahtar arasında renk uzaklığı `dC = |(Cb,Cr) − (Cbk,Crk)|` ve parlaklık uzaklığı `dY = |Y − Yk|` hesaplanır. **Siyahın ve beyazın "tonu" yoktur** (`Cb = Cr = 0`): onları yalnız parlaklık ayırır.
+Bu yüzden `Ayırma = Otomatik`: anahtarın canlılığı `s = |(Cbk,Crk)| / 0,5` gri/siyah/beyaza yakınsa (`w = clamp(1 − 2s, 0, 1)`) parlaklığa, canlı renkse renge bakar: `d = mix(2·dC, dY, w)`.
+Alfa: `a = smoothstep(Tolerans, Tolerans + Yumuşaklık, d)` — `d` toleransın altındaysa 0 (zemin), üstündeyse 1 (nesne).
+**Taşma bastırma:** nesnenin kenarına zemin rengi karışır (yeşil ışıma). Anahtarın baskın kanalı (yeşil perdede G) kalan iki kanalın en büyüğünü aşamaz: `G = min(G, max(R, B))`; `Taşma bastırma` bu kısmayı ne kadar uygulayacağını söyler
+(0 = hiç, 1 = tam). Gri/siyah/beyaz anahtarda ve **Ters çevir** açıkken uygulanmaz.
+
+### 16.2 Anahtar rengi nereden gelir?
+`keyColor` parametresi: renk kutusu · önizlemede **Damlalık** (tıklanan noktanın EFEKTSİZ karedeki rengi) · **Otomatik renk** (karenin kenar şeridinde — kısa kenarın %6'sı — en sık görülen renk; `vfxcli keycolor`, MCP `key_color`).
+Kenarda baskın renk yoksa (kapsama < %35) tahmin uyarı taşır ("Kenarda baskın bir zemin rengi yok"); renk damlalıkla seçilir.
+Komutla: `[{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"durationMs":3000}},{"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]`

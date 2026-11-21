@@ -266,7 +266,7 @@ namespace MyProject.UI.Packs
             root.Controls.Add(listCard, 0, 1);
 
             ConfigureReadOnlyGrid(_detailGrid);
-            _detailGrid.Columns.Add("preset", "Preset");
+            _detailGrid.Columns.Add("preset", "Ayar");
             _detailGrid.Columns.Add("offset", "Gecikme (ms)");
             _detailGrid.Columns.Add("intensity", "Şiddet");
             _detailGrid.Columns.Add("mix", "Karışım");
