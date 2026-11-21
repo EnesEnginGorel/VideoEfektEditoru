@@ -1,0 +1,34 @@
+/*{
+  "schemaVersion": 1,
+  "code": "push",
+  "name": "İtme",
+  "category": "Geçiş",
+  "description": "Giren klip, çıkan klibi kenardan iterek ekrandan çıkarır; ikisi birlikte kayar.",
+  "kind": "transition",
+  "durationMs": 500,
+  "curve": "inOutCubic"
+}*/
+// İTME: iki klip yan yana dizili bir şerit gibi birlikte kayar (şerit = çıkan + giren).
+//   d = t · (kayma yönündeki kare boyu)          kaç piksel kaydı
+//   q = p − yön·d                                 çıkan klibin bu piksele denk gelen noktası
+//   q kare içindeyse çıkan klip görünür; değilse şeridin öbür ucundaki giren klip: q + yön·boy
+// C51 (kesme dikişi) kuralları: kesme anı t = 0,5; eğri inOutCubic olduğundan hız EN YÜKSEK orada (hareket bulanıklığı yoksa bile göz dikişi kaçırır)
+// ve çıkan klip de giren klip de AYNI yöne gider (biri sola biri sağa gitseydi göz "iki ayrı hareket" görürdü).
+// Gözle: t = 0,5'te kare tam ortadan ikiye bölünür: bir yanda çıkan, öbür yanda giren klip.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float dir;   // @choice "Sağa|Sola|Aşağı|Yukarı" @label "Yön" @default 0 @desc "Şeridin kayma yönü; Sağa = klipler sağa doğru kayar, giren klip soldan gelir."
+
+half4 main(float2 p) {
+    float2 v = float2(1.0, 0.0);
+    float ext = uResolution.x;
+    if (dir > 2.5) { v = float2(0.0, -1.0); ext = uResolution.y; }
+    else if (dir > 1.5) { v = float2(0.0, 1.0); ext = uResolution.y; }
+    else if (dir > 0.5) { v = float2(-1.0, 0.0); }
+    float2 q = p - v * (uProgress * ext);
+    bool inside = q.x >= 0.0 && q.x < uResolution.x && q.y >= 0.0 && q.y < uResolution.y;
+    if (inside) return from.eval(q);
+    return to.eval(q + v * ext);
+}

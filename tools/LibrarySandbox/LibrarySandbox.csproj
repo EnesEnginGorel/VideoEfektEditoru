@@ -6,6 +6,7 @@
     <RootNamespace>LibrarySandbox</RootNamespace>
     <AssemblyName>LibrarySandbox</AssemblyName>
     <LangVersion>7.3</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>   <!-- G47: Kütüphanem penceresinin açılış hızı bu sandbox'ta ölçülür -->
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +15,7 @@
     <ProjectReference Include="..\..\MyProject.Entities\MyProject.Entities.csproj" />
     <ProjectReference Include="..\..\MyProject.Helpers\MyProject.Helpers.csproj" />
     <ProjectReference Include="..\..\MyProject.Video\MyProject.Video.csproj" />
+    <ProjectReference Include="..\..\MyProject.UI\MyProject.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -64,6 +64,10 @@ namespace MyProject.Engine.Render
         private double _projectMs;
         private RenderTarget _cv;      // o anki tuval (havuzdan)
         private RenderTarget _layer;   // maskeli klip katmanı (havuzdan)
+        // G53 geçiş: hazırlanmış geçişler + geçiş çizici (ömür boyu); çizim sırasında tutulan yüzeyler Free() tarafından verilmez
+        private readonly Dictionary<TransitionItem, PreparedTransition> _transitions = new Dictionary<TransitionItem, PreparedTransition>();
+        private TransitionRenderer _transitionRenderer;
+        private RenderTarget _holdA, _holdB;
 
         // GPU (varsa): çizim hedefleri GPU yüzeyleridir; hata olursa _useGpu false olur ve kare CPU'da yeniden çizilir
         private readonly GpuDevice _gpu;
@@ -212,6 +216,7 @@ namespace MyProject.Engine.Render
             var result = new RenderPrepareResult();
             _isPrepared = false;
             _prepared.Clear();
+            _transitions.Clear();
             _texts.Clear();
             ReadErrors.Clear();
             ReadWarnings.Clear();
@@ -254,6 +259,14 @@ namespace MyProject.Engine.Render
                 }
 
                 if (track.Kind != ProjectDocument.VideoKind) continue;
+                for (int tri = 0; tri < track.Transitions.Count; tri++)
+                {
+                    // G53: geçiş shader'ı; hatalı geçiş çizime EKLENMEZ (klipler sert kesmeyle çizilir), hata sonuçta listelenir
+                    TransitionItem tr = track.Transitions[tri];
+                    string curve;
+                    TransitionInstance ti2 = TransitionInstanceFactory.Build(_cache, tr, "tracks[" + ti + "].transitions[" + tri + "]", result.Errors, out curve);
+                    if (ti2 != null) _transitions[tr] = new PreparedTransition { Inst = ti2, Curve = curve };
+                }
                 for (int ci = 0; ci < track.Clips.Count; ci++)
                 {
                     ClipItem clip = track.Clips[ci];
@@ -400,8 +413,12 @@ namespace MyProject.Engine.Render
                 if (track.Hidden) continue;   // G43-c: gizli iz önizlemede ve dışa aktarmada çizilmez (sesi etkilenmez)
                 if (track.Kind == ProjectDocument.VideoKind)
                 {
-                    foreach (ActiveClip ac in active.Clips)
-                        if (ac.TrackIndex == ti) DrawClip(ac, tMs);
+                    // G53: geçiş penceresindeyse iz, iki klibin geçiş shader'ından geçmiş karışımıyla çizilir; yoksa klipler eskisi gibi
+                    TransitionWindow tw = track.Transitions.Count > 0 ? TransitionRules.ActiveAt(track, tMs) : null;
+                    if (tw != null && _transitions.ContainsKey(tw.Item)) DrawTransition(tw, ti, tMs);
+                    else
+                        foreach (ActiveClip ac in active.Clips)
+                            if (ac.TrackIndex == ti) DrawClip(ac, tMs);
                 }
                 else if (track.Kind == ProjectDocument.TextKind)
                 {
@@ -419,6 +436,68 @@ namespace MyProject.Engine.Render
             ApplyCamera(tMs);
             _cv.ReadBytes(output);
             CloseIdleReaders();
+        }
+
+        private sealed class PreparedTransition
+        {
+            public TransitionInstance Inst;
+            public string Curve;
+        }
+
+        /// <summary>
+        /// G53: bir geçiş penceresindeki kareyi çizer.
+        ///   1) tuvalin o anki hali (altındaki izler) iki kopyalanır: "from" ve "to" yüzeyleri
+        ///   2) çıkan klip kendi dönüşüm/efekt/modülatörleriyle "from"a, giren klip "to"ya çizilir (DrawClip'in aynısı)
+        ///   3) geçiş shader'ı from + to'yu ilerlemeyle (eğri uygulanmış) karıştırıp tuvale yazar
+        /// Kesmenin öte yanındaki kareler: giren klibin başından ÖNCEKİ ve çıkan klibin sonundan SONRAKİ kaynak kareleri, kaynakta payı varsa gerçek kare,
+        /// yoksa ilk/son kare (dondurma) olur; görüntü klibinde zaten tek kare. Yüzeyler havuzdandır; kare başına ayırma yok.
+        /// </summary>
+        private void DrawTransition(TransitionWindow tw, int trackIndex, double tMs)
+        {
+            PreparedTransition pt = _transitions[tw.Item];
+            double progress = Easing.Progress(pt.Curve, TransitionRules.LinearProgress(tw, tMs));
+            RenderTarget baseCv = _cv;
+            RenderTarget fromT = Free(_w, _h);
+            CopyTarget(baseCv, fromT);
+            _holdA = baseCv;
+            _cv = fromT;
+            DrawClip(TransitionClip(tw, trackIndex, tw.From, tMs), tMs);
+            RenderTarget toT = Free(_w, _h);
+            CopyTarget(baseCv, toT);
+            _holdB = fromT;
+            _cv = toT;
+            DrawClip(TransitionClip(tw, trackIndex, tw.To, tMs), tMs);
+            _cv = baseCv;
+            _holdA = null;
+            _holdB = null;
+            if (_transitionRenderer == null) _transitionRenderer = new TransitionRenderer();
+            // fromT ve toT'yi tutarken hedef (baseCv) üçüncü yüzeydir: hiçbiri çakışmaz
+            _transitionRenderer.Render(pt.Inst, fromT, toT, baseCv, progress, (tMs - tw.StartMs) / 1000.0, tw.DurationMs / 1000.0, _fps.Value);
+        }
+
+        private static void CopyTarget(RenderTarget source, RenderTarget destination)
+        {
+            TransitionRenderer.Copy(source, destination);
+        }
+
+        /// <summary>
+        /// Geçiş penceresinde bir klibin o anki "etkin klip" kaydı. Klip kendi aralığındaysa normal kaynak zamanı; aralığın dışındaysa (giren klibin başından önce,
+        /// çıkan klibin sonundan sonra) kaynak zamanı hızla uzatılır ve kaynak sınırlarına (0, medya süresi) kıstırılır: pay yoksa kare donar.
+        /// </summary>
+        private ActiveClip TransitionClip(TransitionWindow tw, int trackIndex, ClipItem clip, double tMs)
+        {
+            long end = Timeline.ClipEndMs(clip);
+            double src;
+            if (clip.IsImage) src = Math.Max(0.0, Math.Min(tMs - clip.StartMs, clip.DurationMs.Value));
+            else if (tMs >= clip.StartMs && tMs < end) src = Timeline.SourceMs(clip, (long)Math.Floor(tMs + 1e-6));
+            else
+            {
+                MediaRef media = _doc.FindMedia(clip.Media);
+                double last = media != null && media.DurationMs > 0 ? Math.Max(clip.OutMs - 1, media.DurationMs - 1) : clip.OutMs;
+                if (tMs < clip.StartMs) src = Math.Max(0.0, clip.InMs - (clip.StartMs - tMs) * clip.Speed);   // giren klibin başından ÖNCE
+                else src = Math.Min(last, clip.OutMs + (tMs - end) * clip.Speed);                            // çıkan klibin sonundan SONRA
+            }
+            return new ActiveClip { TrackIndex = trackIndex, Track = tw.Track, Clip = clip, LocalMs = (long)Math.Max(0, tMs - clip.StartMs), SourceMs = src };
         }
 
         private void DrawText(ActiveText at)
@@ -851,7 +930,8 @@ namespace MyProject.Engine.Render
             List<RenderTarget> list;
             if (!_pool.TryGetValue(key, out list)) { list = new List<RenderTarget>(); _pool[key] = list; }
             foreach (RenderTarget b in list)
-                if (!ReferenceEquals(b, busyA) && !ReferenceEquals(b, busyB) && !ReferenceEquals(b, _cv) && !ReferenceEquals(b, _layer)) return b;
+                if (!ReferenceEquals(b, busyA) && !ReferenceEquals(b, busyB) && !ReferenceEquals(b, _cv) && !ReferenceEquals(b, _layer)
+                    && !ReferenceEquals(b, _holdA) && !ReferenceEquals(b, _holdB)) return b;
             if (list.Count >= PoolSlotsPerSize)
                 throw new InvalidOperationException("Yüzey havuzu doldu (" + w + "x" + h + "): iç hata, çok fazla eşzamanlı ara yüzey.");
             RenderTarget created = _useGpu ? _gpu.CreateTarget(w, h) : RenderTarget.CreateCpu(w, h);
@@ -869,6 +949,8 @@ namespace MyProject.Engine.Render
             _useGpu = false;
             _cv = null;
             _layer = null;
+            _holdA = null;
+            _holdB = null;
             foreach (List<RenderTarget> list in _pool.Values) foreach (RenderTarget b in list) b.Dispose();
             _pool.Clear();
             foreach (EffectChain c in _chains.Values) c.ReleaseGpuSurfaces();
@@ -902,6 +984,8 @@ namespace MyProject.Engine.Render
             _layer = null;
             if (_masks != null) { _masks.Dispose(); _masks = null; }
             _prepared.Clear();
+            _transitions.Clear();
+            if (_transitionRenderer != null) { _transitionRenderer.Dispose(); _transitionRenderer = null; }
             if (_linearBlend != null) { _linearBlend.Dispose(); _linearBlend = null; }
             _cache.Dispose();
             _isPrepared = false;

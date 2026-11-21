@@ -89,6 +89,7 @@ namespace MyProject.UI.Editor
                 DrawRowItems(g, row, cw);
             }
 
+            DrawTransitions(g, cw);   // G53: geçiş bandı + "⇄ ad" rozeti
             DrawGhosts(g, cw);
             DrawKeyframeHint(g, cw);
             g.ResetClip();

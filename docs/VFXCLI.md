@@ -7,7 +7,7 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 | Komut | Ne yapar |
 |---|---|
 | `vfxcli commands` | Proje komutları (ad, açıklama, argüman şeması) — JSON dizi |
-| `vfxcli catalog` | Efektler ve parametre aralıkları — JSON dizi |
+| `vfxcli catalog` | Efektler ve parametre aralıkları — JSON dizi (`--transitions`: `{effects, transitions}`; G53: klip arası geçişler ayrı listede) |
 | `vfxcli text-styles` | Hazır yazı stilleri (`[{name, description, style}]`), yazı tipleri ve `style` alan adları — JSON (`listTextStyles` sorgusu; `applyTextStyle` adları). Yazı komutları (`setTextStyle`, `applyTextStyle`, `splitWords`, `setWord`, `importSrt`) `vfxcli commands` listesindedir |
 | `vfxcli curves` | Eğri adları (zarf `attackCurve` / `curve` / `holdCurve` ve keyframe `ease`): `[{ "name", "family", "kind", "description" }]` — JSON dizi; son satır özel `cubic-bezier(x1, y1, x2, y2)` yazımı (`listCurves` sorgusu) |
 | `vfxcli check-effect <dosya.sksl>` | Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer (Shader editöründeki Derle ile aynı kod); JSON |
@@ -36,6 +36,7 @@ Ortak seçenekler: `--effects-dir <klasör>` (klasördeki `*.sksl` dosyaları `u
 - stdout makine çıktısıdır (JSON); ilerleme ve uyarılar stderr'e gider. `render` sırasında Ctrl+C iptal eder: yarım dosya silinir, çıkış 1, kod `CANCELLED`.
 - Hata biçimi: `{"ok":false,"errors":[{"code":"UNKNOWN_EFFECT","message":"...","hint":"bunu mu demek istediniz: 'shake'?","path":"batch[0].args.effect"}]}`.
   `code` sabittir (makine karar verir), `message` insan içindir, `path` hatalı yeri gösterir.
+- G67: `frame` (ve MCP `render_frame`) hazırlık uyarılarını da `warnings`'e koyar (örn. `MODULATOR_NO_ANALYSIS`: modülatör analiz bulamadı, sinyal 0; `render` ile aynı kod ve ipucu).
 - Projedeki efektlerden biri bozuksa `frame` yine de çizer ve uyarıyı `warnings`'e yazar; `render` ise HİÇ başlamaz (bozuk efekt sessizce eksik kalmasın).
 
 ## Örnek oturum
@@ -94,7 +95,7 @@ Derlenmeyen efekt `COMPILE_ERROR` verir; mesajdaki satır numarası KENDİ dosya
 ```
 vfxcli check-effect efektlerim\benim_efektim.sksl
 ```
-Geçerliyse çıkış 0 ve `{"ok":true,"code":"benim_efektim","name":...,"params":[...],"estimate1080pMs":85.2,"estimate480pMs":17.0,"weight":"orta","weightText":"..."}`.
+Geçerliyse çıkış 0 ve `{"ok":true,"code":"benim_efektim","name":...,"params":[...],"estimate1080pMs":85.2,"estimate480pMs":17.0,"weight":"orta","weightText":"...","passCount":1}`. `passCount` (G67): efektin geçiş sayısı (tek geçişli = 1; çok geçişli glow/lightrays/gaussblur gibi efektlerde 2+).
 Hatalıysa çıkış 1 ve `{"ok":false,"errors":[{"code":"COMPILE_ERROR","line":12,"message":"...","hint":"docs\\EFEKT_YAZMA.md §9"}]}`;
 `code` `COMPILE_ERROR` (SkSL derlenmedi) ya da `INVALID_EFFECT_FILE` (üst bilgi/parametre hatası) olur, `line` KENDİ dosyanın satırıdır (0 = satıra bağlanamadı).
 Dosya yoksa çıkış 2. `weight`: hafif (≤ 40 ms/kare, 1080p) · orta (≤ 120) · ağır · çok ağır.

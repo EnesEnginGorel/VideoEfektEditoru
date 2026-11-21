@@ -1,0 +1,93 @@
+/*{
+  "schemaVersion": 1,
+  "code": "tiltshift",
+  "name": "Minyatür (tilt-shift)",
+  "category": "Bozulma",
+  "description": "Yatay bir odak bandı dışında kareyi bulanıklaştırır ve renkleri canlandırır; gerçek sahne küçük bir maket gibi görünür.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Maket şehir", "params": { "focus": 0.55, "band": 0.1, "blur": 22, "boost": 0.5 } },
+    { "name": "Hafif odak", "params": { "focus": 0.5, "band": 0.22, "blur": 10, "boost": 0.2 } },
+    { "name": "Dar bant", "params": { "focus": 0.5, "band": 0.04, "soft": 0.2, "blur": 30, "boost": 0.4 } },
+    { "name": "Eğik bant", "params": { "focus": 0.5, "band": 0.1, "blur": 20, "boost": 0.4, "angle": 20 } }
+  ]
+}*/
+// MİNYATÜR (TILT-SHIFT) — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+// Fikir: gözümüz küçük şeylere yakından bakınca arka planı bulanık görür (alan derinliği az). Gerçek bir şehri tepeden çekip YALNIZ bir bant netken
+// kalanını bulanıklaştırırsak beyin onu bir MAKET sanır. Üstüne doygunluk artırırsak oyuncak boyası gibi olur.
+// Geçişler: önce kareyi yarıya, sonra çeyreğe indir (her adımda 2×2 ortalama: bulanıklaştırmadan önce küçültmek ucuzdur), sonra 1/8 boyutta yatay ve dikey
+// Gauss bulanıklığı (ayrılabilir: 9+9 örnek), son geçişte keskin kare ile bulanık kareyi bandın uzaklığına göre karıştır (netlik = bandın içi, bulanık = dışı).
+// Ağırlıklar (orta, ±1, ±2, ±3, ±4): 0.2408, 0.2012, 0.1172, 0.0477, 0.0135 (toplamı 1); örnek adımı = 0.6 × sigma (gaussblur.sksl ile aynı mantık).
+
+// @pass down scale=0.5
+uniform shader image;
+half4 main(float2 p) {
+    return image.eval(p);                              // yarıya indir: 2×2 piksel ortalaması
+}
+
+// @pass mid scale=0.25 in=down
+uniform shader down;
+half4 main(float2 p) {
+    return down.eval(p);                               // çeyreğe indir
+}
+
+// @pass bH scale=0.125 in=mid
+uniform shader mid;
+uniform float uPassScale;
+uniform float blur;     // @label "Bulanıklık (px)" @unit px @min 6 @max 40 @default 18 @dice 10 30 @desc "Odak bandının dışındaki bulanıklığın genişliği (1080p pikseli)."
+half4 main(float2 p) {
+    float st = blur * 0.75 * uPassScale * 0.6;         // örnekler arası adım (bu dokunun pikseli): sigma = 0.75 × bulanıklık
+    float2 d = float2(st, 0.0);                        // yatay
+    float3 s = float3(mid.eval(p).rgb) * 0.2408;
+    s += (float3(mid.eval(p + d).rgb) + float3(mid.eval(p - d).rgb)) * 0.2012;
+    s += (float3(mid.eval(p + 2.0 * d).rgb) + float3(mid.eval(p - 2.0 * d).rgb)) * 0.1172;
+    s += (float3(mid.eval(p + 3.0 * d).rgb) + float3(mid.eval(p - 3.0 * d).rgb)) * 0.0477;
+    s += (float3(mid.eval(p + 4.0 * d).rgb) + float3(mid.eval(p - 4.0 * d).rgb)) * 0.0135;
+    return half4(half3(s), 1.0);
+}
+
+// @pass bV scale=0.125 in=bH
+uniform shader bH;
+uniform float uPassScale;
+uniform float blur;
+half4 main(float2 p) {
+    float st = blur * 0.75 * uPassScale * 0.6;
+    float2 d = float2(0.0, st);                        // dikey
+    float3 s = float3(bH.eval(p).rgb) * 0.2408;
+    s += (float3(bH.eval(p + d).rgb) + float3(bH.eval(p - d).rgb)) * 0.2012;
+    s += (float3(bH.eval(p + 2.0 * d).rgb) + float3(bH.eval(p - 2.0 * d).rgb)) * 0.1172;
+    s += (float3(bH.eval(p + 3.0 * d).rgb) + float3(bH.eval(p - 3.0 * d).rgb)) * 0.0477;
+    s += (float3(bH.eval(p + 4.0 * d).rgb) + float3(bH.eval(p - 4.0 * d).rgb)) * 0.0135;
+    return half4(half3(s), 1.0);
+}
+
+// @pass final in=bV
+uniform shader image;
+uniform shader bV;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float focus;   // @label "Odak yeri" @min 0 @max 1 @default 0.55 @dice 0.35 0.65 @desc "Netlik bandının dikey merkezi; 0 üst kenar, 1 alt kenar."
+uniform float band;    // @label "Band genişliği" @min 0.02 @max 0.5 @default 0.12 @dice 0.06 0.25 @desc "Tamamen net kalan bandın yarı yüksekliği (karenin yüksekliğine oranla)."
+uniform float boost;   // @label "Doygunluk artışı" @min 0 @max 1 @default 0.35 @dice 0.2 0.6 @desc "Renklerin canlandırılması: 0 = renkler aynı, 1 = iki kat doygun."
+uniform float soft;    // @label "Geçiş genişliği" @min 0.05 @max 0.6 @default 0.3 @group advanced @dice 0.15 0.4 @desc "Net bandan tam bulanıklığa geçişin genişliği (karenin yüksekliğine oranla)."
+uniform float angle;   // @label "Eğim (°)" @min 0 @max 90 @default 0 @group advanced @dice 0 25 @desc "Odak bandının yatayla yaptığı açı; 0 = yatay bant."
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    half4 c = image.eval(p);
+    if (kk <= 0.0) return c;                                         // etkisiz: kare bayt bayt aynı
+    float2 uv = p / uResolution;
+    float dist = abs(uv.y - focus);                                  // bandın merkezine dikey uzaklık
+    if (angle > 0.5) {                                               // eğimli bant: uzaklık, bandın eksenine dik bileşen
+        float a = angle * 0.017453293;
+        float2 n = float2(-sin(a), cos(a));
+        dist = abs(dot((uv - float2(0.5, focus)) * float2(uResolution.x / uResolution.y, 1.0), n));
+    }
+    float amt = smoothstep(band, band + soft, dist);                 // 0 = band içi (net), 1 = dışı (tam bulanık)
+    float3 rgb = float3(c.rgb);
+    float3 col = mix(rgb, float3(bV.eval(p).rgb), amt);              // keskin ile bulanık karışımı
+    float g = dot(col, float3(0.2126, 0.7152, 0.0722));
+    col = clamp(mix(float3(g), col, 1.0 + boost), 0.0, 1.0);         // griden uzaklaştır = doygunluğu artır
+    return half4(half3(mix(rgb, col, kk)), c.a);
+}

@@ -31,10 +31,12 @@ namespace MyProject.UI.Editor
         public const string TabEffects = "efektler";
         public const string TabPresets = "presetler";
         public const string TabPacks = "paketler";
+        /// <summary>G53: "Geçişler" sekmesi (kendi TransitionsView'ı; arama + kart ızgarası orada).</summary>
+        public const string TabTransitions = "gecisler";
 
         private const string UserGroup = "Benim efektlerim";
         private const int ResizeDebounceMs = 120;
-        private static readonly string[] TabKeys = { TabEffects, TabPresets, TabPacks };
+        private static readonly string[] TabKeys = { TabEffects, TabPresets, TabPacks, TabTransitions };
         private static readonly CultureInfo Turkish = new CultureInfo("tr-TR");
 
         /// <summary>Listedeki bir satır: grup başlığı ya da kart.</summary>
@@ -81,6 +83,7 @@ namespace MyProject.UI.Editor
         }
 
         private readonly SegmentedTabs _tabs = new SegmentedTabs();
+        private readonly TransitionsView _transitions = new TransitionsView();   // G53
         private readonly Dictionary<string, Section> _sections = new Dictionary<string, Section>();
         private readonly Dictionary<string, LibraryCard> _cardByKey = new Dictionary<string, LibraryCard>(StringComparer.Ordinal);
         private readonly RoundButton _newEffectButton = new RoundButton { Text = "+ Yeni efekt…", Kind = ButtonKind.Secondary, Dock = DockStyle.Fill, Visible = false };
@@ -132,7 +135,9 @@ namespace MyProject.UI.Editor
             _tabs.AccessibleName = "Kütüphane sekmeleri";
             _tabs.Items.Add("Efektler");
             _tabs.Items.Add("Presetler");
-            _tabs.Items.Add("Paketler");
+            _tabs.Items.Add(UiTerms.EditorTabCombos);
+            _tabs.Items.Add("Geçişler");   // G53
+            Controls.Add(_transitions);
             var tabsWrap = Wrap(_tabs, _tabs.Height, UiTheme.Space2);
             Controls.Add(tabsWrap);
             tabsWrap.SendToBack();   // Dock sırası: Fill'ler önce, bu en üstte
@@ -141,6 +146,12 @@ namespace MyProject.UI.Editor
             _resizeTimer.Tick += (s, e) => { _resizeTimer.Stop(); LayoutSelected(); EnsureThumbs(CurrentSection()); };
             ShowSelectedSection();
         }
+
+        /// <summary>
+        /// G47: dört sekme başlığının KIRPILMADAN sığdığı en dar panel genişliği (en az UiTheme.SidePanelWidth). Form sol paneli bu genişlikte açar:
+        /// "Geçişler" eklenince 320 px'te sekmeler taşıyordu.
+        /// </summary>
+        public int PreferredWidth { get { return Math.Max(UiTheme.SidePanelWidth, _tabs.PreferredWidth + Padding.Horizontal); } }
 
         /// <summary>"+ Yeni efekt…" düğmesine basıldı.</summary>
         public event EventHandler NewEffectRequested;
@@ -329,12 +340,12 @@ namespace MyProject.UI.Editor
                     });
                 }
                 s.Message.Visible = s.All.Count == 0;
-                s.Message.Text = "Henüz paket yok. Paketlerim ekranından oluşturabilirsiniz.";
+                s.Message.Text = UiTerms.EditorNoComboYet;
             }
             catch (Exception ex)
             {
                 s.Message.Visible = true;
-                s.Message.Text = "Paketler yüklenemedi: " + ex.Message;
+                s.Message.Text = UiTerms.CombosLoadFailed + ex.Message;
             }
         }
 
@@ -486,6 +497,7 @@ namespace MyProject.UI.Editor
             if (s == CurrentSection()) EnsureThumbs(s);
         }
 
+        /// <summary>Seçili sekmenin bölümü; "Geçişler" sekmesinde (kendi görünümü var) null.</summary>
         private Section CurrentSection()
         {
             int i = Math.Max(0, _tabs.SelectedIndex);
@@ -495,7 +507,8 @@ namespace MyProject.UI.Editor
 
         private void LayoutSelected()
         {
-            LayoutSection(CurrentSection());
+            Section current = CurrentSection();
+            if (current != null) LayoutSection(current);
         }
 
         /// <summary>Görünen girdileri ızgaraya dizer: Efektler/Presetler 2 sütun (panel 480 px ve üstüyse 3), Paketler tek sütun.</summary>
@@ -698,9 +711,13 @@ namespace MyProject.UI.Editor
 
         public void SelectTab(string tab)
         {
+            if (tab != null && tab.ToLowerInvariant() == TabTransitions) { _tabs.SelectedIndex = Array.IndexOf(TabKeys, TabTransitions); return; }
             Find(tab);   // geçersizse açıklayıcı hata
             _tabs.SelectedIndex = Array.IndexOf(TabKeys, tab.ToLowerInvariant());
         }
+
+        /// <summary>G53: "Geçişler" sekmesinin görünümü (kartlar, arama; testler sürükleme konumunu buradan alır).</summary>
+        public TransitionsView Transitions { get { return _transitions; } }
 
         public string SelectedTabKey
         {
@@ -718,7 +735,7 @@ namespace MyProject.UI.Editor
         {
             Section s;
             if (tab == null || !_sections.TryGetValue(tab.ToLowerInvariant(), out s))
-                throw new ArgumentException("Bilinmeyen sekme: '" + tab + "'. Geçerli: efektler, presetler, paketler.");
+                throw new ArgumentException("Bilinmeyen sekme: '" + tab + "'. Geçerli: " + string.Join(", ", TabKeys) + ".");
             return s;
         }
 
@@ -763,6 +780,8 @@ namespace MyProject.UI.Editor
         {
             Section current = CurrentSection();
             foreach (Section s in _sections.Values) s.Page.Visible = s == current;
+            _transitions.Visible = current == null;   // G53: "Geçişler" sekmesi
+            if (current == null) { PerformLayout(); return; }
             PerformLayout();
             current.Page.PerformLayout();
             LayoutSection(current);

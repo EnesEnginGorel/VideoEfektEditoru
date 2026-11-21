@@ -131,6 +131,9 @@ namespace MyProject.Engine
         /// <summary>Yalnız yazı izinde dolu.</summary>
         public List<TextItem> Texts { get; set; } = new List<TextItem>();
 
+        /// <summary>G53: klipler arası geçişler (yalnız video izinde dolu olabilir). JSON'da izin "transitions" dizisi; boşsa yazılmaz (geçişsiz proje bayt bayt aynı).</summary>
+        public List<TransitionItem> Transitions { get; set; } = new List<TransitionItem>();
+
         /// <summary>
         /// Ses düzeyi çarpanı 0–2 (G42; yalnız video ve ses izlerinde anlamlı). 1 = olduğu gibi, 0,5 = yarı genlik (−6 dB), 2 = iki kat (+6 dB).
         /// JSON'a yalnız varsayılandan farklıysa yazılır (eski belge aç-kaydet bayt bayt aynı kalır).

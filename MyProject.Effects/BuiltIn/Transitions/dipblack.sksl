@@ -1,0 +1,27 @@
+/*{
+  "schemaVersion": 1,
+  "code": "dipblack",
+  "name": "Siyaha kararma",
+  "category": "Geçiş",
+  "description": "Çıkan klip siyaha kararır, sonra giren klip siyahtan açılır; sahne ya da zaman değişimi için.",
+  "kind": "transition",
+  "durationMs": 900,
+  "curve": "linear"
+}*/
+// SİYAHA KARARMA: ilk yarıda çıkan klip siyaha iner, ikinci yarıda giren klip siyahtan çıkar.
+//   k = 1 − |2t − 1|            (t = 0 → k = 0;  t = 0,5 → k = 1 yani tam siyah;  t = 1 → k = 0)
+//   kararma = smoothstep(0, 1, k) → uçlarda yumuşak, ortada hızlı
+//   sonuç = görüntü · (1 − kararma)
+// Hangi görüntünün çizileceği uProgress'e (uniform'a) bağlıdır: her piksel YALNIZ bir kareyi okur (CPU'da ucuz).
+uniform shader from;
+uniform shader to;
+uniform float uProgress;
+uniform float hold;   // @label "Siyahta bekleme" @min 0 @max 0.6 @default 0.1 @desc "Süre içinde tam siyah kalınan pay; 0.1 = %10."
+
+half4 main(float2 p) {
+    float k = clamp((1.0 - abs(2.0 * uProgress - 1.0)) / max(1.0 - hold, 0.05), 0.0, 1.0);   // 0 → 1 (ortada) → 0, 'hold' kadar yassı tepe
+    float dark = smoothstep(0.0, 1.0, k);
+    half4 img;
+    if (uProgress < 0.5) img = from.eval(p); else img = to.eval(p);
+    return half4(img.rgb * half(1.0 - dark), 1.0);
+}

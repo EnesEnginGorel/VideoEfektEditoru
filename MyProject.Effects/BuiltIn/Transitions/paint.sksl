@@ -1,0 +1,68 @@
+/*{
+  "schemaVersion": 1,
+  "code": "paint",
+  "name": "Boyayla belirme",
+  "category": "Geçiş",
+  "description": "Yeni klip fırça darbeleriyle boyanır: kareyi ızgaraya bölen hücrelerde eğik fırça darbeleri uzayarak yeni görüntüyü açar.",
+  "kind": "transition",
+  "durationMs": 900,
+  "curve": "inOutQuad"
+}*/
+// BOYAYLA BELİRME: kare bir ızgaraya bölünür; her hücrede döndürülmüş bir fırça darbesi çıkan klibin üstüne giren klibi "boyar".
+//   boya cephesi: hücrenin süpürme eksenindeki yeri s (0..1, yön = açı) + hücreye özgü küçük rastgelelik → cephe geçince hücrenin darbesi BAŞLAR
+//   büyüme g = (t − başlangıç)/0,5, 0..1, smoothstep ile yumuşatılır: darbe önce kısa ve ince, sonra boyuna UZAYIP kalınlaşır
+//   darbe = hücre merkezinde, hücreye özgü açıda (süpürme açısı ± dağılım) dönmüş yuvarlak dikdörtgen: yarı boy hl, yarı en hw
+//   hl = hücre·(0,35 + 0,55·g),  hw = hücre·(0,05 + 0,69·g)    başta ince uzun bir çizgi, sonra kalınlaşır; g = 1 de kutu hücreyi tamamen kaplar (yarı çapraz 0,71·hücre ≤ 0,74·hücre)
+//   fırça kılı: darbenin uçları kıl kıl tırtıklıdır: hl, u.y boyunca üçgen dalgayla ±%12 değişir
+//   alfa = 1 − smoothstep(−1,5, +1,5, kutuya işaretli uzaklık)  → kenar 3 piksellik yumuşak bant
+// Hücre rastgeleliği düşük uyumsuzluklu dizidir (altın oran: fract(x·0,7549 + y·0,5698)): ucuz ve belirlenimli. Trigonometri CPU'da yavaş olduğundan
+// sin/cos seri açılımla hesaplanır. t = 1'de tüm hücreler tamamen boyanmıştır (kare giren klip olur).
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float uScale;
+uniform float cell;      // @label "Hücre (px)" @unit px @min 40 @max 300 @default 110 @desc "Izgara hücresinin kenarı; küçük hücre = daha çok fırça darbesi."
+uniform float angleDeg;  // @label "Boya yönü (°)" @min 0 @max 360 @default 20 @desc "Boyanın kareyi süpürdüğü yön; darbeler de bu yöne eğik durur. 0 soldan sağa."
+uniform float spread;    // @label "Darbe dağılımı (°)" @min 0 @max 90 @default 35 @desc "Her darbenin süpürme yönünden en çok kaç derece sapacağı."
+
+// sin ve cos'un seri açılımı (x −π..π içinde yaklaşık ±0,007 doğru; görsel için yeterli). Önce x'i −π..π'ye indirir. Dönüş: (sin, cos)
+float2 sinCos(float x) {
+    float r = x - 6.2831853 * floor(x * 0.15915494 + 0.5);
+    float r2 = r * r;
+    float s = r * (1.0 + r2 * (-0.16666667 + r2 * (0.0083333333 + r2 * (-0.0001984127 + r2 * 0.0000027557))));
+    float c = 1.0 + r2 * (-0.5 + r2 * (0.041666667 + r2 * (-0.0013888889 + r2 * (0.0000248016 - r2 * 0.0000002756))));
+    return float2(s, c);
+}
+
+half4 main(float2 p) {
+    float cs = max(cell, 4.0);
+    float2 g = floor(p / cs);
+    float2 center = (g + 0.5) * cs;
+    float sd = imod(uSeed, 97.0) * 0.6180339;
+    float hc = fract(g.x * 0.7548777 + g.y * 0.5698403 + sd);        // hücreye özgü sabit sayı 0..1
+    float hd = fract(g.x * 0.3819660 + g.y * 1.2360680 + sd * 1.3 + 0.21);   // ikinci, ilkine bağlı olmayan sayı
+    float2 sc = sinCos(radians(angleDeg));
+    float2 d = float2(sc.y, sc.x);                                   // süpürme yönü (cos, sin)
+    float L = abs(d.x) * uResolution.x + abs(d.y) * uResolution.y;
+    float s = clamp(dot(center - uResolution * 0.5, d) / L + 0.5 + (hc - 0.5) * 0.15, 0.0, 1.0);   // hücrenin süpürme eksenindeki yeri
+    float start = s * 0.5;                                           // cephe geçince darbe başlar (en geç t = 0,5)
+    float gr = clamp((uProgress - start) / 0.5, 0.0, 1.0);
+    if (gr <= 0.0) return from.eval(p);
+    float e = gr * gr * (3.0 - 2.0 * gr);
+    float2 sj = sinCos((hd - 0.5) * 2.0 * radians(spread));          // darbenin süpürme yönünden sapması
+    float ca = d.x * sj.y - d.y * sj.x;                              // cos(a + j) = cos a cos j − sin a sin j
+    float sa = d.y * sj.y + d.x * sj.x;                              // sin(a + j) = sin a cos j + cos a sin j
+    float2 v = p - center;
+    float2 u = float2(ca * v.x + sa * v.y, -sa * v.x + ca * v.y);    // darbenin kendi ekseninde konum
+    float bristle = abs(fract(u.y / (7.0 * uScale) + hd) - 0.5);     // kıl deseni 0..0,5 üçgen dalga
+    float hl = cs * (0.35 + 0.55 * e) * (0.88 + 0.24 * bristle * 2.0);
+    float hw = cs * (0.05 + 0.69 * e);
+    float sdist = sdBox(u, float2(hl, hw));
+    float w = 1.0 - smoothstep(-1.5, 1.5, sdist);
+    if (e >= 1.0) w = 1.0;
+    if (w <= 0.0) return from.eval(p);
+    if (w >= 1.0) return to.eval(p);
+    return mix(from.eval(p), to.eval(p), half(w));
+}

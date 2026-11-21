@@ -1,0 +1,50 @@
+/*{
+  "schemaVersion": 1,
+  "code": "whip",
+  "name": "Savrulma",
+  "category": "Geçiş",
+  "description": "Kamera hızla savrulur: çıkan klip bir yöne fırlayıp bulanıklaşır, giren klip aynı yönden bulanık gelip durur; AMV klasiği.",
+  "kind": "transition",
+  "durationMs": 400,
+  "curve": "linear"
+}*/
+// SAVRULMA (whip pan): kesme anında hız ve bulanıklık en yüksektir; dikiş bulanıklığın içinde kaybolur.
+//   q = ilk yarıda 2t, ikinci yarıda 2(1 − t)             0 → 1 (kesmede) → 0
+//   kayma m = boy · kayma · q²                             hız q = 1'de (kesmede) EN YÜKSEK
+//   çıkan klip yön boyunca +m kayar (hızlanarak ekrandan fırlar); giren klip −m konumundan 0'a gelir (yavaşlayarak durur):
+//   ikisi AYNI yöne gider (C51 kuralı: kesmede yön değişmez, hız iki tarafta eşit).
+//   bulanıklık uzunluğu L = boy · bulanıklık · q            hız arttıkça iz uzar; 6 örnek yön boyunca eşit aralıklı dizilir.
+// Kare dışına taşan okumalar kenar pikseline sabitlenir (clamp): bulanıklığın içinde zaten fark edilmez.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float dir;       // @choice "Sola|Sağa|Yukarı|Aşağı" @label "Yön" @default 0 @desc "Kameranın savrulduğu yön; Sola = görüntü sola fırlar, yeni klip sağdan gelir."
+uniform float shift;     // @label "Kayma" @min 0.1 @max 1.2 @default 0.6 @desc "Kesme anında klibin kare boyunun kaçta kaçı kadar kaydığı."
+uniform float blurLen;   // @label "Bulanıklık" @min 0 @max 0.8 @default 0.3 @desc "Kesme anındaki hareket bulanıklığının uzunluğu, kare boyuna oranla."
+
+half4 main(float2 p) {
+    float2 v = float2(-1.0, 0.0);
+    float ext = uResolution.x;
+    if (dir > 2.5) { v = float2(0.0, 1.0); ext = uResolution.y; }
+    else if (dir > 1.5) { v = float2(0.0, -1.0); ext = uResolution.y; }
+    else if (dir > 0.5) { v = float2(1.0, 0.0); }
+    float t = uProgress;
+    bool first = t < 0.5;
+    float q = first ? t * 2.0 : (1.0 - t) * 2.0;
+    float m = ext * shift * q * q;
+    float L = ext * blurLen * q;
+    // içerik v yönünde m kadar kaymışsa pikselin gösterdiği nokta p − v·m (çıkan klip); giren klip ters taraftan gelir: p + v·m
+    float2 base = first ? p - v * m : p + v * m;
+    float2 stepv = v * (L / 6.0);
+    float2 q0 = base - v * (L * 0.5) + stepv * 0.5;
+    float2 hi = uResolution - 0.5;
+    half4 sum = half4(0.0);
+    // if/else: seçilmeyen klip HİÇ okunmaz (üçlü işleç ikisini de hesaplardı)
+    if (first) {
+        for (int i = 0; i < 6; i++) sum += from.eval(clamp(q0 + stepv * float(i), float2(0.5), hi));
+    } else {
+        for (int i = 0; i < 6; i++) sum += to.eval(clamp(q0 + stepv * float(i), float2(0.5), hi));
+    }
+    return sum * 0.16666667;
+}

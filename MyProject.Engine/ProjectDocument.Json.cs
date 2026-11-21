@@ -72,6 +72,17 @@ namespace MyProject.Engine
                 if (t.Locked) tj["locked"] = true;   // G43-c: yalnız true iken (eski belge bayt bayt aynı)
                 if (t.Hidden) tj["hidden"] = true;
                 tj["items"] = items;
+                if (t.Transitions.Count > 0)   // G53: yalnız geçiş varsa (geçişsiz proje bayt bayt aynı)
+                {
+                    var trs = new JArray();
+                    foreach (TransitionItem tr in t.Transitions)
+                        trs.Add(new JObject
+                        {
+                            ["id"] = tr.Id, ["transition"] = tr.Transition, ["fromClip"] = tr.FromClip, ["toClip"] = tr.ToClip,
+                            ["durationMs"] = tr.DurationMs, ["params"] = tr.Params == null ? new JObject() : tr.Params.DeepClone(), ["align"] = tr.Align
+                        });
+                    tj["transitions"] = trs;
+                }
                 tracks.Add(tj);
             }
             root["tracks"] = tracks;
@@ -506,10 +517,96 @@ namespace MyProject.Engine
                             else { ClipItem c = ReadClip(itemsArr[ii], ip, kind, doc); if (c != null) track.Clips.Add(c); }
                         }
                     if (kindOk) CheckOverlaps(track, tp);
+                    if (kindOk) ReadTransitions(to, track, tp, kind);   // G53
                     doc.Tracks.Add(track);
                 }
                 if (doc.Tracks.Count(t => t.Kind == EffectsKind) == 0 && _errs.Count == 0)
                     _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Belgede \"effects\" türünde iz yok.", "tracks içine {\"id\":\"trk_1\",\"kind\":\"effects\",\"items\":[]} ekleyin", "tracks"));
+            }
+
+            private int _maxTransition;   // G53: görülen en büyük tr_N (sayaç bunun altına düşmesin)
+            private static readonly Regex TransitionIdPattern = new Regex(@"^tr_(\d+)$", RegexOptions.Compiled);
+
+            /// <summary>
+            /// G53: izin "transitions" dizisi. Yapı hataları (tür, eksik alan, aralık) HATADIR; ama komşuluğu bozulmuş geçiş (klip yok / bitişik değil / aynı çift iki kez)
+            /// elle düzenlenmiş dosyada olabilir: UYARI verilip atlanır, proje açılır.
+            /// </summary>
+            private void ReadTransitions(JObject to, Track track, string tp, string kind)
+            {
+                JToken tt = to["transitions"];
+                if (tt == null || tt.Type == JTokenType.Null) return;
+                var arr = tt as JArray;
+                if (arr == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + tp + ".transitions' dizi olmalı.", null, tp + ".transitions")); return; }
+                if (kind != VideoKind)
+                {
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + tp + "' izinde (" + kind + ") geçiş olamaz.", "geçişler yalnız \"video\" izinde, iki komşu klip arasında olur", tp + ".transitions"));
+                    return;
+                }
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    string path = tp + ".transitions[" + i + "]";
+                    var o = arr[i] as JObject;
+                    if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", null, path)); continue; }
+                    int before = _errs.Count;
+                    var tr = new TransitionItem();
+                    string id, code, from, toClip, align;
+                    long dur;
+                    if (ReadString(o, "id", path + ".id", _errs, true, out id))
+                    {
+                        tr.Id = id;
+                        Match m = TransitionIdPattern.Match(id);
+                        if (!m.Success) _errs.Add(new EngineError(ErrorCodes.InvalidValue, "Kimlik 'tr_<sayı>' biçiminde olmalı, verilen '" + id + "'.", "örn. tr_1", path + ".id"));
+                        else
+                        {
+                            CheckUnique(id, path + ".id");
+                            int n;
+                            if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n > _maxTransition) _maxTransition = n;
+                        }
+                    }
+                    if (ReadString(o, "transition", path + ".transition", _errs, true, out code)) tr.Transition = code;
+                    if (ReadString(o, "fromClip", path + ".fromClip", _errs, true, out from)) tr.FromClip = from;
+                    if (ReadString(o, "toClip", path + ".toClip", _errs, true, out toClip)) tr.ToClip = toClip;
+                    if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, TransitionRules.MinDurationMs, out dur))
+                    {
+                        if (dur > TransitionRules.MaxDurationMs)
+                            _errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + path + ".durationMs' en çok " + TransitionRules.MaxDurationMs + " olmalı, verilen " + dur + ".", "geçerli aralık " + TransitionRules.MinDurationMs + ".." + TransitionRules.MaxDurationMs, path + ".durationMs"));
+                        else tr.DurationMs = (int)dur;
+                    }
+                    if (o["align"] != null && o["align"].Type != JTokenType.Null && ReadString(o, "align", path + ".align", _errs, false, out align))
+                    {
+                        if (Array.IndexOf(TransitionRules.Aligns, align) < 0)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".align' geçersiz: '" + align + "'.", Suggest.Hint(align, TransitionRules.Aligns, "geçerli hizalamalar"), path + ".align"));
+                        else tr.Align = align;
+                    }
+                    JToken pt = o["params"];
+                    if (pt != null && pt.Type != JTokenType.Null)
+                    {
+                        var po = pt as JObject;
+                        if (po == null) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params' nesne olmalı.", null, path + ".params"));
+                        else
+                        {
+                            var np = new JObject();
+                            foreach (JProperty prop in po.Properties())
+                            {
+                                if (prop.Value.Type == JTokenType.Integer || prop.Value.Type == JTokenType.Float) np[prop.Name] = Suggest.NumToken(Suggest.ToDouble(prop.Value));
+                                else if (prop.Value.Type == JTokenType.String) np[prop.Name] = new JValue((string)prop.Value);
+                                else _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params." + prop.Name + "' sayı ya da renk metni olmalı.", null, path + ".params." + prop.Name));
+                            }
+                            tr.Params = np;
+                        }
+                    }
+                    if (_errs.Count != before) continue;
+
+                    ClipItem a = track.Clips.FirstOrDefault(c => c.Id == tr.FromClip);
+                    ClipItem b = track.Clips.FirstOrDefault(c => c.Id == tr.ToClip);
+                    string why = null;
+                    if (a == null) why = "'" + tr.FromClip + "' klibi bu izde yok";
+                    else if (b == null) why = "'" + tr.ToClip + "' klibi bu izde yok";
+                    else if (!TransitionRules.AreAdjacent(a, b)) why = "'" + tr.FromClip + "' ile '" + tr.ToClip + "' bitişik değil";
+                    else if (track.Transitions.Any(x => x.FromClip == tr.FromClip && x.ToClip == tr.ToClip)) why = "aynı klip çiftinde başka bir geçiş var";
+                    if (why != null) { _result.Warnings.Add("'" + path + "' (" + tr.Id + ") geçişi atlandı: " + why + "."); continue; }
+                    track.Transitions.Add(tr);
+                }
             }
 
             /// <summary>Aynı izde klipler (ve yazılar) üst üste binemez.</summary>
@@ -895,6 +992,12 @@ namespace MyProject.Engine
                         long n;
                         if (ReadLong(countersObj, p.Name, "idCounters." + p.Name, _errs, false, 0, out n)) doc.IdCounters[p.Name] = (int)n;
                     }
+                if (_maxTransition > 0)   // G53: tr_N sayacı belgedeki en büyük numaranın altına düşmesin (yalnız geçiş varsa; geçişsiz belgede sayaç yazılmaz)
+                {
+                    int cur;
+                    doc.IdCounters.TryGetValue("tr", out cur);
+                    if (cur < _maxTransition) doc.IdCounters["tr"] = _maxTransition;
+                }
             }
 
             // ---- Ortak denetimler

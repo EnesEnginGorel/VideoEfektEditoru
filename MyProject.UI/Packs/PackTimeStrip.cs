@@ -33,7 +33,7 @@ namespace MyProject.UI.Packs
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                      | ControlStyles.ResizeRedraw, true);
             Height = UiTheme.TimeStripHeight;
-            AccessibleName = "Paket zaman şeridi";
+            AccessibleName = UiTerms.ComboTimeStrip;
             AccessibleRole = AccessibleRole.Graphic;
         }
 
@@ -82,7 +82,7 @@ namespace MyProject.UI.Packs
             int total = TotalMs;
             if (_bars.Count == 0 || total <= 0)
             {
-                TextRenderer.DrawText(g, "Pakete öğe ekleyince süreleri burada görünür", UiTheme.CaptionFont, Rectangle.Round(track),
+                TextRenderer.DrawText(g, UiTerms.ComboTimeStripEmpty, UiTheme.CaptionFont, Rectangle.Round(track),
                     UiTheme.MutedText, flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }

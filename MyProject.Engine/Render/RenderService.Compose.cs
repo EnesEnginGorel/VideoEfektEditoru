@@ -159,6 +159,7 @@ namespace MyProject.Engine.Render
 
                 byte[] outBuf = new byte[size.Width * size.Height * 4];
                 comp.RenderFrame(outBuf, frame);
+                result.Warnings.AddRange(comp.ReadWarnings);   // G67: modülatör analiz uyarıları tek karede de görünsün
                 if (comp.ReadErrors.Count > 0) { result.Errors.AddRange(comp.ReadErrors); return result; }
                 if (frameSink != null) frameSink(outBuf, size.Width, size.Height);
                 else WritePng(outBuf, size.Width, size.Height, pngPath);

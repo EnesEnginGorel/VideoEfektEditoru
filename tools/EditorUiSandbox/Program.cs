@@ -142,9 +142,17 @@ namespace EditorUiSandbox
                 {
                     RunG57bTests(landscape);   // hızlı yineleme (yalnız G57-B); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G53_ONLY") == "1")
+                {
+                    RunG53Tests(landscape);   // hızlı yineleme (yalnız G53)
+                }
                 else if (Environment.GetEnvironmentVariable("G64_ONLY") == "1")
                 {
                     RunG64Tests(landscape);   // hızlı yineleme (yalnız G64); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G47_ONLY") == "1")
+                {
+                    RunG47Tests(landscape);   // hızlı yineleme (yalnız G47); check.ps1 bu değişkeni kurmaz
                 }
                 else if (Environment.GetEnvironmentVariable("G46_ONLY") == "1")
                 {
@@ -176,6 +184,8 @@ namespace EditorUiSandbox
                     RunG64Tests(landscape);
                     RunG46Tests(landscape);
                     RunG60Tests(landscape);
+                    RunG53Tests(landscape);
+                    RunG47Tests(landscape);   // G47: Kütüphanem
                 }
             }
             catch (Exception ex)
@@ -1083,7 +1093,7 @@ namespace EditorUiSandbox
                 placed.Count == 3 && form.Session.Document.EffectsTrack.Items.Count == before + 3 && form.Session.Revision == rev + 1);
             Check("startMs 2000 / 2000 / 2250 (" + string.Join("/", placed.Select(p => p.StartMs)) + "), sourcePackId 99",
                 placed.Count == 3 && placed[0].StartMs == 2000 && placed[1].StartMs == 2000 && placed[2].StartMs == 2250 && placed.All(p => p.SourcePackId == 99));
-            Check("durum çubuğu: " + form.StatusText, form.StatusText.Contains("Sahte Darbe paketi 2.000 sn'ye yerleştirildi (3 efekt)"));
+            Check("durum çubuğu: " + form.StatusText, form.StatusText.Contains("Sahte Darbe kombosu 2.000 sn'ye yerleştirildi (3 efekt)"));
             form.UndoButton.PerformClick();
             Application.DoEvents();
             Check("TEK Geri Al → paket öğeleri gitti", form.Session.Document.EffectsTrack.Items.Count == before && !form.Session.Document.EffectsTrack.Items.Any(i => i.SourcePackId.HasValue));

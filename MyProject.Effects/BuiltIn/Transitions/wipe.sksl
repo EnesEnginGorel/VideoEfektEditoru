@@ -1,0 +1,39 @@
+/*{
+  "schemaVersion": 1,
+  "code": "wipe",
+  "name": "Silme",
+  "category": "Geçiş",
+  "description": "Bir çizgi kareyi yönlü olarak süpürür; çizginin geçtiği yerde yeni klip görünür. Kenar sert ya da yumuşak olabilir.",
+  "kind": "transition",
+  "durationMs": 600,
+  "curve": "inOutCubic"
+}*/
+// SİLME: kareyi bir yönde süpüren bir kenar; kenarın gerisinde giren klip, önünde çıkan klip.
+//   dir = (cos a, sin a) süpürme yönü (a = 0° → soldan sağa, 90° → yukarıdan aşağıya; y aşağı olduğundan saat yönü)
+//   s = dot(p − merkez, dir) / L + 0,5     pikselin süpürme eksenindeki yeri, 0 (başlangıç kenarı) … 1 (bitiş kenarı); L kare köşegeninin dir üstüne izdüşümü
+//   ön = t·(1 + yumuşaklık)                kenarın o anki yeri (yumuşak kenar bitişte de tam süpürsün diye 1'i aşar)
+//   giren payı = clamp((ön − s) / yumuşaklık, 0, 1) → kenarın gerisinde 1, önünde 0, aradaki bantta yumuşak geçiş
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float angleDeg;   // @label "Yön (°)" @min 0 @max 360 @default 0 @desc "Süpürme yönü; 0 soldan sağa, 90 yukarıdan aşağı, 180 sağdan sola, 270 aşağıdan yukarı."
+uniform float soft;       // @label "Kenar yumuşaklığı" @min 0 @max 0.6 @default 0.08 @desc "0 = sert çizgi; büyüdükçe kenar geniş bir bantta yumuşar."
+
+half4 main(float2 p) {
+    // yön vektörü (cos a, sin a): trigonometri CPU'da yavaş olduğundan seri açılım (−π..π'de ±0,007 doğru)
+    float a = radians(angleDeg);
+    float r = a - 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float r2 = r * r;
+    float2 d = float2(1.0 + r2 * (-0.5 + r2 * (0.041666667 + r2 * (-0.0013888889 + r2 * (0.0000248016 - r2 * 0.0000002756)))),
+                      r * (1.0 + r2 * (-0.16666667 + r2 * (0.0083333333 + r2 * (-0.0001984127 + r2 * 0.0000027557)))));
+    float L = abs(d.x) * uResolution.x + abs(d.y) * uResolution.y;
+    float s = dot(p - uResolution * 0.5, d) / L + 0.5;
+    float sf = max(soft, 0.0005);
+    float front = uProgress * (1.0 + sf);
+    float w = clamp((front - s) / sf, 0.0, 1.0);
+    w = w * w * (3.0 - 2.0 * w);   // bandın içinde smoothstep: kenar çizgisi yumuşakça açılır
+    if (w <= 0.0) return from.eval(p);
+    if (w >= 1.0) return to.eval(p);
+    return mix(from.eval(p), to.eval(p), half(w));
+}

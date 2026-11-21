@@ -45,12 +45,12 @@ namespace MyProject.Engine
         }
 
         /// <summary>
-        /// Geçmiş satırı için kısa not ("32 efekt"). HistoryLabels komut özetini kimlik + zamandan kurar; niyet komutlarında kimlik alanı yok,
-        /// o yüzden not 'id' yuvasına yazılır (şema denetimi bittikten SONRA, yalnız başarılı komutta). BM'den istek: HistoryLabels'a açık bir "summary" yolu.
+        /// Geçmiş satırı için kısa not ("32 efekt"). G67: açık yol: not komut bağlamına yazılır, EditorSession onu CommandResult.HistorySummary'den alıp
+        /// "placeOnBeats · 32 efekt" etiketini kurar (eskiden args["id"] yuvasına yazılırdı; çağıranın argümanları artık değişmez).
         /// </summary>
-        private static void Note(JObject a, string text)
+        private static void Note(CommandContext c, string text)
         {
-            a["id"] = text;
+            c.HistorySummary = text;
         }
 
         private static bool Bool(JObject a, string name, bool dflt)
@@ -266,7 +266,7 @@ namespace MyProject.Engine
             if (skippedOutside > 0) c.Warnings.Add(skippedOutside + " vuruş atlandı: video süresinin (" + limit + " ms) dışında.");
             if (src.Analysis.Confidence < 0.5) c.Warnings.Add("Vuruş güveni orta/düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + "): vuruşlar tahmindir; sonucu dinleyerek kontrol edin.");
             if (placed == 0) { c.Warnings.Add("Hiçbir öğe konmadı; proje değişmedi."); return; }
-            Note(a, placed + (pack ? " paket" : " efekt"));
+            Note(c, placed + (pack ? " paket" : " efekt"));
         }
 
         // ---------------------------------------------------------------- alignToBeats
@@ -378,7 +378,7 @@ namespace MyProject.Engine
             foreach (KeyValuePair<Target, long> kv in pending)
                 c.Warnings.Add("'" + kv.Key.Id + "' yerinde kaldı: " + (reasons.ContainsKey(kv.Key.Id) ? reasons[kv.Key.Id] : "taşınamadı"));
             if (already > 0 && moved == 0 && pending.Count == 0) c.Warnings.Add("Öğeler zaten vuruşlarda; bir şey değişmedi.");
-            if (moved > 0) Note(a, moved + " öğe vuruşa hizalandı");
+            if (moved > 0) Note(c, moved + " öğe vuruşa hizalandı");
         }
 
         private static Target Resolve(ProjectDocument doc, string id)
@@ -415,6 +415,7 @@ namespace MyProject.Engine
 
             if (dry)
             {
+                c.NoChange = true;   // G67: dryRun belgeyi değiştirmez; geçmişe adım eklenmez
                 c.Warnings.Add("dryRun: " + plan.Cuts.Count + " sessiz aralık kesilecek, toplam " + plan.TotalCutMs + " ms kısalır (hiçbir şey uygulanmadı):");
                 foreach (SilenceCut cut in plan.Cuts.Take(30))
                     c.Warnings.Add("  " + cut.ClipId + " (" + cut.TrackId + "): " + cut.StartMs + "–" + cut.EndMs + " ms (" + cut.LengthMs + " ms)");
@@ -442,7 +443,7 @@ namespace MyProject.Engine
                     && (t.Clips.Any(x => Timeline.ClipEndMs(x) > firstCutStart) || t.Texts.Any(x => x.StartMs + x.DurationMs > firstCutStart) || t.Items.Any(x => x.StartMs + x.Envelope.TotalMs > firstCutStart)));
                 if (others) c.Warnings.Add("Boşluk yalnız kesilen izlerde kapandı; diğer izlerdeki (görüntü, yazı, efekt) öğeler kaymadı. Gerekirse onları da kaydırın.");
             }
-            Note(a, plan.Cuts.Count + " sessizlik kesildi");
+            Note(c, plan.Cuts.Count + " sessizlik kesildi");
         }
 
         private static bool ApplyCut(CommandContext c, string trackId, SilenceCut cut, bool ripple, string p)
@@ -496,7 +497,7 @@ namespace MyProject.Engine
                     else c.Warnings.Add("'" + clip.Id + "' tuvale oturtulamadı: " + why);
                 }
             }
-            Note(a, preset.Title + " " + c.Doc.Canvas.Width + "×" + c.Doc.Canvas.Height + (fit != "none" ? ", " + fitted + " klip " + (fit == "fill" ? "dolduruldu" : "sığdırıldı") : ""));
+            Note(c, preset.Title + " " + c.Doc.Canvas.Width + "×" + c.Doc.Canvas.Height + (fit != "none" ? ", " + fitted + " klip " + (fit == "fill" ? "dolduruldu" : "sığdırıldı") : ""));
         }
     }
 }

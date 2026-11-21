@@ -58,6 +58,7 @@ namespace LibrarySandbox
                 Run(a, b);
                 RunExchange(a, b);
                 ProjectTests.Run(a, b, EmailA, EmailB, (n, ok, d) => Check(n, ok, d));   // G49: Projelerim
+                G47Tests.Run(a, EmailA, (n, ok, d) => Check(n, ok, d));   // G47: Kütüphanem açılış/geçiş hızı
                 RunPasswordFixes();   // G36-b: token yarışı, rol kimliği (kendi test kullanıcılarını kurar ve siler)
             }
             catch (Exception ex)

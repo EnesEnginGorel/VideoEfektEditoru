@@ -318,3 +318,12 @@ Keyframe'in "otomatik" hâli: keyframe'de değeri siz zamana dizersiniz, modüla
 - **Komutlar** (§7'ye ek): `setModulator {id, target, source, amount, beat|level|lfo|noise}` (aynı hedefe varsa DEĞİŞTİRİR; art arda aynı hedef geri alma adımında birleşir), `removeModulator {id, target}`, `clearModulators {id}`. `id` = fx_/cl_/tx_ ya da `"camera"`. `vfxcli commands` ve MCP listesinde kendiliğinden görünür.
 - **Belirlenimli**: aynı proje + aynı analysis.json + aynı kare = bayt bayt aynı; sinyaller önceki kareye bağlı değildir (önizlemede atlayıp geri sarmak serbest). Modülatörlü belge hızlı (eski Renderer) yola girmez. Kod: `MyProject.Engine\Modulation\` (`ModulatorSpec`, `SignalProvider`).
 - **Bilinen sınır:** `splitAt` sağ parçaya modülatörleri kopyalamaz (komut dosyası bu görevin sahipliğinde değil; BM'ye istek).
+
+## G53: geçişler (`transitions`) — iki komşu klip arasındaki bağ
+Video izinin nesnesinde isteğe bağlı `"transitions"` dizisi (`items`'tan sonra; boşsa YAZILMAZ: geçişsiz proje bayt bayt aynı). Kimlik `tr_N` (sayaç `idCounters.tr`, yalnız geçiş oluşturulunca yazılır; kimlik yeniden kullanılmaz).
+```json
+"transitions": [ { "id": "tr_1", "transition": "push", "fromClip": "cl_1", "toClip": "cl_2", "durationMs": 500, "params": { "dir": 0 }, "align": "center" } ]
+```
+- `fromClip` ve `toClip` aynı video izinde olmalı ve BİTİŞİK (çıkanın bitişi = girenin başı). Elle düzenlenmiş dosyada komşuluğu bozuk / klibi olmayan / aynı çifte ikinci geçiş **uyarıyla atlanır** (proje açılır); alan türü/aralığı (durationMs 50..10000, align ∈ center|start|end) hatadır.
+- `params` eksiksiz tutulur (geçişin tanımındaki adlar; `@choice` sıra sayısı olarak). Geçiş kodu `BuiltIn\Transitions` içindedir; bilinmeyen kod render'da `UNKNOWN_EFFECT` hatası verir, klipler sert kesmeyle çizilir.
+- Biçimin ayrıntısı ve shader yazımı: `docs\EFEKT_YAZMA.md` §15. Komutlar: `addTransition`, `setTransition`, `removeTransition`, `setTransitionAll` (`removeItem` de `tr_N` kimliğini siler).

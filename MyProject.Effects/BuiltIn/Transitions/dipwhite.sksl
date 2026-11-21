@@ -1,0 +1,27 @@
+/*{
+  "schemaVersion": 1,
+  "code": "dipwhite",
+  "name": "Flaşla geçiş",
+  "category": "Geçiş",
+  "description": "Ekran bir flaşla beyaza patlar ve yeni klip beyazdan çıkar; vuruş ve parlak anlar için.",
+  "kind": "transition",
+  "durationMs": 500,
+  "curve": "linear"
+}*/
+// FLAŞLA GEÇİŞ: ortada ekran beyaza patlar; flaş yükselirken çabuk, sönerken daha yavaş olsun diye k² kullanılır.
+//   k = 1 − |2t − 1|           (0 → 1 → 0)
+//   flaş = k·k                 (düşük k'da çok az, tepeye doğru hızla artar: "patlama")
+//   sonuç = görüntü + (beyaz − görüntü)·flaş
+// Tam beyaz yalnız ortada oluşur; çıkan klibin son karesi ile giren klibin ilk karesi beyazın içinde kaybolur (kesme dikişi görünmez).
+uniform shader from;
+uniform shader to;
+uniform float uProgress;
+uniform half3 color;   // @color @label "Flaş rengi" @default #FFFFFF @desc "Flaşın rengi; beyaz klasik, sıcak sarı sinematik."
+
+half4 main(float2 p) {
+    float k = 1.0 - abs(2.0 * uProgress - 1.0);
+    float flash = k * k;
+    half4 img;
+    if (uProgress < 0.5) img = from.eval(p); else img = to.eval(p);
+    return half4(mix(img.rgb, color, half(flash)), 1.0);
+}

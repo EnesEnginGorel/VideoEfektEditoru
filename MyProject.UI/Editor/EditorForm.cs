@@ -86,6 +86,7 @@ namespace MyProject.UI.Editor
         private readonly TextInspector _textInspector = new TextInspector();   // G44: seçili öğe yazı (tx_) ise ItemInspector'ın yerine görünür
         // G57-B: katman denetçisi (klip/foto/kamera) ve yazının eksik bölümleri; tuvalde tut-sürükle denetleyicisi; önizlemenin üstündeki tuval araçları şeridi
         private readonly LayerInspector _layerInspector = new LayerInspector();
+        private readonly TransitionInspector _transitionInspector = new TransitionInspector();   // G53: seçili öğe geçiş (tr_) ise görünür
         private readonly LayerInspector _textLayerInspector = new LayerInspector();
         private readonly Panel _textLayerHost = new Panel();
         private readonly GizmoController _gizmo = new GizmoController();
@@ -207,6 +208,7 @@ namespace MyProject.UI.Editor
             _timeline.FilesDropped += async (s, e) => await OnTimelineFilesDroppedAsync(e);
             _addMediaButton.Click += async (s, e) => await PickAndAddMediaAsync();
             _textInspector.Attach(Session, ShowStatus);
+            _transitionInspector.Attach(Session, ShowStatus);
             // G57-B: tuvalde tut-sürükle + katman denetçileri
             _gizmo.Attach(Session, effects, () => _transport.PlayheadMs, () => Player.IsPlaying, () => { IReadOnlyList<string> ids = _timeline.SelectedIds; return ids.Count == 1 ? ids[0] : null; },
                 id => { if (id == null) _timeline.ClearSelection(); else _timeline.SelectById(id); }, ShowStatus);
@@ -282,6 +284,9 @@ namespace MyProject.UI.Editor
         public ItemInspector Inspector { get { return _inspector; } }
         /// <summary>G57-B: klip/foto/kamera denetçisi (seçime göre görünür).</summary>
         public LayerInspector LayerInspector { get { return _layerInspector; } }
+        /// <summary>G53: geçiş denetçisi (test); görünüyorsa bağlı geçişin kimliği, değilse null.</summary>
+        public TransitionInspector TransitionInspectorForTest { get { return _transitionInspector; } }
+        public string TransitionInspectorBound { get { return _transitionInspector.Visible ? _transitionInspector.ItemId : null; } }
         /// <summary>G57-B: yazı seçiliyken TextInspector'ın altında görünen katman ayarları (opaklık, karışım modu, animasyon).</summary>
         public LayerInspector TextLayerInspector { get { return _textLayerInspector; } }
         public bool TextLayerVisible { get { return _textLayerHost.Visible; } }
@@ -360,6 +365,8 @@ namespace MyProject.UI.Editor
             _textInspector.Visible = false;
             _layerInspector.Dock = DockStyle.Fill;
             _layerInspector.Visible = false;
+            _transitionInspector.Dock = DockStyle.Fill;
+            _transitionInspector.Visible = false;
             _textLayerInspector.Dock = DockStyle.Fill;
             _textLayerHost.Dock = DockStyle.Bottom;
             _textLayerHost.Height = UiTheme.RowHeight * 8;
@@ -368,6 +375,7 @@ namespace MyProject.UI.Editor
             paramsTab.Controls.Add(_inspector);
             paramsTab.Controls.Add(_layerInspector);
             paramsTab.Controls.Add(_textInspector);
+            paramsTab.Controls.Add(_transitionInspector);
             paramsTab.Controls.Add(_textLayerHost);   // Dock = Bottom en son eklenir: yazı denetçisi (Fill) kalan yeri alır
             var listTab = new TabPage("Liste");
             _effectList.Dock = DockStyle.Fill;
@@ -412,7 +420,7 @@ namespace MyProject.UI.Editor
             // Üst bölge: sol kütüphane | orta | sağ sekmeler. Dock sırası: Fill ilk eklenir, sonradan eklenen kenar önce yer alır;
             // her Splitter, boyutlandırdığı panelin hemen içinde durur.
             _libraryPanel.Dock = DockStyle.Left;
-            _libraryPanel.Width = UiTheme.SidePanelWidth;
+            _libraryPanel.Width = _libraryPanel.PreferredWidth;   // 4 sekme başlığı (Efektler · Presetler · Kombolar · Geçişler) kırpılmasın
             var leftSplitter = NewSplitter(DockStyle.Left, UiTheme.SidePanelWidth / 2);
             var rightSplitter = NewSplitter(DockStyle.Right, UiTheme.SidePanelWidth / 2);
             var upper = new Panel { Dock = DockStyle.Fill };
@@ -753,6 +761,7 @@ namespace MyProject.UI.Editor
             _timeline.RefreshFromDocument();
             _inspector.OnDocumentChanged();
             _textInspector.OnDocumentChanged();
+            _transitionInspector.OnDocumentChanged();
             _layerInspector.OnDocumentChanged();
             _textLayerInspector.OnDocumentChanged();
             UpdateInspectorKind();
@@ -788,11 +797,15 @@ namespace MyProject.UI.Editor
             if (textId != _textInspector.ItemId) _textInspector.Bind(textId);
             if (textId != _textLayerInspector.ItemId) _textLayerInspector.Bind(textId);
             if (layerId != _layerInspector.ItemId) _layerInspector.Bind(layerId);
+            string transitionId = !camera && single != null ? _timeline.SelectedTransitionId : null;   // G53
+            if (transitionId != _transitionInspector.ItemId) _transitionInspector.Bind(transitionId);
+            bool showTransition = transitionId != null;
+            if (_transitionInspector.Visible != showTransition) _transitionInspector.Visible = showTransition;
             bool showText = textId != null, showLayer = layerId != null;
             if (_textInspector.Visible != showText) _textInspector.Visible = showText;
             if (_textLayerHost.Visible != showText) _textLayerHost.Visible = showText;
             if (_layerInspector.Visible != showLayer) _layerInspector.Visible = showLayer;
-            bool showEffect = !showText && !showLayer;
+            bool showEffect = !showText && !showLayer && !showTransition;
             if (_inspector.Visible != showEffect) _inspector.Visible = showEffect;
         }
 
@@ -915,17 +928,17 @@ namespace MyProject.UI.Editor
                     break;
 
                 case TimelineDropKind.Pack:
-                    if (_library == null) { ShowStatus("Kütüphane bu modda kapalı: paket yerleştirilemez.", true); return; }
+                    if (_library == null) { ShowStatus(UiTerms.LibraryClosedNoCombo, true); return; }
                     DataResult<JObject> placement;
                     try { placement = _library.GetPackPlacement(data.PackId); }
-                    catch (Exception ex) { ShowStatus("Paket okunamadı: " + ex.Message, true); return; }
-                    if (!placement.Success) { ShowStatus(placement.Message, true); return; }
+                    catch (Exception ex) { ShowStatus(UiTerms.ComboReadFailed + ex.Message, true); return; }
+                    if (!placement.Success) { ShowStatus(UiTerms.Localize(placement.Message), true); return; }
                     command = "placePack";
                     args = (JObject)placement.Data.DeepClone();
                     args["atMs"] = atMs;   // paket öğeleri belgenin SONUNA eklenir; satır (lane) yok sayılır
                     lane = null;
                     int count = args["items"] is JArray ? ((JArray)args["items"]).Count : 0;
-                    okText = data.Title + " paketi " + Seconds(atMs) + " sn'ye yerleştirildi (" + count + " efekt)";
+                    okText = UiTerms.ComboPlaced(data.Title, Seconds(atMs), count);
                     break;
 
                 default:
@@ -938,6 +951,17 @@ namespace MyProject.UI.Editor
             if (!result.Ok) { ShowStatus(EffectListView.ErrorText(result), true); return; }
             if (result.CreatedIds.Count > 0) _effectList.SelectById(result.CreatedIds[0]);
             ShowStatus(okText, false);
+        }
+
+        /// <summary>
+        /// G47: Kütüphanem penceresindeki "Editörde kullan": öğeyi oynatma kafasına ekler. Çift tıkla AYNI yol (PlaceFromLibrary),
+        /// yani tek komut ve tek Geri Al. Belge değiştiyse true; sebep (video yok, öğe silinmiş…) durum çubuğuna yazılır (StatusText).
+        /// </summary>
+        public bool UseLibraryItem(TimelineDropData data)
+        {
+            long before = Session.Revision;
+            PlaceFromLibrary(data, _transport.PlayheadMs, null);
+            return Session.Revision != before;
         }
 
         private PresetChoice FindPreset(int presetId)

@@ -1,0 +1,36 @@
+/*{
+  "schemaVersion": 1,
+  "code": "zoomout",
+  "name": "Uzaklaşma",
+  "category": "Geçiş",
+  "description": "Kamera geri çekilir: çıkan klip küçülüp silinirken giren klip büyükten normal boyuna küçülerek yerine oturur.",
+  "kind": "transition",
+  "durationMs": 600,
+  "curve": "inOutCubic"
+}*/
+// UZAKLAŞMA (kamera geri): yakınlaşmanın tersi. Çıkan klip merkeze doğru küçülür, giren klip büyükten normal boyuna iner; ikisi AYNI yönde (küçülme) hareket eder (C51).
+//   çıkan ölçek  zA = 1 − k·t          (1 → 1 − k)
+//   giren ölçek  zB = 1 + k·(1 − t)    (1 + k → 1)
+//   Çıkan klip küçülürken kare dışında kalan kenarlar çıkan klibin YOKLUĞUDUR: orada giren klip görünür (alfa 0).
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float amount;   // @label "Küçülme" @min 0.1 @max 0.8 @default 0.4 @desc "Çıkan klibin ne kadar küçüleceği; 0.4 = %40 küçülür."
+uniform float blurAmt;  // @label "Bulanıklık" @min 0 @max 0.5 @default 0.15 @desc "Uzaklaşma yönünde hareket bulanıklığı; 0 = keskin."
+
+half4 main(float2 p) {
+    float2 c = uResolution * 0.5;
+    float t = uProgress;
+    float zA = 1.0 - amount * t;
+    float zB = 1.0 + amount * (1.0 - t) * 1.5;
+    float2 qB1 = c + (p - c) / zB;
+    float2 qB2 = c + (p - c) / (zB * (1.0 - blurAmt * 0.3));
+    half4 b = (to.eval(qB1) + to.eval(qB2)) * 0.5;
+    float2 qA1 = c + (p - c) / zA;
+    bool inA = qA1.x >= 0.0 && qA1.x < uResolution.x && qA1.y >= 0.0 && qA1.y < uResolution.y;
+    if (!inA) return b;
+    float2 qA2 = c + (p - c) / (zA * (1.0 - blurAmt * 0.3));
+    half4 a = (from.eval(qA1) + from.eval(qA2)) * 0.5;
+    return mix(a, b, half(t));
+}

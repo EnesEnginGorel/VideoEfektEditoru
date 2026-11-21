@@ -14,7 +14,7 @@ namespace MyProject.Effects
         public const string General = "Genel";
 
         /// <summary>Gösterim sırası: kütüphane panelinde gruplar bu sırayla dizilir. "Genel" her zaman sonda.</summary>
-        public static readonly IReadOnlyList<string> All = new[] { "Darbe", "Renk", "Bozulma", "Doku", "Çerçeve", "Işık", General };
+        public static readonly IReadOnlyList<string> All = new[] { "Darbe", "Renk", "Bozulma", "Doku", "Çerçeve", "Işık", "Stil", "Doğa", General };
 
         /// <summary>Ad listede var mı? (büyük/küçük harf ve Türkçe karakter ayrımı yapmaz: "isik" = "Işık").</summary>
         public static bool IsKnown(string category)

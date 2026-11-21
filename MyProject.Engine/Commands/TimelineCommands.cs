@@ -316,6 +316,7 @@ namespace MyProject.Engine
             }
             left.FadeOutMs = 0;
             SplitAnimations(left, right, local);
+            CopyModulators(left, right);   // G67: modülatörler iki parçada da geçerli (derin kopya)
 
             if (left.Effects != null)
                 foreach (EffectItem e in left.Effects.ToList())
@@ -363,8 +364,15 @@ namespace MyProject.Engine
                 SourcePackId = e.SourcePackId,
                 Mask = e.Mask != null ? e.Mask.Clone() : null
             };
+            CopyModulators(e, copy);   // G67: modülatörler iki parçada da geçerli (derin kopya)
             SplitAnimations(e, copy, elapsed);   // sol efektin kesimden sonrası klip dışında kalır (görünmez); süresi değişmez
             return copy;
+        }
+
+        /// <summary>G67: bölünen öğenin modülatörlerini sağ parçaya derin kopyalar (vuruş/LFO/gürültü zamanı PROJE zamanından okur, bölmek anlamı değiştirmez).</summary>
+        private static void CopyModulators(IAnimatable left, IAnimatable right)
+        {
+            foreach (ModulatorSpec m in left.Modulators) right.Modulators.Add(m.Clone());
         }
 
         private static void SplitAnimations(IAnimatable left, IAnimatable right, long local)

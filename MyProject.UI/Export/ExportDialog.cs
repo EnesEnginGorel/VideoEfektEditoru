@@ -24,6 +24,10 @@ namespace MyProject.UI.Export
         private static readonly CultureInfo Tr = new CultureInfo("tr-TR");   // yalnız ekranda gösterilen sayılar (ondalık virgül)
         private static readonly int[] HeightSteps = { 480, 720, 1080 };       // sekmelerde küçükten büyüğe; kaynaktan büyük olanlar çıkarılır
         private static readonly int[] CrfSteps = { 18, 23, 28 };
+        /// <summary>G67: "Hazır ayar" sekmeleri: görünen ad (PlatformTable.Title) → ExportPresets adı. YouTube Shorts tablosu Reels/TikTok ile aynıdır (1080x1920, CRF 20), tabloda ayrı satırı yok.</summary>
+        private static readonly string[] PresetPlatforms = { "reels", "tiktok", "shorts", "youtube" };
+        private static readonly string[] PresetExportNames = { "reels", "tiktok", "tiktok", "youtube" };
+        public const string CustomPresetTitle = "Özel";
         private static readonly string[] QualityNames = { "Yüksek (CRF 18)", "Orta (CRF 23)", "Küçük dosya (CRF 28)" };
 
         private readonly ProjectDocument _doc;
@@ -35,6 +39,9 @@ namespace MyProject.UI.Export
 
         private readonly RoundInputBox _pathBox = new RoundInputBox { AccessibleName = "Çıktı dosyası" };
         private readonly RoundButton _browseButton = new RoundButton { Text = "Gözat…", Kind = ButtonKind.Secondary };
+        // G67: platform hazır ayarı (Özel = bugünkü elle seçim). Değerler Engine'deki ExportPresets tablosundan gelir; formda sayı tutulmaz.
+        private readonly SegmentedTabs _presetTabs = new SegmentedTabs { AccessibleName = "Hazır ayar" };
+        private readonly Label _presetNote = new Label { AutoSize = false };
         private readonly SegmentedTabs _resolutionTabs = new SegmentedTabs { AccessibleName = "Çözünürlük" };
         private readonly SegmentedTabs _qualityTabs = new SegmentedTabs { AccessibleName = "Kalite" };
         private readonly ToggleSwitch _audioToggle = new ToggleSwitch { Text = "Sesi dahil et", AccessibleName = "Sesi dahil et" };
@@ -79,7 +86,7 @@ namespace MyProject.UI.Export
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 15 + UiTheme.ControlHeight + UiTheme.Space2 + UiTheme.RowHeight);
+            ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 2, UiTheme.RowHeight * 16 + UiTheme.ControlHeight * 2 + UiTheme.Space2 * 2 + UiTheme.RowHeight);
 
             BuildLayout();
             FillChoices(displayName);
@@ -92,6 +99,8 @@ namespace MyProject.UI.Export
                 _exportButton.Enabled = false;
             }
 
+            _presetTabs.SelectedIndexChanged += (s, e) => UpdatePresetState();
+            UpdatePresetState();
             _browseButton.Click += (s, e) => Browse();
             _exportButton.Click += async (s, e) => await StartAsync();
             _cancelButton.Click += (s, e) => Cancel();
@@ -124,6 +133,10 @@ namespace MyProject.UI.Export
         /// <summary>Çözünürlük sekmeleri (480p · 720p · 1080p · Kaynak; kaynaktan büyükler yok).</summary>
         public SegmentedTabs ResolutionTabs { get { return _resolutionTabs; } }
         public SegmentedTabs QualityTabs { get { return _qualityTabs; } }
+        /// <summary>G67: Hazır ayar sekmeleri (Özel · Instagram Reels · TikTok · YouTube Shorts · YouTube).</summary>
+        public SegmentedTabs PresetTabs { get { return _presetTabs; } }
+        /// <summary>G67: seçili hazır ayarın özet satırı ("en çok 1920 yükseklik · CRF 20 · …"); Özel'de boş.</summary>
+        public string PresetNoteText { get { return _presetNote.Text; } }
         public CheckBox AudioCheck { get { return _audioToggle; } }
         public CheckBox OpenFolderCheck { get { return _openFolderToggle; } }
         /// <summary>"Tam doğru (CPU)" onay kutusu (varsayılan işaretsiz = GPU varsa GPU).</summary>
@@ -150,7 +163,7 @@ namespace MyProject.UI.Export
         {
             int resIndex = Math.Max(0, _resolutionTabs.SelectedIndex);
             int qualityIndex = Math.Max(0, _qualityTabs.SelectedIndex);
-            return new ExportOptions
+            var opt = new ExportOptions
             {
                 OutputPath = _pathBox.Text.Trim(),
                 MaxHeight = _resolutionHeights[resIndex],
@@ -158,6 +171,28 @@ namespace MyProject.UI.Export
                 IncludeAudio = _hasAudio && _audioToggle.Checked,
                 Backend = _exactCpuToggle.Checked ? RenderBackend.Cpu : RenderBackend.Auto
             };
+            // G67: hazır ayar seçiliyse çözünürlük/CRF/ses kodlaması/sınırlayıcı tablodan gelir (vfxcli --preset ile aynı kod)
+            ExportPresets.Preset preset = SelectedPreset();
+            if (preset != null)
+                ExportPresets.Apply(opt, preset.Name, null, null, null, new List<EngineError>(), new List<string>());
+            return opt;
+        }
+
+        /// <summary>Seçili hazır ayarın tablo satırı; Özel'de null.</summary>
+        private ExportPresets.Preset SelectedPreset()
+        {
+            int i = _presetTabs.SelectedIndex - 1;   // 0 = Özel
+            return i < 0 || i >= PresetExportNames.Length ? null : ExportPresets.Find(PresetExportNames[i]);
+        }
+
+        /// <summary>Hazır ayar seçilince elle çözünürlük/kalite kapanır (hazır ayar onları belirler) ve ne olduğu yazılır.</summary>
+        private void UpdatePresetState()
+        {
+            ExportPresets.Preset p = SelectedPreset();
+            bool custom = p == null;
+            _resolutionTabs.Enabled = custom && !_running;
+            _qualityTabs.Enabled = custom && !_running;
+            _presetNote.Text = custom ? "" : "En çok " + p.MaxHeight + " yükseklik (büyütmez) · CRF " + p.Crf + " · ses AAC 192k · ses sınırlayıcı açık";
         }
 
         /// <summary>"&lt;dizin&gt;\&lt;ad&gt;_efektli.mp4"; dosya varsa "_2", "_3"… eki (üzerine yazmaz).</summary>
@@ -329,6 +364,12 @@ namespace MyProject.UI.Export
 
             int rowHeight = UiTheme.ControlHeight + UiTheme.Space2;
             AddRow(root, "Dosya:", fileRow, rowHeight);
+            _presetTabs.Dock = DockStyle.Fill;
+            AddRow(root, "Hazır ayar:", _presetTabs, rowHeight);
+            _presetNote.Dock = DockStyle.Fill;
+            _presetNote.ForeColor = UiTheme.MutedText;
+            _presetNote.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            AddSpanRow(root, _presetNote, UiTheme.RowHeight);
             _resolutionTabs.Dock = DockStyle.Fill;
             AddRow(root, "Çözünürlük:", _resolutionTabs, rowHeight);
             _qualityTabs.Dock = DockStyle.Fill;
@@ -419,6 +460,16 @@ namespace MyProject.UI.Export
             _resolutionHeights.Add(null);
             _resolutionTabs.SelectedIndex = _resolutionTabs.Items.Count - 1;
 
+            // G67: hazır ayar sekmeleri; projenin platformu (G46) hazır ayarlardan biriyse varsayılan o, değilse Özel
+            _presetTabs.Items.Add(CustomPresetTitle);
+            foreach (string platform in PresetPlatforms)
+            {
+                PlatformPreset pp = PlatformTable.Find(platform);
+                _presetTabs.Items.Add(pp != null ? pp.Title : platform);
+            }
+            int defaultPreset = Array.IndexOf(PresetPlatforms, _doc.Platform);
+            _presetTabs.SelectedIndex = defaultPreset + 1;   // bulunamazsa -1 + 1 = 0 = Özel
+
             foreach (string q in QualityNames) _qualityTabs.Items.Add(q);
             _qualityTabs.SelectedIndex = 0;
 
@@ -448,8 +499,9 @@ namespace MyProject.UI.Export
             _running = running;
             _pathBox.Enabled = !running;
             _browseButton.Enabled = !running;
-            _resolutionTabs.Enabled = !running;
-            _qualityTabs.Enabled = !running;
+            _presetTabs.Enabled = !running;
+            _resolutionTabs.Enabled = !running && SelectedPreset() == null;
+            _qualityTabs.Enabled = !running && SelectedPreset() == null;
             _audioToggle.Enabled = !running && _hasAudio;
             _openFolderToggle.Enabled = !running;
             _exactCpuToggle.Enabled = !running;

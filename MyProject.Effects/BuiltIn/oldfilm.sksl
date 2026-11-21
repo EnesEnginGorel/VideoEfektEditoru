@@ -1,0 +1,100 @@
+/*{
+  "schemaVersion": 1,
+  "code": "oldfilm",
+  "name": "Eski Film",
+  "category": "Doku",
+  "description": "Görüntüyü eski bir film makarası gibi gösterir: sepya renk, dikey çizikler, kıpırdayan toz lekeleri, titreyen parlaklık ve kararan köşeler.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Sessiz film", "params": { "sepia": 0.9, "scratches": 0.6, "dust": 0.5, "flicker": 0.5, "vignette": 0.6 } },
+    { "name": "Hafif anı", "params": { "sepia": 0.55, "scratches": 0.25, "dust": 0.2, "flicker": 0.2, "vignette": 0.4 } },
+    { "name": "Yıpranmış makara", "params": { "sepia": 0.8, "scratches": 1, "dust": 1, "flicker": 0.8, "vignette": 0.8 } },
+    { "name": "Renkli eski", "params": { "sepia": 0.2, "scratches": 0.4, "dust": 0.4, "flicker": 0.4, "vignette": 0.5 } }
+  ]
+}*/
+// ESKİ FİLM — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+// Eski filmin dört kusuru üst üste: (1) sepya renk, (2) dikey çizikler, (3) toz lekeleri, (4) titreyen parlaklık + kararan köşeler.
+// Hangi iş nerede? Yumuşak ve yavaş değişen işler (köşe kararması, parlaklık titremesi, toz lekeleri) çeyrek boyutlu küçük dokuda hesaplanır: 16 kat az piksel, ucuz.
+// Son geçiş tam boyutta yalnız kareyi sepyaya çevirir ve ince çizikleri çizer (çizgi 1 piksel kalın olduğu için küçük dokuda olmazdı).
+// Belirlenimli: her şey (tohum, kare numarası uFrame)'den türer; aynı kare = aynı toz ve çizik. Her kare yeni toz/çizik (kare başına değişim).
+//
+// Toz: ekran 40 piksellik hücrelere bölünür; her hücre, o karede 'dust' olasılığıyla bir leke taşır (hash: hashI12). Leke yumuşak bir yuvarlak iz
+// (merkezde en güçlü, dışa doğru Gauss gibi söner). Çoğu leke koyu, bazıları açık.
+
+// @pass ov scale=0.25
+uniform float2 uResolution;
+uniform float uFrame;
+uniform float uSeed;
+uniform float uScale;
+uniform float uPassScale;
+uniform float vignette;  // @label "Köşe kararması" @min 0 @max 1 @default 0.55 @group advanced @dice 0.3 0.8 @desc "Köşelerin ne kadar kararacağı; 0 = karartma yok."
+uniform float flicker;   // @label "Titreme" @min 0 @max 1 @default 0.4 @group advanced @dice 0.2 0.7 @desc "Karelerin parlaklığının birbirinden ne kadar farklı olacağı (eski projeksiyon makinesi titremesi)."
+uniform float dust;      // @label "Toz" @min 0 @max 1 @default 0.4 @dice 0.15 0.7 @desc "Karede kaç toz lekesi belireceği; 0 = temiz."
+half4 main(float2 p) {
+    // (1) köşe kararması: merkezden uzaklık (merkez 0, köşe 1), 0.3'ten sonra yumuşakça kararır
+    float2 uv = p / uResolution;
+    float aspect = uResolution.x / uResolution.y;
+    float2 e = (uv - 0.5) * float2(aspect, 1.0);
+    float dc = length(e) / length(float2(aspect, 1.0) * 0.5);
+    float gain = 1.0 - vignette * smoothstep(0.3, 1.0, dc);
+    // (2) titreyen parlaklık: her kare için 0..1 sözde rastgele sayı (altın oran dizisi), ±%17 parlaklık oynaması
+    float fr = floor(uFrame);
+    float rnd = fract(fr * 0.6180339 + fract(uSeed * 0.1234567));
+    gain *= 1.0 + (rnd - 0.5) * 0.35 * flicker;
+    // (3) toz lekeleri
+    float dv = 0.0;                                                   // -1 koyu leke ... +1 açık leke
+    float2 pf = p / uPassScale;                                       // karedeki (tam çözünürlük) piksel konumu
+    float cellPx = 40.0 * uScale;                                     // toz hücresi (1080p'de 40 piksel)
+    float2 cid = floor(pf / cellPx);                                  // pikselin toz hücresi
+    float fi = imod(fr, 61.0);                                        // kare başına farklı desen
+    float2 key = cid + float2(fi * 53.0, fi * 29.0 + imod(abs(uSeed), 1009.0));   // hücre numarası + kare + tohum kayması
+    float prob = dust * 0.05;
+    float h1 = hashI12(key);                                          // bu hücrede o karede leke var mı
+    if (h1 < prob) {
+        float h2 = hashI12(key + float2(1777.0, 913.0));
+        float2 sc = (cid + float2(0.1 + 0.8 * h2, 0.1 + 0.8 * fract(h2 * 64.0))) * cellPx;   // lekenin merkezi
+        float t = h1 / max(prob, 1e-6);                                // 0..1: lekenin büyüklüğünü ve koyu/açık olmasını belirler
+        float rad = (1.2 + 3.3 * t) * uScale;                          // leke yarıçapı (1.2–4.5 piksel)
+        float sig = max(rad, 0.55 / uPassScale);                       // küçük dokuda leke bir pikselden küçük kalmasın: biraz yumuşat
+        float2 w = pf - sc;
+        float s = exp(-dot(w, w) / (2.0 * sig * sig)) * min(1.0, (rad * rad) / (sig * sig));
+        dv = (t < 0.75) ? -s : s;
+    }
+    // Toz da bir çarpan: koyu leke karartır (1 − 0.85·s), açık leke aydınlatır (1 + 0.6·s). Parlaklık çarpanıyla birleştirilip tek kanala yazılır (≤ 1.6 → ×0.625 sıkıştırılır).
+    float mul = gain * (dv < 0.0 ? 1.0 + 0.85 * dv : 1.0 + 0.6 * dv);
+    return half4(half(mul * 0.625), 0.5, 0.5, 1.0);                  // R: toplam parlaklık çarpanı (köşe × titreme × toz)
+}
+
+// @pass final in=ov
+uniform shader image;
+uniform shader ov;
+uniform float2 uResolution;
+uniform float uFrame;
+uniform float uSeed;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float sepia;      // @label "Sepya" @min 0 @max 1 @default 0.85 @dice 0.5 1 @desc "Rengin ne kadar kahverengiye döneceği: 0 = renkler olduğu gibi, 1 = tam sepya."
+uniform float scratches;  // @label "Çizik" @min 0 @max 1 @default 0.5 @dice 0.2 0.8 @desc "Dikey çiziklerin parlaklığı (ana çizik ve yanında eş çizik); 0 = çizik yok."
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    half4 c = image.eval(p);
+    if (kk <= 0.0) return c;                                         // etkisiz: kare bayt bayt aynı
+    float gain = float(ov.eval(p).r) * 1.6;                          // küçük dokudaki toplam parlaklık çarpanı (köşe kararması × titreme × toz)
+    float3 rgb = float3(c.rgb);
+    float lum = dot(rgb, float3(0.2126, 0.7152, 0.0722));            // gri değer
+    float3 sep = lum * float3(1.10, 0.86, 0.58) + float3(0.03, 0.015, 0.0);   // sepya: griyi sıcak kahverengi tonla çarp (kırmızı çok, mavi az)
+    float3 col = mix(rgb, sep, sepia) * gain;
+    // çizikler: filmde emülsiyon kazındığı yerde ışık geçer → dikey açık çizgi. Konumu kareden türer (2 karede bir değişir); 'scratches' parlaklığıdır.
+    // Ana çizik + 23 piksel yanında daha ince, sönük bir eş çizik (gerçek çizikler genellikle kümelenir).
+    // Hız dersi: piksele bağlı 'if' işi atlatmaz (yalnız sonucu maskeler); bu yüzden çizik hesabı dalsız ve kısa tutuldu.
+    float x1 = fract(floor(uFrame * 0.5) * 0.6180339 + fract(uSeed * 0.0137)) * uResolution.x;   // ana çiziğin yatay konumu
+    float dxs = p.x - x1;
+    float w = 1.2 * uScale + 0.4;                                    // çizik yarı kalınlığı (piksel)
+    float sc = max(1.0 - abs(dxs) / w, 0.0) + 0.6 * max(1.0 - abs(dxs - 23.0 * uScale) / (0.8 * w), 0.0);   // çizik profili: ortada 1, kenarda 0
+    col += sc * scratches * float3(0.9, 0.84, 0.72);
+    float3 outRgb = clamp(col, 0.0, 1.0);
+    if (kk < 1.0) outRgb = mix(rgb, outRgb, kk);                     // kısmi şiddette (yalnız geçiş anlarında) özgün kareyle karıştır
+    return half4(half3(outRgb), c.a);
+}

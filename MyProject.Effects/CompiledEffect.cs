@@ -22,6 +22,7 @@ namespace MyProject.Effects
         private SKShader _imageShader;   // Children["image"] için en son verilen shader; yenisi atanınca eskisi dispose edilir
         private readonly HashSet<string> _uniforms;
         private PassRuntime[] _passes;   // null = tek geçiş
+        private readonly Dictionary<string, SKShader> _named = new Dictionary<string, SKShader>();   // G53: from / to çocukları
         private bool _disposed;
 
         /// <summary>Bir geçişin çalışma zamanı: efekt + tek builder + o anda bağlı çocuk shader'lar.</summary>
@@ -110,6 +111,29 @@ namespace MyProject.Effects
             if (_passes[k].Uniforms.Contains(name)) _passes[k].Builder.Uniforms[name] = value;
         }
 
+        /// <summary>
+        /// G53: tek geçişli shader'ın (geçiş dosyası) adlandırılmış çocuğunu (from / to) günceller; önceki shader burada dispose edilir.
+        /// Boyutlar zaten aynı olduğundan (iki yüzey de karenin boyunda) ölçekleme yoktur: en yakın piksel, bayt bayt aynı okuma.
+        /// Shader'ın bildirmediği çocuk sessizce atlanır.
+        /// </summary>
+        internal void SetNamedImage(string name, SKImage image)
+        {
+            if (_builder == null || !HasChild(name)) return;
+            SKShader next = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp);
+            _builder.Children[name] = next;
+            SKShader old;
+            if (_named.TryGetValue(name, out old) && old != null) old.Dispose();
+            _named[name] = next;
+        }
+
+        /// <summary>Tek geçişli shader bu adlı bir 'uniform shader' bildiriyor mu (geçiş: from, to)?</summary>
+        public bool HasChild(string name)
+        {
+            if (Native == null) return false;
+            foreach (string c in Native.Children) if (c == name) return true;
+            return false;
+        }
+
         /// <summary>image çocuğunu günceller; önceki shader burada dispose edilir.</summary>
         internal void SetImage(SKImage image)
         {
@@ -172,6 +196,8 @@ namespace MyProject.Effects
             }
             if (_builder == null) return;
             if (_imageShader != null) { _imageShader.Dispose(); _imageShader = null; }
+            foreach (SKShader n in _named.Values) if (n != null) n.Dispose();
+            _named.Clear();
             _builder.Dispose();   // bağlı SKRuntimeEffect'i de yok eder → Native'i ayrıca dispose ETME
             _builder = null;
             Native = null;

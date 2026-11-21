@@ -67,7 +67,7 @@ namespace MyProject.UI.Packs
         {
             _packId = pack != null ? pack.PackId : 0;
 
-            Text = _packId != 0 ? "Paketi düzenle" : "Yeni paket";
+            Text = _packId != 0 ? UiTerms.EditCombo : UiTerms.NewCombo;
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2);
@@ -215,7 +215,7 @@ namespace MyProject.UI.Packs
             root.Controls.Add(MakeFieldLabel("Ad", ContentAlignment.MiddleLeft), 0, 0);
             _nameBox.Dock = DockStyle.Fill;
             _nameBox.MaxLength = 100;
-            _nameBox.AccessibleName = "Paket adı";
+            _nameBox.AccessibleName = UiTerms.ComboName;
             _nameBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             root.Controls.Add(_nameBox, 1, 0);
 
@@ -223,7 +223,7 @@ namespace MyProject.UI.Packs
             _descBox.Dock = DockStyle.Fill;
             _descBox.Multiline = true;
             _descBox.MaxLength = 500;
-            _descBox.AccessibleName = "Paket açıklaması";
+            _descBox.AccessibleName = UiTerms.ComboDescription;
             _descBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             root.Controls.Add(_descBox, 1, 1);
 
@@ -485,7 +485,7 @@ namespace MyProject.UI.Packs
                 all = new List<KeyValuePair<int, string>>();
                 foreach (DataGridViewRow r in _grid.Rows) all.Add(RowTiming(r));
             }
-            _totalLabel.Text = "Paket süresi: " + PackTiming.FormatSeconds(PackTiming.TotalMs(all));
+            _totalLabel.Text = UiTerms.ComboDuration + PackTiming.FormatSeconds(PackTiming.TotalMs(all));
         }
 
         /// <summary>Zaman şeridini tablodan yeniden kurar: her satır = kategori renginde bir çubuk [gecikme, gecikme + zarf süresi).</summary>
@@ -590,7 +590,7 @@ namespace MyProject.UI.Packs
 
         private void SetStatus(string text)
         {
-            _statusLabel.Text = (text ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+            _statusLabel.Text = UiTerms.Localize(text ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
         }
 
         private void OnSaveClicked()
@@ -599,7 +599,7 @@ namespace MyProject.UI.Packs
             if (!TrySave(out message))
             {
                 SetStatus(message);
-                MessageBox.Show(this, message, "Paket kaydedilemedi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, UiTerms.Localize(message), UiTerms.ComboSaveFailed, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             DialogResult = DialogResult.OK;

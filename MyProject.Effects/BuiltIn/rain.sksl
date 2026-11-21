@@ -1,0 +1,81 @@
+/*{
+  "schemaVersion": 1,
+  "code": "rain",
+  "name": "Yağmur",
+  "category": "Doğa",
+  "description": "Karenin üstüne eğik düşen yağmur çizgileri ekler: bir kısmı yakında kalın ve parlak, çoğu uzakta ince ve sönük; kasvetli ve romantik sahneler için.",
+  "blend": "screen",
+  "envelope": { "attackMs": 400, "holdMs": 5000, "decayMs": 500, "curve": "smooth" },
+  "styles": [
+    { "name": "Çiseleme", "params": { "count": 60, "speed": 1.2, "slant": 0.12, "dropLen": 60, "thickness": 1.2, "density": 0.5, "brightness": 0.7 } },
+    { "name": "Sağanak", "params": { "count": 130, "speed": 2.4, "slant": 0.3, "dropLen": 170, "thickness": 1.8, "density": 0.8, "brightness": 1.0 } },
+    { "name": "Fırtına", "params": { "count": 190, "speed": 3.2, "slant": 0.55, "dropLen": 220, "thickness": 2.2, "density": 0.9, "brightness": 1.1 } },
+    { "name": "Gece yağmuru", "params": { "count": 90, "speed": 1.8, "slant": -0.18, "dropLen": 110, "thickness": 1.4, "density": 0.65, "brightness": 0.85, "color": "#9DB8FF" } }
+  ]
+}*/
+// YAĞMUR — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14), overlay (blend screen): SİYAH zeminde yalnız yağmur ışığı üretir, motor kareye 'screen' ile bindirir.
+// Fikir: ekran dikey SÜTUNLARA bölünür ('count' × 2 tane). Her sütunun kimliğinden (hash) şunlar türer: yağmur damlası var mı, ne kadar hızlı düşer, hangi evrede.
+// Sütun içinde damla bir ÇİZGİDİR: başı parlak, arkasına doğru sönen kuyruk (hareket izi). Pikselin sütun içi dikey konumundan "damlanın başına ne kadar
+// uzak" bulunur, kuyruk parlaklığı buna göre verilir; zamanla damla aşağı kayar (t · hız).
+// Eğim: x'e y ile orantılı bir kayma eklenir (x' = x + eğim·y) → sütunlar eğik çizgi olur, yağmur rüzgârla yan düşer.
+// Derinlik: sütunların bir kısmı yakın (kalın, uzun, parlak, hızlı), çoğu uzak (ince, kısa, sönük, yavaş) olur.
+// Neden iki geçiş? Yağmur yalnız çizgidir; yarı boyutlu dokuda çizilir (4 kat ucuz) ve tam boyuta yumuşakça büyütülür; çizgi 1 pikselden ince olursa
+// parlaklığı kalınlığa oranla kısılır ki toplam ışık değişmesin. Sütun hash'i her pikselde hesaplanır (piksele bağlı 'if' işi atlatmaz), yarı boyutta olduğu için ucuzdur.
+
+// @pass rain scale=0.5
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uScale;
+uniform float uPassScale;
+uniform float count;       // @int @label "Damla sütunu" @min 20 @max 240 @default 90 @dice 50 160 @desc "Karenin genişliğine yayılan damla sütunu sayısı (her biri yakın ya da uzak bir damla çizgisi taşıyabilir; gerçek sütun sayısı bunun iki katıdır)."
+uniform float speed;       // @label "Hız" @min 0.2 @max 5 @default 1.8 @dice 1 3 @desc "Damlaların düşme hızı; büyük değer sağanak, küçük değer çiseleme gibi görünür."
+uniform float slant;       // @label "Eğim" @min -1 @max 1 @default 0.25 @dice -0.4 0.5 @desc "Yağmurun yana yatması: 0 = dikey, artı = sağdan sola doğru eğik, eksi = ters yön."
+uniform float dropLen;     // @label "Damla boyu (px)" @unit px @min 20 @max 400 @default 120 @dice 70 220 @desc "Her damla çizgisinin uzunluğu (1080p pikseli)."
+uniform float thickness;   // @label "Kalınlık (px)" @unit px @min 0.5 @max 5 @default 2 @group advanced @dice 1.2 3 @desc "Yakın damla çizgisinin kalınlığı (1080p pikseli); uzak çizgiler yarı kalınlıktadır."
+uniform float density;     // @label "Yoğunluk" @min 0 @max 1 @default 0.7 @group advanced @dice 0.4 0.9 @desc "Sütunların kaçında damla bulunacağı; 0 = hiç yağmur yok."
+
+// Bu pikseldeki yağmur ışığı (0..1). Sütunlar 'count' × 2 tane; her sütun kimliğinden (hash) şunlar çıkar: damla var mı, yakın mı uzak mı, hız farkı, evre.
+//   yakın sütun (~%35): kalın, uzun, parlak, hızlı;  uzak sütun (~%65): ince, kısa, sönük, yavaş → tek katmanla derinlik hissi (ikinci katman iki kat pahalı olurdu).
+// HIZ DERSİ: piksele bağlı 'if' işi atlatmaz (yalnız sonucu maskeler); bu yüzden her piksel tüm adımları çalıştırır ve adımlar kısa tutuldu.
+float rainAt(float2 pf) {
+    float frameW = uResolution.x / uPassScale;                       // karenin genişliği (piksel)
+    float cols = count * 2.0;                                        // toplam sütun sayısı
+    float colW = frameW / cols;                                      // bir sütunun genişliği (piksel)
+    float f = (pf.x + slant * pf.y) / colW;                          // eğim: kayık koordinat → sütunlar eğik çizgi olur; sütun uzayında konum
+    float ix = floor(f);                                             // pikselin sütun numarası
+    float dx = abs(f - ix - 0.5) * colW;                             // sütunun orta çizgisine yatay uzaklık (piksel)
+    float hv = hashI11u(ix + 2048.0 + imod(abs(uSeed) * 31.0, 2000.0));   // sütunun kimliği: 0..4092 (12 bit; sütun numarası + kayma 11000'in altında)
+    float pres = floor(hv * 0.015625) * 0.015625;                    // üst 6 bit → 0..1: bu sütunda damla var mı
+    float vr = fract(hv * 0.015625);                                 // alt 6 bit → 0..1: yakın/uzak ve hız farkı
+    float nr = step(0.65, vr);                                       // 1 = yakın sütun (%35), 0 = uzak
+    float thick = thickness * (0.5 + 0.5 * nr);                      // uzak çizgi yarı kalınlıkta
+    float halfW = max(0.5 * thick, 0.75 / uPassScale);               // çizgi en az bu dokunun bir pikseli kadar kalın çizilir
+    float period = 0.9 * uResolution.y / uPassScale;                 // damlanın aynı sütunda tekrar etme aralığı (piksel)
+    float hz = (0.6 + 0.4 * nr) * (0.8 + 0.4 * fract(vr * 13.7));    // yakın hızlı, uzak yavaş + sütuna özgü fark
+    float u = pf.y / period - uTime * speed * hz - pres / max(density, 1e-6);   // dikey konum, zamanla aşağı kayar (pres/yoğunluk: sütunun evresi)
+    float ln = clamp(dropLen * (0.6 + 0.4 * nr) / period, 0.05, 0.9);    // kuyruğun periyoda oranı (uzak çizgi kısa)
+    float tail = clamp((fract(u) - (1.0 - ln)) / ln, 0.0, 1.0);      // 0 = kuyruk ucu (sönük) … 1 = damlanın başı (parlak); parlaklık karekökle yumuşatılır: iz uzun görünür
+    float across = max(1.0 - dx / halfW, 0.0);                       // çizgi profili (üçgen): ortada 1, kenarda 0; alanı = halfW
+    float on = (pres < density) ? 1.0 : 0.0;                         // sütunda damla var mı
+    float bright = 0.45 + 0.55 * nr;                                 // uzak sönük, yakın parlak
+    return on * bright * sqrt(tail) * across * min(1.0, thick / halfW);   // enerji korunumu: çizgi kalınlaştırıldıysa sönükleştir
+}
+
+half4 main(float2 p) {
+    float v = rainAt(p / uPassScale);                                // p / uPassScale: karedeki (tam çözünürlük) piksel konumu
+    return half4(half(clamp(v, 0.0, 1.0)), 0.0, 0.0, 1.0);          // tek kanal: ışık miktarı
+}
+
+// @pass final in=rain
+uniform shader rain;
+uniform float uEnv;
+uniform float uIntensity;
+uniform half3 color;        // @color @label "Yağmur rengi" @default #C4D6FF @desc "Damlaların ışık rengi (varsayılan soluk mavi-beyaz)."
+uniform float brightness;   // @label "Parlaklık" @min 0 @max 1.5 @default 1 @dice 0.7 1.2 @desc "Damlaların parlaklığı."
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.25);
+    if (k <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);                  // etkisiz: siyah (overlay: kare değişmez)
+    float v = float(rain.eval(p).r);
+    return half4(color * half(v * brightness * k), 1.0);
+}

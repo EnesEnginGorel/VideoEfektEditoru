@@ -31,6 +31,11 @@
   Sonra D5: G47 Kütüphanem + demo provası (+ G46'ya vuruşa geçiş).
 - G46 ✅, G60 ✅ (G60'a kırılan 3 eski denetçi testi SendMessage ile düzelttirildi). **BM strict tek başına (kilitsiz, boş): EditorUi gerçek fare dahil TAM GEÇTİ** → D2 fare açığı kapandı.
   Tek KALDI gaussblur 12 px 60,5 ms (BM'nin 60 hedefi) → hedef 75 (kapı 100); EffectsSandbox strict yeniden GEÇTİ.
+- Commit **d59f1ed** = D3. **D4** (alt ajan): **G51** 14 efekt ✅ ‖ **G53** geçişler ✅ + **G53-b** (geçiş kapısı 250 ms BM kararı; shatter 830→126 ms; catalog --transitions, describe). 09:30 limit → SendMessage ile devam.
+- **D5** başladı: **G47** Kütüphanem (G53-b ile paralel; sol panel 4 sekme kırpılması da onda) → ardından **G67** küçük işler (7 madde, kategori renkleri dahil). İkisi de alt ajan, çalışıyor.
+- Ö (≈12:00): "kaydet, 5 saatlik limit dolacak, 14:30'da devam" → **ARA KAYIT commit'i** (D4 onaylı + G47/G67 YARIM kodu; G47 ile G53 EditorForm/LibraryPanel/UI csproj'u ortak değiştirdiği için ayrılamadı).
+- **DEVAM (14:37 zamanlayıcı ya da öğrenci "devam"):** G47 ve G67 alt ajanlarına SendMessage "kaldığın yerden devam, önce git status" (oturum kapandıysa yeni alt ajana görev dosyası + "ağaçta yarım kodun var, önce oku");
+  bitince BM tam strict check tek başına (kilitsiz, boş makine) + PNG (%TEMP%\G47_png, G67_png) → commit → **demo provası** (tools\demo: "her 2 vuruşa flaş + sarsıntı, bas'a parıltı, 9:16, vuruşlarda geçiş"; öğrenciden gerçek mp3 iste).
 - **G67 küçükler listesi:** splitAt modülatör kopyası; RenderFrameResult uyarıları; HistoryLabels niyet özeti; dryRun geçmiş adımı açmasın; dışa aktarma iletişimine platform preset'leri; check-effect passCount.
 
 ---

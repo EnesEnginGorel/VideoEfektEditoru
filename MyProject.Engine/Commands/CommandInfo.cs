@@ -19,6 +19,10 @@ namespace MyProject.Engine
         public List<string> Warnings { get; } = new List<string>();
         public List<string> CreatedIds { get; } = new List<string>();
         public long Revision { get; set; }
+        /// <summary>G67: komutun kendi geçmiş özeti (örn. "32 efekt"); yoksa null ve EditorSession HistoryLabels'ı kullanır. JSON çıktısına yazılmaz.</summary>
+        public string HistorySummary { get; internal set; }
+        /// <summary>G67: son komut belgeyi değiştirmediğini bildirdi (dryRun). JSON çıktısına yazılmaz.</summary>
+        internal bool NoChange { get; set; }
         /// <summary>Yalnız Batch'te: her komutun kendi ürettiği kimlikler ve uyarıları (sırayla). MCP "hangi kimlik hangi komuttan" bilgisini buradan okur.</summary>
         public List<CommandStep> Steps { get; } = new List<CommandStep>();
 

@@ -1,0 +1,68 @@
+/*{
+  "schemaVersion": 1,
+  "code": "edges",
+  "name": "Kenar Çizimi",
+  "category": "Stil",
+  "description": "Görüntüdeki nesne kenarlarını bulup çizgi olarak çizer; zemin koyulaştırılırsa neon çizgi, zemin korunursa çizgi film konturu görünümü verir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Neon kenar", "params": { "gain": 5, "bgDim": 0.1, "colorMix": 0.25, "lineColor": "#4DF0FF" } },
+    { "name": "Beyaz kalem", "params": { "gain": 4, "bgDim": 0, "colorMix": 0, "lineColor": "#FFFFFF" } },
+    { "name": "Renkli kontur", "params": { "gain": 5, "bgDim": 0.3, "colorMix": 1, "lineColor": "#FFFFFF" } },
+    { "name": "Çizgi film konturu", "params": { "gain": 6, "bgDim": 1, "colorMix": 0, "lineColor": "#0A0A0A" } }
+  ]
+}*/
+// KENAR ÇİZİMİ — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+// SOBEL tarzı kenar bulma: bir pikselin çevresindeki komşuların parlaklığına bakılır. Sağ tarafın parlaklığından sol tarafı çıkarırsan YATAY değişim (gx),
+// alt tarafından üst tarafı çıkarırsan DİKEY değişim (gy) çıkar. Düz renkli yerde fark 0'dır; parlaklığın aniden değiştiği yerde (nesne kenarı) büyür.
+// Kenar şiddeti = √(gx² + gy²) (Pisagor: kenarın yönü ne olursa olsun aynı büyüklük).
+// Tam Sobel 3×3 komşunun 8'ini okur (orta sıra 2 ile çarpılır). Burada SADELEŞTİRİLMİŞ 2×2 hali var: yalnız dört köşe komşusu (sol-üst, sağ-üst, sol-alt, sağ-alt),
+//   gx = (sağ-üst + sağ-alt) − (sol-üst + sol-alt),   gy = (sol-alt + sağ-alt) − (sol-üst + sağ-üst).
+// Her köşe okuması zaten 2×2 kaynak pikselinin ortalaması olduğundan sonuç Sobel'e çok yakındır, yarı fiyatadır (4 okuma): CPU'da 1080p'de tam Sobel ≈ 76 ms, bu ≈ 60 ms.
+// Neden iki geçiş? Kenarları YARI boyutlu dokuda buluruz (4 kat az piksel); son geçişte kenar haritası ile gerçek kare birleştirilir.
+// Kenar çizgisi bu yüzden en az ~2 piksel kalın olur (zaten istenen budur).
+// Çıktı: zemin = kare × bgDim (0 = siyah zemin, neon için; 1 = görüntü olduğu gibi), kenar = çizgi rengi (ya da karenin kendi parlatılmış rengi).
+
+// @pass edge scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uPassScale;
+uniform float width;   // @label "Kalınlık (px)" @unit px @min 1 @max 8 @default 2 @dice 1 4 @desc "Kenar çizgisinin kalınlığı (1080p pikseli); büyük değer daha kalın ve daha yumuşak çizgi verir."
+// komşu pikselin parlaklığı; koordinat doku içine kıstırılır (kenarda dışarı taşmaz)
+float lumAt(float2 q) {
+    float2 c = clamp(q, float2(0.5), uResolution - 0.5);
+    return dot(float3(image.eval(c).rgb), float3(0.2126, 0.7152, 0.0722));
+}
+half4 main(float2 p) {
+    float o = width * uPassScale;                                    // komşu uzaklığı (bu dokunun pikseli cinsinden)
+    float tl = lumAt(p + float2(-o, -o)), tr = lumAt(p + float2(o, -o));   // üst köşeler
+    float bl = lumAt(p + float2(-o, o)),  br = lumAt(p + float2(o, o));    // alt köşeler
+    float gx = (tr + br) - (tl + bl);                                // sağ − sol: dikey kenarlarda büyür
+    float gy = (bl + br) - (tl + tr);                                // alt − üst: yatay kenarlarda büyür
+    float mag = sqrt(gx * gx + gy * gy) * 0.5;                       // tam siyah/beyaz kenarda 2 çıkar → 0..1'e sıkıştır
+    return half4(half(clamp(mag, 0.0, 1.0)), 0.0, 0.0, 1.0);
+}
+
+// @pass final in=edge
+uniform shader image;
+uniform shader edge;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float gain;         // @label "Çizgi gücü" @min 0 @max 12 @default 4 @dice 2 8 @desc "Kenarların ne kadar belirgin çizileceği; büyük değer ince ayrıntıları da çizgiye çevirir."
+uniform float bgDim;        // @label "Zemin" @min 0 @max 1 @default 0.12 @dice 0 0.4 @desc "Kenar olmayan yerlerde görüntüden ne kadarı kalacağı: 0 = siyah zemin (neon), 1 = görüntü olduğu gibi."
+uniform half3 lineColor;    // @color @label "Çizgi rengi" @default #4DF0FF @desc "Kenar çizgisinin rengi."
+uniform float colorMix;     // @label "Kare renginden" @min 0 @max 1 @default 0.25 @group advanced @dice 0 1 @desc "Çizginin rengine karenin kendi (parlatılmış) renginin ne kadarının katılacağı; 1 = çizgi nesnenin renginde."
+uniform float threshold;    // @label "Eşik" @min 0 @max 0.5 @default 0.04 @group advanced @dice 0.02 0.15 @desc "Bu değerden zayıf kenarlar çizilmez; büyük değer yalnız belirgin kenarları bırakır, gürültüyü eler."
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    half4 c = image.eval(p);
+    if (kk <= 0.0) return c;                                         // etkisiz: kare bayt bayt aynı
+    float m = float(edge.eval(p).r);                                 // kenar şiddeti 0..1
+    float ln = clamp((m - threshold) * gain, 0.0, 1.0);              // eşiğin altı çizilmez, üstü 'gain' ile büyür
+    float3 rgb = float3(c.rgb);
+    float3 lc = mix(float3(lineColor), min(rgb * 1.8 + 0.1, 1.0), colorMix);   // çizgi rengi: seçilen renk ↔ karenin parlatılmış rengi
+    float3 col = mix(rgb * bgDim, lc, ln);                           // zemin (karartılmış kare) → çizgi
+    if (kk < 1.0) col = mix(rgb, col, kk);                           // kısmi şiddette (yalnız geçiş anlarında) özgün kareyle karıştır
+    return half4(half3(col), c.a);
+}

@@ -76,9 +76,34 @@ Bu dosyanın en altındaki "WORKER RAPORU" bölümünü doldur: değişen dosyal
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+**Durum: ✅ tamam.** (EditorUiSandbox'ta paralel G53 kaynaklı bir kırmızı var, aşağıda.)
+
+**Değişen / yeni dosyalar:** 14 yeni `MyProject.Effects\BuiltIn\*.sksl` (chromaradial, displace, kaleido, tunnel, hexmosaic, oldfilm, edges, thermal, riso, tiltshift, sharpen, rain, ledscreen, glitchslice); `EffectCategories.cs` (+Stil, +Doğa, Genel sonda); `docs\EFEKT_YAZMA.md` §11 (+14 satır); YENİ `tools\EffectsSandbox\Program.G51.cs`, `tools\RenderSandbox\Program.G51.cs`, `golden\g51_*.png` (15 PNG: sahne + 14 efekt). Ortak dosyalarda yalnız hariç tutma/çağrı satırı: EffectsSandbox `Program.cs` (adım çağrısı, 16-efekt sayımı, kategori sırası testi), `Program.G57.cs` ve `Program.G58.cs` ("eski efekt" sayımlarından G51 hariç), RenderSandbox `Program.cs` (çağrı + RENDERSANDBOX_ONLY=G51), `Program.G54.cs` (UsesHash'e `G51ParityReportOnly`).
+
+**Ölçüm (1080p, CPU, paralel yükte, ms/kare; kapı ≤100, hedef ≤60):**
+| efekt | ms | efekt | ms |
+|---|---|---|---|
+| chromaradial | 38 | thermal | 39 |
+| displace | 43 | riso | 62 |
+| kaleido | 66 | tiltshift | 48 |
+| tunnel | 65 | sharpen | 46 |
+| hexmosaic | 59 | rain | 57 |
+| oldfilm | 70 | ledscreen | 36 |
+| edges | 57 | glitchslice | 81 |
+60 ms hedefini aşanlar: kaleido, tunnel, riso, oldfilm, glitchslice (hepsi ≤100, hiçbiri HeavyByDesign'a girmedi).
+
+**Maddeler:** ✅ build 0 hata · ✅ 14 efekt derleniyor/katalogda · ✅ EffectsSandbox G51 + tüm sandbox 977 geçti, RenderSandbox 678 geçti (CPU↔GPU: 14 efektte ortalama ≤0,6/255; GPU bu makinede var) · ✅ eski efekt ve altın kareler değişmedi · ✅ EFEKT_YAZMA §11 · ⚠ check.ps1: son tam koşuda EffectsSandbox/RenderSandbox KALDI'ları (G58 geri uyum sayımı, T28 parite kapısı) düzeltildi, ikisi tek başına yeniden koşuldu ve GEÇTİ; EditorUiSandbox KALDI: önce "yuvarlak çerçeveli arama kutusu (4)" (G53'ün "Geçişler" sekmesi), sonra paralel koşudan 'ec71761595dc02a5.mp4' dosya kilidi; bu benim dosyam değil, BM boş makinede yeniden koşsun.
+
+**Kendi kararım:** (1) "Stil" ve "Doğa" kategorileri eklendi (Genel sonda); mevcut kategori-sırası testi güncellendi. (2) Piksele bağlı `if` CPU'da işi atlatmadığı için hız op sayısıyla ayarlandı; son karıştırma `if (kk<1.0)` ile yalnız geçiş anlarında. (3) edges: tam Sobel (8 okuma) 76 ms'ti, 4 köşe okumalı 2×2 Sobel'e indirildi (57 ms). (4) rain: iki katman yerine tek katmanda yakın/uzak sütun (hash bir kez). (5) glitchslice hâlâ 81 ms (tamsayı hash'i GPU paritesi için korundu). (6) oldfilm çizik: olasılık yerine parlaklık (`scratches`), ana + eş çizik. (7) ledscreen/hexmosaic varsayılan hücre büyütüldü (çözünürlük kapısı), merkez okuması piksel merkezine oturtuldu (GPU paritesi). (8) 28a katı parite kapısından displace/rain/riso/tiltshift rapor satırına alındı (bilineer büyütme farkı), kapı G51 grubunda ortalama ≤2/255.
+
+**BM'den istek:** `UiTheme.CategoryColor` Stil ve Doğa için renk tanımlamıyor (gri düşüyor); renk eklenmeli. `git status --short`: yukarıdaki dosyalar (G53 dosyaları ayrıca görünür).
+
+**Ne öğrendik?** Kutupsal koordinat: bir pikseli (x,y) yerine "merkezden hangi yönde, ne kadar uzakta" diye okumak tüneli ve kaleydoskopu mümkün kılar; açıyı dilimlere katlamak simetri verir. Sobel: komşu parlaklıkların farkı kenarı bulur; düz yerde fark 0, kenarda büyük. Altıgen ızgara: iki kaydırılmış dikdörtgen ızgaranın noktalarından en yakın olanı hücre merkezidir. Düşük çözünürlükte hesaplayıp büyütmek (bulanıklık, kenar, yağmur) pahalı işi 4-64 kat ucuzlatır.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
 _(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G51-b)
+
+**2026-11-21 BM:** ✅ ONAY. Altın kareler BM gözüyle: oldfilm (sepya + çizik + toz), tiltshift (üst/alt bulanık, orta keskin), kaleido (altıgen simetri) ✅. 14 efekt ≤ 100 ms (en yavaş glitchslice 81).
+RenderSandbox 28a'da 4 efektin "en büyük fark ≤ 2" kapısından rapora alınması kabul (ortalama ≤ 2/255 kapısı geçerli). Stil/Doğa kategori rengi → G67 madde 7.

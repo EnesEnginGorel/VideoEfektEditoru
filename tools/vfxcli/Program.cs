@@ -32,7 +32,7 @@ namespace VfxCli
         private static readonly string[][] Help =
         {
             new[] { "commands", "                                   Proje komutlarının listesi (ad, açıklama, argüman şeması) — JSON" },
-            new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON" },
+            new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON (--transitions: {effects, transitions})" },
             new[] { "curves", "                                     Eğri adları (zarf yükseliş/tutma/sönüm + keyframe 'ease'): ad, aile, tür, açıklama — JSON" },
             new[] { "text-styles", "                                Hazır yazı stilleri (Altyazı, Başlık, Kelime vurgusu…), yazı tipleri ve stil alanları — JSON"  },
             new[] { "check-effect <dosya.sksl>", "                  Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer — JSON" },
@@ -85,7 +85,7 @@ namespace VfxCli
                 switch (sub)
                 {
                     case "commands": return CmdCommands(Parse(rest, 0, 0));
-                    case "catalog": return CmdCatalog(Parse(rest, 0, 0));
+                    case "catalog": return CmdCatalog(Parse(rest, 0, 0, "transitions"));
                     case "curves": return CmdCurves(Parse(rest, 0, 0));
                     case "text-styles": return CmdTextStyles(Parse(rest, 0, 0));
                     case "check-effect": return CmdCheckEffect(Parse(rest, 1, 1));
@@ -145,7 +145,15 @@ namespace VfxCli
 
         private static int CmdCatalog(Args a)
         {
-            Console.Out.WriteLine(EffectCatalog.ToJson(OpenEffects(a)));
+            string effects = EffectCatalog.ToJson(OpenEffects(a));
+            if (a.Has("transitions"))
+            {
+                // G53: --transitions → {"effects":[…],"transitions":[…]} (varsayılan çıktı değişmez: yalnız efekt dizisi)
+                var o = new Newtonsoft.Json.Linq.JObject { ["effects"] = Newtonsoft.Json.Linq.JArray.Parse(effects), ["transitions"] = Newtonsoft.Json.Linq.JArray.Parse(TransitionLibrary.ToJson()) };
+                Console.Out.WriteLine(o.ToString(Newtonsoft.Json.Formatting.Indented));
+                return 0;
+            }
+            Console.Out.WriteLine(effects);
             return 0;
         }
 
@@ -200,6 +208,7 @@ namespace VfxCli
             o["estimate480pMs"] = Math.Round(r.Estimated480pMs, 1);
             o["weight"] = r.Weight;
             o["weightText"] = r.WeightText;
+            o["passCount"] = r.PassCount;   // G67: çok geçişli efektte geçiş sayısı (tek geçişli = 1)
             Console.Out.WriteLine(o.ToString(Formatting.Indented));
             return 0;
         }
@@ -333,6 +342,7 @@ namespace VfxCli
 
             RenderFrameResult r = RenderService.RenderFrameToPng(doc, OpenEffects(a), atMs, outPath, height);
             foreach (EngineError w in r.PrepareErrors) Console.Error.WriteLine("UYARI: " + w);
+            foreach (EngineError w in r.Warnings) Console.Error.WriteLine("UYARI: " + w);   // G67: modülatör analiz uyarıları vb.
             var o = new JObject
             {
                 ["ok"] = r.Ok,
@@ -340,7 +350,7 @@ namespace VfxCli
                 ["frameIndex"] = r.FrameIndex,
                 ["width"] = r.Width,
                 ["height"] = r.Height,
-                ["warnings"] = ErrorsJson(r.PrepareErrors),
+                ["warnings"] = ErrorsJson(r.PrepareErrors.Concat(r.Warnings)),
                 ["errors"] = ErrorsJson(r.Errors)
             };
             Console.Out.WriteLine(o.ToString(Formatting.Indented));

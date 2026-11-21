@@ -51,12 +51,22 @@ namespace MyProject.UI
         }
 
         /// <summary>
+        /// "Kütüphanem" (G47): Efektler · Ayarlar · Kombolar · Geçişler tek pencerede. Pencere tek örnektir (tekrar basınca öne gelir).
+        /// Eski ayrı düğmeler (Efektlerim, Presetlerim, Kombolarım) yerinde kalır; ikisi aynı içeriği (UserControl) gösterir.
+        /// </summary>
+        public static Button AddLibraryButton(Form form)
+        {
+            return AddButton(form, MyProject.UI.UiTerms.LibraryWindow, (s, e) => MyProject.UI.Library.KutuphanemForm.Open());
+        }
+
+        /// <summary>
         /// "Görünüm: Koyu / Açık" düğmesi: tıklayınca diğer temaya geçer (kaydedilir, açık formlar yeniden boyanır).
         /// Metin geçerli temayı söyler; tema başka yoldan değişirse de güncellenir.
         /// </summary>
         public static Button AddThemeToggle(Form form)
         {
             AddProjectsButton(form);   // hocanın formlarına dokunmadan: tema düğmesinden hemen önce "Projelerim" satırı
+            AddLibraryButton(form);    // G47: "Projelerim"in hemen altında "Kütüphanem"
             var button = AddButton(form, string.Empty, null);
             EventHandler refresh = (s, e) => button.Text = UiTheme.Current == ThemeKind.Dark ? "Görünüm: Koyu  (Açığa geç)" : "Görünüm: Açık  (Koyuya geç)";
             refresh(null, EventArgs.Empty);

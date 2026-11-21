@@ -82,7 +82,8 @@ namespace MyProject.Engine
             string key = def.CoalesceKey != null ? def.CoalesceKey(args) : null;
             string labelCommand, labelSummary;
             HistoryLabels.ForCommand(name, args, out labelCommand, out labelSummary);
-            Commit(before, working, key, name, labelCommand, labelSummary);
+            if (result.HistorySummary != null) labelSummary = result.HistorySummary;   // G67: komutun kendi özeti varsa o (args["id"] hilesi yok)
+            Commit(before, working, key, name, labelCommand, labelSummary, result.NoChange);
             return Finish(result);
         }
 
@@ -146,6 +147,7 @@ namespace MyProject.Engine
             ProjectDocument working = ProjectDocument.Parse(before).Document;
             // C61: takma ad yalnız Batch'te "as" kullanılmışsa devreye girer (yoksa eski yol, hiçbir değer işlenmez)
             BatchAliases aliases = BatchAliases.AnyAlias(commands) ? new BatchAliases() : null;
+            bool allNoChange = true;   // G67: Batch'in her komutu "değiştirmem" dediyse (hepsi dryRun) adım açılmaz
             for (int i = 0; i < commands.Count; i++)
             {
                 string prefix = "batch[" + i + "].";
@@ -177,6 +179,7 @@ namespace MyProject.Engine
                 int createdBefore = result.CreatedIds.Count;
                 int warningsBefore = result.Warnings.Count;
                 if (!RunOne(working, def, args, prefix + "args", result)) return Finish(result);
+                allNoChange &= result.NoChange;
                 var step = new CommandStep { Index = i, Command = name, Alias = alias };
                 for (int k = createdBefore; k < result.CreatedIds.Count; k++) step.CreatedIds.Add(result.CreatedIds[k]);
                 for (int k = warningsBefore; k < result.Warnings.Count; k++) step.Warnings.Add(result.Warnings[k]);
@@ -194,7 +197,7 @@ namespace MyProject.Engine
             }
             string batchCommand, batchSummary;
             HistoryLabels.ForBatch(commands, key != null && key.StartsWith(GesturePrefix, StringComparison.Ordinal), out batchCommand, out batchSummary);
-            Commit(before, working, key, "batch", batchCommand, batchSummary);
+            Commit(before, working, key, "batch", batchCommand, batchSummary, allNoChange);
             return Finish(result);
         }
 
@@ -387,6 +390,8 @@ namespace MyProject.Engine
             if (result.Errors.Count > before) return false;
             def.Apply(ctx, args, argsPath);
             if (result.Errors.Count > before) return false;
+            if (ctx.HistorySummary != null) result.HistorySummary = ctx.HistorySummary;   // G67: niyet komutunun açık özeti
+            result.NoChange = ctx.NoChange;
             working.ResolveUntilEnd();   // C63: proje uzadı/kısaldıysa "untilEnd" efektlerin tutması hemen uyar (untilEnd yoksa hiçbir şey yapmaz)
 
             // Güvenlik ağı: komut belgeyi okunamaz bırakmasın (ör. üst üste binme, kural dışı anahtar). Bırakırsa komut hata sayılır, belge değişmez.
@@ -396,8 +401,12 @@ namespace MyProject.Engine
             return result.Errors.Count == before;
         }
 
-        private void Commit(string before, ProjectDocument working, string key, string reason, string labelCommand, string labelSummary)
+        private void Commit(string before, ProjectDocument working, string key, string reason, string labelCommand, string labelSummary, bool noChange = false)
         {
+            // G67: komut "belgeyi değiştirmem" dediyse (dryRun) VE belge gerçekten bayt bayt aynıysa geri al adımı AÇILMAZ, Revision artmaz,
+            // Changed olayı atılmaz (arayüz yalnız yeniden çizer/kirli bayrağı koyar; değişmeyene gerek yok). Birleşme penceresi (_lastKey/_lastTime)
+            // da dokunulmadan kalır: araya giren boş komut sürüklemeyi bölmez. Bayraksız komutlar eskisi gibi adım açar (G46 testi buna dayanır).
+            if (noChange && string.Equals(before, working.ToJson(), StringComparison.Ordinal)) return;
             DateTime now = _clock();
             bool gesture = key != null && key.StartsWith(GesturePrefix, StringComparison.Ordinal);
             bool merge = key != null && key == _lastKey && (gesture || (now - _lastTime).TotalMilliseconds <= CoalesceWindowMs);

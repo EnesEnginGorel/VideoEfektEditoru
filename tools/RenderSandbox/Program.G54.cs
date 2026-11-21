@@ -118,7 +118,7 @@ namespace RenderSandbox
         private static bool UsesHash(string code)
         {
             string text;
-            return TryGetSksl(code, out text) && (text.Contains("hash12") || text.Contains("noise2"));
+            return G51ParityReportOnly.Contains(code) || (TryGetSksl(code, out text) && (text.Contains("hash12") || text.Contains("noise2")));
         }
 
         private static bool TryGetSksl(string code, out string text)

@@ -1,0 +1,66 @@
+/*{
+  "schemaVersion": 1,
+  "code": "kaleido",
+  "name": "Kaleydoskop",
+  "category": "Bozulma",
+  "description": "Kareyi merkezden pasta dilimlerine böler ve her dilimi bir önceki diliminin aynası yapar; döndükçe sonsuz simetrik desenler çıkar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" },
+    { "kind": "angle", "of": "cx,cy", "param": "rotation", "label": "Dönüş" }
+  ],
+  "styles": [
+    { "name": "Altı dilim", "params": { "slices": 6, "rotation": 0, "spin": 0, "zoom": 1 } },
+    { "name": "Dönen mandala", "params": { "slices": 8, "spin": 24, "zoom": 1.3 } },
+    { "name": "Elmas (4 dilim)", "params": { "slices": 4, "rotation": 45, "spin": 0, "zoom": 1.1 } },
+    { "name": "Kar tanesi", "params": { "slices": 12, "spin": 8, "zoom": 0.9 } }
+  ]
+}*/
+// KALEYDOSKOP: kareyi merkezden N pasta dilimine ayırır; her dilimde görüntü, yan dilimin AYNASI olacak şekilde okunur.
+// Mantık (gözle): her piksel için merkeze göre ANGLE θ (hangi yönde) ve uzaklık r bulunur. Bir dilimin açısı w = 360° / N.
+//   1) θ'yı dilim başına indir: t = (θ − dönüş) w'ya göre kalan → 0..w arası (kaçıncı dilim olursa olsun aynı kalıba düşer)
+//   2) Dilimin ikinci yarısını aynala: t > w/2 ise t = w − t → 0..w/2 (komşu dilimler birbirinin aynası olur: simetri çizgisi dilim sınırlarıdır)
+//   3) Kareyi bu açıdan oku: kaynak = merkez + r·(cos, sin)(t + dönüş). Yani ekranın her yeri, tek bir w/2 genişliğindeki dilimin kopyası.
+// Not: atan yerine kendi çok terimli açı fonksiyonumuz var (GPU'nun hazır atan'ı CPU'dan farklı çıkıyor; bu GPU ile CPU'da aynı sonucu verir).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float slices;    // @int @label "Dilim sayısı" @min 3 @max 16 @default 6 @dice 4 12 @desc "Kare kaç pasta dilimine bölünür; çok dilim = daha sık, daha karmaşık desen."
+uniform float rotation;  // @label "Dönüş (°)" @min 0 @max 360 @default 0 @dice 0 360 @desc "Desenin başlangıç açısı; kaynağın hangi bölgesinin dilime girdiğini belirler."
+uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Dilimlerin buluştuğu yatay merkez; 0 sol kenar, 1 sağ kenar."
+uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Dilimlerin buluştuğu dikey merkez; 0 üst kenar, 1 alt kenar."
+uniform float spin;      // @label "Dönme hızı (°/sn)" @min -90 @max 90 @default 0 @group advanced @dice -30 30 @desc "Desenin saniyede kaç derece döneceği; eksi = ters yön, 0 = sabit."
+uniform float zoom;      // @label "Büyütme" @min 0.4 @max 3 @default 1 @group advanced @dice 0.8 1.6 @desc "Kaynağın büyütülmesi; 1 = kaynakla aynı ölçek, büyük değer merkeze yaklaşır, küçük değer geri çekilir."
+
+// Açı: kendi çok terimli atan'ımız (-π..π). Yalnız çarpma/toplama/bölme kullanır → GPU ve CPU'da aynı sonuç.
+// Fikir: açıyı ilk sekizlikte (0..π/4) atan(m) çok terimlisiyle bul, sonra çeyrek/yarım dairelere aynala.
+float angleOf(float2 q) {
+    float ax = abs(q.x);
+    float ay = abs(q.y);
+    float m = min(ax, ay) / max(max(ax, ay), 1e-6);              // 0..1: küçük/büyük bileşen (tan açısı)
+    float a = m * (0.7853982 - (m - 1.0) * (0.2447 + 0.0663 * m));   // atan(m) ≈ m·(π/4 − (m−1)(0.2447 + 0.0663 m)): m=1'de tam π/4 (45° çaprazında dikiş kalmaz), hata < 0.0015 rad
+    a = (ay > ax) ? 1.5707963 - a : a;                           // sekizlik düzeltmesi: 0..π/2
+    a = (q.x < 0.0) ? 3.1415927 - a : a;                         // sol yarım: π − a
+    return (q.y < 0.0) ? -a : a;                                 // y<0: işaret
+}
+
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (kk <= 0.0) return image.eval(p);                         // etkisiz: kare bayt bayt aynı
+    float2 c = float2(cx, cy) * uResolution;                     // merkez (piksel)
+    float2 d = p - c;
+    float r = sqrt(dot(d, d));                                   // merkeze uzaklık
+    float rot = (rotation + spin * uTime) * 0.017453293;         // dönüş (radyan)
+    float w = 6.2831853 / slices;                                // bir dilimin açısı
+    float t = angleOf(d) - rot;                                  // pikselin yönü, dönüşten sonra
+    t = t - floor(t * slices * 0.15915494) * w;                  // 1) dilim içine indir: 0..w (bölme yerine 1/w ile çarpma)
+    t = (t > 0.5 * w) ? w - t : t;                               // 2) ikinci yarıyı aynala: 0..w/2
+    float sa = t + rot;                                          // kaynakta okunacak açı
+    float2 q = c + float2(cos(sa), sin(sa)) * (r / zoom);        // 3) kaynak nokta: aynı uzaklık, katlanmış açı
+    if (kk < 1.0) q = mix(p, q, kk);                             // kısmi şiddette (yalnız geçiş anlarında): eski ile yeni konum arasında geçiş
+    q = clamp(q, float2(0.5), uResolution - 0.5);
+    return image.eval(q);
+}

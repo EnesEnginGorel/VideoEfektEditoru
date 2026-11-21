@@ -1,0 +1,48 @@
+/*{
+  "schemaVersion": 1,
+  "code": "chromaradial",
+  "name": "Işınsal Renk Kayması",
+  "category": "Bozulma",
+  "description": "Kırmızı ve mavi kanalı merkezden dışa doğru farklı ölçekte okur: merkez temiz kalır, kenarlarda gökkuşağı saçak belirir; ucuz bir mercekte görülen renk sapması gibi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" }
+  ],
+  "styles": [
+    { "name": "Hafif lens", "params": { "strength": 5, "edgeBias": 0.2 } },
+    { "name": "Güçlü lens", "params": { "strength": 20, "edgeBias": 0.0 } },
+    { "name": "Gökkuşağı kenar", "params": { "strength": 34, "edgeBias": 0.9 } },
+    { "name": "Sol üstten kaçık", "params": { "strength": 16, "edgeBias": 0.4, "cx": 0.25, "cy": 0.3 } }
+  ]
+}*/
+// IŞINSAL RENK KAYMASI (lateral kromatik sapma).
+// Gerçek bir merkezden bakış: ucuz mercek kırmızı, yeşil ve maviyi AYNI büyüklükte görüntülemez; kırmızı biraz daha büyük, mavi biraz daha küçük
+// çizilir. Merkezde üçü üst üste biner (renk saçağı yok), kenara gidildikçe aralarındaki fark büyür: kenarlarda kırmızı/camgöbeği saçaklar.
+// Formül: pikselin merkeze göre vektörü d = p − merkez. Kırmızı kanalı merkez + d·(1 + a), maviyi merkez + d·(1 − a) noktasından okuruz,
+// yeşil yerinde kalır. Kayma miktarı d·a = (merkezden uzaklık) × a: merkezde 0, uzaklaştıkça doğrusal artar.
+// Yalnız 3 image.eval (R, G, B için birer) → ucuz.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;   // @label "Kayma (px)" @unit px @min 0 @max 60 @default 12 @dice 4 28 @desc "Kare köşesindeki en büyük kırmızı-mavi uzaklığı (1080p pikseli); merkeze doğru doğrusal azalır."
+uniform float cx;         // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Saçağın başladığı yatay merkez; 0 sol kenar, 1 sağ kenar."
+uniform float cy;         // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Saçağın başladığı dikey merkez; 0 üst kenar, 1 alt kenar."
+uniform float edgeBias;   // @label "Kenara toplama" @min 0 @max 1 @default 0.3 @group advanced @dice 0 0.8 @desc "0 = kayma merkezden itibaren doğrusal artar (klasik lens); 1 = yalnız kenarlarda belirginleşir, orta bölge daha temiz kalır."
+
+half4 main(float2 p) {
+    float k = uEnv * uIntensity;
+    if (k <= 0.0) return image.eval(p);                          // etkisiz: kare bayt bayt aynı
+    float2 c = float2(cx, cy) * uResolution;                      // saçağın merkezi (piksel)
+    float2 d = p - c;                                             // pikselin merkeze göre vektörü
+    float rMax = 0.5 * length(uResolution);                       // kare merkezinden köşeye uzaklık (normalleştirme)
+    float r = length(d) / rMax;                                   // 0 = merkez, 1 = köşe
+    float a = strength * k / rMax * mix(1.0, r, edgeBias);        // ölçek farkı: köşede d·a = 'strength' piksel
+    float2 lo = float2(0.5);
+    float2 hi = uResolution - 0.5;
+    half4 c0 = image.eval(p);                                     // yeşil (ve alfa): yerinde
+    half red = image.eval(clamp(c + d * (1.0 + a), lo, hi)).r;    // kırmızı: dışa doğru büyütülmüş
+    half blue = image.eval(clamp(c + d * (1.0 - a), lo, hi)).b;   // mavi: içe doğru küçültülmüş
+    return half4(red, c0.g, blue, c0.a);
+}

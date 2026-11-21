@@ -159,7 +159,7 @@ namespace MyProject.UI.Editor
             _defaults.Kind = ButtonKind.Secondary;
             _label.AccessibleName = "Etiket";
             _label.MaxLength = 100;
-            _tips.SetToolTip(_savePreset, "Preset = efekt + parametreler + zarf. Şiddet, karışım, tohum ve başlangıç presete GİRMEZ: onlar paket öğesinin alanıdır.");
+            _tips.SetToolTip(_savePreset, UiTerms.PresetVsComboItemTip);
             _tips.SetToolTip(_defaults, "Parametreleri ve zarfı efektin varsayılanlarına çeker (tek Geri Al adımı).");
 
             // Parametre paneli kart içinde durur: kendi içinde kaydırmaz, yüksekliğini içeriğe eşitler; zarf kartı ayrı kart olur

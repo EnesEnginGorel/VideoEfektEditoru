@@ -314,6 +314,20 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `glow` | Parıltı (Bloom) | **Çok geçişli (§14).** Karenin en parlak yerlerinden yumuşak, geniş bir ışıma yayar; eşik, yarıçap, şiddet, ışık rengi, geniş hale payı; 4 stil. |
 | `lightrays` | Işık huzmesi | **Çok geçişli (§14).** Parlak yerlerden, seçilen merkezden dışa doğru uzanan ışık huzmeleri (god rays); merkez önizlemede sürüklenir; 4 stil. |
 | `gaussblur` | Bulanıklık (kaliteli) | **Çok geçişli (§14).** Pürüzsüz Gauss bulanıklığı, yarıçap 0–80 px; 0 = kare aynen; 4 stil. |
+| `chromaradial` | Işınsal Renk Kayması | Kırmızı/mavi kanalı merkezden dışa farklı ölçekte okur: merkez temiz, kenarlarda gökkuşağı saçak (lens kusuru). ≈ 38 ms |
+| `displace` | Bükme (gürültü) | **Çok geçişli.** Tohumlu, akan değer gürültüsüyle pikselleri kaydırır: sıcak hava, su altı, rüya. ≈ 43 ms |
+| `kaleido` | Kaleydoskop | Kareyi 3–16 pasta dilimine böler, dilimleri aynalar; döndükçe simetrik desen. ≈ 62 ms |
+| `tunnel` | Tünel | Kutupsal koordinatla kareyi tünel duvarına sarar; görüntü merkezden dışa akar, ortası sisli. ≈ 62 ms |
+| `hexmosaic` | Altıgen Mozaik | Petek altıgen hücrelerin merkez rengini hücreye yayar; isteğe bağlı çizgi. ≈ 58 ms |
+| `oldfilm` | Eski Film | **Çok geçişli.** Sepya, dikey çizikler, kare başına değişen toz, titreyen parlaklık, vinyet. ≈ 68 ms |
+| `edges` | Kenar Çizimi | **Çok geçişli.** Sobel tarzı kenar bulma; neon çizgi ya da çizgi film konturu. ≈ 57 ms |
+| `thermal` | Termal Kamera | Parlaklığı mavi-mor-kırmızı-sarı-beyaz sıcaklık rampasına çevirir (4 skala). ≈ 38 ms |
+| `riso` | Risograf | **Çok geçişli.** İki mürekkep rengi, kayık hizalama, kâğıt greni. ≈ 60 ms |
+| `tiltshift` | Minyatür (tilt-shift) | **Çok geçişli.** Odak bandı dışında 1/8 dokuda bulanıklık + doygunluk: maket görünümü. ≈ 47 ms |
+| `sharpen` | Keskinleştir | **Çok geçişli.** Unsharp mask (4 komşu ortalaması, yarı dokuda); halka sınırlı. ≈ 46 ms |
+| `rain` | Yağmur | **Çok geçişli**, (screen) Eğik düşen yakın/uzak yağmur çizgileri (sütun hash'i). ≈ 56 ms |
+| `ledscreen` | LED Ekran | Hücre başına yuvarlak/kare/RGB şeritli LED, aralar siyah. ≈ 36 ms |
+| `glitchslice` | Kayan Dilim Glitch | İnce yatay dilimler tohumla sağa/sola fırlar, RGB ayrılır; kısa darbe. ≈ 80 ms |
 
 ## 12. Işık efektleri (G41: lineer toplama, yumuşak tavan, sıcaklık rampası, iki genişlikli hale) ve GPU/CPU tutarlılığı
 
@@ -547,3 +561,41 @@ Gerçek dosyalar: `MyProject.Effects\BuiltIn\glow.sksl`, `lightrays.sksl`, `gaus
 - **Ayrılabilir Gauss:** 2B Gauss çanı x ve y çanlarının çarpımıdır; önce yalnız yatay (N örnek), sonra yalnız dikey (N örnek) = 2N okuma. N² değil, SONUÇ AYNI.
 - **Örnek adımı = 0.6–0.75 × sigma:** örnekleri sigma ile orantılı seyrek koymak ağırlıkları her yarıçapta aynı yapar; kaynak önceden yumuşatıldığından tarak izi oluşmaz (bu yüzden geniş hale ZATEN bulanık olan çıktıdan beslenir).
 - **Neden lineer ışık?** Kodlu (gamma'lı) sayılar gerçek ışığın ≈ karekökü gibidir. Işıklar lineerde toplanır: kodluları doğrudan toplamak orta tonları patlatır. Bu motor kodlu² ile lineere açar, toplar, √ ile geri kodlar.
+
+## 15. Geçiş yazma (G53 · `"kind": "transition"`)
+
+Geçiş, efektin kardeşidir: **iki girdili** (çıkan klip `from`, giren klip `to`) ve tek bir ilerlemeyle (`uProgress`, 0 → 1) çalışan TEK `.sksl` dosyasıdır.
+Efekt listesinde ve efekt kataloğunda görünmez; ayrı "geçişler" listesindedir (`TransitionLibrary`, sol panelde "Geçişler" sekmesi). Yerleşikler: `MyProject.Effects\BuiltIn\Transitions\<code>.sksl`.
+
+### 15.1 Üst bilgi
+```
+/*{ "schemaVersion": 1, "code": "push", "name": "İtme", "category": "Geçiş", "description": "…",
+   "kind": "transition", "durationMs": 500, "curve": "inOutCubic" }*/
+```
+- `kind: "transition"` zorunlu (yoksa dosya efekt sayılır, eski yol bayt bayt aynı). `durationMs` (50..10000, tamsayı ms) varsayılan süredir. `curve` (isteğe bağlı, varsayılan `inOutCubic`; §3'teki herhangi bir eğri adı ya da `cubic-bezier(...)`) ilerlemeye **motor** tarafından uygulanır.
+- `blend`, `envelope` YAZILMAZ (geçiş çıktısı karenin yerine geçer; süreyi `durationMs` belirler). `handles` serbesttir (ör. `circle` merkez noktası).
+- Çok geçişli `// @pass` bu sürümde geçişte **desteklenmez** (hata verir); geçiş tek shader'dır.
+
+### 15.2 Shader
+```glsl
+uniform shader from;       // çıkan klibin karesi:  from.eval(p)
+uniform shader to;         // giren klibin karesi:  to.eval(p)
+uniform float2 uResolution;
+uniform float uProgress;   // eğri uygulanmış ilerleme, 0 → 1
+half4 main(float2 p) { return mix(from.eval(p), to.eval(p), half(uProgress)); }   // en yalın geçiş: çapraz solma
+```
+Standart uniform'lar (kullananı bildirir): `uResolution`, `uProgress`, `uTime` (geçişin başından sn), `uDuration` (sn), `uSeed` (geçiş kimliğinin numarası: `tr_3` → 3), `uFrame`, `uScale`. Kullanıcı parametreleri §5/§13 ile aynıdır (`@choice`, `@unit px`, `@color`…).
+- **Sınır kuralı (seçimimiz):** ilerleme ≤ 0 → çıktı `from`'un, ≥ 1 → `to`'nun KOPYASIDIR; shader bu iki uçta hiç çalışmaz (bayt bayt aynılık shader'ın yuvarlamasına bağlı kalmaz). Shader yine de 0'a ve 1'e yakın değerlerde çıkan/giren klibe çok yakın görüntü vermelidir.
+- Renkler gamma kodlu sayılarla karıştırılır (`fade` ortası kırmızı + mavi = (128, 0, 128)); lineer ışıkta karıştırmak istersen `sqrt(a*a*(1−t) + b*b*t)`.
+- Hız: CPU'da `image.eval` koordinat değişince ≈ 20 ms/1080p; trigonometri ≈ 30–40 ms/çağrı, tamsayı hash'i (`hashI12`) pahalı. Çok örnekli geçişlerde (`spin`, `whip` = 6 örnek) 100 ms aşılır; sin/cos yerine seri açılım, hash yerine altın oran dizisi (`fract(x·0,7549 + y·0,5698)`) kullan.
+- **C51 kesme dikişi kuralları** (whip/push/zoom): kesme anında (t = 0,5) hız en yüksek, iki klip AYNI yöne hareket eder; dikiş hareket bulanıklığının içinde kalır.
+
+### 15.3 Modelde geçiş
+İki **komşu** klip (çıkan klibin bittiği an = giren klibin başladığı an) arasındaki bağ: `{ "id":"tr_1", "transition":"push", "fromClip":"cl_2", "toClip":"cl_3", "durationMs":500, "params":{…}, "align":"center" }` (izin `transitions` dizisi).
+- `align`: `center` (kesmenin iki yanına süre/2), `start` (kesmede başlar), `end` (kesmede biter).
+- **Kaynak payı:** giren klibin başından ÖNCEKİ ve çıkan klibin sonundan SONRAKİ kareler kaynakta payı varsa gerçek kareler, yoksa ilk/son kare **dondurularak** kullanılır. Süre klip uzunluklarına sığmazsa (ör. giren klip 200 ms, center 1000 ms) pencere iki yanda **kısaltılır** (uyarı döner; belgedeki `durationMs` değişmez).
+- Komutlar: `addTransition`, `setTransition`, `removeTransition`, `setTransitionAll` (izdeki her kesmeye; AMV). Klip taşınır/kırpılır/bölünür/silinir ve komşuluk bozulursa geçiş KALDIRILIR + uyarı döner; geri al geçişi de geri getirir.
+- Ses: geçiş süresince iki klibin sesi **eşit güç** çapraz sönümlenir (çıkan cos, giren sin; ortada ikisi de −3,01 dB).
+
+### 15.4 Yerleşik geçişler
+`fade` Çapraz geçiş · `dipblack` Siyaha kararma · `dipwhite` Flaşla geçiş · `push` İtme · `slide` Kayarak örtme · `wipe` Silme · `circle` Daire açılma · `zoomin` Yakınlaşma · `zoomout` Uzaklaşma · `spin` Dönme · `whip` Savrulma · `glitch` Glitch · `paint` Boyayla belirme · `shatter` Cam kırılması (12 Voronoi parça).

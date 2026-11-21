@@ -108,7 +108,7 @@ namespace MyProject.UI.Editor
             DataResult<string> json = _packs.GetPackPlacementJson(packId);
             if (!json.Success) return DataResult<JObject>.Fail(json.Message);
             try { return DataResult<JObject>.Ok(JObject.Parse(json.Data)); }
-            catch (Exception ex) { return DataResult<JObject>.Fail("Paket yerleşimi okunamadı: " + ex.Message); }
+            catch (Exception ex) { return DataResult<JObject>.Fail(UiTerms.ComboPlacementReadFailed + ex.Message); }
         }
 
         public IList<PresetChoice> GetPresets()

@@ -1,0 +1,41 @@
+/*{
+  "schemaVersion": 1,
+  "code": "zoomin",
+  "name": "Yakınlaşma",
+  "category": "Geçiş",
+  "description": "Kamera ileri atılır: çıkan klip büyüyüp silinirken giren klip de büyüyerek yerine oturur.",
+  "kind": "transition",
+  "durationMs": 600,
+  "curve": "inOutCubic"
+}*/
+// YAKINLAŞMA (kamera ileri): çıkan klip merkezden büyür, giren klip küçükten normal boyuna büyür; ikisi AYNI yönde (büyüme) hareket eder.
+//   çıkan ölçek  zA = 1 + k·t          (1 → 1 + k)
+//   giren ölçek  zB = 1 + k·(t − 1)    (1 − k → 1)  ; ikisi de t'ye göre aynı hızla büyür: C51 kuralı, kesme anında yön değişmez
+//   bir piksel için kaynak nokta q = merkez + (p − merkez)/z.  Giren klibin kare dışına düşen kısmı henüz "gelmemiştir": çıkan klip görünür.
+//   Bulanıklık: iki örnek (z ve z·(1 + b)) ortalanır; hızlı ileri atılma hissi verir.
+// Gözle: t = 0,5'te çıkan klip %20–30 büyümüş, giren klip aynı oranda küçüktür ve yarı saydam üst üste durur.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float amount;   // @label "Büyüme" @min 0.1 @max 1 @default 0.5 @desc "Çıkan klibin ne kadar büyüyeceği; 0.5 = %50 büyür."
+uniform float blurAmt;  // @label "Bulanıklık" @min 0 @max 0.5 @default 0.15 @desc "Yakınlaşma yönünde hareket bulanıklığı; 0 = keskin."
+
+half4 main(float2 p) {
+    float2 c = uResolution * 0.5;
+    float t = uProgress;
+    float zA = 1.0 + amount * t;
+    float zB = 1.0 + amount * (t - 1.0);
+    float zA2 = zA * (1.0 + blurAmt * 0.3);
+    float zB2 = zB * (1.0 + blurAmt * 0.3);
+    float2 qA1 = c + (p - c) / zA;
+    float2 qA2 = c + (p - c) / zA2;
+    half4 a = (from.eval(qA1) + from.eval(qA2)) * 0.5;
+    // giren klip: kaynak nokta kare içindeyse görünür, ölçek t'yle çıkan klibe karışır (alfa = t)
+    float2 qB1 = c + (p - c) / zB;
+    bool inB = qB1.x >= 0.0 && qB1.x < uResolution.x && qB1.y >= 0.0 && qB1.y < uResolution.y;
+    if (!inB) return a;
+    float2 qB2 = c + (p - c) / zB2;
+    half4 b = (to.eval(qB1) + to.eval(qB2)) * 0.5;
+    return mix(a, b, half(t));
+}

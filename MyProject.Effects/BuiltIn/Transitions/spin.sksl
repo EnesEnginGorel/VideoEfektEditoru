@@ -1,0 +1,65 @@
+/*{
+  "schemaVersion": 1,
+  "code": "spin",
+  "name": "Dönme",
+  "category": "Geçiş",
+  "description": "Çıkan klip dönerek büyür, kesme anında hareket bulanıklığıyla gizlenir ve giren klip dönüşü sürdürüp yerine oturur.",
+  "kind": "transition",
+  "durationMs": 700,
+  "curve": "linear"
+}*/
+// DÖNME: kare merkezi etrafında döner; kesme anı (t = 0,5) dönüşün EN HIZLI anıdır ve hareket bulanıklığı dikişi saklar.
+//   r = ilk yarıda 2t, ikinci yarıda 2(1 − t)              0 → 1 (kesmede) → 0
+//   açı  θ = ±Θ·r²                                         çıkan klip +Θ·r² döner (hızlanarak), giren klip −Θ·r² konumundan 0'a döner
+//                                                           (r² ikisinde de kesmede aynı hızı verir; ikisi AYNI yönde döner: C51 kuralı)
+//   ölçek z = 1 + büyüme·r²                                 dönerken köşelerde boşluk kalmasın diye hafif büyür
+//   bulanıklık: dönme açısı boyunca 6 örnek alınır (her örnek biraz farklı açıda), aralık = r·bulanıklık: hızlandıkça iz uzar.
+// Kaynak nokta: q = merkez + Rot(−θ)·(p − merkez)/z  (görüntüyü θ kadar döndürmek = pikseli ters yönde döndürüp okumak).
+// Hız notu: örnekler arası dönüş her pikselde sin/cos hesaplamak yerine ARTIMLI döndürmeyle (iki sin/cos + çarpma) yapılır.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float turns;     // @label "Dönüş (tur)" @min 0.1 @max 2 @default 0.5 @desc "Kesme anına kadar toplam dönüş; 0.5 = çeyrek tur, 1 = yarım tur (kesmede), 2 = tam tur."
+uniform float growth;    // @label "Büyüme" @min 0 @max 1.5 @default 0.6 @desc "Dönerken kare ne kadar büyüsün (köşelerdeki boşluğu gizler)."
+uniform float blurSpan;  // @label "Bulanıklık (°)" @min 0 @max 60 @default 24 @desc "Kesme anındaki hareket bulanıklığının dönme açısı genişliği, derece."
+
+half4 main(float2 p) {
+    float2 c = uResolution * 0.5;
+    float t = uProgress;
+    bool first = t < 0.5;
+    float r = first ? t * 2.0 : (1.0 - t) * 2.0;
+    float theta = (first ? 1.0 : -1.0) * turns * 3.14159265 * r * r;   // Θ = tur·π
+    float z = 1.0 + growth * r * r;
+    float span = radians(blurSpan) * r;
+    float da = span / 6.0;
+    float a1 = theta - span * 0.5 + da * 0.5;   // ilk örneğin açısı
+    // ilk örneğin sin/cos'u (seri açılım, −π..π'de ±0,007 doğru: CPU'da trigonometri yavaştır)
+    float rr = a1 - 6.2831853 * floor(a1 * 0.15915494 + 0.5);
+    float rr2 = rr * rr;
+    float c0 = 1.0 + rr2 * (-0.5 + rr2 * (0.041666667 + rr2 * (-0.0013888889 + rr2 * (0.0000248016 - rr2 * 0.0000002756))));
+    float s0 = rr * (1.0 + rr2 * (-0.16666667 + rr2 * (0.0083333333 + rr2 * (-0.0001984127 + rr2 * 0.0000027557))));
+    // örnekler arası artış açısı küçüktür (en çok 60°/6 = 10°): sin/cos'u seri açılımla hesapla (cos x ≈ 1 − x²/2 + x⁴/24, sin x ≈ x − x³/6)
+    float da2 = da * da;
+    float cd = 1.0 - da2 * 0.5 + da2 * da2 * 0.04166667;
+    float sd = da - da2 * da * 0.16666667;
+    float2 v = (p - c) / z;
+    half4 sum = half4(0.0);
+    // hangi klibin okunacağı uniform'a bağlı: if/else ile seçilmeyen dal HİÇ çalışmaz (üçlü işleç ikisini de hesaplardı)
+    if (first) {
+        for (int i = 0; i < 6; i++) {
+            sum += from.eval(c + float2(c0 * v.x + s0 * v.y, -s0 * v.x + c0 * v.y));   // Rot(−açı)·v
+            float cn = c0 * cd - s0 * sd;   // açıyı da kadar artır (açı toplama formülü)
+            s0 = s0 * cd + c0 * sd;
+            c0 = cn;
+        }
+    } else {
+        for (int i = 0; i < 6; i++) {
+            sum += to.eval(c + float2(c0 * v.x + s0 * v.y, -s0 * v.x + c0 * v.y));
+            float cn = c0 * cd - s0 * sd;
+            s0 = s0 * cd + c0 * sd;
+            c0 = cn;
+        }
+    }
+    return sum * 0.16666667;
+}

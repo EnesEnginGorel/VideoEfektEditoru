@@ -15,6 +15,8 @@ namespace MyProject.Engine.Render
         public List<EngineError> Errors { get; } = new List<EngineError>();
         /// <summary>Render'ı durdurmayan ama bildirilen efekt hataları (ör. bilinmeyen efekt).</summary>
         public List<EngineError> PrepareErrors { get; } = new List<EngineError>();
+        /// <summary>G67: çizimi durdurmayan hazırlık uyarıları (ör. MODULATOR_NO_ANALYSIS: modülatör analiz bulamadı, sinyal 0). Dışa aktarmadaki ExportResult.Warnings ile aynı kaynak.</summary>
+        public List<EngineError> Warnings { get; } = new List<EngineError>();
         public long FrameIndex { get; internal set; }
         public int Width { get; internal set; }
         public int Height { get; internal set; }

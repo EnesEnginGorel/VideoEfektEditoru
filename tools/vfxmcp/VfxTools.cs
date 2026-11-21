@@ -238,7 +238,7 @@ namespace VfxMcp
             var warnings = new List<string>();
             IEffectSource effects = OpenEffects(a, warnings);
             var catalog = JArray.Parse(EffectCatalog.ToJson(effects));
-            var o = new JObject { ["effects"] = catalog, ["warnings"] = new JArray(warnings) };
+            var o = new JObject { ["effects"] = catalog, ["transitions"] = JArray.Parse(TransitionLibrary.ToJson()), ["warnings"] = new JArray(warnings) };   // G53: geçişler efektten ayrı liste
             return Success(o, catalog.Count + " efekt" + (warnings.Count > 0 ? ", " + warnings.Count + " uyarı" : "") + ".");
         }
 
@@ -462,13 +462,13 @@ namespace VfxMcp
                 ["frameIndex"] = r.FrameIndex,
                 ["width"] = r.Width,
                 ["height"] = r.Height,
-                ["warnings"] = new JArray(warnings.Concat(r.PrepareErrors.Select(e => e.ToString())))
+                ["warnings"] = new JArray(warnings.Concat(r.PrepareErrors.Select(e => e.ToString())).Concat(r.Warnings.Select(e => e.ToString())))   // G67: hazırlık uyarıları (modülatör analiz yok vb.)
             };
             return new ToolOutput
             {
                 Ok = true,
                 Json = Ok(o),
-                Summary = atMs + " ms (kare " + r.FrameIndex + "), " + r.Width + "x" + r.Height + " PNG" + (r.PrepareErrors.Count > 0 ? "; " + r.PrepareErrors.Count + " efekt hatası atlandı" : "") + ".",
+                Summary = atMs + " ms (kare " + r.FrameIndex + "), " + r.Width + "x" + r.Height + " PNG" + (r.PrepareErrors.Count > 0 ? "; " + r.PrepareErrors.Count + " efekt hatası atlandı" : "") + (r.Warnings.Count > 0 ? "; " + r.Warnings.Count + " uyarı (warnings alanı)" : "") + ".",
                 Png = File.ReadAllBytes(png)
             };
         }
@@ -568,6 +568,7 @@ namespace VfxMcp
             o["estimate480pMs"] = Math.Round(r.Estimated480pMs, 1);
             o["weight"] = r.Weight;
             o["weightText"] = r.WeightText;
+            o["passCount"] = r.PassCount;   // G67
             return new ToolOutput { Ok = true, Json = o, Summary = "Efekt geçerli: " + r.Descriptor.Meta.Code + " (" + r.Weight + ")." };
         }
 

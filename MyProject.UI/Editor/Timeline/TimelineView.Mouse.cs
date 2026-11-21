@@ -197,6 +197,7 @@ namespace MyProject.UI.Editor
             _lastMouse = p;
 
             if (e.Button == MouseButtons.Middle) { BeginPan(p); return; }   // orta tuş: her yöne kaydır
+            if (p.X >= ContentLeft && p.Y >= HeaderHeight && (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) && TransitionMouseDown(e)) return;   // G53: geçiş rozeti / kenar tutamağı
             if (e.Button == MouseButtons.Right)
             {
                 ItemInfo hit = ItemAt(p);
@@ -322,6 +323,7 @@ namespace MyProject.UI.Editor
             _lastMouse = p;
             if (_panning) { PanMove(p); return; }
             if (_mode == DragMode.RowResize) { RowResizeMove(p); return; }
+            if (_trDrag != null) { TransitionMouseMove(p); return; }   // G53: geçiş süresi sürükleniyor
             if (_dragStarted || _mode == DragMode.Seek) { if (_mode != DragMode.None) EnsureAutoScrollTimer(); }
 
             switch (_mode)
@@ -370,6 +372,7 @@ namespace MyProject.UI.Editor
                     return;
             }
 
+            if (_mode == DragMode.None && TransitionHover(p)) return;   // G53
             UpdateHover(p);
         }
 
@@ -705,6 +708,8 @@ namespace MyProject.UI.Editor
             if (_session == null) return;
             if (e.Button == MouseButtons.Middle && _panning) { EndPan(); return; }
             if (_mode == DragMode.RowResize && e.Button == MouseButtons.Left) { EndRowResize(); return; }
+            if (_trDrag != null && e.Button == MouseButtons.Left) { TransitionMouseUp(); return; }   // G53
+            if (e.Button == MouseButtons.Right && _trPressId != null && TransitionRightUp(e.Location)) return;   // G53
 
             if (e.Button == MouseButtons.Right)
             {

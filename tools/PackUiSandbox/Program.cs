@@ -192,7 +192,7 @@ namespace PackUiSandbox
                 bool seeded = saved != null && saved.Items.All(i => i.Seed != 0);
                 bool order = saved != null && string.Join(",", saved.Items.Select(i => i.SortOrder)) == "0,1,2";
                 Check("2. Yeni paket \"UI Darbe\": TotalText 0.590 sn, TrySave true, 3 öğe, SortOrder 0,1,2, tohumlar atanmış",
-                    totalText == "Paket süresi: 0.590 sn" && ok && saved != null && saved.Items.Count == 3 && seeded && order,
+                    totalText == "Kombo süresi: 0.590 sn" && ok && saved != null && saved.Items.Count == 3 && seeded && order,
                     totalText + " | " + msg);
             }
 
@@ -302,7 +302,7 @@ namespace PackUiSandbox
                 edit.OffsetBox.Value = 500;
                 bool written = Convert.ToInt32(edit.ItemsGrid.Rows[2].Cells[2].Value) == 500;
                 Check("12d. Seçili öğe: kutular tablodan doldu (gecikme 250, şiddet 0.5); kutu 500 → hücre 500, toplam " + edit.TotalText + ", şerit " + edit.TimeStripTotalMs + " ms",
-                    loaded && written && edit.TimeStripTotalMs == 840 && edit.TotalText == "Paket süresi: 0.840 sn", edit.TotalText);
+                    loaded && written && edit.TimeStripTotalMs == 840 && edit.TotalText == "Kombo süresi: 0.840 sn", edit.TotalText);
             }
 
             // 9. Sil
@@ -369,8 +369,8 @@ namespace PackUiSandbox
                 bool png = RenderToPng(main, path, null);
                 var texts = new List<string>();
                 CollectButtons(main, texts);
-                Check("13. UserMainForm: Presetlerim, Video Editörü, Paketlerim düğmeleri var; main_buttons.png: " + path,
-                    png && texts.Contains("Presetlerim") && texts.Contains("Video Editörü") && texts.Contains("Paketlerim"),
+                Check("13. UserMainForm: Presetlerim, Video Editörü, Kombolarım düğmeleri var; main_buttons.png: " + path,
+                    png && texts.Contains("Presetlerim") && texts.Contains("Video Editörü") && texts.Contains("Kombolarım"),
                     string.Join(" | ", texts));
             }
         }

@@ -31,8 +31,8 @@ namespace MyProject.UI.Packs
             _text.Dock = DockStyle.Fill;
             _text.BackColor = UiTheme.SurfaceRaised;
             _text.ForeColor = UiTheme.Text;
-            _text.Text = report == null ? string.Empty : report.Summary();
-            var card = new CardPanel { HeaderText = "Paket içe aktarıldı", Dock = DockStyle.Fill };
+            _text.Text = report == null ? string.Empty : UiTerms.Localize(report.Summary());
+            var card = new CardPanel { HeaderText = UiTerms.ComboImported, Dock = DockStyle.Fill };
             card.Controls.Add(_text);
             root.Controls.Add(card, 0, 0);
 

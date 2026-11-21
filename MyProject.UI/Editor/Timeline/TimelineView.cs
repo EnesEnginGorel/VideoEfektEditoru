@@ -285,7 +285,7 @@ namespace MyProject.UI.Editor
 
         public void SelectById(string id)
         {
-            if (id != null && (_session == null || FindInfo(id) == null)) id = null;
+            if (id != null && (_session == null || (FindInfo(id) == null && !TransitionExists(id)))) id = null;
             SetSelection(id == null ? new string[0] : new[] { id });
             Invalidate();
         }
@@ -416,7 +416,7 @@ namespace MyProject.UI.Editor
 
         private void PruneSelection()
         {
-            var alive = _selected.Where(id => FindInfo(id) != null).ToList();
+            var alive = _selected.Where(id => FindInfo(id) != null || TransitionExists(id)).ToList();   // G53: geçiş kimliği (tr_N) de seçilebilir
             if (alive.Count != _selected.Count) SetSelection(alive);
             _selectedDiamonds.RemoveAll(d => !DiamondExists(d));
         }

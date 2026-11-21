@@ -1,0 +1,51 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sharpen",
+  "name": "Keskinleştir",
+  "category": "Renk",
+  "description": "Kenarları ve ince ayrıntıları belirginleştirir (unsharp mask): bulanık çekimleri toparlar, dokuyu öne çıkarır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Hafif", "params": { "amount": 0.6, "radius": 1.2 } },
+    { "name": "Belirgin", "params": { "amount": 1.4, "radius": 1.5 } },
+    { "name": "Güçlü doku", "params": { "amount": 2.6, "radius": 2.5, "limit": 0.4 } },
+    { "name": "İnce ayrıntı", "params": { "amount": 1.8, "radius": 0.8, "limit": 0.2 } }
+  ]
+}*/
+// KESKİNLEŞTİRME (UNSHARP MASK): "keskin = özgün + miktar × (özgün − bulanık)".
+// (özgün − bulanık) yalnız İNCE AYRINTIYI (kenarlar, doku) bırakır: düz yerde 0, kenarın parlak yanında artı, karanlık yanında eksi.
+// Bu ayrıntıyı özgünün üstüne geri eklemek kenarın iki yanını biraz daha açar/koyulaştırır; göz bunu "daha keskin" görür.
+// Bulanık sürüm: pikselin 4 komşusunun (sağ, sol, üst, alt) ortalaması. Tam boyutta 5 okuma ≈ 90 ms olacağından komşu ortalaması YARI boyutlu dokuda
+// alınır (4 kat az piksel); son geçişte tam kare ile birleştirilir. 'limit': ayrıntı en çok ±limit eklenir, yoksa kenarlarda çirkin parlak halka (halo) çıkar.
+// @pass soft scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uPassScale;
+uniform float radius;   // @label "Yarıçap (px)" @unit px @min 0.5 @max 4 @default 1.5 @dice 1 2.5 @desc "Ayrıntının ne kadar geniş tarafa bakılacağı (1080p pikseli); küçük değer ince, büyük değer iri ayrıntıyı keskinleştirir."
+half4 main(float2 p) {
+    float o = radius * uPassScale;                                   // komşu uzaklığı (bu dokunun pikseli cinsinden)
+    float2 lo = float2(0.5);
+    float2 hi = uResolution - 0.5;
+    float3 s = float3(image.eval(clamp(p + float2(o, 0.0), lo, hi)).rgb);   // sağ
+    s += float3(image.eval(clamp(p - float2(o, 0.0), lo, hi)).rgb);          // sol
+    s += float3(image.eval(clamp(p + float2(0.0, o), lo, hi)).rgb);          // alt
+    s += float3(image.eval(clamp(p - float2(0.0, o), lo, hi)).rgb);          // üst
+    return half4(half3(s * 0.25), 1.0);                                      // 4 komşunun ortalaması
+}
+
+// @pass final in=soft
+uniform shader image;
+uniform shader soft;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;   // @label "Miktar" @min 0 @max 5 @default 1.2 @dice 0.6 2.2 @desc "Ayrıntının ne kadar geri ekleneceği; 0 = kare aynı, büyük değer sert ve belirgin kenarlar verir."
+uniform float limit;    // @label "Halka sınırı" @min 0.05 @max 1 @default 0.3 @group advanced @dice 0.15 0.5 @desc "Kenar başına eklenebilecek en büyük parlaklık farkı; küçük değer parlak halka (halo) oluşumunu engeller."
+half4 main(float2 p) {
+    float k = uEnv * uIntensity;
+    half4 c = image.eval(p);
+    if (k <= 0.0) return c;                                          // etkisiz: kare bayt bayt aynı
+    float3 rgb = float3(c.rgb);
+    float3 detail = clamp(rgb - float3(soft.eval(p).rgb), -limit, limit);   // ince ayrıntı = özgün − bulanık, sınırlı
+    return half4(half3(clamp(rgb + detail * (amount * k), 0.0, 1.0)), c.a);
+}

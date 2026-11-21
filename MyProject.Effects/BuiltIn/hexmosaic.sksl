@@ -1,0 +1,58 @@
+/*{
+  "schemaVersion": 1,
+  "code": "hexmosaic",
+  "name": "Altıgen Mozaik",
+  "category": "Doku",
+  "description": "Kareyi petek gibi altıgen hücrelere böler ve her hücreyi tek bir renge boyar; hücreler arasında ince çizgi bırakılabilir. Arı peteği, cam mozaik ve oyun haritası görünümü.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Petek", "params": { "cell": 44, "gap": 2, "variation": 0.1, "lineColor": "#1A1306" } },
+    { "name": "Cam mozaik", "params": { "cell": 28, "gap": 1.5, "variation": 0.2, "lineColor": "#0B0B10" } },
+    { "name": "İri hücre", "params": { "cell": 110, "gap": 3, "variation": 0.06, "lineColor": "#101018" } },
+    { "name": "Çizgisiz piksel", "params": { "cell": 20, "gap": 0, "variation": 0 } }
+  ]
+}*/
+// ALTIGEN MOZAİK: ekranı petek gibi altıgenlere böler, her altıgenin MERKEZİNDEKİ rengi bütün hücreye yayar.
+// Altıgen ızgara nasıl bulunur? İki dikdörtgen ızgarayı üst üste düşün: A noktaları (0, 0), (u, 0), (0, √3·u) … ve B noktaları onların tam ortasında
+// (A'nın yarım adım sağında ve yarım adım aşağısında). A ve B noktalarının bütünü bir petek örgüsüdür: her noktanın komşusu 6 tanedir ve hepsi tam 'u' uzaktadır.
+// Bir pikselin hücresi = A ve B'den kendisine EN YAKIN olan nokta (en yakın merkez bölgesi = regular altıgen).
+//   hücre merkezi → image.eval ile rengi okunur (piksel merkezine örnekleme: hücre kenarında GPU ile CPU farklı hücreyi seçmesin diye eşitlikte küçük bir pay verilir).
+// Çizgi: pikselin altıgenin kenarına uzaklığı m = max(|x|, |x|/2 + 0.866·|y|); kenarda m = u/2 olur. Kenara 'gap' pikselden yakınsa çizgi rengine karışır.
+// Hücre başı parlaklık farkı: hücre numarasından altın oran dizisiyle (fract(i·0.618…)) sözde rastgele bir sayı türetilir (belirlenimli, hash'ten ucuz).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float cell;        // @label "Hücre (px)" @unit px @min 8 @max 200 @default 48 @dice 24 90 @desc "Komşu iki altıgenin merkezleri arası uzaklık, yani hücrenin genişliği (1080p pikseli)."
+uniform float gap;         // @label "Çizgi (px)" @unit px @min 0 @max 8 @default 1.5 @dice 0 3 @desc "Hücreler arasındaki ince çizginin kalınlığı (1080p pikseli); 0 = çizgi yok."
+uniform float variation;   // @label "Hücre farkı" @min 0 @max 0.5 @default 0.1 @group advanced @dice 0 0.25 @desc "Her hücrenin parlaklığının birbirinden ne kadar farklı olacağı; 0 = her hücre kendi rengiyle."
+uniform half3 lineColor;   // @color @label "Çizgi rengi" @default #14110A @group advanced @desc "Hücreler arası çizginin rengi."
+
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (kk <= 0.0) return image.eval(p);                          // etkisiz: kare bayt bayt aynı
+    float2 r = float2(cell, 1.7320508 * cell);                    // A ızgarasının adımı: yatay u, dikey √3·u
+    float2 h = r * 0.5;                                           // B ızgarası A'ya göre yarım adım kayık
+    float2 ca = floor(p / r + 0.5) * r;                           // pikselin en yakın A noktası
+    float2 cb = floor((p - h) / r + 0.5) * r + h;                 // pikselin en yakın B noktası
+    float2 da = p - ca;
+    float2 db = p - cb;
+    bool useB = dot(db, db) < dot(da, da) - 0.01;                 // hangisi daha yakın (eşitlikte A: GPU/CPU aynı seçsin)
+    float2 ctr = useB ? cb : ca;                                  // hücrenin merkezi
+    float2 v = useB ? db : da;                                    // pikselin hücre merkezine göre konumu
+    float2 id = floor(ctr / float2(0.5 * cell, 0.8660254 * cell) + 0.5);   // hücre numarası (tamsayı çifti)
+    float rnd = fract(id.x * 0.6180339 + id.y * 0.7548777);       // 0..1 sözde rastgele (altın oran dizisi)
+    float m = max(abs(v.x), 0.5 * abs(v.x) + 0.8660254 * abs(v.y));   // altıgenin kenarına "uzaklık" ölçüsü: kenarda cell/2
+    // çizgi: kenara uzaklık (px) = cell/2 − m; her hücre kenarının 'gap' pikseli içini boyar (komşu hücre kendi yanını boyar → toplam çizgi 2·gap).
+    // Bir piksel 1 px genişliğinde sayıldığı için kapsama = gap − uzaklık + 0.5 (0..1); gap < 1'de de doğru orantılı kalır (küçük karede çizgi incelir, kaybolmaz).
+    float edge = clamp(gap - (0.5 * cell - m) + 0.5, 0.0, 1.0) * clamp(gap * 2.0, 0.0, 1.0);   // 1 = çizgi
+    // Hücre merkezi çoğu zaman tam bir piksel SINIRINA denk gelir (ör. 16.0); GPU ile CPU o sınırda farklı piksel seçebilir (K-039).
+    // Çözüm: okuma noktasını bir piksel MERKEZİNE oturt: taban(merkez + 0.01) + 0.5 (±0.01'lik hesap farkı sonucu değiştirmez).
+    float2 q = clamp(mix(p, floor(ctr + 0.01) + 0.5, kk), float2(0.5), uResolution - 0.5);   // kısmi şiddette: piksel ile hücre merkezi arası geçiş
+    half4 c = image.eval(q);
+    float f = 1.0 + (rnd - 0.5) * 2.0 * variation * kk;           // hücreye özgü parlaklık çarpanı
+    half3 col = c.rgb * half(f);
+    col = mix(col, lineColor, half(edge * kk));
+    return half4(clamp(col, half3(0.0), half3(1.0)), c.a);
+}

@@ -35,6 +35,8 @@ namespace MyProject.Effects
         /// <summary>G58: "// @pass" bölümleri (çok geçişli efekt). Boş liste = klasik tek geçiş. docs\EFEKT_YAZMA.md §14.</summary>
         public List<EffectPassSpec> Passes { get; set; } = new List<EffectPassSpec>();
         public bool IsMultiPass { get { return Passes.Count > 0; } }
+        /// <summary>G53: dosya bir klip arası GEÇİŞ mi ("kind": "transition")? Değilse klasik efekt.</summary>
+        public bool IsTransition { get { return Meta != null && Meta.Kind == EffectMeta.TransitionKind; } }
 
         private static readonly Regex HeaderRegex = new Regex(@"\A\s*/\*\s*(\{.*?\})\s*\*/", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex UniformRegex = new Regex(@"^\s*uniform\s+(\w+)\s+(\w+)\s*;\s*(//(.*))?$", RegexOptions.Compiled);
@@ -72,6 +74,7 @@ namespace MyProject.Effects
             List<EffectPassSpec> passes = EffectPassSpec.ParseAll(sksl, passErrors);
             foreach (CompileError pe in passErrors) result.Errors.Add("Satır " + pe.Line + ": " + pe.Message);
             var parameters = ParseParams(sksl, m.Index + m.Length, result.Errors, passes);
+            if (meta != null && meta.Kind == EffectMeta.TransitionKind) CheckTransitionBody(sksl, passes, result.Errors);   // G53
 
             // G57-A: handles ve styles parametrelere başvurur, bu yüzden parametrelerden sonra denetlenir
             List<EffectHandle> handles = new List<EffectHandle>();
@@ -147,6 +150,30 @@ namespace MyProject.Effects
             meta.Category = RequiredString(o, "category", errors);
             meta.Description = RequiredString(o, "description", errors);
 
+            // G53: "kind" yoksa klasik efekt (aşağıdaki eski yol bayt bayt aynı); "transition" ise iki girdili geçiş
+            string kind = OptionalString(o, "kind", errors);
+            bool isTransition = false;
+            if (kind != null && kind != "effect")
+            {
+                if (kind == EffectMeta.TransitionKind) isTransition = true;
+                else
+                {
+                    string guess = TextHelp.Closest(kind, new[] { "effect", "transition" });
+                    errors.Add("Üst bilgi: 'kind' değeri \"" + kind + "\" geçersiz. Geçerli değerler: effect (varsayılan; yazmayabilirsiniz), transition." +
+                               (guess != null ? " Bunu mu demek istediniz: " + guess + "?" : ""));
+                }
+            }
+
+            if (isTransition)
+            {
+                meta.Kind = EffectMeta.TransitionKind;
+                meta.Blend = "normal";   // geçiş çıktısı karenin yerine geçer
+                meta.Source = OptionalString(o, "source", errors);
+                meta.License = OptionalString(o, "license", errors);
+                ReadTransitionFields(o, meta, errors);
+                return errors.Count == before ? meta : null;
+            }
+
             meta.Blend = RequiredString(o, "blend", errors);
             if (meta.Blend != null && !KnownBlends.Contains(meta.Blend))
                 errors.Add("Üst bilgi: 'blend' değeri \"" + meta.Blend + "\" desteklenmiyor. Geçerli değerler: " + string.Join(", ", KnownBlends) +
@@ -157,6 +184,54 @@ namespace MyProject.Effects
             meta.Envelope = ParseEnvelopeHeader(o["envelope"], errors);
 
             return errors.Count == before ? meta : null;
+        }
+
+        // ---------- G53: geçiş dosyası ----------
+
+        /// <summary>Geçişin en kısa ve en uzun süresi (ms).</summary>
+        public const int MinTransitionMs = 50, MaxTransitionMs = 10000;
+
+        private static readonly Regex ShaderFromRegex = new Regex(@"^\s*uniform\s+shader\s+from\s*;", RegexOptions.Multiline | RegexOptions.Compiled);
+        private static readonly Regex ShaderToRegex = new Regex(@"^\s*uniform\s+shader\s+to\s*;", RegexOptions.Multiline | RegexOptions.Compiled);
+
+        /// <summary>Geçişin üst bilgi alanları: durationMs (zorunlu), curve (isteğe bağlı). Zarf yoktur: sabit süreli sentetik zarf atanır (eski kodlar Envelope'un null olmamasına güvenir).</summary>
+        private static void ReadTransitionFields(JObject o, EffectMeta meta, List<string> errors)
+        {
+            JToken dt = o["durationMs"];
+            int dur = 0;
+            if (dt == null) errors.Add("Üst bilgi: geçiş dosyasında 'durationMs' (varsayılan süre, tamsayı ms, " + MinTransitionMs + ".." + MaxTransitionMs + ") zorunlu. Örnek: \"durationMs\": 500");
+            else if (dt.Type != JTokenType.Integer) errors.Add("Üst bilgi: 'durationMs' tamsayı milisaniye olmalı (ondalık değil), örn. 500.");
+            else
+            {
+                long v = dt.Value<long>();
+                if (v < MinTransitionMs || v > MaxTransitionMs) errors.Add("Üst bilgi: 'durationMs' = " + v + " geçersiz; " + MinTransitionMs + ".." + MaxTransitionMs + " ms aralığında olmalı.");
+                else dur = (int)v;
+            }
+            meta.DurationMs = dur;
+
+            JToken ct = o["curve"];
+            if (ct != null)
+            {
+                string cerr;
+                if (ct.Type != JTokenType.String) errors.Add("Üst bilgi: 'curve' metin olmalı (ilerleme eğrisi: inOutCubic, linear, outBack … ya da cubic-bezier(...)).");
+                else if (!Easing.IsValid(ct.Value<string>(), out cerr)) errors.Add("Üst bilgi: curve: " + cerr);
+                else meta.TransitionCurve = ct.Value<string>();
+            }
+            if (o["envelope"] != null) errors.Add("Üst bilgi: geçiş dosyasında 'envelope' olmaz (süreyi 'durationMs' belirler; ilerleme eğrisi için 'curve').");
+
+            // Sentetik zarf: klasik efekt kodunun (liste, katalog) varsayılan süreyi okuyabilmesi için
+            meta.Envelope = new EnvelopeSpec { AttackMs = 0, HoldMs = dur, DecayMs = 0, Curve = "linear" };
+        }
+
+        /// <summary>Geçiş gövdesi: 'uniform shader from;' ve 'uniform shader to;' bildirilmeli; @pass (çok geçişli) bu sürümde desteklenmez.</summary>
+        private static void CheckTransitionBody(string sksl, List<EffectPassSpec> passes, List<string> errors)
+        {
+            if (passes.Count > 0)
+                errors.Add("Geçiş dosyasında '// @pass' bölümü kullanılamaz (geçiş tek shader'dır; iki girdisi from ve to'dur). Çok geçişli efekt için docs\\EFEKT_YAZMA.md §14'e bakın.");
+            if (!ShaderFromRegex.IsMatch(sksl))
+                errors.Add("Geçiş dosyası 'uniform shader from;' (çıkan klibin karesi) bildirmeli. Gövde: half4 main(float2 p) { ... from.eval(p) ... to.eval(p) ... uProgress ... } (docs\\EFEKT_YAZMA.md §15).");
+            if (!ShaderToRegex.IsMatch(sksl))
+                errors.Add("Geçiş dosyası 'uniform shader to;' (giren klibin karesi) bildirmeli. Gövde: half4 main(float2 p) { ... from.eval(p) ... to.eval(p) ... uProgress ... } (docs\\EFEKT_YAZMA.md §15).");
         }
 
         private static string RequiredString(JObject o, string key, List<string> errors)
@@ -524,6 +599,14 @@ namespace MyProject.Effects
                 ["blend"] = Meta.Blend,
                 ["envelope"] = envObj
             };
+            if (IsTransition)   // G53: yalnız geçişte (klasik efeklerin dökümü değişmez); geçişte zarf sentetiktir, anlamlı alanlar bunlar
+            {
+                o.Remove("envelope");
+                o.Remove("blend");
+                o["kind"] = EffectMeta.TransitionKind;
+                o["durationMs"] = Meta.DurationMs;
+                o["curve"] = Meta.TransitionCurve;
+            }
             if (Meta.Source != null) o["source"] = Meta.Source;
             if (Meta.License != null) o["license"] = Meta.License;
 

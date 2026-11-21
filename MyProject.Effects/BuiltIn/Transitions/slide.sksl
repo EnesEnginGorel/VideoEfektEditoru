@@ -1,0 +1,38 @@
+/*{
+  "schemaVersion": 1,
+  "code": "slide",
+  "name": "Kayarak örtme",
+  "category": "Geçiş",
+  "description": "Giren klip çıkan klibin üstüne kenardan kayarak gelir ve onu örter; çıkan klip yerinde durur.",
+  "kind": "transition",
+  "durationMs": 600,
+  "curve": "inOutCubic"
+}*/
+// KAYARAK ÖRTME: çıkan klip yerinde sabit; giren klip bir kenardan kayıp üstüne biner.
+//   off = (1 − t)·boy            giren klibin henüz içeri girmemiş kısmı (piksel)
+//   q = p + yön·off              giren klibin bu piksele denk gelen noktası (yön = giren klibin kayma yönü)
+//   q kare içindeyse giren klip görünür; değilse çıkan klip. Çıkan klibin giren klibe yakın kısmı gölgeyle karartılır:
+//   giren klip "üstte" gibi görünür.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uScale;
+uniform float dir;      // @choice "Sağdan|Soldan|Alttan|Üstten" @label "Geliş yönü" @default 0 @desc "Giren klibin geldiği kenar."
+uniform float shadow;   // @label "Gölge" @min 0 @max 1 @default 0.45 @desc "Giren klibin kenarındaki gölgenin koyuluğu; 0 = gölge yok."
+
+half4 main(float2 p) {
+    float2 v = float2(-1.0, 0.0);            // sağdan gelen klip sola doğru kayar
+    float ext = uResolution.x;
+    if (dir > 2.5) { v = float2(0.0, 1.0); ext = uResolution.y; }         // üstten gelen aşağı kayar
+    else if (dir > 1.5) { v = float2(0.0, -1.0); ext = uResolution.y; }   // alttan gelen yukarı kayar
+    else if (dir > 0.5) { v = float2(1.0, 0.0); }                          // soldan gelen sağa kayar
+    float2 q = p + v * ((1.0 - uProgress) * ext);
+    bool inside = q.x >= 0.0 && q.x < uResolution.x && q.y >= 0.0 && q.y < uResolution.y;
+    if (inside) return to.eval(q);
+    // giren klibin kenarından uzaklık (piksel, çıkan klip tarafında pozitif): gölge kenara yakınken koyu, 140 px (1080p) ötede sıfır
+    float dist = dot(q, v) - ((v.x + v.y) > 0.0 ? ext : 0.0);
+    float sh = 1.0 - shadow * (1.0 - smoothstep(0.0, 140.0 * uScale, dist));
+    half4 c = from.eval(p);
+    return half4(c.rgb * half(sh), 1.0);
+}

@@ -58,6 +58,9 @@ namespace RenderSandbox
                 // Geliştirme kolaylığı: RENDERSANDBOX_ONLY=G54 yalnız G54 grubunu koşar (check.ps1 bunu ayarlamaz: hepsi koşar)
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G54") { T28_G54(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G58") { T_G58_MultiPass(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G51") { T_G51_Factory(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G53") { T_G53_Transitions(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G53SPEED") { T_G53_SpeedOnly(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G44") { T_G44_Render(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G42") { T_G42_Render(); T_G42_MixSpeed(); T_G42_PreviewLatency(); goto Summary; }
                 Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
@@ -96,7 +99,9 @@ namespace RenderSandbox
                 T_G44_Render();
                 T_G57B_Blend();
                 T_G58_MultiPass();
+                T_G51_Factory();
                 T_G60_Modulator();
+                T_G53_Transitions();
             }
             catch (Exception ex)
             {

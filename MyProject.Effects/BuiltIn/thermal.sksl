@@ -1,0 +1,50 @@
+/*{
+  "schemaVersion": 1,
+  "code": "thermal",
+  "name": "Termal Kamera",
+  "category": "Renk",
+  "description": "Parlaklığı sıcaklık renklerine çevirir: karanlık yerler mavi-mor, orta yerler kırmızı, parlak yerler sarı ve beyaz olur; termal kamera ya da yırtıcı görüşü gibi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Termal kamera", "params": { "palette": 0, "contrast": 1.2, "shift": 0 } },
+    { "name": "Buz gibi", "params": { "palette": 1, "contrast": 1.1, "shift": 0 } },
+    { "name": "Gece görüşü", "params": { "palette": 2, "contrast": 1.4, "shift": 0.05 } },
+    { "name": "Magma", "params": { "palette": 3, "contrast": 1.0, "shift": 0 } }
+  ]
+}*/
+// TERMAL KAMERA: pikselin PARLAKLIĞI (0 karanlık … 1 beyaz) bir renk RAMPASINDA bir noktayı gösterir; çıktı o noktanın rengidir.
+// Rampa 5 duraktır (0, ¼, ½, ¾, 1'de); iki durak arası doğrusal karıştırılır (mix). Termal rampa: koyu mavi → mor → kırmızı-turuncu → sarı → beyaz.
+//   s = parlaklık × 4 → hangi iki durak arasındayız; clamp(s − k, 0, 1) o aralıktaki ilerleme (0 = henüz girmedik, 1 = geçtik).
+// Parlaklık: algısal gri (luma). Kontrast ve kaydırma önce parlaklığı ayarlar: (luma − 0.5)·kontrast + 0.5 + kaydırma.
+// Siyah → ilk durak (koyu mavi), beyaz → son durak (beyaz).
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float palette;    // @choice "Termal|Buz|Gece görüşü|Magma" @label "Renk skalası" @default 0 @dice 0 3 @desc "Hangi renk rampasının kullanılacağı."
+uniform float contrast;   // @label "Kontrast" @min 0.4 @max 3 @default 1.2 @dice 0.9 1.8 @desc "Parlaklık farklarının ne kadar vurgulanacağı; büyük değer sıcak-soğuk ayrımını keskinleştirir."
+uniform float shift;      // @label "Sıcaklık kayması" @min -0.5 @max 0.5 @default 0 @group advanced @dice -0.15 0.15 @desc "Bütün görüntüyü rampada sıcağa (artı) ya da soğuğa (eksi) kaydırır."
+
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    half4 c = image.eval(p);
+    if (kk <= 0.0) return c;                                         // etkisiz: kare bayt bayt aynı
+    float lum = dot(float3(c.rgb), float3(0.2126, 0.7152, 0.0722));
+    float u = clamp((lum - 0.5) * contrast + 0.5 + shift, 0.0, 1.0);
+    float3 c0, c1, c2, c3, c4;                                       // rampanın 5 durağı (UNIFORM'a bağlı seçim: CPU yalnız seçilen dalı çalıştırır)
+    if (palette < 0.5) {            // termal: koyu mavi, mor, kırmızı-turuncu, sarı, beyaz
+        c0 = float3(0.02, 0.0, 0.28); c1 = float3(0.45, 0.0, 0.55); c2 = float3(0.95, 0.20, 0.05); c3 = float3(1.0, 0.85, 0.10); c4 = float3(1.0, 1.0, 1.0);
+    } else if (palette < 1.5) {     // buz: lacivert, mavi, camgöbeği, açık mavi, beyaz
+        c0 = float3(0.0, 0.02, 0.18); c1 = float3(0.05, 0.22, 0.65); c2 = float3(0.10, 0.60, 0.92); c3 = float3(0.60, 0.92, 1.0); c4 = float3(1.0, 1.0, 1.0);
+    } else if (palette < 2.5) {     // gece görüşü: siyahımsı yeşil, yeşil, açık yeşil, parlak yeşil, beyazımsı yeşil
+        c0 = float3(0.0, 0.04, 0.0); c1 = float3(0.0, 0.28, 0.03); c2 = float3(0.10, 0.62, 0.12); c3 = float3(0.45, 0.95, 0.35); c4 = float3(0.9, 1.0, 0.85);
+    } else {                        // magma: siyah-mor, mor, pembe, turuncu, sarımsı beyaz
+        c0 = float3(0.0, 0.0, 0.03); c1 = float3(0.30, 0.05, 0.42); c2 = float3(0.75, 0.20, 0.42); c3 = float3(0.98, 0.55, 0.30); c4 = float3(1.0, 0.95, 0.72);
+    }
+    float s = u * 4.0;                                               // 0..4: rampada konum
+    float3 col = mix(c0, c1, clamp(s, 0.0, 1.0));
+    col = mix(col, c2, clamp(s - 1.0, 0.0, 1.0));
+    col = mix(col, c3, clamp(s - 2.0, 0.0, 1.0));
+    col = mix(col, c4, clamp(s - 3.0, 0.0, 1.0));
+    return half4(half3(mix(float3(c.rgb), col, kk)), c.a);
+}

@@ -110,6 +110,7 @@ namespace MyProject.Engine.Audio
             public bool NeedOpen;
             public bool Prefetch;        // yalnız önden açılacak: bu blokta okunmaz
             public string OpenError;
+            public TransitionWindow XIn, XOut;   // G53: bu klip bir geçişin giren / çıkan klibiyse o geçişin penceresi (çapraz sönüm); yoksa null
         }
 
         public AudioMixer(IAudioSource source)
@@ -178,6 +179,31 @@ namespace MyProject.Engine.Audio
                 {
                     long cs = c.StartMs * SamplesPerMs;
                     long ce = Timeline.ClipEndMs(c) * SamplesPerMs;
+                    // G53: geçişli klibin sesi kesmenin ÖTE yanına uzatılır (giren klip kesmeden önce, çıkan klip kesmeden sonra çalar) ki iki ses gerçekten
+                    // üst üste binip çapraz sönsün. Kaynakta pay yoksa (klip medyanın başında/sonunda) uzatma o kadar kısalır.
+                    TransitionWindow xin = null, xout = null;
+                    if (t.Transitions.Count > 0)
+                        foreach (TransitionItem tr in t.Transitions)
+                        {
+                            if (tr.ToClip != c.Id && tr.FromClip != c.Id) continue;
+                            TransitionWindow w = TransitionRules.Window(t, tr);
+                            if (w == null) continue;
+                            if (w.To == c) xin = w; else xout = w;
+                        }
+                    if (xin != null || xout != null)
+                    {
+                        MediaRef xm = doc.FindMedia(c.Media);
+                        if (xin != null)
+                        {
+                            long pre = Math.Min(xin.CutMs - xin.StartMs, (long)Math.Floor(c.InMs / c.Speed));   // kaynakta başın önünde kalan pay
+                            cs = (c.StartMs - Math.Max(0, pre)) * SamplesPerMs;
+                        }
+                        if (xout != null && xm != null && xm.DurationMs > 0)
+                        {
+                            long tail = Math.Min(xout.EndMs - xout.CutMs, (long)Math.Floor((xm.DurationMs - c.OutMs) / c.Speed));   // kaynakta sonun ötesinde kalan pay
+                            ce = (Timeline.ClipEndMs(c) + Math.Max(0, tail)) * SamplesPerMs;
+                        }
+                    }
                     if (ce <= startSample || cs >= endSample + LookaheadSamples) continue;
                     bool prefetch = cs >= endSample;                          // henüz başlamadı, yakında başlayacak
                     if (c.IsImage) continue;                                  // görüntü klibi sessizdir
@@ -192,7 +218,7 @@ namespace MyProject.Engine.Audio
                     if (trackGain <= 0.0) continue;                          // susmuş iz: kaynağı hiç okuma (ffmpeg başlatma)
                     var e = new Entry
                     {
-                        Track = t, TrackIndex = slot, Clip = c, Media = media, TrackGain = trackGain,
+                        Track = t, TrackIndex = slot, Clip = c, Media = media, TrackGain = trackGain, XIn = xin, XOut = xout,
                         From = Math.Max(startSample, cs), To = Math.Min(endSample, ce), Prefetch = prefetch,
                         Signature = (media.Path ?? media.Id) + "|" + c.StartMs + "|" + c.InMs + "|" + c.OutMs + "|" + c.Speed.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
                     };
@@ -293,8 +319,8 @@ namespace MyProject.Engine.Audio
             double trackMaster = e.TrackGain * master;
 
             long k = e.From / SamplesPerMs;
-            double g0 = KnotGain(c, volKeys, len, k) * trackMaster;
-            double g1 = KnotGain(c, volKeys, len, k + 1) * trackMaster;
+            double g0 = KnotGain(c, volKeys, len, k) * trackMaster * CrossGain(e, k);
+            double g1 = KnotGain(c, volKeys, len, k + 1) * trackMaster * CrossGain(e, k + 1);
             int dst = (int)(e.From - blockStart) * 2;
             float peak = 0f;
             for (int i = 0; i < got; i++)
@@ -304,8 +330,8 @@ namespace MyProject.Engine.Audio
                 if (kk != k)
                 {
                     // Sonraki düğüme geçildi (bir ms ilerledi): eski sağ düğüm yeni sol düğüm olur, yeni sağ düğüm hesaplanır
-                    if (kk == k + 1) g0 = g1; else g0 = KnotGain(c, volKeys, len, kk) * trackMaster;
-                    g1 = KnotGain(c, volKeys, len, kk + 1) * trackMaster;
+                    if (kk == k + 1) g0 = g1; else g0 = KnotGain(c, volKeys, len, kk) * trackMaster * CrossGain(e, kk);
+                    g1 = KnotGain(c, volKeys, len, kk + 1) * trackMaster * CrossGain(e, kk + 1);
                     k = kk;
                 }
                 float f = (s - kk * SamplesPerMs) / (float)SamplesPerMs;       // düğümler arasında nerede (0..1)
@@ -319,6 +345,15 @@ namespace MyProject.Engine.Audio
                 if (ar > peak) peak = ar;
             }
             return peak;
+        }
+
+        /// <summary>G53: geçiş çapraz sönümü kazancı (eşit güç: çıkan cos, giren sin). Geçişsiz klipte 1 (ek maliyet yok).</summary>
+        private static double CrossGain(Entry e, long projectMs)
+        {
+            double g = 1.0;
+            if (e.XIn != null) g *= TransitionRules.AudioGain(e.XIn, false, projectMs);
+            if (e.XOut != null) g *= TransitionRules.AudioGain(e.XOut, true, projectMs);
+            return g;
         }
 
         /// <summary>
@@ -447,9 +482,9 @@ namespace MyProject.Engine.Audio
         {
             ClipItem c = e.Clip;
             // Atlama noktasının klip içindeki yeri (ms) → kaynaktaki yer = in + yerel × hız. Hız sabit olduğundan (keyframe'li hız elenmişti) bu kesin.
-            double localMs = e.From / (double)SamplesPerMs - c.StartMs;
-            double sourceMs = c.InMs + Math.Max(0.0, localMs) * c.Speed;
-            if (sourceMs > c.OutMs) sourceMs = c.OutMs;
+            double localMs = e.From / (double)SamplesPerMs - c.StartMs;   // G53: giren klibin geçiş payında eksi olabilir (başın önünden okunur)
+            double sourceMs = Math.Max(0.0, c.InMs + localMs * c.Speed);
+            if (sourceMs > c.OutMs && e.XOut == null) sourceMs = c.OutMs;   // çıkan klibin geçiş payı OutMs'in ötesinden okunur
             string error;
             IAudioStream s = _source.Open(e.Media, sourceMs, c.Speed, out error);
             e.OpenError = error;

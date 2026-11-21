@@ -38,6 +38,9 @@ namespace MyProject.UI.Editor
             bool library = DropDataOf(e) != null;
             bool files = !library && FilesOf(e) != null;
             if (!library && !files) { e.Effect = DragDropEffects.None; return; }
+            DropDataOf(e);
+            TimelineDropData td = DropDataOf(e);
+            if (td != null && td.Kind == TimelineDropKind.Transition) { TransitionDragOver(e, td); return; }   // G53
             e.Effect = DragDropEffects.Copy;
             Point p = PointToClient(new Point(e.X, e.Y));
             _dropActive = true;
@@ -62,6 +65,7 @@ namespace MyProject.UI.Editor
         protected override void OnDragLeave(EventArgs e)
         {
             base.OnDragLeave(e);
+            TransitionDragLeave();   // G53
             _dropActive = false;
             _guideMs = -1;
             Invalidate();
@@ -77,6 +81,7 @@ namespace MyProject.UI.Editor
             Invalidate();
             if (_session == null) return;
             Point p = PointToClient(new Point(e.X, e.Y));
+            if (data != null && data.Kind == TimelineDropKind.Transition) { TransitionDrop(p, data); return; }   // G53
             if (data != null)
             {
                 var handler = DropRequested;

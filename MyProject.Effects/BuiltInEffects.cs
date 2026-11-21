@@ -35,6 +35,7 @@ namespace MyProject.Effects
                     if (!res.StartsWith(ResourcePrefix) || !res.EndsWith(".sksl")) continue;
                     string file = res.Substring(ResourcePrefix.Length, res.Length - ResourcePrefix.Length - ".sksl".Length);
                     if (file == "_prelude") continue;
+                    if (file.StartsWith("Transitions.", StringComparison.Ordinal)) continue;   // G53: geçişler efekt değildir (BuiltInTransitions)
 
                     string sksl = ReadResourceText(file + ".sksl");
                     var parsed = EffectDescriptor.Parse(sksl);

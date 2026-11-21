@@ -1,0 +1,63 @@
+/*{
+  "schemaVersion": 1,
+  "code": "riso",
+  "name": "Risograf",
+  "category": "Stil",
+  "description": "Görüntüyü risograf baskısı gibi iki mürekkep rengiyle yeniden basar: kâğıt üzerinde pembe ve mavi katman, hafif kayık hizalama ve kâğıt greni.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Pembe-mavi klasik", "params": { "misreg": 5, "grain": 0.35, "inkA": "#FF5FA2", "inkB": "#1E6FD6", "paper": "#F3EEE0" } },
+    { "name": "Sarı-kırmızı afiş", "params": { "misreg": 8, "grain": 0.4, "inkA": "#FFC21A", "inkB": "#E8362E", "paper": "#F6F0DE" } },
+    { "name": "Yeşil-mor", "params": { "misreg": 3, "grain": 0.3, "inkA": "#3FBF86", "inkB": "#6A3DB8", "paper": "#F1EFE6" } },
+    { "name": "Çok kayık", "params": { "misreg": 16, "grain": 0.5, "inkA": "#FF5FA2", "inkB": "#0078BF", "paper": "#F3EEE0" } }
+  ]
+}*/
+// RİSOGRAF: gerçek risograf baskı makinesi her renk için AYRI bir mürekkep katmanı basar; renk katmanları kâğıda üst üste biner (çarpma gibi).
+// Burada iki mürekkep var:
+//   mürekkep A (açık ton, ör. pembe) görüntünün KOYULUĞUYLA orantılı basılır: beyaz yer boş kâğıt, orta tonlar yarı doygun, siyah tam kaplı.
+//   mürekkep B (koyu ton, ör. mavi) yalnız GÖLGELERDE basılır (karanlığın kare gibi artmasıyla), ve baskı hizası kaymış: B katmanı 'misreg' kadar yana kayıktır.
+// Kâğıda basılı renk = kâğıt rengi × (1 − A·(1 − mürekkepA)) × (1 − B·(1 − mürekkepB)): mürekkep rengi ışığı süzer, iki katman çarpışınca daha koyu ve karışık renk çıkar.
+// Gren: her katmanın kaplama oranı, hücre başına sözde rastgele bir çarpanla (±) oynatılır; beyaz yerde (kaplama 0) gren çıkmaz.
+// İki geçiş: katmanlar, gren hash'i ve BASKI RENGİ YARI boyutlu dokuda hesaplanır (4 kat ucuz); son geçiş yalnız bu dokuyu tam boyuta büyütür
+// (kısmi şiddette özgün kareyle karıştırır). Risograf baskı zaten yumuşak kenarlı olduğundan yarı çözünürlük gözle fark edilmez.
+
+// @pass ink scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uSeed;
+uniform float uScale;
+uniform float uPassScale;
+uniform float misreg;   // @label "Kayma (px)" @unit px @min 0 @max 30 @default 5 @dice 2 12 @desc "İkinci mürekkep katmanının birinciden ne kadar kaydığı (1080p pikseli); 0 = hizalama tam."
+uniform float grain;    // @label "Gren" @min 0 @max 1 @default 0.25 @dice 0.15 0.5 @desc "Mürekkebin kâğıtta lekeli ve benekli çıkma miktarı; 0 = pürüzsüz."
+uniform half3 inkA;     // @color @label "Mürekkep A" @default #FF5FA2 @desc "Açık tonlarda ve orta tonlarda basılan birinci mürekkep (varsayılan floresan pembe)."
+uniform half3 inkB;     // @color @label "Mürekkep B" @default #1E6FD6 @desc "Yalnız gölgelerde basılan ve kaymış olan ikinci mürekkep (varsayılan mavi)."
+uniform half3 paper;    // @color @label "Kâğıt" @default #F3EEE0 @group advanced @desc "Baskı yapılan kâğıdın rengi."
+half4 main(float2 p) {
+    float2 off = float2(0.8, 0.6) * (misreg * uPassScale);           // B katmanının kayması (bu dokunun pikseli cinsinden)
+    float l1 = luma(image.eval(p).rgb);                              // A katmanı için parlaklık
+    float l2 = luma(image.eval(clamp(p + off, float2(0.5), uResolution - 0.5)).rgb);   // B katmanı kaymış yerden okur (kare dışına taşmaz)
+    float a = clamp((1.0 - l1 - 0.08) * 1.35, 0.0, 1.0);             // A: koyuluk, beyazda 0, siyahda 1
+    float b = clamp((1.0 - l2 - 0.35) * 1.9, 0.0, 1.0);              // B: yalnız koyu bölgelerde (parlaklık < 0.65) başlar
+    // gren: 5 piksellik (1080p) hücre başına bir hash; tek 12 bitlik sayı iki parçaya bölünür (A ve B için)
+    float2 cid = floor(p / (uPassScale * 5.0 * uScale));
+    float h = hashI12(cid + float2(imod(abs(uSeed), 2000.0), 301.0));
+    a = clamp(a * (1.0 + (h - 0.5) * grain), 0.0, 1.0);
+    b = clamp(b * (1.0 + (fract(h * 64.0) - 0.5) * grain), 0.0, 1.0);
+    // kâğıda basılı renk = kâğıt × mürekkep süzgeçleri (mix(1, mürekkep, kaplama): kaplama 0 = süzgeç yok, 1 = mürekkebin tamamı)
+    float3 col = float3(paper) * mix(float3(1.0), float3(inkA), a) * mix(float3(1.0), float3(inkB), b);
+    return half4(half3(col), 1.0);
+}
+
+// @pass final in=ink
+uniform shader image;
+uniform shader ink;
+uniform float uEnv;
+uniform float uIntensity;
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (kk <= 0.0) return image.eval(p);                             // etkisiz: kare bayt bayt aynı
+    half3 col = ink.eval(p).rgb;                                     // yarı boyutlu dokudaki baskı rengi (bilineer büyütülmüş)
+    if (kk < 1.0) col = mix(image.eval(p).rgb, col, half(kk));       // kısmi şiddette özgün kareyle karıştır (yalnız geçiş anlarında okunur)
+    return half4(col, 1.0);
+}

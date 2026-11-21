@@ -13,6 +13,10 @@ namespace MyProject.Engine
         public List<EngineError> Errors;
         public List<string> Warnings;
         public List<string> Created;
+        /// <summary>G67: komutun geçmiş satırı için isteğe bağlı özeti (örn. niyet komutlarında "32 efekt"); null = HistoryLabels'ın bugünkü özeti.</summary>
+        public string HistorySummary;
+        /// <summary>G67: komut "belgeyi değiştirmedim" diyor (dryRun): belge de gerçekten aynıysa EditorSession geri al adımı açmaz.</summary>
+        public bool NoChange;
 
         public void Err(string code, string message, string hint, string path)
         {

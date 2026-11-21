@@ -163,6 +163,8 @@ namespace MyProject.UI
         /// </summary>
         public static Color CategoryColor(string category)
         {
+            // G67: "Geçiş" geçiş şablonlarının kategorisidir; efekt listesinde (EffectCategories.All) değil, o yüzden Normalize "Genel" yapardı: önce ayrı bakılır
+            if (category != null && category.Trim().ToLowerInvariant() == "geçiş") return Hex("#5A5FC0");   // çivit: Çerçeve mavisinden ayrışır
             switch (EffectCategories.Normalize(category))
             {
                 case "Darbe": return Color.FromArgb(190, 70, 60);       // kırmızımsı
@@ -171,6 +173,8 @@ namespace MyProject.UI
                 case "Doku": return Color.FromArgb(160, 120, 40);       // kahve-sarı
                 case "Çerçeve": return Color.FromArgb(40, 120, 170);    // mavi
                 case "Işık": return Hex("#B9832A");                     // amber
+                case "Stil": return Hex("#B0487F");                     // G67: gül (sinematik görünüm/stil)
+                case "Doğa": return Hex("#5F8A3A");                     // G67: zeytin yeşili (Renk'in yeşilinden sarıya yakın)
                 default: return Color.FromArgb(110, 110, 120);          // Genel: nötr gri
             }
         }

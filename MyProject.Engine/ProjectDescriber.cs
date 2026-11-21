@@ -57,6 +57,9 @@ namespace MyProject.Engine
                     if (c.Effects != null && c.Effects.Count > 0) sb.Append("  efektler: ").Append(string.Join(", ", c.Effects.Select(e => e.Id + " " + e.Effect)));
                     if (c.Mask != null) sb.Append("  maske=").Append(c.Mask.Shape);
                 }
+                foreach (TransitionItem tr in t.Transitions)   // G53: geçişler (yoksa hiçbir şey yazılmaz: eski çıktı aynı)
+                    sb.Append("\n     ⇄ ").Append(tr.Id).Append(' ').Append(tr.Transition).Append(' ').Append(tr.FromClip).Append("→").Append(tr.ToClip)
+                      .Append(' ').Append(tr.DurationMs).Append(" ms ").Append(tr.Align);
                 foreach (TextItem x in t.Texts)
                     sb.Append("\n     ").Append(x.Id).Append(" \"").Append(x.Text).Append("\" ")
                       .Append(Suggest.Seconds(x.StartMs)).Append('–').Append(Suggest.Seconds(x.StartMs + x.DurationMs)).Append(" sn");

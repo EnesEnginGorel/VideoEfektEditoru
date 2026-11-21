@@ -38,14 +38,14 @@ Claude Desktop'ı yeniden başlat.
 | Araç | Argümanlar | Ne yapar |
 |---|---|---|
 | `list_commands` | — | Proje komutları (ad, açıklama, argüman şeması); `vfxcli commands` ile aynı |
-| `list_effects` | `effectsDir?` | Efekt kataloğu (kod, parametre aralıkları, zarf); klasör verilirse `user/<kod>` efektleri de |
+| `list_effects` | `effectsDir?` | Efekt kataloğu (kod, parametre aralıkları, zarf); klasör verilirse `user/<kod>` efektleri de; G53: `transitions` alanında klip arası geçişler (efektten ayrı) |
 | `list_curves` | — | Eğri kataloğu (35 ad + özel `cubic-bezier` yazımı: ad, aile, tür, Türkçe açıklama); zarf `attackCurve`/`curve`/`holdCurve` ve `setKeyframe.ease` adları buradan; `vfxcli curves` ile aynı |
 | `list_text_styles` | — | Hazır yazı stilleri (Altyazı, Başlık, Kelime vurgusu, Kutulu, Neon, Alt bant: ad, açıklama, `style`), yazı tipleri (Inter, NotoSans, Anton, BebasNeue) ve `style` alan adları; `applyTextStyle` adları buradan; `vfxcli text-styles` ile aynı (G44). Yazı komutları `list_commands`'ta |
 | `new_project` | `project, video, force?, effectsDir?, cacheDir?` | Videoyu içe aktarır (önbellekli) + boş `.vfxproj` yazar (`media.sourcePath` = orijinal video; `vfxcli new` ile aynı) |
 | `describe_project` | `project, effectsDir?` | Metin özeti + öğe listesi JSON'u (`fx_1`…) |
 | `apply_commands` | `project, commands, dryRun?, effectsDir?` | Tek komut ya da dizi (ATOMİK); başarıda dosyayı atomik kaydeder. Hata varsa dosya değişmez |
 | `render_frame` | `project, atMs, height? (360, en çok 1080), effectsDir?` | Kareyi efektlerle çizer, **PNG görüntü** olarak döndürür; `%TEMP%\vfxmcp\` altına da kaydeder |
-| `check_effect` | `sksl` | Efekt metnini ayrıştırır, derler, 1080p ağırlık tahmini verir (`vfxcli check-effect` ile aynı JSON) |
+| `check_effect` | `sksl` | Efekt metnini ayrıştırır, derler, 1080p ağırlık tahmini ve `passCount` (geçiş sayısı) verir (`vfxcli check-effect` ile aynı JSON) |
 | `export_video` | `project, out, height?, audio?, effectsDir?` | mp4 yazar; ilerleme bildirimi (`notifications/progress`) gönderir, iptale uyar (yarım dosya silinir) |
 | `analyze` | `input, force?, cacheDir?` | (G45) Sesi/görüntüyü bir kez analiz edip `analysis.json` yazar (önbellekli): vuruşlar + BPM + güven, onset, sessizlik, LUFS, sahne kesmesi. `input` = proje ya da video/ses dosyası |
 | `beats` | `input, minStrength?, accentsOnly?, every?, media?, addMarkers?, label?, place?, offsetMs?, minConfidence?, effectsDir?, cacheDir?` | (G45) Müziğin vuruşları (`{atMs, strength, downbeat, accent}`, BPM, güven; projede proje zamanı). `place:"flash"` (+ `every:2`) vuruşlara efekti TEK atomik adımda koyar ve kaydeder; `addMarkers:true` işaret koyar. Güven < 0,3 → `LOW_CONFIDENCE` (`minConfidence:0` ile zorlanır) |

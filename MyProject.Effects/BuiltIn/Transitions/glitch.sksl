@@ -1,0 +1,45 @@
+/*{
+  "schemaVersion": 1,
+  "code": "glitch",
+  "name": "Glitch",
+  "category": "Geçiş",
+  "description": "Kare yatay dilimlere bölünüp kayar, renk kanalları ayrılır ve dilimler tek tek yeni klibe geçer; bozuk sinyal görünümü.",
+  "kind": "transition",
+  "durationMs": 500,
+  "curve": "linear"
+}*/
+// GLITCH: yatay dilimler (şeritler) rastgele yana kayar, kırmızı/mavi kanallar ayrılır, dilimler kendi rastgele anlarında yeni klibe geçer.
+//   k = 4t(1 − t)                           glitch şiddeti: başta ve sonda 0, ortada 1 (dikiş en bozuk anda); sin(πt) yerine parabol: trigonometri CPU'da yavaş
+//   dilim = floor(y / dilimYüksekliği)       pikselin şeridi; aynı şeritteki her piksel aynı kararı alır
+//   eşik  = dilime özgü sabit sayı 0,1..0,9  t eşikten büyükse bu dilim artık giren klibi gösterir
+//   kayma = rastgele sayı h > 0,4 ise (h − 0,7)/0,3 · kaymaPayı · genişlik · k  (bazı dilimler hiç kaymaz); desen 18 adımda bir değişir (titreyen glitch)
+//   RGB ayrışması: kırmızı kanal +ayrışma·k piksel, yeşil+mavi −ayrışma·k piksel yana okunur (iki okuma: ucuz ve klasik "kırmızı/camgöbeği" gölge).
+// Rastgelelik: tamsayı hash'i (hashI12) CPU'da pahalıdır; dilim numarası ve adımdan düşük uyumsuzluklu bir dizi (altın oran: fract(dilim·0,7549 + adım·0,5698))
+// kurulur: ucuz, belirlenimli, GPU ve CPU aynı sonucu verir.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float bandH;   // @label "Dilim yüksekliği (px)" @unit px @min 8 @max 160 @default 40 @desc "Yatay şeritlerin yüksekliği."
+uniform float amount;  // @label "Kayma" @min 0 @max 0.4 @default 0.12 @desc "Dilimlerin en çok kayacağı mesafe, kare genişliğinin oranı."
+uniform float rgbPx;   // @label "RGB ayrışması (px)" @unit px @min 0 @max 60 @default 14 @desc "Kırmızı ve mavi kanalların birbirinden ayrılma miktarı."
+
+half4 main(float2 p) {
+    float t = uProgress;
+    float k = 4.0 * t * (1.0 - t);
+    float band = floor(p.y / max(bandH, 2.0));
+    float sd = imod(uSeed, 97.0) * 0.6180339;
+    float stepT = floor(t * 18.0);
+    float h = fract(band * 0.7548777 + stepT * 0.5698403 + sd);                          // dilim + adım: titreyen kayma
+    float thr = 0.1 + 0.8 * fract(band * 0.3819660 + sd * 1.7 + 0.37);                  // dilime özgü, zamandan bağımsız eşik
+    float ox = (h > 0.4 ? (h - 0.7) * (1.0 / 0.3) : 0.0) * amount * uResolution.x * k;
+    float rs = rgbPx * k;
+    float x = p.x + ox;
+    float2 pr = float2(x + rs, p.y);
+    float2 pc = float2(x - rs, p.y);
+    half3 c;
+    if (t > thr) c = half3(to.eval(pr).r, to.eval(pc).gb);
+    else c = half3(from.eval(pr).r, from.eval(pc).gb);
+    return half4(c, 1.0);
+}

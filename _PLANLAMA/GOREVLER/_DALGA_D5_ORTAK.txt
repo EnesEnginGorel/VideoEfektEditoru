@@ -1,0 +1,16 @@
+(BM notu: Dalga D5 promptlarının (G47, G67) ikisinin de okuduğu ortak dosya.)
+
+## Ortak kurallar
+- _DALGA_D1_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (yalnız o bölümü oku). _DALGA_D2_ORTAK.txt'teki arayüz maddeleri de geçerli
+  (PNG, gerçek fare yolu, yazılı düğme, UiTheme, kit kontrolleri). _PLANLAMA'da başka dosya okuma.
+- Bu dalgada aynı anda iki worker: G47 Kütüphanem (ana ekran + yönetici pencereleri, yalnız arayüz) ve G67 küçük işler (Engine + editör dışa aktarma iletişimi).
+- Ekran KİLİTLİ olabilir: gerçek fare testleri o durumda BİLGİ ile atlanır, "BM kilitsiz koşsun". Makine yüklü olabilir: hız ölçümleri "paralel yükte".
+
+## Dosya sahipliği (Dalga D5)
+| Görev | Yalnız o yazar |
+|---|---|
+| G47 Kütüphanem | YENİ MyProject.UI\Library\ (KutuphanemForm …), MyProject.UI\Effects\EffectManagerForm.cs, MyProject.UI\Presets\PresetManagerForm.cs, MyProject.UI\Packs\PackManagerForm.cs + PackEditForm.cs + PackImportReportForm.cs (içeriği UserControl'e taşıma + "Paket" → "Kombo" metinleri), MyProject.UI\MainMenuExtras.cs, MyProject.UI\Editor\Library\ (yalnız "Paketler" → "Kombolar" metni), MyProject.UI\Editor\EditorForm.cs (yalnız sol panel sekme başlığı metni), YENİ tools\LibrarySandbox\Program.G47.cs, YENİ tools\EditorUiSandbox\Program.G47.cs, tools\PackUiSandbox\ + PresetUiSandbox\ (yalnız metin değişikliğine uyum) |
+| G67 küçük işler | MyProject.Engine\Commands\TimelineCommands.cs (yalnız splitAt/SplitEffect modülatör kopyası), MyProject.Engine\Render\RenderService*.cs (RenderFrameResult.Warnings), MyProject.Engine\EditorSession.cs + HistoryEntry/HistoryLabels (niyet özeti, dryRun), MyProject.Engine\Commands\IntentCommands.cs (yalnız özet bilgisini taşıma), MyProject.UI\Export\ (dışa aktarma iletişimine platform hazır ayarları), tools\vfxcli\ (check-effect passCount; frame uyarıları), YENİ tools\EngineSandbox\Program.G67.cs, YENİ tools\ExportUiSandbox\Program.G67.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), *.csproj (yalnız yeni Compile satırları), MyProject.UI\UiTheme.cs (yeni belirteç) |
+- Burada adı geçmeyen dosyaya (CLAUDE.md, check.ps1, MyProject.Effects\, Compositor.cs, Model\, Analysis\, Modulation\, giriş/güvenlik formlarının yerleşimi ve olayları, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek".
+- Veritabanı tabloları ve BLL servisleri değişmez (Packs tablosu adı aynı; yalnız arayüz metni "Kombo").

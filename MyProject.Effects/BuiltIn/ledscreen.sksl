@@ -1,0 +1,59 @@
+/*{
+  "schemaVersion": 1,
+  "code": "ledscreen",
+  "name": "LED Ekran",
+  "category": "Doku",
+  "description": "Görüntüyü dev bir LED panelinde gösterir: her hücrede tek renkli yuvarlak (ya da kare, RGB şeritli) bir LED yanar, aralar simsiyah kalır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Stadyum panosu", "params": { "cell": 28, "shape": 0, "fill": 0.4, "boost": 1.6 } },
+    { "name": "İnce LED duvar", "params": { "cell": 12, "shape": 0, "fill": 0.42, "boost": 1.5 } },
+    { "name": "Kare piksel", "params": { "cell": 20, "shape": 1, "fill": 0.42, "boost": 1.35 } },
+    { "name": "RGB şeritli panel", "params": { "cell": 30, "shape": 2, "fill": 0.45, "boost": 1.7 } }
+  ]
+}*/
+// LED EKRAN: ekranı kare hücrelere böl; her hücrenin MERKEZİNDEKİ rengi oku; hücrede yalnız küçük bir LED şekli o renkle yansın, aralar siyah.
+//   Hücre merkezi = (taban(p / hücre) + 0.5) · hücre → piksel merkezine örnekleme (ızgara kenarında GPU ile CPU aynı hücreyi seçsin diye).
+//   Yuvarlak LED: pikselin hücre merkezine uzaklığı yarıçaptan küçükse yanar (smoothstep ile 1 piksellik yumuşak kenar: bir çıkış pikselinin kapladığı alan kadar, her çözünürlükte aynı doğrulukta).
+//   Kare LED: |x| ve |y| ikisi de yarım boyuttan küçükse yanar.
+//   RGB şeritli: hücre 3 dikey şeride bölünür, ilk şerit yalnız kırmızı, ikincisi yeşil, üçüncüsü mavi yanar (gerçek LED/LCD alt pikselleri).
+// Siyah aralar görüntüyü karartacağı için LED'ler 'boost' kadar parlatılır (ortalama parlaklık yaklaşık korunur).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float cell;     // @label "Hücre (px)" @unit px @min 4 @max 60 @default 24 @dice 12 36 @desc "Bir LED hücresinin kenarı (1080p pikseli); küçük değer ince çözünürlüklü, büyük değer iri noktalı panel verir."
+uniform float shape;    // @choice "Yuvarlak|Kare|RGB şerit" @label "LED biçimi" @default 0 @dice 0 2 @desc "LED'in şekli: yuvarlak nokta, kare ya da kırmızı-yeşil-mavi üç şerit."
+uniform float fill;     // @label "LED büyüklüğü" @min 0.15 @max 0.5 @default 0.4 @dice 0.3 0.46 @desc "LED'in hücreyi ne kadar doldurduğu; 0.5 = hücreye değer, küçük değer ince ve ayrık noktalar."
+uniform float boost;    // @label "Parlaklık" @min 1 @max 3 @default 1.5 @group advanced @dice 1.3 2 @desc "LED'lerin parlaklık çarpanı; siyah aralıkların kararttığını telafi eder."
+
+half4 main(float2 p) {
+    float kk = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (kk <= 0.0) return image.eval(p);                             // etkisiz: kare bayt bayt aynı
+    float2 ctr = (floor(p / cell) + 0.5) * cell;                     // hücrenin merkezi
+    float2 v = p - ctr;                                              // pikselin hücre içindeki konumu (merkez 0,0)
+    float lit;                                                       // 1 = LED yanıyor, 0 = siyah aralık
+    float3 sel = float3(1.0);                                        // hangi renk kanalları yanıyor (RGB şeritte yalnız biri)
+    float rad = fill * cell;                                         // LED yarıçapı (ya da yarım boyu)
+    // Kenar yumuşatma: bir pikselin kapladığı 1×1 alanın ne kadarı şeklin içinde? Düz bir kenar için bu = clamp(yarıçap − uzaklık + 0.5, 0, 1) (doğrusal rampa).
+    // Böylece LED kenarı her çözünürlükte (1080p de, 360p de) aynı doğrulukta çizilir.
+    if (shape < 0.5) {                                               // yuvarlak: merkeze uzaklık yarıçaptan küçükse yan
+        lit = clamp(rad - sqrt(dot(v, v)) + 0.5, 0.0, 1.0);
+    } else if (shape < 1.5) {                                        // kare: iki eksende de yarım boyuttan küçükse yan
+        lit = clamp(rad - abs(v.x) + 0.5, 0.0, 1.0) * clamp(rad - abs(v.y) + 0.5, 0.0, 1.0);
+    } else {                                                         // RGB şerit: hücreyi 3 dikey şeride böl
+        float s = floor((v.x / cell + 0.5) * 3.0);                   // 0, 1 ya da 2: hangi şeritteyiz
+        float lx = abs(v.x - ((s + 0.5) / 3.0 - 0.5) * cell);        // şeridin orta çizgisine yatay uzaklık
+        lit = clamp(cell * 0.14 - lx + 0.5, 0.0, 1.0) * clamp(rad * 1.7 - abs(v.y) + 0.5, 0.0, 1.0);
+        sel = float3(s < 0.5 ? 1.0 : 0.0, (s > 0.5 && s < 1.5) ? 1.0 : 0.0, s > 1.5 ? 1.0 : 0.0);   // şeride göre kırmızı / yeşil / mavi
+        sel *= 1.9;                                                  // tek kanal yandığı için ışığı telafi et
+    }
+    // Hücre merkezi çoğu zaman tam bir piksel SINIRINA denk gelir (ör. 12.0); GPU ile CPU o sınırda farklı piksel seçebilir (K-039).
+    // Çözüm: okuma noktasını bir piksel MERKEZİNE oturt: taban(merkez + 0.01) + 0.5 (±0.01'lik hesap farkı sonucu değiştirmez).
+    float2 q = clamp(mix(p, floor(ctr + 0.01) + 0.5, kk), float2(0.5), uResolution - 0.5);   // kısmi şiddette: piksel ile hücre merkezi arası geçiş
+    half4 c = image.eval(q);                                         // hücre merkezinin rengi
+    float g = mix(1.0, lit * boost, kk);                             // kısmi şiddette LED maskesi
+    float3 col = float3(c.rgb) * mix(float3(1.0), sel, kk) * g;
+    return half4(half3(clamp(col, 0.0, 1.0)), c.a);
+}

@@ -1,0 +1,55 @@
+/*{
+  "schemaVersion": 1,
+  "code": "glitchslice",
+  "name": "Kayan Dilim Glitch",
+  "category": "Darbe",
+  "description": "Kareyi ince yatay dilimlere böler; bazı dilimler sağa ya da sola fırlar ve kırmızı-mavi kanallar ayrılır. Kısa bir darbe olarak bozuk sinyal hissi verir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 33, "holdMs": 120, "decayMs": 220, "curve": "exp" },
+  "styles": [
+    { "name": "İnce şerit", "params": { "sliceHeight": 6, "maxShift": 70, "probability": 0.35, "split": 8 } },
+    { "name": "Sert kayma", "params": { "sliceHeight": 14, "maxShift": 260, "probability": 0.3, "split": 20 } },
+    { "name": "Yoğun parazit", "params": { "sliceHeight": 4, "maxShift": 110, "probability": 0.6, "split": 12, "speed": 40 } },
+    { "name": "Hafif titreşim", "params": { "sliceHeight": 9, "maxShift": 30, "probability": 0.25, "split": 4 } }
+  ]
+}*/
+// KAYAN DİLİM GLİTCH: kare, 'sliceHeight' pikselliğinde çok ince YATAY dilimlere bölünür (blockglitch'teki iri şeritlerden farklı: bu perde gibi ince).
+// Her dilim, her "desen adımında" (saniyede 'speed' kez) tek bir sayıyla (hashI11u: dilim numarasından 0..4092) kaderini bulur:
+//   üst 6 bit  → dilim kayacak mı? (probability'den küçükse kayar) ve hangi yöne (olasılığın alt yarısı sola, üst yarısı sağa)
+//   alt 6 bit  → kayma uzunluğu; karesi alınır: çoğu dilim az, bazıları çok kayar (gerçek bozulmada da öyle)
+// Kayan dilimde kırmızı ve mavi kanal 'split' kadar zıt yöne ayrılır; kare kenarından çıkan kısım karşı kenardan geri girer (sarma).
+// Güç zarf (uEnv) ile gelir: darbe anında en şiddetli, sonra söner. Kaymayan dilimlerde tek okuma (ucuz yol).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float sliceHeight;   // @label "Dilim yüksekliği (px)" @unit px @min 2 @max 40 @default 8 @dice 4 16 @desc "Her yatay dilimin yüksekliği (1080p pikseli); küçük değer perde gibi ince şeritler verir."
+uniform float maxShift;      // @label "En büyük kayma (px)" @unit px @min 0 @max 400 @default 90 @dice 30 200 @desc "Bir dilimin sağa ya da sola kayabileceği en büyük uzaklık (1080p pikseli)."
+uniform float probability;   // @label "Olasılık" @min 0 @max 1 @default 0.4 @dice 0.2 0.6 @desc "Bir dilimin kayma olasılığı; 1 = hepsi kayar, 0 = hiçbiri."
+uniform float split;         // @label "Kanal ayrışması (px)" @unit px @min 0 @max 40 @default 10 @group advanced @dice 3 20 @desc "Kayan dilimde kırmızı ve mavi kanalın birbirinden uzaklığı."
+uniform float speed;         // @label "Hız (desen/sn)" @min 1 @max 60 @default 24 @group advanced @dice 12 40 @desc "Saniyede kaç kez yeni bir kayma deseni çıkar."
+
+float wrapX(float x) {
+    return x - floor(x / uResolution.x) * uResolution.x;            // kare genişliğine göre sar: sağdan çıkan soldan girer
+}
+
+half4 main(float2 p) {
+    float power = clamp(uEnv * uIntensity, 0.0, 1.25);
+    float strip = floor(p.y / sliceHeight);                          // bu piksel kaçıncı dilimde
+    float pm = floor(uTime * speed) + floor(abs(uSeed));             // desen adımı (+ tohum): zamanla ve tohumla değişir
+    // pm'nin 19'a göre kalanı: 0.05263158 (float'ta 1/19'dan hafifçe büyük) ile çarpıp tabana indirmek tam katlarda da doğru kalanı verir
+    float n = strip + (pm - floor(pm * 0.05263158) * 19.0) * 557.0;   // dilim + desen adımı → 0..11000'in altı (hashI11u'nun sınırı); 557 > en çok dilim sayısı (540)
+    float hv = hashI11u(n);                                          // 0..4092
+    float pr = floor(hv * 0.015625) * 0.015625;                      // üst 6 bit → 0..1: kayma zarı
+    if (pr >= probability) return image.eval(p);                     // zar tutmadı: dilim yerinde kalır (ucuz yol)
+    float vr = fract(hv * 0.015625);                                 // alt 6 bit → 0..1: kayma uzunluğu
+    float dir = (pr < 0.5 * probability) ? -1.0 : 1.0;               // olasılığın alt yarısı sola, üst yarısı sağa
+    float dx = dir * (0.1 + 0.9 * vr * vr) * maxShift * power;       // karesi: çoğu dilim az, bazıları çok kayar
+    float sp = split * power;
+    half4 c = image.eval(float2(wrapX(p.x + dx), p.y));              // yeşil (ve alfa): kaymış konumdan
+    c.r = image.eval(float2(wrapX(p.x + dx + sp), p.y)).r;           // kırmızı bir yana
+    c.b = image.eval(float2(wrapX(p.x + dx - sp), p.y)).b;           // mavi öbür yana
+    return c;
+}

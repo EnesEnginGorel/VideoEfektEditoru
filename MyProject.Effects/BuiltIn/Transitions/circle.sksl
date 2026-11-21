@@ -1,0 +1,44 @@
+/*{
+  "schemaVersion": 1,
+  "code": "circle",
+  "name": "Daire açılma",
+  "category": "Geçiş",
+  "description": "Seçilen noktadan büyüyen bir daire içinde yeni klip açılır (ya da çıkan klip daire içinde küçülüp kapanır).",
+  "kind": "transition",
+  "durationMs": 700,
+  "curve": "inOutCubic",
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ]
+}*/
+// DAİRE AÇILMA: merkezden dışa büyüyen bir daire; dairenin içi giren klip, dışı çıkan klip.
+//   R = t·(rMax + kenar)         dairenin yarıçapı; rMax = merkezin en uzak köşeye uzaklığı (daire sonunda tüm kareyi kaplar)
+//   w = 1 − smoothstep(R − kenar, R, d)   d = pikselin merkeze uzaklığı: içeride 1, dışarıda 0, kenar bandında yumuşak
+// Kapanma kipinde ters: çıkan klip dairenin içinde kalır ve daire küçülür (R = (1 − t)·(rMax + kenar)).
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uScale;
+uniform float cx;      // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Dairenin yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;      // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Dairenin dikey merkezi; 0 üst kenar, 1 alt kenar."
+uniform float mode;    // @choice "Açılma|Kapanma" @label "Kip" @default 0 @desc "Açılma: giren klip daire içinde büyür. Kapanma: çıkan klip daire içinde küçülür."
+uniform float edge;    // @label "Kenar (px)" @unit px @min 0 @max 200 @default 12 @desc "Daire kenarının yumuşak bandının genişliği."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float2 farPt = float2(max(c.x, uResolution.x - c.x), max(c.y, uResolution.y - c.y));
+    float rMax = length(farPt);
+    float e = max(edge, 0.5);
+    float d = length(p - c);
+    if (mode < 0.5) {
+        float R = uProgress * (rMax + e);
+        float w = 1.0 - smoothstep(R - e, R, d);        // 1 = giren klip
+        if (w <= 0.0) return from.eval(p);
+        if (w >= 1.0) return to.eval(p);
+        return mix(from.eval(p), to.eval(p), half(w));
+    }
+    float R = (1.0 - uProgress) * (rMax + e);
+    float a = 1.0 - smoothstep(R - e, R, d);            // 1 = çıkan klip (dairenin içinde)
+    if (a <= 0.0) return to.eval(p);
+    if (a >= 1.0) return from.eval(p);
+    return mix(to.eval(p), from.eval(p), half(a));
+}

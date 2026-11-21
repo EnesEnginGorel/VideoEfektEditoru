@@ -1,0 +1,21 @@
+/*{
+  "schemaVersion": 1,
+  "code": "fade",
+  "name": "Çapraz geçiş",
+  "category": "Geçiş",
+  "description": "Çıkan klip yavaşça silinirken giren klip belirir; en sakin, en yaygın geçiş.",
+  "kind": "transition",
+  "durationMs": 600,
+  "curve": "inOutQuad"
+}*/
+// ÇAPRAZ GEÇİŞ: her pikselde iki rengin ağırlıklı ortalaması.
+//   sonuç = çıkan·(1 − t) + giren·t        (t = uProgress, 0 → yalnız çıkan, 1 → yalnız giren)
+// Gözle: t = 0,5'te iki görüntü yarı yarıya üst üste görünür (kırmızı + mavi = mor).
+// Not: karışım "gamma kodlu" sayılarla (ekrandaki 0–255 değerlerle) yapılır; ışığı fiziksel toplamak (lineer) olsaydı ortası daha açık görünürdü.
+uniform shader from;
+uniform shader to;
+uniform float uProgress;
+
+half4 main(float2 p) {
+    return mix(from.eval(p), to.eval(p), half(uProgress));
+}
