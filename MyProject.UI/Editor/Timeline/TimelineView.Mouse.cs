@@ -872,6 +872,7 @@ namespace MyProject.UI.Editor
                 return it.Id + " · " + name + " · " + s + "\nSatır sırası = efekt zinciri: üstteki önce uygulanır.";
             }
             if (it.Text != null) return it.Id + " · yazı · " + s;
+            if (it.Clip.Generator != null) return GeneratorTipText(it.Clip, s);   // G59
             MediaRef m = _session.Document.FindMedia(it.Clip.Media);
             string src = it.Clip.IsImage ? "" : "\nKaynak: " + (it.Clip.InMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + "–" + (it.Clip.OutMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn";
             return it.Id + " · " + (m != null ? System.IO.Path.GetFileName(m.Path ?? "") : "?") + " · " + s + src

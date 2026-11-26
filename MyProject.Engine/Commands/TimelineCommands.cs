@@ -318,6 +318,7 @@ namespace MyProject.Engine
             left.FadeOutMs = 0;
             SplitAnimations(left, right, local);
             CopyModulators(left, right);   // G67: modülatörler iki parçada da geçerli (derin kopya)
+            if (left.Generator != null) right.Generator = SplitGenerator(left.Generator, local);   // G59
 
             if (left.Effects != null)
                 foreach (EffectItem e in left.Effects.ToList())
@@ -339,8 +340,30 @@ namespace MyProject.Engine
             ItemGroup g = c.Doc.GroupOf(left.Id);
             if (g != null) g.Items.Insert(g.Items.IndexOf(left.Id) + 1, right.Id);
             c.Created.Add(right.Id);
+            if (right.Generator != null) { right.Generator.Id = c.Doc.NextId("fx"); c.Created.Add(right.Generator.Id); }   // G59
             foreach (EffectItem e in right.Effects ?? new List<EffectItem>())
                 if (e.Id == null) { e.Id = c.Doc.NextId("fx"); c.Created.Add(e.Id); }
+        }
+
+        /// <summary>
+        /// G59: bölünen üretici klibinin sağ parçasına üretici öğesinin DERİN kopyası (kimliği sonra verilir): parametre keyframe'leri kesim anında ikiye ayrılır,
+        /// modülatörler iki parçada da kalır. Sağ parçanın saati kendi başından işler (üretici zamanı = klip yerel zamanı).
+        /// </summary>
+        private static EffectItem SplitGenerator(EffectItem left, long local)
+        {
+            var right = new EffectItem
+            {
+                Effect = left.Effect,
+                Label = left.Label,
+                Seed = left.Seed,
+                Intensity = left.Intensity,
+                Mix = left.Mix,
+                Params = (JObject)left.Params.DeepClone(),
+                Envelope = left.Envelope != null ? left.Envelope.Clone() : null
+            };
+            CopyModulators(left, right);
+            SplitAnimations(left, right, local);
+            return right;
         }
 
         /// <summary>Kesimi aşan efektin sağ kopyası: zaman 0'dan başlar, zarf kalan süreyi kaplar (tutma birebir; yükseliş/sönüm ortasında kesimde şekil yeniden ölçeklenir).</summary>
@@ -365,15 +388,8 @@ namespace MyProject.Engine
                 SourcePackId = e.SourcePackId,
                 Mask = e.Mask != null ? e.Mask.Clone() : null,
                 Blend = e.Blend,           // G67-b: kullanıcı karışımı iki parçada da aynı
-                UntilEnd = e.UntilEnd      // G67-b: "sona kadar" bayrağını SAĞ parça taşır (aşağıda sol parça sabitlenir)
-            };
-            if (e.UntilEnd)
-            {
-                // Sol parça artık "sona kadar" DEĞİL: bölme noktasında biter. Tutma süresi, zarfın toplamı tam 'elapsed' olacak
-                // şekilde sabitlenir (yükseliş + tutma + sönüm = kesime kadar geçen süre); bayrak kapanır ki proje sonu değişince uzamasın.
-                e.UntilEnd = false;
-                e.Envelope.HoldMs = EnvelopeSpec.HoldToReach(elapsed, e.Envelope.AttackMs, e.Envelope.DecayMs);
-            }
+                UntilEnd = e.UntilEnd      // G63-b: "sona kadar" bayrağı iki parçada da kalır: her parça kendi klibinin sonuna kadar sürer
+            };                             // (sol parçanın tutması komuttan sonra ResolveUntilEnd ile kısalır: yine tam bölme noktasında biter)
             CopyModulators(e, copy);   // G67: modülatörler iki parçada da geçerli (derin kopya)
             SplitAnimations(e, copy, elapsed);   // sol efektin kesimden sonrası klip dışında kalır (görünmez); süresi değişmez
             return copy;

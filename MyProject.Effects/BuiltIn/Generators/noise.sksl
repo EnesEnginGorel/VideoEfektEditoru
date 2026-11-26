@@ -1,0 +1,119 @@
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "noise",
+  "name": "Gürültü",
+  "category": "Üretici",
+  "description": "Yumuşak rastgelelikten doğan dokular: bulut (fraktal), mermer damarları ya da hücre (Voronoi/Worley) deseni; iki renk, ölçek, oktav, akış hızı ve tohum seçilebilir.",
+  "blend": "normal",
+  "styles": [
+    { "name": "Gökyüzü bulutu", "params": { "kind": 0, "colorA": "#4A90D9", "colorB": "#FFFFFF", "scale": 420, "octaves": 4, "contrast": 1.5 } },
+    { "name": "Duman", "params": { "kind": 0, "colorA": "#050505", "colorB": "#B8B8B8", "scale": 360, "octaves": 3, "speed": 0.8 } },
+    { "name": "Beyaz mermer", "params": { "kind": 1, "colorA": "#EDEAE3", "colorB": "#5B5F66", "scale": 380, "octaves": 3, "speed": 0 } },
+    { "name": "Su hücreleri", "params": { "kind": 2, "colorA": "#0A4D68", "colorB": "#9FF3E9", "scale": 200, "octaves": 1, "speed": 0.6 } }
+  ]
+}*/
+// GÜRÜLTÜ — "rastgele ama yumuşak" sayı alanı.
+// DEĞER GÜRÜLTÜSÜ: tuvale bir ızgara ser; her ızgara köşesine (tohumdan) sabit bir rastgele sayı ver; aradaki pikseller dört köşeyi
+// yumuşakça karıştırır → tepeler ve çukurlar.
+// OKTAV: aynı gürültüyü 2 kat küçük ve yarı güçte tekrar ekle; her oktav daha ince ayrıntı getirir (dağ silueti gibi: büyük kütle + küçük girinti).
+// HÜCRE (Worley/Voronoi): her ızgara karesine bir nokta koy; pikselin rengi EN YAKIN noktaya uzaklığıdır → pul pul hücreler.
+//
+// HIZ NOTU: hazır noise2() 1080p'de ~60 ms tutar; 4 oktav sığmazdı. Burada (1) dört köşenin rastgele sayısı tek seferde (float4)
+// ve çok ucuz bir karma ile hesaplanır, (2) doku YARI boyutlu bir yüzeyde üretilir (4 kat az piksel), son geçiş büyütüp renklendirir.
+
+// @pass field scale=0.5
+uniform float uTime;
+uniform float uSeed;
+uniform float uPassScale;
+uniform float kind;       // @choice "Bulut|Mermer|Hücre" @label "Tür" @default 0 @dice 0 2 @desc "Dokunun çeşidi: yumuşak bulut, damarlı mermer ya da hücre deseni."
+uniform float scale;      // @unit px @label "Ölçek (px)" @min 20 @max 1200 @default 320 @dice 120 520 @desc "En büyük lekenin boyu (1080p pikseli)."
+uniform float octaves;    // @int @label "Oktav" @min 1 @max 4 @default 3 @dice 2 4 @desc "Üst üste eklenen ayrıntı katmanı sayısı: 1 yumuşak lekeler, 4 ince ayrıntılı (daha yavaş)."
+uniform float speed;      // @label "Akış hızı" @min 0 @max 3 @default 0.4 @dice 0 1.2 @desc "Dokunun akma/kaynama hızı; 0 = durağan."
+uniform float contrast;   // @label "Kontrast" @min 0.5 @max 3 @default 1.3 @dice 1 2 @desc "İki renk arasındaki ayrımın sertliği."
+
+// Değer gürültüsü (0..1): p'nin düştüğü ızgara karesinin dört köşesine rastgele sayı, arası yumuşak karışım.
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = p - i;                                            // karenin içindeki konum 0..1
+    f = f * f * (3.0 - 2.0 * f);                                 // yumuşak geçiş eğrisi (köşelerde türev 0 → kırık çizgi olmaz)
+    float n = i.x + i.y * 57.0;                                  // köşeye tek bir numara
+    float4 h = fract(float4(n, n + 1.0, n + 57.0, n + 58.0) * 0.1031);   // dört köşe birden
+    h *= h + 33.33;                                              // sayıyı "karıştır" (ucuz karma)
+    h *= h + h;
+    h = fract(h);
+    float top = mix(h.x, h.y, f.x);
+    float bottom = mix(h.z, h.w, f.x);
+    return mix(top, bottom, f.y);
+}
+
+// Hücre gürültüsü: en yakın dört karedeki noktalardan en yakınına uzaklık (0 = noktanın üstü, ~1 = sınır).
+float cells(float2 p, float t) {
+    float2 b = floor(p - 0.5);                                   // piksele en yakın 2x2 kare
+    float n = b.x + b.y * 57.0;
+    float4 id = float4(n, n + 1.0, n + 57.0, n + 58.0);
+    float4 hx = fract(id * 0.1031);
+    hx *= hx + 33.33;
+    hx = fract(hx * (hx + hx));
+    float4 hy = fract(hx * 17.31 + 0.37);
+    // noktalar karenin ortasında küçük bir daire çizer (üçgen dalga: sin'den ucuz)
+    float4 ox = abs(fract(hx + t) - 0.5) * 1.2 + 0.2;           // 0.2..0.8
+    float4 oy = abs(fract(hy + t * 0.83) - 0.5) * 1.2 + 0.2;
+    float4 dx = b.x + float4(0.0, 1.0, 0.0, 1.0) + ox - p.x;
+    float4 dy = b.y + float4(0.0, 0.0, 1.0, 1.0) + oy - p.y;
+    float4 d2 = dx * dx + dy * dy;
+    float2 m2 = min(d2.xy, d2.zw);
+    return sqrt(min(m2.x, m2.y));
+}
+
+// Izgarayı döndürüp 2 kat küçültür: her oktavın kareleri başka yöne bakar, üst üste binince "kareli" görünüm kaybolur.
+float2 turn2(float2 p) {
+    return float2(1.6 * p.x - 1.2 * p.y, 1.2 * p.x + 1.6 * p.y);   // ≈ 37° dönme + ×2
+}
+
+// Fraktal toplam: her oktav 2 kat küçük, yarı güçte. "if"ler yalnız ayara bağlı: kapalı oktav hiç hesaplanmaz.
+float fbm(float2 q, float t) {
+    float2 r = turn2(q);
+    float s = vnoise(q + float2(t, t * 0.31));
+    float norm = 1.0;
+    if (octaves > 1.5) { s += 0.5 * vnoise(r + float2(17.3 - t * 0.7, 9.2 + t)); norm = 1.5; }
+    if (octaves > 2.5) { r = turn2(r); s += 0.25 * vnoise(r + float2(31.7 + t * 1.3, 23.9 - t * 0.5)); norm = 1.75; }
+    if (octaves > 3.5) { r = turn2(r); s += 0.125 * vnoise(r + float2(47.1 - t, 41.3 - t * 1.1)); norm = 1.875; }
+    return s / norm;
+}
+
+half4 main(float2 p) {
+    // p / uPassScale = tuvaldeki gerçek piksel (bu yüzey yarı boyutlu); tohum = ızgarada başka bir bölge
+    float2 q = p / (scale * uPassScale) + fract(uSeed * float2(0.6180339, 0.7548777)) * 61.0;
+    float t = uTime * speed;
+    float v;
+    if (kind < 0.5) {
+        v = fbm(q, t * 0.35);
+    } else if (kind < 1.5) {
+        // MERMER: düz çizgileri gürültüyle bük; üçgen dalganın dipleri ince damar olur
+        float n = fbm(q, t * 0.25);
+        float w = abs(fract(q.x * 0.45 + q.y * 0.15 + n * 2.2) - 0.5) * 2.0;   // 0 = damar ortası
+        float vein = 1.0 - w;
+        vein = vein * vein * vein;                                // damarı inceltir
+        v = clamp(vein + (n - 0.5) * 0.35, 0.0, 1.0);
+    } else {
+        // ek oktavlar hafif ağırlıkla: ana hücreler okunur kalsın, üstüne ince doku binsin
+        float tc = t * 0.12;
+        float s = cells(q, tc);
+        float norm = 1.0;
+        if (octaves > 1.5) { s += 0.3 * cells(turn2(q) + 11.0, tc * 1.4); norm = 1.3; }
+        if (octaves > 2.5) { s += 0.15 * cells(turn2(turn2(q)) + 29.0, tc * 1.9); norm = 1.45; }
+        if (octaves > 3.5) { s += 0.08 * cells(q * 8.31 + 53.0, tc * 2.3); norm = 1.53; }
+        v = s / norm * 1.25 - 0.05;
+    }
+    v = clamp((v - 0.5) * contrast + 0.5, 0.0, 1.0);             // kontrast: ortadan uzağa it
+    return half4(half3(half(v)), 1.0);                           // bu geçiş yalnız gri "yükseklik" üretir
+}
+
+// @pass final in=field
+uniform shader field;
+uniform half3 colorA;     // @color @label "Renk A" @default #0B132B @desc "Çukurların rengi (hücrede nokta merkezleri)."
+uniform half3 colorB;     // @color @label "Renk B" @default #6FD8E8 @desc "Tepelerin rengi (hücrede sınırlar)."
+half4 main(float2 p) {
+    return half4(mix(colorA, colorB, field.eval(p).r), 1.0);     // gri değer → iki renk arası karışım
+}

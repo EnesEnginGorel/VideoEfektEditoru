@@ -22,6 +22,10 @@ namespace MyProject.Engine.Render
         public int Height { get; set; }
         /// <summary>İsteğe bağlı kaynak: efekt bu videonun karesine uygulanır. null = örnek kare (SampleFrame), bugünkü davranış.</summary>
         public ThumbnailSource Source { get; set; }
+        /// <summary>G59 (yalnız üretici): tohum; null = sabit küçük resim tohumu.</summary>
+        public int? Seed { get; set; }
+        /// <summary>G59 (yalnız üretici, durağan resim): üreticinin hangi anı (ms); null = 1000.</summary>
+        public long? AtMs { get; set; }
     }
 
     /// <summary>
@@ -88,6 +92,7 @@ namespace MyProject.Engine.Render
 
         // ---- Yalnız render iş parçacığına ait durum ----
         private Renderer _renderer;
+        private Compositor _generators;   // G59: üretici küçük resimleri (ilk istekte kurulur)
         private readonly Dictionary<long, byte[]> _samples = new Dictionary<long, byte[]>();
         private readonly Dictionary<long, byte[]> _outBuffers = new Dictionary<long, byte[]>();
         private readonly List<SourceEntry> _sourceCache = new List<SourceEntry>();
@@ -187,6 +192,7 @@ namespace MyProject.Engine.Render
             {
                 // Renderer'ı kuran iş parçacığı bırakır (Skia nesneleri başka iş parçacığına geçmez)
                 if (_renderer != null) { try { _renderer.Dispose(); } catch (Exception) { } _renderer = null; }
+                if (_generators != null) { try { _generators.Dispose(); } catch (Exception) { } _generators = null; }   // G59
             }
         }
 
@@ -213,6 +219,7 @@ namespace MyProject.Engine.Render
             {
                 if (req.Width <= 0 || req.Height <= 0)
                     return Fail(req, "Küçük resim boyutu pozitif olmalı: " + req.Width + "x" + req.Height + ".");
+                if (GeneratorLibrary.Resolve(_effects, req.EffectRef) != null) return RenderGenerator(req);   // G59: üretici (girdisiz, formülden)
                 if (_effects.Resolve(req.EffectRef) == null)
                     return Fail(req, "bilinmeyen efekt '" + req.EffectRef + "'. "
                         + Suggest.Hint(req.EffectRef ?? string.Empty, _effects.Codes, "geçerli efektler"));
@@ -278,6 +285,56 @@ namespace MyProject.Engine.Render
                 // Hiçbir istisna iş parçacığını öldürmesin; kart hata metni gösterir
                 return Fail(req, "Küçük resim çizilemedi: " + OneLine(ex.Message));
             }
+        }
+
+        // ---------------------------------------------------------------- G59: üretici küçük resmi
+
+        /// <summary>
+        /// Üreticinin küçük karesi: isteğin boyutunda tuvali olan tek klipli geçici belge, editörle AYNI çizim yolundan (Compositor) geçer;
+        /// "@unit px" parametreleri tuval yüksekliği/1080 ile ölçeklendiği için küçük resim büyük çıktının küçültülmüşü gibi görünür.
+        /// Çok küçük boyutta ince desenler seyrelir: istenen boyuttan küçük tuval yerine çağıran gerekirse büyük isteyip küçültür.
+        /// </summary>
+        private ThumbnailResult RenderGenerator(ThumbnailRequest req)
+        {
+            int w = Math.Max(2, req.Width), h = Math.Max(2, req.Height);
+            const int lengthMs = 600000;
+            var doc = ProjectDocument.CreateEmpty(new FrameRate(1000, 1));   // kare dizini = ms
+            doc.Canvas.Width = w;
+            doc.Canvas.Height = h;
+            JObject prms = req.Values != null ? req.Values["params"] as JObject : null;
+            var item = new EffectItem
+            {
+                Id = "fx_1", Effect = req.EffectRef, Seed = req.Seed ?? FixedSeed,
+                Params = prms != null ? (JObject)prms.DeepClone() : new JObject()
+            };
+            var track = new Track { Id = "trk_v2", Kind = ProjectDocument.VideoKind };
+            track.Clips.Add(new ClipItem { Id = "cl_1", DurationMs = lengthMs, Generator = item, Transform = new TransformData(), Effects = new List<EffectItem>() });
+            doc.Tracks.Add(track);
+            doc.ResolveUntilEnd();   // üretici zarfını klip süresine eşitler
+
+            if (_generators == null) _generators = new Compositor(_effects);
+            RenderPrepareResult prep = _generators.Prepare(doc, w, h);
+            if (!prep.Ok) return Fail(req, OneLine(prep.Errors[0]));
+            var frames = new List<byte[]>();
+            int interval = 0;
+            if (!req.Loop)
+            {
+                var one = new byte[w * h * 4];
+                _generators.RenderFrame(one, Math.Max(0, Math.Min(lengthMs - 1, req.AtMs ?? 1000)));
+                frames.Add(one);
+            }
+            else
+            {
+                int n = LoopMaxMs * LoopFps / 1000;
+                for (int i = 0; i < n; i++)
+                {
+                    var f = new byte[w * h * 4];
+                    _generators.RenderFrame(f, (long)Math.Round(i * 1000.0 / LoopFps, MidpointRounding.AwayFromZero));
+                    frames.Add(f);
+                }
+                interval = 67;
+            }
+            return new ThumbnailResult { Key = req.Key, Loop = req.Loop, Width = w, Height = h, Frames = frames, FrameIntervalMs = interval, Error = null };
         }
 
         /// <summary>Kareyi çizer ve sonuç için YENİ bir diziye kopyalar (iç tampon yeniden kullanılır, kopya istek başına bir kez ayrılır).</summary>

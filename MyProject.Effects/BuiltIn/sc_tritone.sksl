@@ -1,0 +1,56 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_tritone",
+  "name": "Üç Ton",
+  "category": "Renk",
+  "description": "Görüntüyü üç renkle yeniden boyar: gölgeler birinci, orta tonlar ikinci, ışıklar üçüncü renge döner; afiş ve klip havası.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Asit", "params": { "colorA": "#CE1BEA", "colorB": "#2FFF00", "colorC": "#FFFF00" } },
+    { "name": "Gün batımı", "params": { "colorA": "#1B0B3A", "colorB": "#E0475B", "colorC": "#FFE29A" } },
+    { "name": "Gece mavisi", "params": { "colorA": "#050B1E", "colorB": "#1F6FB2", "colorC": "#DDF6FF" } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Tritone/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// ÜÇ TON: pikselin parlaklığı bir cetvel gibi kullanılır. Cetvelin solu (gölge) A rengi, ortası ('orta nokta') B rengi, sağı (ışık) C rengi.
+//   alt karışım  = A → B   (orta noktanın 0,25 altından orta noktaya doğru)
+//   üst karışım  = B → C   (orta noktadan 0,25 üstüne doğru)
+//   sonuç        = alt → üst (orta noktanın ±0,1 çevresinde yumuşak geçiş)
+// Renk karışımı "doğrusal ışık"ta yapılırsa (kare al, karıştır, karekök al) ara tonlar çamurlaşmaz, daha canlı kalır.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform half3 colorA;     // @color @label "Gölge rengi" @default #CE1BEA @desc "En koyu yerlerin rengi."
+uniform half3 colorB;     // @color @label "Orta ton rengi" @default #2FFF00 @desc "Orta parlaklıktaki yerlerin rengi."
+uniform half3 colorC;     // @color @label "Işık rengi" @default #FFFF00 @desc "En parlak yerlerin rengi."
+uniform float blendMid;   // @label "Orta nokta" @min 0 @max 1 @default 0.5 @dice 0.35 0.65 @desc "Orta tonun hangi parlaklıkta duracağı; küçültünce ışık rengi daha çok yer kaplar."
+uniform float space;      // @choice "Doğrusal ışık|Düz (sRGB)" @label "Karışım uzayı" @default 0 @group advanced @desc "Doğrusal ışık: ara tonlar daha canlı; Düz: ekran sayıları doğrudan karıştırılır."
+uniform float amount;     // @label "Miktar" @min 0 @max 1 @default 1 @desc "Boyamanın gücü; 0 = özgün kare."
+
+float ss(float a, float b, float x) {                       // yumuşak basamak: a'da 0, b'de 1
+    float t = clamp((x - a) / (b - a), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    if (k <= 0.0) return src;
+    float3 c = float3(src.rgb);
+    float l = dot(c, float3(0.299, 0.587, 0.114));
+    float lo = ss(blendMid - 0.25, blendMid, l);
+    float hi = ss(blendMid, blendMid + 0.25, l);
+    float mt = ss(blendMid - 0.1, blendMid + 0.1, l);
+    float3 a = float3(colorA), b = float3(colorB), cc = float3(colorC);
+    float3 outc;
+    if (space < 0.5) {                                              // doğrusal ışık (yaklaşık): kare → karıştır → karekök
+        float3 a2 = a * a, b2 = b * b, c2 = cc * cc;
+        outc = sqrt(mix(mix(a2, b2, lo), mix(b2, c2, hi), mt));
+    } else {
+        outc = mix(mix(a, b, lo), mix(b, cc, hi), mt);
+    }
+    return half4(half3(mix(c, outc, k)), src.a);
+}

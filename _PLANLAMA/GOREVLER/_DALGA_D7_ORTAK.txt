@@ -1,0 +1,28 @@
+(BM notu: Dalga D7 promptlarının (G59, G52) ikisinin de okuduğu ortak dosya.)
+
+## Ortak kurallar
+- _DALGA_D1_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (oku: C:\Proje\_PLANLAMA\GOREVLER\_DALGA_D1_ORTAK.txt, yalnız "Ortak kurallar" bölümü;
+  oradaki dosya sahipliği tablosu D1'indir, SENİN tablon aşağıda). _PLANLAMA'da başka dosya okuma.
+- **Telif istisnası (bu dalga):** D1'deki "internetten kod KOPYALAMA" kuralı yerine: yalnız yerel klon C:\VFX_Referans\_acik_kaynak\shaders_com\ (shader-effects-inc/shaders,
+  MIT, commit 1f71d113ee17c23d77e95ee46a98c3f4fcbef75a, LICENSE dosyası orada; BM lisansı doğruladı) kaynak alınabilir: algoritmayı SkSL'e TAŞI (dil farklı: TypeScript DSL → WGSL;
+  birebir kopya mümkün değil, matematiği taşı). Her taşınan dosyada üst bilgi alanları: `"source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/<Ad>/index.ts @1f71d11"`,
+  `"license": "MIT"`, `"author": "Copyright (c) 2026 Shader Effects Inc."`. docs\LISANSLAR.md'ye (yalnız EKLE) "shaders.com" bölümü: tablo satırı (bizim kod ↔ onların bileşeni)
+  + MIT metni BİR KEZ (ilk ekleyen worker yazar; öteki yalnız tablo satırı ekler — eklemeden HEMEN ÖNCE dosyayı yeniden oku). Sitedeki preset/koleksiyon/Pro içerik ALINMAZ (yalnız depodaki kod).
+  Başka internet kaynağından kod alma; depoyu güncelleme/yeniden indirme (klon yerinde, yalnız oku). Depodaki hiçbir betiği/paketi ÇALIŞTIRMA (npm/pnpm yok).
+- Arayüz kuralları (D2'den): onay PNG ile — `tools\Shared\ScreenCapture` ile koyu + açık temada `screen_*.png` (GL kontrolü PrintWindow'da siyah → sandbox'ta `PreviewBackend = Cpu`).
+  Tıklama/sürükleme testleri GERÇEK fare yolundan (WM_ mesajı ya da SendInput); PerformClick RoundButton'da çift Click'i gizledi. Ekran kilitliyse BİLGİ ile atla, "BM kilitsiz koşsun" yaz.
+  Renk/yazı/boşluk yalnız UiTheme'den, kit kontrolleri, form iş mantığı içermez. Yeni özellik editörde YAZILI düğmeyle görünür.
+- Bu dalgada aynı anda iki worker: G59 üretici katman (yeni klip türü: videosuz, formülle çizilen katman — Effects + Engine + editör) ve G52 shaders.com taşıma
+  (~40 yeni efekt/geçiş dosyası) + G63-b (renk anahtarı düzeltmeleri) + geçiş kartı düzeltmesi.
+- Makine yüklü olabilir: hız ölçümleri "paralel yükte" (BM boş makinede strict yeniden ölçer).
+
+## Dosya sahipliği (Dalga D7)
+| Görev | Yalnız o yazar |
+|---|---|
+| G59 üretici katman | MyProject.Effects\EffectMeta.cs + EffectDescriptor.cs (yalnız EKLE: "generator" türü), YENİ MyProject.Effects\BuiltInGenerators.cs, YENİ MyProject.Effects\BuiltIn\Generators\*.sksl, MyProject.Engine\Model\ (hepsi; ClipItem.Generator), MyProject.Engine\ProjectDocument.cs + ProjectDocument.Json.cs + ProjectDocument.Videoless.cs, MyProject.Engine\Render\Compositor.cs (yalnız üretici kaynak dalı + doğrulama), YENİ MyProject.Engine\Render\GeneratorInstanceFactory.cs (ya da benzeri), MyProject.Engine\Render\ThumbnailRenderer.cs (yalnız EKLE), YENİ MyProject.Engine\Commands\GeneratorCommands.cs + CommandRegistry.Generator.cs, MyProject.Engine\Commands\TimelineCommands.cs (yalnız bölme/çoğaltmada Generator kopyası), MyProject.Engine\ProjectDescriber.cs, MyProject.Engine\Analysis\ProjectLint.cs (yalnız EKLE), tools\vfxcli\ (yalnız EKLE: catalog --generators), tools\vfxmcp\ (yalnız EKLE), docs\PROJE_BICIMI.md + docs\VFXCLI.md + docs\MCP.md (yalnız EKLE), docs\EFEKT_YAZMA.md (yalnız YENİ §17 bölümü), MyProject.UI\Editor\EditorForm.cs (yalnız "Üretici" düğmesi + bağlantı), MyProject.UI\Editor\LayerInspector.cs, MyProject.UI\Editor\Timeline\ (yalnız üretici klibin çizimi/etiketi), YENİ tools\EffectsSandbox\Program.G59.cs, YENİ tools\EngineSandbox\Program.G59.cs, YENİ tools\RenderSandbox\Program.G59.cs + golden\g59_*.png, YENİ tools\EditorUiSandbox\G59Tests.cs, YENİ tools\McpSandbox\Program.G59.cs |
+| G52 shaders.com + G63-b | YENİ MyProject.Effects\BuiltIn\sc_*.sksl, YENİ MyProject.Effects\BuiltIn\Transitions\sc_*.sksl, MyProject.Effects\BuiltInTransitions.cs (yalnız Order listesine EKLE), MyProject.Effects\BuiltIn\colorkey.sksl, MyProject.Engine\Keying\, MyProject.UI\Editor\EditorForm.cs (yalnız "Arka planı kaldır" işleyicisi, ≈1215–1235. satırlar), MyProject.UI\Editor\Transitions\ (TransitionsView.cs, TransitionThumbRenderer.cs: kart düzeltmesi), docs\EFEKT_YAZMA.md (yalnız §11 yerleşik efekt listesine satır EKLE + §16 colorkey notu), tools\EffectsSandbox\Program.cs (yalnız HeavyByDesign listesine EKLE), YENİ tools\EffectsSandbox\Program.G52.cs + Program.G63b.cs, YENİ tools\RenderSandbox\Program.G52.cs + golden\g52_*.png, YENİ tools\EditorUiSandbox\G52Tests.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | docs\LISANSLAR.md (yukarıdaki kural), tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), *.csproj (yalnız yeni Compile/EmbeddedResource/Content satırları; BuiltIn\** zaten gömülü olabilir — önce bak), MyProject.UI\UiTheme.cs (yalnız yeni belirteç), MyProject.UI\Editor\EditorForm.cs (ikisi de farklı bölge; düzenlemeden HEMEN ÖNCE yeniden oku, ötekinin satırına dokunma) |
+- Burada adı geçmeyen dosyaya (CLAUDE.md, check.ps1, MyProject.Effects\EffectChain.cs, EffectCompiler.cs, CompiledEffect.cs, _prelude.sksl, mevcut *.sksl'ler (colorkey hariç), EditorSession.cs, Modulation\,
+  ItemInspector.cs, PreviewView.cs, Library\, giriş/güvenlik kodu, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek" yaz.
+- Public imzalar korunur (EditorSession, RenderService, EffectChain, Compositor, TimelineView, ItemInspector, LayerInspector public üyeleri; sandbox'lar kullanır).
+- Kod adı çakışması: G52 yeni efekt/geçiş kodlarını `sc_` önekiyle verir; G59 üretici kodları öneksiz ama `gen` ile başlamaz ve hiçbir efekt/geçiş koduyla çakışmaz (G59 testi denetler).

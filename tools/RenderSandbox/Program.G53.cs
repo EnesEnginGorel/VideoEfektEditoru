@@ -149,7 +149,7 @@ namespace RenderSandbox
 
             // --- Kütüphane
             IReadOnlyList<BuiltInEffect> all = BuiltInTransitions.LoadAll();
-            Check("g53: 14 yerleşik geçiş yüklendi (" + all.Count + ")", all.Count == 14, string.Join(",", all.Select(e => e.Code)));
+            Check("g53: eski 14 geçiş eski sırasıyla listenin başında, toplam ≥ 14 (" + all.Count + ")", all.Count >= 14 && all.Take(14).Select(e => e.Code).SequenceEqual(new[] { "fade", "dipblack", "dipwhite", "push", "slide", "wipe", "circle", "zoomin", "zoomout", "spin", "whip", "glitch", "paint", "shatter" }), string.Join(",", all.Select(e => e.Code)));
             Check("g53: beklenen 14 kod var", G53Codes.All(c => all.Any(e => e.Code == c)), string.Join(",", G53Codes.Where(c => !all.Any(e => e.Code == c))));
             Check("g53: geçişlerin hepsi kind = transition, kategori 'Geçiş'", all.All(e => e.Descriptor.IsTransition && e.Descriptor.Meta.Category == "Geçiş"));
             Check("g53: geçişler EFEKT listesinde görünmez (BuiltInEffects ve katalog)", !BuiltInEffects.LoadAll().Any(e => G53Codes.Contains(e.Code)) && !EffectCatalog.ToJson(Effects).Contains("\"kind\": \"transition\""));

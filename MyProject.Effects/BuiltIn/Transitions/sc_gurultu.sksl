@@ -1,0 +1,55 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_gurultu",
+  "name": "Gürültülü Erime",
+  "category": "Geçiş",
+  "description": "Eski klip, mürekkep lekesi gibi organik adacıklar halinde yenerek yerini yeni klibe bırakır.",
+  "kind": "transition",
+  "durationMs": 900,
+  "curve": "linear",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/NoiseDissolve/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// GÜRÜLTÜLÜ ERİME: her pikselin sırası, yumuşak rastgele bir yüzeyin (değer gürültüsü, iki kat) o noktadaki yüksekliğidir.
+// İlerleme yükseklikten büyük olunca piksel yeni klibe döner: önce çukurlar açılır, adacıklar büyüyüp birleşir.
+// Desen zamanla değişmez (yalnız ilerleme hareket ettirir) ve tohumla seçilir.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float scale;      // @label "Desen sıklığı" @min 1 @max 20 @default 4 @desc "Kare yüksekliği boyunca leke sayısı."
+uniform float softness;   // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.12 @desc "0 = keskin leke kenarı."
+uniform float seed;       // @int @label "Desen" @min 0 @max 100 @default 0 @desc "Farklı leke dağılımı."
+uniform float invert;     // @choice "Normal|Ters" @label "Sıra" @default 0 @desc "Lekelerin sırasını ters çevirir."
+
+// Değer gürültüsü 0..1: kare bir kafesin köşelerine rastgele sayılar konur (altın oran dizisi + çapraz terim, bir kez karıştırılır),
+// köşelerin arası yumuşakça doldurulur → yuvarlak tepeler ve çukurlar.
+float val(float2 g, float off) {
+    float2 i = floor(g);
+    float2 f = g - i;
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float base = i.x * 0.7548776662 + i.y * 0.5698402909 + i.x * i.y * 0.0731 + off;
+    float4 h = fract(float4(base, base + 0.7548776662 + i.y * 0.0731,
+                            base + 0.5698402909 + i.x * 0.0731, base + 1.3978179571 + (i.x + i.y) * 0.0731));
+    h = fract(h * (h + 4.7) * 3.0);                          // dizinin düzenli çizgilerini kır
+    return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
+}
+
+half4 main(float2 p) {
+    float2 q = p / uResolution.y * scale;
+    float off = fract(abs(uSeed) * 0.3819 + seed * 0.1371);
+    // konumu yumuşak dalgalarla bük (üçgen dalgaların parabolü ≈ sinüs): leke kenarları kıvrımlı, organik olur
+    float2 w1 = fract(q.yx * 0.83 + float2(0.17, 0.61)) - 0.5;
+    float2 w2 = fract(q * 2.21 + float2(0.43, 0.29)) - 0.5;
+    q += w1 * (0.5 - abs(w1)) * 5.0 + w2.yx * (0.5 - abs(w2.yx)) * 1.7;
+    float n = val(q, off);
+    float c = clamp((n - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    if (invert > 0.5) c = 1.0 - c;
+    float f = max(softness, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return mix(to.eval(p), from.eval(p), half(t));
+}

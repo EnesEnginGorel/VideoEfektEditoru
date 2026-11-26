@@ -1,0 +1,38 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_solarize",
+  "name": "Solarizasyon",
+  "category": "Renk",
+  "description": "Eşikten parlak yerlerin rengi tersine döner, koyu yerler aynen kalır: karanlık oda baskısı ve psikedelik klip görünümü.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1500, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Klasik", "params": { "threshold": 0.5, "softness": 0.02 } },
+    { "name": "Yalnız ışıklar", "params": { "threshold": 0.75, "softness": 0.08 } },
+    { "name": "Yumuşak rüya", "params": { "threshold": 0.45, "softness": 0.4, "strength": 0.8 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Solarize/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// SOLARİZASYON: her pikselin parlaklığına bakılır (insan gözü ağırlıklarıyla: kırmızı 0,299 · yeşil 0,587 · mavi 0,114).
+// Parlaklık 'eşik'ten büyükse renk tersine döner (1 − renk), küçükse olduğu gibi kalır. Gözle: ışıklar negatife döner, gölgeler aynı kalır.
+// 'Yumuşaklık' geçişi basamak yerine kısa bir rampaya çevirir (0,004 en küçük bant: ekran kartı ile işlemci aynı pikseli aynı tarafa koysun diye).
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float threshold;  // @label "Eşik" @min 0 @max 1 @default 0.5 @dice 0.25 0.75 @desc "Bu parlaklığın üstündeki yerler tersine döner."
+uniform float strength;   // @label "Güç" @min 0 @max 1 @default 1 @desc "Solarize edilmiş görüntünün özgün kareye karışım oranı."
+uniform float softness;   // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.02 @group advanced @dice 0 0.2 @desc "Eşik çevresindeki geçişin genişliği; 0 sert sınır."
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = clamp(uEnv * uIntensity * strength, 0.0, 1.0);
+    if (k <= 0.0) return src;                                          // etkisiz: kare bayt bayt aynı
+    float3 c = float3(src.rgb);
+    float l = dot(c, float3(0.299, 0.587, 0.114));                     // algılanan parlaklık
+    float w = softness * 0.5 + 0.002;                                  // geçiş bandının yarısı
+    float m = clamp((l - threshold + w) / (2.0 * w), 0.0, 1.0);        // 0 = koyu tarafta (aynen), 1 = parlak tarafta (ters)
+    float3 outc = mix(c, 1.0 - c, m * k);
+    return half4(half3(outc), src.a);
+}

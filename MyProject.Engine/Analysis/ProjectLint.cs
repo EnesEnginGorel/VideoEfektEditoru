@@ -106,6 +106,7 @@ namespace MyProject.Engine.Analysis
             CheckMonotone(doc, findings);
             if (analyses != null) CheckPulsesInSilence(doc, occ, analyses, findings);
             CheckColorKey(doc, findings);
+            CheckGeneratorCover(doc, findings);   // G59
             return findings.OrderBy(f => f.AtMs ?? long.MaxValue).ThenBy(f => f.Kind, StringComparer.Ordinal).ToList();
         }
 
@@ -318,6 +319,54 @@ namespace MyProject.Engine.Analysis
                     if (c.StartMs < to && Timeline.ClipEndMs(c) > from) return true;
             }
             return false;
+        }
+
+        public const string GeneratorHidesBelow = "GENERATOR_HIDES_BELOW";
+
+        // G59: tuvali kaplayan, normal karışımlı, tam opak üretici en üstte ve altında video/foto varsa o görüntü hiç görünmez (bilgi).
+        private static void CheckGeneratorCover(ProjectDocument doc, List<LintFinding> findings)
+        {
+            var found = new List<LintFinding>();
+            for (int ti = 0; ti < doc.Tracks.Count; ti++)
+            {
+                Track t = doc.Tracks[ti];
+                if (t.Hidden || t.Kind != ProjectDocument.VideoKind) continue;
+                foreach (ClipItem g in t.Clips)
+                {
+                    if (g.Generator == null || !CoversOpaque(g)) continue;
+                    long from = g.StartMs, to = Timeline.ClipEndMs(g);
+                    // üstünde (sonraki video izlerinde) aynı aralıkta bir klip varsa "en üstte" değildir
+                    bool somethingAbove = doc.Tracks.Skip(ti + 1).Any(a => !a.Hidden && a.Kind == ProjectDocument.VideoKind && a.Clips.Any(c => c.StartMs < to && Timeline.ClipEndMs(c) > from));
+                    if (somethingAbove) continue;
+                    ClipItem below = doc.Tracks.Take(ti).Where(b => !b.Hidden && b.Kind == ProjectDocument.VideoKind).SelectMany(b => b.Clips)
+                        .Where(c => c.Generator == null && c.StartMs < to && Timeline.ClipEndMs(c) > from).OrderBy(c => c.StartMs).FirstOrDefault();
+                    if (below == null) continue;
+                    long at = Math.Max(from, below.StartMs);
+                    found.Add(new LintFinding
+                    {
+                        Kind = GeneratorHidesBelow, Severity = LintFinding.Info, AtMs = at,
+                        Message = "Üretici klip " + g.Id + " tuvali tamamen örtüyor (karışım normal, opaklık % 100): alttaki video görünmez (" + below.Id
+                            + "). Karışımı Ekran/Topla yapın ya da opaklığı düşürün (setClip {\"id\":\"" + g.Id + "\",\"blend\":\"screen\"}); arka plan olacaksa üretici klibi videonun altındaki bir ize taşıyın."
+                    });
+                }
+            }
+            AddCapped(findings, found, GeneratorHidesBelow);
+        }
+
+        /// <summary>
+        /// Klip her anında tuvali opak kaplıyor mu: normal karışım, opaklık ve karışım % 100 (animasyonsuz, modülatörsüz), maske ve kırpma yok,
+        /// dönmesiz ve tuvali taşacak kadar büyük (ölçek ≥ 1 + merkez kayması × 2). Klip efekti varsa saydamlık üretebilir: sessiz kalınır.
+        /// </summary>
+        private static bool CoversOpaque(ClipItem c)
+        {
+            TransformData t = c.Transform;
+            if (t == null || c.Mask != null || (c.Effects != null && c.Effects.Count > 0)) return false;
+            if (c.Blend != null && c.Blend != BlendModes.Normal) return false;
+            if (c.Animations.Keys.Any(k => k.StartsWith("transform.", StringComparison.Ordinal)) || c.Modulators.Count > 0) return false;
+            if (c.Generator.Mix < 1.0 || c.Generator.Animations.ContainsKey("mix")) return false;
+            if (t.Opacity < 1.0 || t.RotationDeg != 0) return false;
+            if (t.Crop != null && (t.Crop.L != 0 || t.Crop.T != 0 || t.Crop.R != 0 || t.Crop.B != 0)) return false;
+            return t.Scale >= 1.0 + 2.0 * Math.Max(Math.Abs(t.X - 0.5), Math.Abs(t.Y - 0.5)) - 1e-9;
         }
 
         private static void AddCapped(List<LintFinding> findings, List<LintFinding> found, string kind)

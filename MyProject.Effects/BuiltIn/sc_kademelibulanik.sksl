@@ -1,0 +1,131 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kademelibulanik",
+  "name": "Kademeli Bulanıklık",
+  "category": "Bozulma",
+  "description": "Karenin bir tarafı net kalır, seçilen yöne doğru bulanıklık giderek artar; yazı arkası ve derinlik hissi için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Başlangıç" } ],
+  "styles": [
+    { "name": "Soldan sağa", "params": { "angleDeg": 0, "cx": 0, "cy": 0.5, "falloff": 1 } },
+    { "name": "Alta doğru", "params": { "angleDeg": 90, "cx": 0.5, "cy": 0.45, "falloff": 0.4 } },
+    { "name": "Üste doğru", "params": { "angleDeg": 270, "cx": 0.5, "cy": 0.55, "falloff": 0.4 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/ProgressiveBlur/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KADEMELİ BULANIKLIK — ÇOK GEÇİŞLİ EFEKT. Her pikselin bulanıklık yarıçapı, başlangıç noktasından seçilen yöne ne kadar uzakta
+// olduğuna bağlıdır:  pay = smoothstep(0, geçiş uzunluğu, noktadan uzaklığın yöne izdüşümü)   (gerideki taraf 0 = net).
+// Her piksele ayrı yarıçap hesaplamak yavaş olduğundan iki hazır bulanıklık üretilir (yarım güçte ve tam güçte) ve pay'a göre
+// net → yarım → tam diye sırayla karıştırılır. En büyük yarıçap (1080p pikseli) = güç × 0,6.
+
+// @pass down scale=0.5
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;   // @label "Güç" @min 0 @max 100 @default 50 @dice 30 80 @desc "En uzak taraftaki bulanıklık; 0 = net kare."
+half4 main(float2 p) {
+    if (intensity * uEnv * uIntensity <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    return image.eval(p);
+}
+
+// @pass blurHa scale=0.25 in=down
+uniform shader down;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float intensity;
+half4 main(float2 p) {
+    float sigma = intensity * 0.6 * uEnv * uIntensity * uScale * 0.375;      // yarım güç
+    float2 d = float2(sigma * uPassScale * 0.75, 0.0);
+    float3 s = float3(down.eval(p).rgb) * 0.3014;
+    s += (float3(down.eval(p + d).rgb) + float3(down.eval(p - d).rgb)) * 0.2275;
+    s += (float3(down.eval(p + 2.0 * d).rgb) + float3(down.eval(p - 2.0 * d).rgb)) * 0.0979;
+    s += (float3(down.eval(p + 3.0 * d).rgb) + float3(down.eval(p - 3.0 * d).rgb)) * 0.0240;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurVa scale=0.25 in=blurHa
+uniform shader blurHa;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float intensity;
+half4 main(float2 p) {
+    float sigma = intensity * 0.6 * uEnv * uIntensity * uScale * 0.375;
+    float2 d = float2(0.0, sigma * uPassScale * 0.75);
+    float3 s = float3(blurHa.eval(p).rgb) * 0.3014;
+    s += (float3(blurHa.eval(p + d).rgb) + float3(blurHa.eval(p - d).rgb)) * 0.2275;
+    s += (float3(blurHa.eval(p + 2.0 * d).rgb) + float3(blurHa.eval(p - 2.0 * d).rgb)) * 0.0979;
+    s += (float3(blurHa.eval(p + 3.0 * d).rgb) + float3(blurHa.eval(p - 3.0 * d).rgb)) * 0.0240;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurHb scale=0.125 in=blurVa
+uniform shader blurVa;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float intensity;
+half4 main(float2 p) {
+    float sigma = intensity * 0.6 * uEnv * uIntensity * uScale * 0.65;       // yarım güçlünün üstüne binen ek bulanıklık
+    float2 d = float2(sigma * uPassScale * 0.6, 0.0);
+    float3 s = float3(blurVa.eval(p).rgb) * 0.2408;
+    s += (float3(blurVa.eval(p + d).rgb) + float3(blurVa.eval(p - d).rgb)) * 0.2012;
+    s += (float3(blurVa.eval(p + 2.0 * d).rgb) + float3(blurVa.eval(p - 2.0 * d).rgb)) * 0.1172;
+    s += (float3(blurVa.eval(p + 3.0 * d).rgb) + float3(blurVa.eval(p - 3.0 * d).rgb)) * 0.0477;
+    s += (float3(blurVa.eval(p + 4.0 * d).rgb) + float3(blurVa.eval(p - 4.0 * d).rgb)) * 0.0135;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurVb scale=0.125 in=blurHb
+uniform shader blurHb;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float intensity;
+half4 main(float2 p) {
+    float sigma = intensity * 0.6 * uEnv * uIntensity * uScale * 0.65;
+    float2 d = float2(0.0, sigma * uPassScale * 0.6);
+    float3 s = float3(blurHb.eval(p).rgb) * 0.2408;
+    s += (float3(blurHb.eval(p + d).rgb) + float3(blurHb.eval(p - d).rgb)) * 0.2012;
+    s += (float3(blurHb.eval(p + 2.0 * d).rgb) + float3(blurHb.eval(p - 2.0 * d).rgb)) * 0.1172;
+    s += (float3(blurHb.eval(p + 3.0 * d).rgb) + float3(blurHb.eval(p - 3.0 * d).rgb)) * 0.0477;
+    s += (float3(blurHb.eval(p + 4.0 * d).rgb) + float3(blurHb.eval(p - 4.0 * d).rgb)) * 0.0135;
+    return half4(half3(s), 1.0);
+}
+
+// @pass final in=blurVa,blurVb
+uniform shader image;
+uniform shader blurVa;
+uniform shader blurVb;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;
+uniform float angleDeg;   // @label "Yön (°)" @min 0 @max 360 @default 0 @desc "Bulanıklığın arttığı yön; 0 sağa, 90 aşağı, 180 sola, 270 yukarı."
+uniform float cx;         // @label "Başlangıç X" @min 0 @max 1 @default 0 @group advanced @desc "Bulanıklığın başladığı noktanın yatay yeri."
+uniform float cy;         // @label "Başlangıç Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Bulanıklığın başladığı noktanın dikey yeri."
+uniform float falloff;    // @label "Geçiş uzunluğu" @min 0.05 @max 1 @default 0.5 @desc "Netten tam bulanığa geçişin uzunluğu (kare yüksekliğine göre)."
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    if (intensity * uEnv * uIntensity <= 0.0) return src;
+    float a = radians(angleDeg);
+    a = a - 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float a2 = a * a;
+    float2 dir = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * (0.0000248016 - a2 * 0.0000002756)))),
+                        a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+    float dd = max(0.0, dot(p - float2(cx, cy) * uResolution, dir) / uResolution.y);   // yöne izdüşüm (yükseklik birimi)
+    float t = clamp(dd / falloff, 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    float3 c = mix(float3(src.rgb), float3(blurVa.eval(p).rgb), clamp(t * 2.0, 0.0, 1.0));
+    c = mix(c, float3(blurVb.eval(p).rgb), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+    return half4(half3(c), src.a);
+}

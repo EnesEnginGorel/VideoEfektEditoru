@@ -1,0 +1,78 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_sikistirma",
+  "name": "Sıkıştırma Bozulması",
+  "category": "Stil",
+  "description": "Aşırı sıkıştırılmış JPEG ya da kötü internet videosu görünümü: kare bloklar, bantlaşan renkler ve renk sızması.",
+  "blend": "normal",
+  "envelope": { "attackMs": 80, "holdMs": 1500, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Kötü bağlantı", "params": { "quality": 8, "blockSize": 16 } },
+    { "name": "Ezilmiş JPEG", "params": { "quality": 3, "blockSize": 24 } },
+    { "name": "Hafif sıkıştırma", "params": { "quality": 35, "blockSize": 8 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/CompressionArtifacts/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// SIKIŞTIRMA BOZULMASI: JPEG bir kareyi küçük bloklara böler; her blokta rengi "ortalama + birkaç eğim" olarak saklar ve bu sayıları
+// kaba basamaklara yuvarlar. Kalite düştükçe basamaklar büyür → bloklar belli olur, renk geçişleri bantlaşır.
+// Kaynak bileşen her blokta tam kosinüs dönüşümü (binlerce işlem) yapar; burada aynı fikrin basit hali:
+//   bloktan 3 örnek → parlaklık düzlemi (ortalama + yatay eğim + dikey eğim), hepsi basamağa yuvarlanır;
+//   renk bilgisi (Cb, Cr) iki kat büyük bloktan tek örnek (gerçek JPEG de rengi daha kaba saklar → renk sızması).
+//   basamak: JPEG kalite eğrisi (q < 50 → 5000/q, değilse 200 − 2q)
+// Hız: blok renkleri YARIM boyutlu dokuda hesaplanır (blok zaten en az birkaç piksel); son geçiş o dokunun pikselini olduğu gibi okur.
+
+// @pass blok scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uPassScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float quality;     // @label "Kalite" @min 1 @max 100 @default 12 @dice 3 40 @desc "JPEG kalitesi: 1 = paramparça, 100 = neredeyse kayıpsız."
+uniform float blockSize;   // @label "Blok boyu (px)" @unit px @min 4 @max 64 @default 16 @desc "Sıkıştırma bloğunun kenarı (1080p pikseli)."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    float qs = (quality < 50.0) ? 5000.0 / quality : 200.0 - 2.0 * quality;
+    float st = 0.00035 * qs * k + 0.0005;                               // parlaklık basamağı
+    float b = max(floor(blockSize * uPassScale + 0.5), 2.0);            // blok boyu (bu dokunun pikseli)
+    float2 lim = uResolution - 0.5;
+    float2 o = floor(p / b) * b;                                        // bloğun sol üst köşesi
+    float2 s1 = min(floor(o + b * 0.25) + 0.5, lim);
+    float2 s2 = min(float2(floor(o.x + b * 0.75), floor(o.y + b * 0.25)) + 0.5, lim);
+    float2 s3 = min(float2(floor(o.x + b * 0.25), floor(o.y + b * 0.75)) + 0.5, lim);
+    float3 w = float3(0.299, 0.587, 0.114);
+    float y1 = dot(float3(image.eval(s1).rgb), w);
+    float y2 = dot(float3(image.eval(s2).rgb), w);
+    float y3 = dot(float3(image.eval(s3).rgb), w);
+    float mean = (y2 + y3) * 0.5;                                       // sağ üst ile sol altın ortası = blok ortası
+    float gx = (y2 - y1) * 2.0;                                         // blok boyunca yatay değişim
+    float gy = (y3 - y1) * 2.0;
+    float mq = floor(mean / st + 0.5003) * st;
+    float gxq = floor(gx / (st * 2.0) + 0.5003) * (st * 2.0);           // eğimler daha kaba
+    float gyq = floor(gy / (st * 2.0) + 0.5003) * (st * 2.0);
+    float2 loc = (p - o) / b - 0.5;
+    float Y = mq + gxq * loc.x + gyq * loc.y;
+    float2 sc = min(floor(floor(p / (b * 2.0)) * (b * 2.0) + b) + 0.5, lim);
+    float3 cc = float3(image.eval(sc).rgb);
+    float cy = dot(cc, w);
+    float cst = st * 1.8;
+    float cb = floor((cc.b - cy) / cst + 0.5003) * cst;
+    float cr = floor((cc.r - cy) / cst + 0.5003) * cst;
+    float3 outc = float3(Y + cr, Y - 0.194208 * cb - 0.509370 * cr, Y + cb);   // parlaklık + renk → kırmızı, yeşil, mavi
+    return half4(half3(clamp(outc, 0.0, 1.0)), 1.0);
+}
+
+// @pass final in=blok
+uniform shader image;
+uniform shader blok;
+uniform float uEnv;
+uniform float uIntensity;
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    half4 c = blok.eval(floor(p * 0.5) * 2.0 + 1.0);                    // küçük dokunun tam piksel ortası (blok kenarları keskin)
+    if (k < 1.0) return half4(mix(image.eval(p).rgb, c.rgb, half(k)), 1.0);
+    return half4(c.rgb, 1.0);
+}

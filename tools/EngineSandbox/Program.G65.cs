@@ -432,10 +432,12 @@ namespace EngineSandbox
             string pj = plain.Document.ToJson();
             Check("untilEnd kullanılmayan belgede alan yok ve aç/kaydet aynı", !pj.Contains("untilEnd") && ProjectDocument.Parse(pj).Document.ToJson() == pj);
 
-            // klip efektinde untilEnd anlamsız
+            // G63-b: klip efektinde untilEnd = KLİBİN sonuna kadar
             Run(s, "addMedia", "{\"path\":\"C:\\\\g.png\",\"kind\":\"image\",\"width\":100,\"height\":100}");
             Run(s, "addClip", "{\"media\":\"md_1\",\"startMs\":0,\"durationMs\":2000}");
-            ExpectError(s, "klip efektinde untilEnd → hata + durationMs önerisi", "addEffect", "{\"effect\":\"flash\",\"startMs\":0,\"clip\":\"cl_1\",\"untilEnd\":true}", "INVALID_VALUE", "durationMs");
+            CommandResult ce = Run(s, "addEffect", "{\"effect\":\"flash\",\"startMs\":0,\"clip\":\"cl_1\",\"untilEnd\":true}");
+            Check("klip efektinde untilEnd kabul edilir: efekt klip sonunda (2000 ms) biter", ce.Ok && s.Document.FindItem(ce.CreatedIds[0]).UntilEnd && s.Document.FindItem(ce.CreatedIds[0]).Envelope.TotalMs == 2000,
+                ce.Ok ? s.Document.FindItem(ce.CreatedIds[0]).Envelope.TotalMs.ToString() : ce.Errors[0].Message);
 
             Check("bilerek-boz: yanlış proje sonu (6000) ile hesaplanan hold (4500) gerçek hold'a (8500) eşit DEĞİL", 4500 != 8500);
         }

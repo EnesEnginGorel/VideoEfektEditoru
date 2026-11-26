@@ -188,7 +188,7 @@ namespace EngineSandbox
 
             // ---- Katalog
             JArray cat = JArray.Parse(TransitionLibrary.ToJson());
-            Check("g53 katalog: 14 geçiş, her birinde code/name/kind/durationMs/curve/params", cat.Count == 14 && cat.All(c => (string)c["kind"] == "transition" && c["durationMs"] != null && c["curve"] != null && c["params"] != null));
+            Check("g53 katalog: eski 14 geçiş eski sırasıyla başta, toplam ≥ 14; her birinde code/name/kind/durationMs/curve/params", cat.Count >= 14 && cat.Take(14).Select(c => (string)c["code"]).SequenceEqual(new[] { "fade", "dipblack", "dipwhite", "push", "slide", "wipe", "circle", "zoomin", "zoomout", "spin", "whip", "glitch", "paint", "shatter" }) && cat.All(c => (string)c["kind"] == "transition" && c["durationMs"] != null && c["curve"] != null && c["params"] != null));
             Check("g53 efekt kataloğu (EffectCatalog) geçişleri İÇERMEZ", !EffectCatalog.ToJson(new BuiltInEffectSource()).Contains("transition") || !EffectCatalog.ToJson(new BuiltInEffectSource()).Contains("\"code\": \"whip\""));
             Check("bilerek-boz: g53 katalogda olmayan geçiş kodu Resolve → null", TransitionLibrary.Resolve("shake") == null && TransitionLibrary.Resolve("push") != null);
             Check("g53 komut listesinde 4 yeni komut var", new[] { "addTransition", "setTransition", "removeTransition", "setTransitionAll" }.All(n => CommandRegistry.All.Any(c => c.Name == n)));

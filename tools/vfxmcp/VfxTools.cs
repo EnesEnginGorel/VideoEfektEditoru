@@ -64,10 +64,12 @@ namespace VfxMcp
             {
                 Name = "list_effects",
                 Description = "Kullanılabilir efektlerin kataloğu: kod ('shake', kullanıcınınki 'user/<kod>'), ad, kategori, parametreler (min/max/varsayılan/birim) "
-                    + "ve zarf (attackMs/holdMs/decayMs). addEffect komutunun 'effect' alanına buradaki 'code' yazılır.",
+                    + "ve zarf (attackMs/holdMs/decayMs). addEffect komutunun 'effect' alanına buradaki 'code' yazılır. "
+                    + "generators=true verilirse ÜRETİCİ KATMANLAR da (videosuz, formülle çizilen: gradient, pattern, noise, lensflare…) 'generators' listesinde döner; onlar addGenerator komutuyla eklenir.",
                 InputSchema = Schema(new JObject
                 {
-                    ["effectsDir"] = Str("İsteğe bağlı: kullanıcı efektlerinin (.sksl) klasörü, tam yol (örn. " + DirExample + "). Verilirse o efektler 'user/<kod>' olarak eklenir.")
+                    ["effectsDir"] = Str("İsteğe bağlı: kullanıcı efektlerinin (.sksl) klasörü, tam yol (örn. " + DirExample + "). Verilirse o efektler 'user/<kod>' olarak eklenir."),
+                    ["generators"] = Bool("true: üretici katman listesi de dönsün (kod, ad, varsayılan karışım, parametreler). Varsayılan false.")
                 }),
                 ReadOnly = true,
                 Run = ListEffects
@@ -239,7 +241,14 @@ namespace VfxMcp
             IEffectSource effects = OpenEffects(a, warnings);
             var catalog = JArray.Parse(EffectCatalog.ToJson(effects));
             var o = new JObject { ["effects"] = catalog, ["transitions"] = JArray.Parse(TransitionLibrary.ToJson()), ["warnings"] = new JArray(warnings) };   // G53: geçişler efektten ayrı liste
-            return Success(o, catalog.Count + " efekt" + (warnings.Count > 0 ? ", " + warnings.Count + " uyarı" : "") + ".");
+            string extra = "";
+            if (a.Bool("generators", false))   // G59: istenirse üreticiler (varsayılan yanıt değişmez)
+            {
+                JArray generators = JArray.Parse(GeneratorLibrary.ToJson(effects));
+                o["generators"] = generators;
+                extra = ", " + generators.Count + " üretici";
+            }
+            return Success(o, catalog.Count + " efekt" + extra + (warnings.Count > 0 ? ", " + warnings.Count + " uyarı" : "") + ".");
         }
 
         private static ToolOutput NewProject(ToolArgs a, IProgress<double> progress, CancellationToken ct)

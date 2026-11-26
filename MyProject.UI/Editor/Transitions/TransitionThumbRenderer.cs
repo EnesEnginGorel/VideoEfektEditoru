@@ -104,7 +104,7 @@ namespace MyProject.UI.Editor
                     renderer.Render(inst, ta, tb, td, progress, u * 0.5, 0.5, 30);
                     var px = new byte[r.Width * r.Height * 4];
                     td.ReadBytes(px);
-                    DrawNameBand(px, r.Width, r.Height, inst.Descriptor.Meta.Name);
+                    // G52: resmin üstüne ad YAZILMAZ — ad kartın altındaki etikette tek kez görünür (tema renginde, iki temada okunur)
                     frames.Add(px);
                 }
             }
@@ -115,6 +115,8 @@ namespace MyProject.UI.Editor
         /// Küçük resmin altına yarı saydam koyu şerit + geçişin adını (beyaz) yazar. Neden şerit? Beyaza geçen "dipwhite" gibi geçişlerde
         /// resim beyazlaşır; beyaz yazı beyaz zeminde kaybolur. Koyu şeritle yazının ARKASI her zaman koyudur → okunur.
         /// Şerit ve yazı rengi UiTheme belirteçleridir; resim BGRA ön-çarpımlı bayt dizisidir, doğrudan üstüne çizilir.
+        /// G52: kartlarda ad iki kez göründüğü için küçük resim çizimi bunu artık ÇAĞIRMIYOR (ad kartın altındaki etikette).
+        /// Yöntem ve kontrast ölçümü G67-b testleri (ExportUiSandbox) kullandığı için duruyor.
         /// </summary>
         internal static void DrawNameBand(byte[] bgra, int w, int h, string name)
         {

@@ -17,7 +17,9 @@ namespace MyProject.Effects
         /// <summary>Listede görünme sırası (öğrenci önce sakin olanları görür); listede olmayan dosya alfabetik sona eklenir.</summary>
         private static readonly string[] Order =
         {
-            "fade", "dipblack", "dipwhite", "push", "slide", "wipe", "circle", "zoomin", "zoomout", "spin", "whip", "glitch", "paint", "shatter"
+            "fade", "dipblack", "dipwhite", "push", "slide", "wipe", "circle", "zoomin", "zoomout", "spin", "whip", "glitch", "paint", "shatter",
+            // G52: shaders.com'dan taşınanlar (docs\LISANSLAR.md) — eski sıra aynı kalsın diye sona eklenir
+            "sc_kapi", "sc_jaluzi", "sc_dilim", "sc_saat", "sc_halka", "sc_elmas", "sc_dama", "sc_blok", "sc_cubuk", "sc_gurultu", "sc_sayfa"
         };
 
         public static IReadOnlyList<BuiltInEffect> LoadAll()

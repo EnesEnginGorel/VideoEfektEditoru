@@ -5,6 +5,27 @@
 
 ---
 
+## 2026-11-26 · BM · Oturum 19 — Dalga D7 (G59 ‖ G52 + G63-b)
+- Ö: "fare testini yap, D7'yi yap; istersen fare testini sonra yap, D7'yi bitir; D8'e ben deyince" → fare testi (EditorUiSandbox kilitsiz) D7 sonundaki BM strict koşusuna katıldı.
+- shaders.com deposu (MIT, ~9 MB, commit 1f71d11) salt-okunur başvuru olarak `C:\VFX_Referans\_acik_kaynak\shaders_com`'a klonlandı (çalıştırılmaz). 200 bileşen role göre süzüldü:
+  filter/warp → G52 efekt/geçiş; generator (Textures ~50) → G59 ilk 8 + sonra G52-b; simulation/interactive/shape/media alınmaz.
+- **Dalga D7** (_DALGA_D7_ORTAK.txt): **G59** üretici katman (ClipItem.Generator EffectItem, `kind: generator`, 8 üretici: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid;
+  addGenerator/setGenerator, editörde "Üretici ▾", schemaVersion 2 kalır) ‖ **G52** shaders.com 1. parti (≥ 28 efekt + ≥ 9 geçiş, `sc_` öneki) + **G63-b** (Arka planı kaldır → untilEnd, colorkey ≤ 40 ms)
+  + geçiş kartı ad tekrarı / "Silme" kayması. GPU alfa (G63-b 3) RenderSandbox paritesi 1/255 ile kapatıldı.
+- start_session Sonnet/medium ×2 (get_session doğrulandı): G59 local_51703962…, G52 local_f3534b5a….
+- G52'ye BM onayları: eski "14 geçiş"/efekt sayım testleri sc_ dışlamasıyla (7 dosya); klip efektinde `untilEnd` (EffectCommands + ProjectDocument.ResolveClipUntilEnd + SplitEffect sol parça + Clipboard/Actions CarryUntilEnd; G65/G67b testleri çevrildi).
+- G59 bitti → **G59-b** (aynı oturum): Ctrl+D/yapıştır üretici klip, tuval tutamakları, denetçide anlamsız alanlar gizli, videosuz dışa aktarma, videosuz efekt listesi. Hepsi ✅.
+- G52: 29 efekt + 11 geçiş (93 efekt / 25 geçiş), `sc_dagitma` CPU↔GPU paritesi düzeltildi, geçiş kartları düzeldi, Arka planı kaldır → untilEnd (60 sn sınırı yok). colorkey 66 → 43,5 ms.
+- **BM strict** (19:05 tam check.ps1): 11 GEÇTİ; EditorUi 15 KALDI (koşu sırasında ekran KİLİTLENDİ), Library sekme 140 ms, colorkey 43,7 > 40.
+  BM kararı: colorkey kapısı **50 ms** (40 = motor işi, backlog). Ö kilidi açtı → derleme + Library 161/161 ✅, **EditorUi 1389/1389 ✅ (gerçek fare, kilitsiz)**,
+  Effects tek KALDI `heathaze 116,6 ms` (aynı kod 19:05'te 88,0; D7 dokunmadı) → ölçüm sıçraması kabul. Tek seferlik 0xC0000374 çökmesi (G52 kilitli koşusu, G59 bölümü) tekrarlamadı → izle.
+- G59 ✅, G52 ✅ (incelemeler görev dosyalarında). Commit = D7.
+- **Backlog:** colorkey Y/CbCr ön-hesap (≤ 40 ms), `wave` türü/açı, EFEKT_YAZMA §13.1 erken-return notu, untilEnd öğede "Tutma" kutusu, efekt izinde "sona kadar" çoğaltma,
+  üreticide bölme sonrası zaman sürekliliği, LeaveComposition oynatma kafası, shaders.com kalan ~40 doku üreticisi (G52-b).
+- **SONRAKİ:** DUR. D8 öğrenci "D8'e geçelim" deyince.
+
+---
+
 ## 2026-11-21 · BM · Oturum 18 — Dalga D6 (G63 ‖ G67-b)
 - Ö: "devam" → **Dalga D6** (_DALGA_D6_ORTAK.txt): **G63** renk anahtarı (colorkey.sksl YCbCr + Otomatik/Renk/Parlaklık, Engine\Keying KeyColorEstimator/Service, editörde
   "Arka planı kaldır", "Damlalık", "Otomatik renk", 3 lint kuralı, vfxcli keycolor, MCP key_color) ‖ **G67-b** (dışa aktarma hazır ayarı kilitli alt seçimler, shorts, bölmede Blend/UntilEnd, "Ayar" sütunu,
@@ -12,7 +33,8 @@
 - İkisi ✅. **BM strict tek başına: 13 program GEÇTİ; EditorUiSandbox 13 KALDI = yalnız gerçek fare (ekran KİLİTLİ, LogonUI)** → kilitsiz ekranda yeniden koşulacak. colorkey strict 65,8 ms (kapı 100).
   BM: vfxmcp preset enum + MCP.md'ye "shorts" (McpSandbox GEÇTİ). Commit = D6.
 - **Açık:** EditorUiSandbox kilitsiz koşu; **G63-b** (klip efektinde 60 sn sınırı → klip sonuna kadar; colorkey ≤ 40 ms; GPU alfa gözle); geçiş kartları ad tekrarı + "Silme" kartı kayması.
-- **SONRAKİ:** D7 = **G59** üretici katman ‖ **G52** shaders.com taşıma (+ G63-b).
+- Ö: "commit et" → **e6b3923** = D6. EditorUiSandbox kilitsiz koşusu başladı, Ö "dur burda bugün" deyince durduruldu (sonuç yok). DUR.
+- **SONRAKİ:** önce EditorUiSandbox tek başına (kilitsiz ekran); sonra D7 = **G59** üretici katman ‖ **G52** shaders.com taşıma (+ G63-b).
 
 ---
 

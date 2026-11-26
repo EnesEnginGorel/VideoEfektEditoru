@@ -1,0 +1,67 @@
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "aurora",
+  "name": "Kutup ışığı",
+  "category": "Üretici",
+  "description": "Gökyüzünde yatay dalgalanan, aşağı kenarı parlak ve yukarı doğru sönen ışık perdeleri (aurora). Siyah zeminde ışık üretir: videonun üstünde Ekran karışımıyla kullanılır.",
+  "blend": "screen",
+  "styles": [
+    { "name": "Kuzey yeşili", "params": { "colorLow": "#3CFFA0", "colorHigh": "#7B4DFF", "height": 0.55, "intensity": 1 } },
+    { "name": "Mor gece", "params": { "colorLow": "#FF4FD8", "colorHigh": "#3A7BFF", "height": 0.45, "intensity": 1.1 } },
+    { "name": "Ufuk alevi", "params": { "colorLow": "#FFB347", "colorHigh": "#FF3D6E", "height": 0.8, "intensity": 0.9, "speed": 0.6 } }
+  ]
+}*/
+// KUTUP IŞIĞI — iki ışık "perdesi" üst üste.
+// Her perdenin alt kenarı yatayda dalgalanan bir eğridir (iki sinüs toplamı). Pikselin parlaklığı o eğriye uzaklığa bağlıdır:
+//   eğrinin ALTINDA ışık çok hızlı söner (keskin alt kenar), ÜSTÜNDE yavaş söner (yukarı uzanan perde).
+// Dikey çizgiler (ışın demetleri): x boyunca hızlı bir sinüs, kendi içinde bir başka sinüsle bükülür → düzensiz fırça izleri.
+// Siyah zeminde yalnız ışık üretilir; ışıklar lineer uzayda toplanır, yumuşak tavan g/(1+0.5g), sonra karekök ile geri kodlanır.
+//
+// HIZ: perdeler yumuşak olduğundan ışık YARI boyutlu dokuda hesaplanır (4 kat az piksel), son geçiş büyütür (docs\EFEKT_YAZMA.md §14).
+
+// @pass field scale=0.5
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uIntensity;
+uniform half3 colorLow;   // @color @label "Alt renk" @default #3CFFA0 @desc "Perdenin parlak alt kenarının rengi."
+uniform half3 colorHigh;  // @color @label "Üst renk" @default #7B4DFF @desc "Perdenin yukarı uzanan sönük ucunun rengi."
+uniform float intensity;  // @label "Yoğunluk" @min 0 @max 2 @default 1 @dice 0.6 1.4 @desc "Işığın parlaklığı; 0 = görünmez."
+uniform float height;     // @label "Perde yüksekliği" @min 0.15 @max 0.9 @default 0.55 @dice 0.35 0.75 @desc "Alt kenarın dikey yeri (0 üst, 1 alt)."
+uniform float speed;      // @label "Hız" @min 0 @max 3 @default 1 @dice 0.4 1.8 @desc "Dalgalanma hızı; 0 = durağan."
+
+// Bir perdenin o pikseldeki ışığı (0..1): x yatay, y dikey (0..1), base alt kenarın yeri, ph faz, t zaman
+float curtain(float x, float y, float base, float ph, float t) {
+    float edge = base + 0.075 * sin(x * 2.3 + t * 0.35 + ph) + 0.04 * sin(x * 5.7 - t * 0.55 + ph * 1.7);
+    float d = y - edge;                                           // + : kenarın altında
+    float up = max(-d, 0.0);
+    float dn = max(d, 0.0);
+    float body = 1.0 / (1.0 + up * up * 28.0 + dn * dn * 1400.0); // altta keskin, üstte uzun kuyruk
+    body *= clamp(1.0 - up * 1.8, 0.0, 1.0) * clamp(1.0 - dn * 9.0, 0.0, 1.0);   // uzakta tam sıfır (videoyu soldurmasın)
+    float rays = 0.62 + 0.38 * sin(x * 31.0 + 3.0 * sin(x * 6.1 + t * 0.6 + ph) + t * 0.9);
+    rays *= 0.75 + 0.25 * sin(x * 11.0 - t * 0.7 + ph * 2.3);
+    return body * mix(1.0, rays, clamp(0.35 + up * 2.0, 0.0, 1.0));   // ışınlar yukarıda daha belirgin
+}
+
+half4 main(float2 p) {
+    float y = p.y / uResolution.y;
+    float x = p.x / uResolution.y;                                // x de yüksekliğe göre: dalga boyu oranla bozulmaz
+    float t = uTime * speed;
+    float ph = fract(uSeed * 0.6180339) * 6.2831853;
+    float3 lo = float3(colorLow * colorLow);                      // renkleri lineer ışığa aç
+    float3 hi = float3(colorHigh * colorHigh);
+    float a = curtain(x, y, height, ph, t);
+    float b = curtain(x + 0.6, y, height - 0.17, ph + 2.4, t * 0.8);
+    float tint = clamp((height - y) * 2.6, 0.0, 1.0);             // alt kenarda alt renk, yukarıda üst renk
+    float3 g = (a * mix(lo, hi, tint) + 0.55 * b * mix(lo, hi, clamp(tint + 0.25, 0.0, 1.0))) * (1.35 * intensity * uIntensity);
+    g = max(g - 0.0015, 0.0);                                     // çok sönük kuyruk tam siyah
+    g = g / (1.0 + 0.5 * g);                                      // yumuşak tavan
+    return half4(half3(sqrt(g)), 1.0);
+}
+
+// @pass final in=field
+uniform shader field;
+half4 main(float2 p) {
+    return field.eval(p);
+}

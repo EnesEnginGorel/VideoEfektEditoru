@@ -1,0 +1,136 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_filmbaski",
+  "name": "Film Baskısı",
+  "category": "Renk",
+  "description": "Eski analog film renkleri: 10 baskı görünümü, parlak yerlerin çevresinde kızıl ışık taşması (halasyon) ve projektör titremesi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Yumuşak portre", "params": { "stock": 0, "halation": 0.35, "weave": 0 } },
+    { "name": "Canlı manzara", "params": { "stock": 4, "halation": 0.2, "weave": 0 } },
+    { "name": "Eski anlık foto", "params": { "stock": 8, "halation": 0.55, "weave": 0.25 } },
+    { "name": "Siyah-beyaz arşiv", "params": { "stock": 9, "halation": 0.3, "weave": 0.4 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/FilmStock/index.ts @1f71d11 (yalnız halasyon + projektör titremesi; renk tabloları bize ait)",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// FİLM BASKISI — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+// Özgün bileşen renkleri ölçülmüş "renk tablolarından" okur; o tablo verisi MIT DEĞİL (CC BY-SA 4.0) olduğu için ALINMADI.
+// Buradaki 10 görünüm bize ait basit formüllerdir (siyah yükseltme, kontrast, doygunluk, gölge/ışık tonu). Kaynaktan taşınan:
+//   1) HALASYON: gerçek filmde parlak ışık emülsiyonun arkasından geri yansır, çevresinde kızıl-turuncu bir ışıma olur.
+//      Yol: parlak yerleri ayır (küçük doku) → bulanıklaştır → kızıl renge boyayıp "screen" ile (asla patlamayan toplama) kareye geri koy.
+//   2) PROJEKTÖR TİTREMESİ (gate weave): film şeridi kapıda hafifçe oynar → kare her an birkaç piksel kayar ve çok az döner.
+
+// @pass bright scale=0.25
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float halation;        // @label "Halasyon" @min 0 @max 1 @default 0.4 @dice 0.15 0.7 @desc "Parlak yerlerin çevresindeki kızıl ışımanın gücü; 0 = yok."
+half4 main(float2 p) {
+    if (halation * uEnv * uIntensity <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);   // ışıma yok: hiç okuma yapma
+    float3 c = float3(image.eval(p).rgb);
+    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    float w = clamp((l - 0.62) * 2.6316, 0.0, 1.0);             // 0,62'nin altı 0, 1,0'da 1: yalnız parlak yerler
+    return half4(half3(float3(w * l)), 1.0);
+}
+
+// @pass blurH scale=0.25 in=bright
+uniform shader bright;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uPassScale;
+uniform float halation;
+uniform float halationRadius;  // @label "Halasyon yarıçapı (px)" @unit px @min 0 @max 100 @default 28 @group advanced @desc "Kızıl ışımanın ne kadar yayılacağı (1080p pikseli)."
+half4 main(float2 p) {
+    if (halation * uEnv * uIntensity <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    float2 d = float2(halationRadius * uPassScale * 0.34, 0.0);
+    float s = bright.eval(p).r * 0.2408;
+    s += (bright.eval(p + d).r + bright.eval(p - d).r) * 0.2012;
+    s += (bright.eval(p + 2.0 * d).r + bright.eval(p - 2.0 * d).r) * 0.1172;
+    s += (bright.eval(p + 3.0 * d).r + bright.eval(p - 3.0 * d).r) * 0.0612;
+    return half4(half3(float3(s)), 1.0);
+}
+
+// @pass blurV scale=0.25 in=blurH
+uniform shader blurH;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uPassScale;
+uniform float halation;
+uniform float halationRadius;
+half4 main(float2 p) {
+    if (halation * uEnv * uIntensity <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    float2 d = float2(0.0, halationRadius * uPassScale * 0.34);
+    float s = blurH.eval(p).r * 0.2408;
+    s += (blurH.eval(p + d).r + blurH.eval(p - d).r) * 0.2012;
+    s += (blurH.eval(p + 2.0 * d).r + blurH.eval(p - 2.0 * d).r) * 0.1172;
+    s += (blurH.eval(p + 3.0 * d).r + blurH.eval(p - 3.0 * d).r) * 0.0612;
+    return half4(half3(float3(s)), 1.0);
+}
+
+// @pass final in=blurV
+uniform shader image;
+uniform shader blurV;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float halation;
+uniform float stock;     // @choice "Portre 400|Canlı 100|Krom 64|Slayt 100|Kadife 50|Günlük 400|Pastel 400|Sıcak 200|Anlık|Siyah-beyaz 400" @label "Film" @default 0 @dice 0 9 @desc "Baskı görünümü."
+uniform float strength;  // @label "Renk gücü" @min 0 @max 1 @default 1 @desc "Film renginin özgün kareye karışım oranı."
+uniform float weave;     // @label "Projektör titremesi" @min 0 @max 1 @default 0 @group advanced @desc "Karenin projektörde oynar gibi kayıp hafif dönmesi; 0 = sabit."
+
+// Üçgen dalga (sin yerine): −1..1 arası yumuşakça gidip gelir; yalnız zamana bağlı → belirlenimli.
+float wob(float t) {
+    float x = abs(fract(t) - 0.5) * 4.0 - 1.0;                 // üçgen −1..1
+    return x * (1.5 - 0.5 * x * x);                            // köşeleri yuvarlat
+}
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float2 q = p;
+    if (weave > 0.0) {
+        float w = weave * k;
+        float2 off = float2(wob(uTime * 1.7) * 0.6 + wob(uTime * 4.3 + 0.3) * 0.4,
+                            wob(uTime * 2.3 + 0.7) * 0.6 + wob(uTime * 5.9 + 0.1) * 0.4) * (w * 7.0 * uScale);
+        float rot = wob(uTime * 1.1 + 0.2) * w * 0.004;        // radyan: en çok ~0,23°
+        float2 c = uResolution * 0.5;
+        float2 d = p - c;
+        d = d * (1.0 - w * 0.012);                              // kenarda boşluk görünmesin diye azıcık yakınlaş
+        q = c + float2(d.x - rot * d.y, d.y + rot * d.x) + off;
+        q = clamp(q, float2(0.5), uResolution - 0.5);
+    }
+    float3 src = float3(image.eval(q).rgb);
+    // Görünüm sabitleri: lift = siyah yükseltme, con = kontrast, sat = doygunluk, sh/hl = gölge ve ışık tonu
+    float lift = 0.035, con = 1.00, sat = 0.95;
+    float3 sh = float3(0.01, 0.0, -0.005), hl = float3(0.025, 0.008, -0.02);
+    if (stock < 0.5)      { }                                                                                                   // Portre 400: yumuşak, sıcak
+    else if (stock < 1.5) { lift = 0.0;   con = 1.14; sat = 1.28; sh = float3(0.0, 0.0, 0.005);     hl = float3(0.012, 0.0, -0.008); }  // Canlı 100
+    else if (stock < 2.5) { lift = 0.0;   con = 1.18; sat = 1.08; sh = float3(0.012, -0.006, -0.012); hl = float3(0.03, 0.01, -0.025); } // Krom 64: derin kırmızılar
+    else if (stock < 3.5) { lift = 0.005; con = 1.12; sat = 1.2;  sh = float3(-0.012, 0.0, 0.025);   hl = float3(-0.008, 0.005, 0.02); }// Slayt 100: serin
+    else if (stock < 4.5) { lift = 0.0;   con = 1.2;  sat = 1.42; sh = float3(0.005, -0.004, 0.012); hl = float3(0.01, -0.004, 0.0); }  // Kadife 50: çok doygun
+    else if (stock < 5.5) { lift = 0.03;  con = 1.06; sat = 1.04; sh = float3(-0.008, 0.012, -0.004);hl = float3(0.012, 0.012, -0.012); }// Günlük 400: hafif yeşil
+    else if (stock < 6.5) { lift = 0.075; con = 0.88; sat = 0.78; sh = float3(0.0, 0.014, 0.02);     hl = float3(0.014, 0.0, 0.008); }  // Pastel 400
+    else if (stock < 7.5) { lift = 0.025; con = 1.04; sat = 1.02; sh = float3(0.03, 0.006, -0.02);   hl = float3(0.045, 0.018, -0.035); }// Sıcak 200
+    else if (stock < 8.5) { lift = 0.1;   con = 0.86; sat = 0.82; sh = float3(-0.015, 0.018, 0.03);  hl = float3(0.045, 0.025, -0.045); }// Anlık: soluk, sarı ışık
+    else                  { lift = 0.015; con = 1.22; sat = 0.0;  sh = float3(0.0);                  hl = float3(0.0); }                // Siyah-beyaz
+    float l = dot(src, float3(0.2126, 0.7152, 0.0722));
+    float3 c = mix(float3(l), src, sat);                        // doygunluk
+    c = c + (c - 0.5) * (con - 1.0);                            // kontrast: orta griden uzaklaştır / yaklaştır
+    c = clamp(c, 0.0, 1.0);
+    float3 s2 = c * c * (3.0 - 2.0 * c);                        // yumuşak S eğrisi (film gölgede ve ışıkta sıkışır)
+    c = mix(c, s2, 0.25);
+    c = lift + c * (1.0 - lift);                                // siyahlar hafif gri (baskı kâğıdı)
+    c += sh * (1.0 - l) + hl * l;                               // gölge ve ışık tonu
+    c = clamp(mix(src, c, strength * k), 0.0, 1.0);
+    if (halation > 0.0) {
+        float g = blurV.eval(q).r * halation * k * 1.7;
+        float3 glow = clamp(float3(1.0, 0.38, 0.16) * g, 0.0, 1.0);   // kızıl-turuncu emülsiyon ışıması
+        c = 1.0 - (1.0 - c) * (1.0 - glow);                     // screen: toplar ama 1'i aşmaz
+    }
+    return half4(half3(c), 1.0);
+}

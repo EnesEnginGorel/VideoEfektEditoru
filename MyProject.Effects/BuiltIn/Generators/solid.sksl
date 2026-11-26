@@ -1,0 +1,21 @@
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "solid",
+  "name": "Düz renk",
+  "category": "Üretici",
+  "description": "Tuvalin tamamını tek renge boyar: motion grafikte arka plan, yazı altı zemin ya da maske ve karışım modlarıyla renk katmanı.",
+  "blend": "normal",
+  "styles": [
+    { "name": "Gece mavisi", "params": { "color": "#141C2F" } },
+    { "name": "Krem kâğıt", "params": { "color": "#F3EBD8" } },
+    { "name": "Yeşil perde", "params": { "color": "#00B140" } }
+  ]
+}*/
+// DÜZ RENK — en basit üretici. Her piksel için aynı soruyu sorar ("burası hangi renk?") ve hep aynı cevabı verir.
+// Girdi görüntüsü yoktur: üretici hiçbir şeyi okumaz, yalnız rengi döndürür.
+uniform half3 color;   // @color @label "Renk" @default #1F2A44 @desc "Tuvalin tamamını kaplayan renk."
+
+half4 main(float2 p) {
+    return half4(color, 1.0);   // son sayı = opaklık (1 = tam görünür)
+}

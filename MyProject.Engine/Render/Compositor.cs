@@ -64,6 +64,8 @@ namespace MyProject.Engine.Render
         private double _projectMs;
         private RenderTarget _cv;      // o anki tuval (havuzdan)
         private RenderTarget _layer;   // maskeli klip katmanı (havuzdan)
+        // G59: üreticinin "girdisi": tuval boyunda hep saydam kalan boş yüzey (havuz dışı; yalnız okunur)
+        private RenderTarget _blank;
         // G53 geçiş: hazırlanmış geçişler + geçiş çizici (ömür boyu); çizim sırasında tutulan yüzeyler Free() tarafından verilmez
         private readonly Dictionary<TransitionItem, PreparedTransition> _transitions = new Dictionary<TransitionItem, PreparedTransition>();
         private TransitionRenderer _transitionRenderer;
@@ -236,7 +238,7 @@ namespace MyProject.Engine.Render
                 return result;
             }
             _doc = snapshot;
-            _signals = SignalProvider.Create(snapshot);   // G60: analiz önbellekten okunur (ffmpeg yok); eksikse uyarı + sinyal 0
+            _signals = SignalProvider.Create(GeneratorInstanceFactory.SignalView(snapshot));   // G60: analiz önbellekten okunur (ffmpeg yok); eksikse uyarı + sinyal 0 (G59: üretici modülatörleri dahil)
             if (_signals != null) foreach (EngineError w in _signals.Warnings) ReadWarnings.Add(w);
             _fps = fps;
             _w = canvasWidth;
@@ -272,6 +274,16 @@ namespace MyProject.Engine.Render
                     ClipItem clip = track.Clips[ci];
                     liveClips.Add(clip.Id);
                     string cpath = "tracks[" + ti + "].items[" + ci + "]";
+                    if (clip.Generator != null)
+                    {
+                        // G59: kaynağı formül: medya denetimi yok; üretici shader'ı efekt gibi hazırlanır
+                        EffectInstance gi = GeneratorInstanceFactory.Build(_effects, _cache, clip, cpath + ".generator", result.Errors);
+                        if (gi != null) _prepared[clip.Generator] = new PreparedEffect(clip.Generator, gi);
+                        if (clip.Effects != null)
+                            for (int ei = 0; ei < clip.Effects.Count; ei++)
+                                Build(clip.Effects[ei], cpath + ".effects[" + ei + "]", result);
+                        continue;
+                    }
                     MediaRef media = snapshot.FindMedia(clip.Media);
                     if (media == null)
                         result.Errors.Add(new EngineError(ErrorCodes.NotFound, clip.Id + ": medya '" + clip.Media + "' havuzda yok.",
@@ -535,8 +547,9 @@ namespace MyProject.Engine.Render
             ClipItem clip = ac.Clip;
             TransformData tr = clip.Transform;
             if (tr == null) return;
-            MediaRef media = _doc.FindMedia(clip.Media);
-            if (media == null || media.Kind == MediaRef.AudioKind) return;
+            bool generator = clip.Generator != null;   // G59
+            MediaRef media = generator ? null : _doc.FindMedia(clip.Media);
+            if (!generator && (media == null || media.Kind == MediaRef.AudioKind)) return;
 
             double local = Math.Max(0.0, tMs - clip.StartMs);
             double opacity = Math.Max(0.0, Math.Min(1.0, Val(clip, "transform.opacity", tr.Opacity, local)));
@@ -546,7 +559,15 @@ namespace MyProject.Engine.Render
             // Kaynak kare ve "tuvale sığdır" boyutu (scale 1'de klibin tuvaldeki piksel boyutu)
             RenderTarget src;
             double fitW, fitH;
-            if (media.Kind == MediaRef.ImageKind)
+            if (generator)
+            {
+                // G59: kaynak = tuval boyunda formülle çizilen kare; sonrası (klip efektleri, dönüşüm, maske, karışım) dosya kliplerinin aynısı
+                src = RunGenerator(clip, local);
+                if (src == null) return;
+                fitW = _w;
+                fitH = _h;
+            }
+            else if (media.Kind == MediaRef.ImageKind)
             {
                 src = GetImageTarget(media);
                 if (src == null) return;
@@ -677,6 +698,39 @@ namespace MyProject.Engine.Render
                 Ellipse = m.Shape == "ellipse",
                 Invert = m.Invert
             };
+        }
+
+        // ---------------------------------------------------------------- G59 üretici
+        /// <summary>
+        /// Üreticiyi tuval boyunda bir yüzeye çizer (girdi: saydam boş yüzey) ve o yüzeyi döner; hazır değilse ya da Karışım % 0 ise null.
+        /// Zaman klibin yerel zamanıdır (klip başı 0). Zarf yok: klip boyunca uEnv = 1; geçiş penceresinde klip sonunun ötesine taşan anlarda
+        /// formül akmaya devam eder (videonun "pay" kareleri gibi). Çıktı önbelleklenmez: her kare formülden yeniden hesaplanır.
+        /// </summary>
+        private RenderTarget RunGenerator(ClipItem clip, double localMs)
+        {
+            PreparedEffect p;
+            if (!_prepared.TryGetValue(clip.Generator, out p)) return null;   // hatalı üretici çizime eklenmedi
+            p.Update(this, localMs);
+            if (p.Inst.Mix <= 0f) return null;
+            long length = Math.Max(1L, clip.DurationMs ?? 1);
+            p.Inst.Values.Envelope.HoldMs = (int)Math.Min(int.MaxValue, Math.Max(length, (long)Math.Floor(localMs) + 1));
+
+            if (_blank == null || _blank.Width != _w || _blank.Height != _h)
+            {
+                if (_blank != null) _blank.Dispose();
+                _blank = _useGpu ? _gpu.CreateTarget(_w, _h) : RenderTarget.CreateCpu(_w, _h);
+                _blank.Clear(SKColors.Transparent);
+            }
+            string key = "generator:" + clip.Id;
+            EffectChain chain;
+            if (!_chains.TryGetValue(key, out chain)) { chain = new EffectChain { Fps = _fps.Value }; _chains[key] = chain; }
+            chain.Fps = _fps.Value;
+            RenderTarget dst = Free(_w, _h);
+            chain.Items.Clear();
+            chain.Items.Add(p.Inst);
+            chain.Render(_blank, dst, localMs / 1000.0);
+            chain.Items.Clear();
+            return dst;
         }
 
         // ---------------------------------------------------------------- Efektler
@@ -953,6 +1007,7 @@ namespace MyProject.Engine.Render
             _holdB = null;
             foreach (List<RenderTarget> list in _pool.Values) foreach (RenderTarget b in list) b.Dispose();
             _pool.Clear();
+            if (_blank != null) { _blank.Dispose(); _blank = null; }   // G59
             foreach (EffectChain c in _chains.Values) c.ReleaseGpuSurfaces();
             foreach (RenderTarget t in _imageTargets.Values) t.Dispose();   // CPU sarmalayıcıları bitmap'e dokunmaz
             _imageTargets.Clear();
@@ -982,6 +1037,7 @@ namespace MyProject.Engine.Render
             _pool.Clear();
             _cv = null;
             _layer = null;
+            if (_blank != null) { _blank.Dispose(); _blank = null; }   // G59
             if (_masks != null) { _masks.Dispose(); _masks = null; }
             _prepared.Clear();
             _transitions.Clear();

@@ -1,0 +1,104 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_oluklucam",
+  "name": "Oluklu Cam",
+  "category": "Bozulma",
+  "description": "Görüntü yan yana silindir cam çubukların arkasındaymış gibi her olukta bükülür; kenarlarda renk ayrışması ve ışık parlaması.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Dikey çubuklar", "params": { "shape": 0, "angleDeg": 0, "frequency": 10 } },
+    { "name": "Yuvarlak yatay", "params": { "shape": 1, "angleDeg": 90, "frequency": 14, "softness": 0.7 } },
+    { "name": "Akan dalga", "params": { "shape": 2, "frequency": 8, "speed": 0.4, "waveAmplitude": 0.1 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/FlutedGlass/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// OLUKLU CAM: kare, seçilen yönde tekrar eden "oluklara" bölünür. Her olukta:
+//   hücre konumu c  = −1 (oluğun bir kenarı) … +1 (öbür kenarı)
+//   eğim            = işaret(c) · |c|^üs        (üs büyükse ortası düz, yalnız kenarlarda dik; yumuşaklık üssü küçültür)
+//   bükülme         = −eğim × kırılma × yarım oluk  → piksel rengini bu kadar yandan alır (silindir mercek etkisi)
+//   renk saçağı     = kırmızı ve mavi, bükülmenin biraz fazlası ve azıyla okunur
+//   parlama         = olukun eğimli yüzeyinden yansıyan ışık (yarı yön vektörüyle "Blinn" parıltısı): eğim ışık açısına uyduğunda parlar
+// Şekiller: Çubuk (keskin dikişli), Yuvarlak, Dalgalı (oluklar yol boyunca sağa sola salınır).
+// Hız: oluk eğimi ve parlama (formülün ağır kısmı) YARIM boyutlu küçük dokuya bir kez yazılır; son geçiş yalnız okur.
+
+// @pass geom scale=0.5
+uniform float2 uResolution;
+uniform float uTime;
+uniform float shape;          // @choice "Çubuk|Yuvarlak|Dalgalı" @label "Biçim" @default 0 @dice 0 2 @desc "Oluğun kesit biçimi."
+uniform float angleDeg;       // @label "Açı (°)" @min 0 @max 180 @default 0 @desc "Olukların yönü; 0 dikey çubuklar, 90 yatay."
+uniform float frequency;      // @label "Sıklık" @min 2 @max 40 @default 10 @dice 6 20 @desc "Kare yüksekliği başına oluk sayısı."
+uniform float softness;       // @label "Yumuşaklık" @min 0 @max 1 @default 0.5 @desc "0: ortası düz, keskin dikişli; 1: yumuşak kıvrım."
+uniform float highlight;      // @label "Parlama" @min 0 @max 1 @default 0.2 @group advanced @desc "Cam yüzeyindeki ışık yansımasının gücü."
+uniform float lightAngle;     // @label "Işık açısı (°)" @min 0 @max 90 @default 30 @group advanced @desc "Işığın geliş yönü; 0 karşıdan, 90 yalayarak."
+uniform float highlightSoft;  // @label "Parlama yayılımı" @min 0 @max 1 @default 0.3 @group advanced @desc "0: ince keskin çizgi; 1: geniş ışıltı."
+uniform float speed;          // @label "Akış hızı" @min -2 @max 2 @default 0 @group advanced @desc "Olukların zamanla kayması; 0 = sabit."
+uniform float waveAmplitude;  // @label "Dalga genliği" @min 0 @max 0.3 @default 0.06 @group advanced @desc "Yalnız Dalgalı biçimde: salınımın büyüklüğü."
+uniform float waveFrequency;  // @label "Dalga sıklığı" @min 0 @max 5 @default 1.5 @group advanced @desc "Yalnız Dalgalı biçimde: oluk boyunca salınım sayısı."
+
+// sin yaklaşımı: x (radyan) → −1..1; gerçek sin'den hızlı (en büyük hata ≈ 0,001)
+float sinA(float x) {
+    float t = fract(x * 0.15915494) * 2.0 - 1.0;             // −1..1  (π birimi)
+    float y = 4.0 * t * (1.0 - abs(t));
+    y = 0.225 * (y * abs(y) - y) + y;
+    return -y;
+}
+
+half4 main(float2 p) {
+    float a = angleDeg * 0.017453293;
+    float2 dir = float2(sinA(a + 1.5707963), sinA(a));                    // (cos, sin): oluk eksenine dik yön
+    float2 q = (p - uResolution * 0.5) / uResolution.y;                   // merkeze göre, yükseklik birimi
+    float u = dot(q, dir);
+    float t = -uTime * speed;
+    if (shape > 1.5) u += sinA(dot(q, float2(-dir.y, dir.x)) * waveFrequency * 6.2831853 + t * 2.0) * waveAmplitude;
+    float cellPos = (fract(u * frequency + t) - 0.5) * 2.0;               // −1..1
+    float c2 = cellPos * cellPos;                                         // |c|^üs: pow yerine art arda kare alma (hızlı)
+    float c4 = c2 * c2;
+    float c8 = c4 * c4;
+    float bend = (shape < 0.5) ? mix(c8 * c8, c4, softness) : mix(c8, abs(cellPos) * c2, softness);   // çubuk: üs 16→4; yuvarlak/dalgalı: 8→3
+    float slope = sign(cellPos) * bend;
+    float spec = 0.0;
+    if (highlight > 0.0) {
+        float nz = sqrt(max(0.0, 1.0 - slope * slope));
+        float h = lightAngle * 0.0087266463;                              // yarım açı
+        float ndh = max(slope * sinA(h) + nz * sinA(h + 1.5707963), 0.0);
+        float shine = exp2(8.0 - highlightSoft * 7.0);                    // parlaklık üssü: 256 (keskin) … 2 (geniş)
+        float f = 1.0 - nz;
+        float f2 = f * f;
+        float y = max(1.0 - (1.0 - ndh) * shine * 0.25, 0.0);             // ndh^üs yaklaşımı: (1 − (1−x)·üs/4)^4
+        y *= y;
+        spec = y * y * (0.04 + 0.96 * f2 * f2 * f) * highlight * 3.0;
+    }
+    // kırmızı/yeşil = eğim × oluk yönü (x, y; 128/255 = düz), mavi = parlama → son geçiş açı hesabı yapmaz
+    return half4(half2(slope * dir * 0.498 + 0.50196), half(clamp(spec, 0.0, 1.0)), 1.0);
+}
+
+// @pass final in=geom
+uniform shader image;
+uniform shader geom;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float frequency;
+uniform float refraction;     // @label "Kırılma" @min 0 @max 4 @default 1.5 @dice 0.6 2.5 @desc "Oluğun altındaki görüntüyü ne kadar büktüğü."
+uniform float aberration;     // @label "Renk saçağı" @min 0 @max 1 @default 0.2 @group advanced @desc "Dikişlerde kırmızı-mavi ayrışması; 0 = kapalı (daha hızlı)."
+uniform half3 highlightColor; // @color @label "Parlama rengi" @default #FFFFFF @group advanced @desc "Yansıyan ışığın rengi."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    half4 g = geom.eval(p);
+    float2 s = (float2(g.rg) - 0.50196) * 2.008;                          // eğim × yön
+    float2 off = s * (-refraction * (0.5 / frequency) * k * uResolution.y);
+    float2 lim = uResolution - 0.5;
+    float3 c = float3(image.eval(clamp(p + off, float2(0.5), lim)).rgb);
+    if (aberration > 0.0) {
+        float2 ch = off * (aberration * 0.5);
+        c.r = image.eval(clamp(p + off + ch, float2(0.5), lim)).r;
+        c.b = image.eval(clamp(p + off - ch, float2(0.5), lim)).b;
+    }
+    c += float3(highlightColor) * (float(g.b) * k);
+    return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
+}

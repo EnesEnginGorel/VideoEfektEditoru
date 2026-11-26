@@ -134,7 +134,7 @@ namespace VfxMcp
                     Description = "Renk anahtarı (arka planı kaldır) için ZEMİN RENGİNİ tahmin eder: klibin EFEKTSİZ karesinin kenar şeridinde en sık görülen renk. "
                         + "Yeşil/mavi perde, siyah fon, beyaz kâğıt hepsi olur. Sonuç {color '#RRGGBB', coverage 0–1 (kenarın bu renkte olan oranı), confidence 0–1, warning?}; "
                         + "warning varsa (kenarda baskın renk yok) rengi damlalıkla/elle seçtir. Projeyi DEĞİŞTİRMEZ. Sonra apply_commands ile TEK adımda: "
-                        + "batch [addEffect {effect:'colorkey', clip:'cl_1', durationMs:<klip süresi, en çok 60000>}, setParam {id:'$fx', name:'keyColor', value:'#00B140'}] "
+                        + "batch [addEffect {effect:'colorkey', clip:'cl_1', startMs:0, untilEnd:true (klip sonuna kadar sürer)}, setParam {id:'$fx', name:'keyColor', value:'#00B140'}] "
                         + "(addEffect'e \"as\":\"fx\" verip setParam'da id:'$fx' yazın). colorkey YALNIZ klibe eklenir; efekt izine eklenirse tüm tuval saydam olur.",
                     InputSchema = Schema(new JObject
                     {

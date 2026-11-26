@@ -1,0 +1,65 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_perspektif",
+  "name": "3B Perspektif",
+  "category": "Bozulma",
+  "description": "Görüntü düz bir levhaymış gibi üç boyutta sağa-sola ve yukarı-aşağı döner; video içinde ekran ya da kart hissi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 500, "holdMs": 2500, "decayMs": 500, "curve": "smooth" },
+  "styles": [
+    { "name": "Sola bakan", "params": { "pan": 30, "tilt": 0, "zoom": 1 } },
+    { "name": "Yere yatık yazı", "params": { "pan": 0, "tilt": 45, "zoom": 1.2 } },
+    { "name": "Eğik kart", "params": { "pan": -25, "tilt": -18, "zoom": 0.8 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Perspective/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// 3B PERSPEKTİF: ekrandaki her piksel için "döndürülmüş levhanın hangi noktasını görüyorum?" sorusu çözülür.
+//   1) yatay dönüş (pan): bölen = cos(pan) + sin(pan)·x·açıklık → uzaktaki kenar küçülür, yakındaki büyür
+//   2) dikey dönüş (tilt): aynısı y için
+// 'Görüş açısı' büyüdükçe perspektif abartılır. Levhanın dışı: siyah, aynalama ya da kenarın uzatılması.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float pan;       // @label "Yatay dönüş (°)" @min -80 @max 80 @default 25 @dice -45 45 @desc "Levhayı dikey eksende döndürür (sağa-sola bakar)."
+uniform float tilt;      // @label "Dikey dönüş (°)" @min -80 @max 80 @default 10 @dice -35 35 @desc "Levhayı yatay eksende döndürür (öne-arkaya yatar)."
+uniform float fov;       // @label "Görüş açısı (°)" @min 30 @max 120 @default 60 @group advanced @desc "Perspektif abartısı."
+uniform float zoom;      // @label "Yakınlık" @min 0.5 @max 3 @default 1 @desc "Dönüşten sonra kareyi doldurmak için yakınlaştırma."
+uniform float offX;      // @label "Kaydırma X" @min 0 @max 1 @default 0.5 @group advanced @desc "Sonucu yatayda kaydırır; 0,5 = ortada."
+uniform float offY;      // @label "Kaydırma Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Sonucu dikeyde kaydırır; 0,5 = ortada."
+uniform float edges;     // @choice "Siyah|Aynala|Uzat" @label "Kenar" @default 0 @group advanced @desc "Levhanın dışı nasıl doldurulacak."
+
+// (cos, sin) — seri açılımı (|a| ≤ π/2)
+float2 cs(float a) {
+    float a2 = a * a;
+    return float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * 0.0000248016))),
+                  a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+}
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float2 a = cs(pan * k * 0.017453293);
+    float2 b = cs(tilt * k * 0.017453293);
+    float2 h = cs(fov * 0.0087266463);
+    float spread = 2.0 * h.y / h.x;                                    // 2·tan(görüş/2)
+    float2 uv = p / uResolution;
+    float2 d = (uv - 0.5) / mix(1.0, zoom, k);
+    float den = max(a.x + a.y * d.x * spread, 0.001);
+    float2 q = float2(d.x / den, d.y * a.x / den);                     // yatay dönüşün tersi
+    float den2 = max(b.x + b.y * q.y * spread, 0.001);
+    q = float2(q.x * b.x / den2, q.y / den2);                          // dikey dönüşün tersi
+    q = q + 0.5 - (mix(float2(0.5), float2(offX, offY), k) - 0.5);
+    float2 s = q * uResolution;
+    float2 lim = uResolution - 0.5;
+    if (edges < 0.5) {
+        float2 o = max(max(-s, s - uResolution), 0.0);                 // levhadan ne kadar taştı (px)
+        float cov = clamp(1.0 - max(o.x, o.y), 0.0, 1.0);
+        half4 c = image.eval(clamp(s, float2(0.5), lim));
+        return half4(c.rgb * half(cov), 1.0);
+    }
+    if (edges < 1.5) s = uResolution - abs(mod(s, 2.0 * uResolution) - uResolution);
+    return image.eval(clamp(s, float2(0.5), lim));
+}

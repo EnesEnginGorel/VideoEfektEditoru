@@ -1,0 +1,85 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kosesabit",
+  "name": "Köşe Sabitleme",
+  "category": "Bozulma",
+  "description": "Karenin dört köşesini istediğiniz noktalara çeker (gerçek perspektifle): videoyu bir tabelaya, ekrana ya da duvara oturtmak için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "tlx", "y": "tly", "label": "Sol üst" },
+    { "kind": "point", "x": "trx", "y": "try_", "label": "Sağ üst" },
+    { "kind": "point", "x": "brx", "y": "bry", "label": "Sağ alt" },
+    { "kind": "point", "x": "blx", "y": "bly", "label": "Sol alt" }
+  ],
+  "styles": [
+    { "name": "Eğik tabela", "params": { "tlx": 0.1, "tly": 0.18, "trx": 0.9, "try_": 0.04, "brx": 0.92, "bry": 0.96, "blx": 0.08, "bly": 0.82 } },
+    { "name": "Yere yatır", "params": { "tlx": 0.28, "tly": 0.35, "trx": 0.72, "try_": 0.35, "brx": 1.0, "bry": 0.95, "blx": 0.0, "bly": 0.95 } },
+    { "name": "Küçük ekran", "params": { "tlx": 0.55, "tly": 0.12, "trx": 0.92, "try_": 0.18, "brx": 0.9, "bry": 0.52, "blx": 0.54, "bly": 0.5 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/CornerPin/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KÖŞE SABİTLEME: birim kare (0,0)-(1,1) dört yeni köşeye giden bir "perspektif dönüşümü" (homografi, Heckbert yöntemi) ile
+// eşlenir. Ekrandaki piksel için dönüşümün TERSİ uygulanır: "bu piksel özgün karenin hangi noktasıydı?". Bulunan nokta 0–1
+// içindeyse o renk, dışındaysa siyah (ya da karartılmış özgün kare) gösterilir. 'Miktar' köşeleri yerlerinden yeni noktalara
+// yavaşça götürür. Köşeler birbirinin içine geçerse (dışbükey olmayan dörtgen) görüntü katlanır.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float tlx;     // @label "Sol üst X" @min 0 @max 1 @default 0.1 @dice 0 0.25 @desc "Sol üst köşenin yatay yeri."
+uniform float tly;     // @label "Sol üst Y" @min 0 @max 1 @default 0.14 @dice 0 0.25 @desc "Sol üst köşenin dikey yeri."
+uniform float trx;     // @label "Sağ üst X" @min 0 @max 1 @default 0.92 @dice 0.75 1 @desc "Sağ üst köşenin yatay yeri."
+uniform float try_;    // @label "Sağ üst Y" @min 0 @max 1 @default 0.04 @dice 0 0.25 @desc "Sağ üst köşenin dikey yeri."
+uniform float brx;     // @label "Sağ alt X" @min 0 @max 1 @default 0.88 @dice 0.75 1 @desc "Sağ alt köşenin yatay yeri."
+uniform float bry;     // @label "Sağ alt Y" @min 0 @max 1 @default 0.94 @dice 0.75 1 @desc "Sağ alt köşenin dikey yeri."
+uniform float blx;     // @label "Sol alt X" @min 0 @max 1 @default 0.05 @dice 0 0.25 @desc "Sol alt köşenin yatay yeri."
+uniform float bly;     // @label "Sol alt Y" @min 0 @max 1 @default 0.97 @dice 0.75 1 @desc "Sol alt köşenin dikey yeri."
+uniform float amount;  // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün dikdörtgen, 1 = köşeler tam yerinde."
+uniform float back;    // @choice "Siyah|Karartılmış kare" @label "Arka plan" @default 0 @group advanced @desc "Dörtgenin dışı."
+
+float safeDiv(float n, float d) { return n / (abs(d) < 0.00001 ? 0.00001 : d); }
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    if (k <= 0.0) return src;
+    float2 q0 = mix(float2(0.0, 0.0), float2(tlx, tly), k);
+    float2 q1 = mix(float2(1.0, 0.0), float2(trx, try_), k);
+    float2 q2 = mix(float2(1.0, 1.0), float2(brx, bry), k);
+    float2 q3 = mix(float2(0.0, 1.0), float2(blx, bly), k);
+    // birim kare → dörtgen dönüşümünün katsayıları
+    float2 d1 = q1 - q2;
+    float2 d2 = q3 - q2;
+    float2 d3 = q0 - q1 + q2 - q3;
+    float den = d1.x * d2.y - d2.x * d1.y;
+    float a13 = safeDiv(d3.x * d2.y - d2.x * d3.y, den);
+    float a23 = safeDiv(d1.x * d3.y - d3.x * d1.y, den);
+    float a11 = q1.x - q0.x + a13 * q1.x;
+    float a21 = q3.x - q0.x + a23 * q3.x;
+    float a12 = q1.y - q0.y + a13 * q1.y;
+    float a22 = q3.y - q0.y + a23 * q3.y;
+    float a31 = q0.x, a32 = q0.y;
+    // tersi (ek matris)
+    float c00 = a22 - a32 * a23;
+    float c10 = a31 * a23 - a21;
+    float c20 = a21 * a32 - a31 * a22;
+    float c01 = a32 * a13 - a12;
+    float c11 = a11 - a31 * a13;
+    float c21 = a31 * a12 - a11 * a32;
+    float c02 = a12 * a23 - a22 * a13;
+    float c12 = a21 * a13 - a11 * a23;
+    float c22 = a11 * a22 - a21 * a12;
+    float2 uv = p / uResolution;
+    float w = c02 * uv.x + c12 * uv.y + c22;
+    float2 s = float2(safeDiv(c00 * uv.x + c10 * uv.y + c20, w), safeDiv(c01 * uv.x + c11 * uv.y + c21, w));
+    float det = a11 * c00 + a21 * c01 + a31 * c02;
+    float2 sp = s * uResolution;
+    float2 o = max(max(-sp, sp - uResolution), 0.0);                    // özgün karenin dışına ne kadar taştı (px)
+    float cov = (w * det >= 0.0) ? clamp(1.0 - max(o.x, o.y), 0.0, 1.0) : 0.0;
+    float3 c = float3(image.eval(clamp(sp, float2(0.5), uResolution - 0.5)).rgb);
+    float3 bg = (back > 0.5) ? float3(src.rgb) * (1.0 - 0.75 * k) : float3(0.0);
+    return half4(half3(mix(bg, c, cov)), 1.0);
+}

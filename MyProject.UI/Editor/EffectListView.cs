@@ -282,6 +282,7 @@ namespace MyProject.UI.Editor
             foreach (string code in effects.Codes)
             {
                 EffectDescriptor d = effects.Resolve(code);
+                if (d != null && d.IsGenerator) continue;   // G59-b: üretici efekt olarak eklenmez ("Üretici ▾" menüsünde)
                 _picker.Items.Add(new Choice { Code = code, Text = (d != null ? d.Meta.Name : code) + " (" + code + ")" });
             }
             if (_picker.Items.Count > 0) _picker.SelectedIndex = 0;
@@ -342,13 +343,19 @@ namespace MyProject.UI.Editor
 
         private Row SelectedRow() { return _list.SelectedItem as Row; }
 
+        /// <summary>Efektin üstüne bineceği hiçbir şey yok: ana video yok ve (G59-b) proje videosuz kurulmamış (süresi / klibi yok).</summary>
+        private bool NothingToDrawOn
+        {
+            get { return _session.Document.Media == null && !MyProject.Engine.Render.RenderService.UsesCompositor(_session.Document); }
+        }
+
         // ---------------------------------------------------------------- Eylemler (her biri bir komut)
 
         private void AddSelected()
         {
             var choice = _picker.SelectedItem as Choice;
             if (choice == null) { Report("Önce listeden bir efekt seçin.", true); return; }
-            if (_session.Document.Media == null) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
+            if (NothingToDrawOn) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
             long start = _playheadMs();
             Run("addEffect", new JObject { ["effect"] = choice.Code, ["startMs"] = start },
                 "'" + choice.Code + "' " + Seconds(start) + " sn'de eklendi.");
@@ -359,7 +366,7 @@ namespace MyProject.UI.Editor
         {
             var preset = _presetPicker.SelectedItem as PresetChoice;
             if (preset == null) { Report("Önce listeden bir preset seçin.", true); return; }
-            if (_session.Document.Media == null) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
+            if (NothingToDrawOn) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
             long start = _playheadMs();
             Run("addEffect", PresetArgs(preset, start), "'" + preset.Name + "' preseti " + Seconds(start) + " sn'de eklendi.");
         }

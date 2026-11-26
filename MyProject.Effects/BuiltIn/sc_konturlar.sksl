@@ -1,0 +1,67 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_konturlar",
+  "name": "Kontur Çizgileri",
+  "category": "Stil",
+  "description": "Parlaklığı bir arazi haritasının yükselti eğrileri gibi çizgilere çevirir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Harita", "params": { "levels": 8, "colorMode": 1, "lineColor": "#3A2A12", "bgColor": "#F1E6C8" } },
+    { "name": "Neon eğriler", "params": { "levels": 6, "colorMode": 0, "lineWidth": 3 } },
+    { "name": "Mavi plan", "params": { "levels": 12, "colorMode": 1, "lineColor": "#BDE3FF", "bgColor": "#0B2A4A", "lineWidth": 1.5 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/ContourLines/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KONTUR ÇİZGİLERİ: parlaklık "yükseklik" sayılır; eşit aralıklı 'seviyeler' geçildiği her yerde bir çizgi çizilir.
+//   ölçekli = parlaklık^eğri × seviye sayısı;  çizgi, ölçekli değerin tam sayıların ortasından geçtiği yerlerdir.
+// Çizginin ekrandaki kalınlığı sabit kalsın diye değerin ne kadar hızlı değiştiği (komşu pikselle farkı) ölçülür ve uzaklık ona bölünür.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float levels;      // @int @label "Seviye sayısı" @min 2 @max 30 @default 6 @dice 4 16 @desc "Kaç yükselti eğrisi çizileceği."
+uniform float lineWidth;   // @label "Çizgi kalınlığı (px)" @unit px @min 0.5 @max 10 @default 2 @desc "Çizginin yarı kalınlığı (1080p pikseli)."
+uniform float softness;    // @label "Yumuşaklık" @min 0 @max 1 @default 0 @group advanced @desc "0: keskin kenar; 1: bulanık çizgi."
+uniform float gamma;       // @label "Dağılım eğrisi" @min 0.25 @max 3 @default 0.5 @group advanced @desc "1'den küçük: eğriler koyu tonlarda sıklaşır; büyük: açık tonlarda."
+uniform float invert;      // @choice "Hayır|Evet" @label "Ters parlaklık" @default 0 @group advanced @desc "Parlak yerleri çukur sayar."
+uniform float colorMode;   // @choice "Kaynak rengi|Özel renkler" @label "Renk" @default 1 @desc "Çizgiler görüntünün rengiyle (siyah zeminde) ya da iki seçilen renkle."
+uniform half3 lineColor;   // @color @label "Çizgi rengi" @default #101418 @desc "Özel renklerde çizgi."
+uniform half3 bgColor;     // @color @label "Zemin rengi" @default #F2ECDD @desc "Özel renklerde zemin."
+uniform float amount;      // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün kare."
+
+// parlaklık^eğri: pow yerine kök ve kare eğrileri arasında karışım (ekran kartının pow'u işlemcininkinden biraz farklıdır;
+// kök ve çarpma ikisinde de aynı sonucu verir). Eğri 0,25 · 0,5 · 1 · 2 · 3 noktalarında tam, aralarında yaklaşık.
+float level(float3 c) {
+    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    l = max((invert > 0.5) ? 1.0 - l : l, 0.0);
+    float r;
+    if (gamma < 0.5) r = mix(sqrt(sqrt(l)), sqrt(l), (gamma - 0.25) * 4.0);
+    else if (gamma < 1.0) r = mix(sqrt(l), l, (gamma - 0.5) * 2.0);
+    else if (gamma < 2.0) r = mix(l, l * l, gamma - 1.0);
+    else r = mix(l * l, l * l * l, gamma - 2.0);
+    return r * levels;
+}
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    half4 src = image.eval(p);
+    if (k <= 0.0) return src;
+    float step2 = max(floor(2.0 * uScale + 0.5), 1.0);               // komşu uzaklığı: tam piksel, küçük önizlemede en az 1
+    float v = level(float3(src.rgb));
+    float vx = level(float3(image.eval(min(p + float2(step2, 0.0), uResolution - 0.5)).rgb));
+    float vy = level(float3(image.eval(min(p + float2(0.0, step2), uResolution - 0.5)).rgb));
+    float slope = (abs(vx - v) + abs(vy - v)) / step2;                // piksel başına seviye değişimi
+    slope = max(slope, levels / (2600.0 * uScale));                   // düz alanda sıfıra bölme olmasın (küçük taban: kalın leke de olmasın)
+    float dist = abs(fract(v + 0.5) - 0.5) / slope;                   // en yakın çizgiye uzaklık (piksel)
+    float lw = max(lineWidth, 1.0);                                   // küçük önizlemede çizgi 1 pikselden incelip kaybolmasın
+    float aa = max(1.5, softness * lw * 2.0);                         // kenar en az 1,5 piksellik yumuşak
+    float m = 1.0 - clamp((dist - (lw - aa * 0.5)) / aa, 0.0, 1.0);
+    float3 bg = (colorMode < 0.5) ? float3(0.0) : float3(bgColor);
+    float3 ln = (colorMode < 0.5) ? float3(src.rgb) : float3(lineColor);
+    float3 outc = mix(bg, ln, m);
+    return half4(half3(mix(float3(src.rgb), outc, k)), src.a);
+}

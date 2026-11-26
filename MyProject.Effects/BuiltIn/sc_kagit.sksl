@@ -1,0 +1,78 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kagit",
+  "name": "Kâğıt Dokusu",
+  "category": "Stil",
+  "description": "Görüntü pütürlü bir kâğıda basılmış gibi görünür: lif ve tane dokusu, hafif parlaklık dalgalanması ve ince kaymalar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "İnce kâğıt", "params": { "roughness": 0.3, "grainScale": 1.4, "displacement": 0.15 } },
+    { "name": "Kalın karton", "params": { "roughness": 0.8, "grainScale": 0.6, "displacement": 0.5 } },
+    { "name": "Buruşuk", "params": { "roughness": 0.6, "grainScale": 0.35, "displacement": 1 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Paper/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KÂĞIT DOKUSU — ÇOK GEÇİŞLİ EFEKT. Kâğıdın "yükseklik haritası" iki ölçekte rastgele değerlerden kurulur:
+//   • lif/pütür  : iri kafes noktalarına tohumlu rastgele sayılar verilip araları yumuşakça doldurulur (değer gürültüsü), iki katman
+//   • ince tane  : birkaç piksellik taneler
+// Harita iki işe yarar: (1) parlaklık = 1 + (yükseklik − 0,5) × pürüzlülük → kabarık yer aydınlık, çukur yer koyu;
+// (2) pikselin rengi haritanın eğimine göre birkaç piksel yandan okunur → çizgiler kâğıt lifine uyup titrekleşir.
+// Hız: harita 1/4 boyutlu dokuda bir kez hesaplanır; son geçiş yalnız okur.
+
+// @pass fiber scale=0.25
+uniform float uSeed;
+uniform float uPassScale;
+uniform float uScale;
+uniform float seed;         // @int @label "Desen" @min 0 @max 100 @default 0 @group advanced @desc "Farklı kâğıt deseni."
+uniform float grainScale;   // @label "Doku sıklığı" @min 0.25 @max 3 @default 1 @dice 0.5 2 @desc "Küçük: iri pütür; büyük: ince doku."
+
+// Değer gürültüsü 0..1: kafes noktalarının rastgele sayıları yalnız TAM sayılarla üretilir (256'ya bölümden kalan; her cihazda
+// aynı sonuç). Dört köşe tek seferde (float4) hesaplanır, araları yumuşakça doldurulur.
+float val(float2 g, float off) {
+    float2 i = floor(g);
+    float2 f = g - i;
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float4 x = float4(i.x, i.x + 1.0, i.x, i.x + 1.0);
+    float4 y = float4(i.y, i.y, i.y + 1.0, i.y + 1.0);
+    float4 v = x * (197.0 + x * 13.0) + y * (103.0 + y * 59.0) + x * y * 29.0 + off;
+    v -= 256.0 * floor(v * 0.00390625);
+    v = v * (v * 2.0 + 41.0) + x * 7.0 + y * 3.0;            // ikinci karıştırma turu
+    v -= 256.0 * floor(v * 0.00390625);
+    return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y) * 0.00392157;
+}
+
+half4 main(float2 p) {
+    float2 q = p / (uPassScale * uScale) / 26.0 * grainScale;             // 26 px'lik (1080p) ana lif
+    float off = imod(seed * 13.0 + imod(abs(uSeed), 256.0) * 7.0, 256.0);
+    float big = val(q, off);
+    float2 g2 = float2(q.x * 3.1 + q.y * 0.6, q.y * 1.4 - q.x * 0.3);     // ikinci katman: sık ve eğik → lifli görünüm
+    float small = val(g2 + 50.0, off + 131.0);
+    float h = big * 0.6 + small * 0.4;
+    return half4(half(h), half(big), half(small), 1.0);       // r = yükseklik, g/b = kaydırma için
+}
+
+// @pass final in=fiber
+uniform shader image;
+uniform shader fiber;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float roughness;     // @label "Pürüzlülük" @min 0 @max 1 @default 0.5 @dice 0.2 0.8 @desc "Doku aydınlık-koyu farkı."
+uniform float displacement;  // @label "Lif kaydırması" @min 0 @max 1 @default 0.25 @desc "Piksellerin lif dokusuna göre kayma miktarı."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    half4 f = fiber.eval(p);
+    float2 off = (float2(f.gb) - 0.5) * (displacement * k * 14.0 * uScale);
+    float3 c = float3(image.eval(clamp(p + off, float2(0.5), uResolution - 0.5)).rgb);
+    float2 cell = floor(p / (2.0 * uScale) + 0.137);                      // ince tane: 2 piksellik hücreler
+    float v = cell.x * 197.0 + cell.y * 103.0 + cell.x * cell.y * 29.0;    // tamsayı aritmetiği (256'ya bölümden kalan): her cihazda aynı sayı
+    float tane = (v - 256.0 * floor(v * 0.00390625)) * 0.00392157;
+    float br = 1.0 + ((float(f.r) - 0.5) * 0.75 + (tane - 0.5) * 0.22) * (roughness * k);
+    return half4(half3(clamp(c * br, 0.0, 1.0)), 1.0);
+}

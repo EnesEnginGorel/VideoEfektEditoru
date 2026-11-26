@@ -1,0 +1,63 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_egme",
+  "name": "Eğme (Kavisli Ekran)",
+  "category": "Bozulma",
+  "description": "Karenin iki ucu kavisli bir ekran gibi size doğru (ya da arkaya) bükülür; gerçek perspektifle.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 2500, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Kavisli ekran", "params": { "strength": 0.5, "falloff": 0, "angleDeg": 0 } },
+    { "name": "İçe bükük", "params": { "strength": -0.6, "falloff": 0, "angleDeg": 0 } },
+    { "name": "Yalnız üst-alt", "params": { "strength": 0.8, "falloff": 0.5, "angleDeg": 90 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Bend/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// EĞME: kare, bir eksen boyunca parabol gibi bize doğru bükülmüş bir levha sayılır; kameradan (uzaklık 2) bakılır.
+//   s = eksen boyunca merkezden uzaklık (−1..1, uçlar ±1)
+//   levhanın yüksekliği z(u) = b·u², u = düz bölgenin dışında kalan kısım (falloff büyükse ortası düz kalır)
+//   ekrandaki piksel için "levhanın hangi noktasını görüyorum?" ikinci derece denklemle bulunur.
+// Güç artı: uçlar yaklaşır (büyür); eksi: uçlar uzaklaşır (küçülür, kenarda boşluk → siyah ya da aynalama).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;   // @label "Bükme" @min -1 @max 1 @default 0.6 @dice -0.8 0.8 @desc "Artı: uçlar size doğru; eksi: arkaya."
+uniform float falloff;    // @label "Düz orta" @min 0 @max 1 @default 0 @desc "Ortanın ne kadarının düz kalacağı; 0 = bütün kare kavisli."
+uniform float angleDeg;   // @label "Eksen açısı (°)" @min 0 @max 180 @default 0 @desc "0: sol-sağ uçlar, 90: üst-alt uçlar bükülür."
+uniform float edges;      // @choice "Siyah|Aynala|Uzat" @label "Kenar" @default 0 @group advanced @desc "Boşta kalan yerlerin doldurulması."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float a = (angleDeg > 90.0 ? angleDeg - 180.0 : angleDeg) * 0.017453293;
+    float a2 = a * a;
+    float2 dir = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 - a2 * 0.0013888889)), a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 - a2 * 0.0001984127))));
+    float2 perp = float2(-dir.y, dir.x);
+    float2 q = (p - uResolution * 0.5) / uResolution.y;
+    float sHalf = max((abs(dir.x) * uResolution.x / uResolution.y + abs(dir.y)) * 0.5, 0.001);
+    float sn = dot(q, dir) / sHalf;                                   // eksen boyunca −1..1
+    float tt = dot(q, perp);
+    float b = strength * k * 1.2;
+    float f = falloff * 0.9;
+    float span = 1.0 - f;
+    float m = abs(sn);
+    float over = max(m - f, 0.0);                                     // düz bölgenin dışına taşan kısım
+    float disc = 4.0 * span * span + 8.0 * b * m * over;              // kamera uzaklığı D = 2 olan ikinci derece denklemin diskriminantı
+    // kök, "paydayı rasyonelleştirilmiş" biçimde: b = 0 iken bile bölme güvenli (u = taşma / span); çözüm yoksa u büyük (kare dışı)
+    float u = (disc >= 0.0) ? 4.0 * over / (sqrt(max(disc, 0.0)) + 2.0 * span) : 6.0;
+    float snSrc = (m <= f) ? sn : sign(sn) * (f + u * span);
+    float tSrc = tt * (1.0 - b * u * u * 0.5);                        // yaklaşan kısım büyür, uzaklaşan küçülür
+    float2 src = (dir * (snSrc * sHalf) + perp * tSrc) * uResolution.y + uResolution * 0.5;
+    float2 lim = uResolution - 0.5;
+    if (edges < 0.5) {
+        float2 o = max(max(-src, src - uResolution), 0.0);            // kare dışına ne kadar taştı (px)
+        float cov = clamp(1.0 - max(o.x, o.y), 0.0, 1.0);             // 1 px yumuşak kenar
+        half4 c = image.eval(clamp(src, float2(0.5), lim));
+        return half4(c.rgb * half(cov), 1.0);
+    }
+    if (edges < 1.5) src = uResolution - abs(mod(src, 2.0 * uResolution) - uResolution);
+    return image.eval(clamp(src, float2(0.5), lim));
+}

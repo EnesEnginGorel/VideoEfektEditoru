@@ -1,0 +1,60 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_dagitma",
+  "name": "Dağınık Bulanıklık",
+  "category": "Bozulma",
+  "description": "Her piksel rastgele yakın bir komşusunun yerine geçer: buzlu cam ya da kum gibi taneli bir yumuşaklık.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "İnce kum", "params": { "amount": 10, "chroma": 0 } },
+    { "name": "Buzlu cam", "params": { "amount": 40, "chroma": 0 } },
+    { "name": "Renkli simli", "params": { "amount": 30, "chroma": 1, "anim": 1 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/DiffuseBlur/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// DAĞINIK BULANIKLIK (scatter): bulanıklık "ortalama" ile değil "dağıtma" ile yapılır. Her piksel için tohumlu rastgele bir
+// (x, y) kayması seçilir (−miktar … +miktar) ve renk oradan alınır. Gözle: kenarlar kum tanesi gibi dağılır.
+// Rastgele sayı hashI12'den gelir (piksel konumu + tohum): aynı kare her zaman aynı çıkar. 'Renk saçılması' açılınca kırmızı ve mavi
+// kendi kaymasını kullanır → taneler renklenir.
+// Hız: rastgele sayı üretmek pahalıdır, bu yüzden kayma haritası 1. geçişte YARIM boyutlu bir dokuya bir kez yazılır
+// (tane boyu 2 piksel); 2. geçiş her pikselde haritanın o tanesini okuyup kareyi oradan alır.
+
+// @pass grid scale=0.5
+uniform float uSeed;
+uniform float uFrame;
+uniform float anim;     // @choice "Sabit|Her karede" @label "Tane hareketi" @default 0 @group advanced @desc "Her karede: taneler kaynar gibi değişir."
+half4 main(float2 p) {
+    float t = (anim > 0.5) ? uFrame : 0.0;
+    float s0 = imod(abs(uSeed), 4093.0);                       // tohum önce küçültülür: büyük tohum × sayı float hassasiyetini aşar
+    float2 cell = floor(p) + float2(imod(s0 * 17.0 + t * 31.0, 4093.0), imod(s0 * 5.0 + t * 13.0, 4093.0));
+    float h = hashI12(cell);                                     // tek hash, iki sayıya bölünür
+    return half4(half(h), half(fract(h * 61.0)), 0.0, 1.0);      // kırmızı = x kayması, yeşil = y kayması (0..1)
+}
+
+// @pass final in=grid
+uniform shader image;
+uniform shader grid;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;   // @label "Dağılma (px)" @unit px @min 0 @max 100 @default 30 @dice 8 60 @desc "Bir pikselin en çok ne kadar uzaktan renk alacağı (1080p pikseli)."
+uniform float chroma;   // @label "Renk saçılması" @min 0 @max 1 @default 0 @dice 0 1 @desc "0: üç renk birlikte kayar; 1: kırmızı ve mavi ayrı yerlere saçılır."
+half4 main(float2 p) {
+    float a = amount * uEnv * uIntensity;
+    if (a <= 0.0) return image.eval(p);
+    float2 r = float2(grid.eval(floor(p * 0.5) * 2.0 + 1.0).rg);   // bu pikselin tanesi (2×2 piksellik hücrenin ortası = doku pikseli)
+    float2 o = (r * 2.0 - 1.0) * a;
+    float2 lim = uResolution - 0.5;
+    half4 g = image.eval(clamp(p + o, float2(0.5), lim));
+    if (chroma > 0.0) {
+        float2 rr = mix(r, fract(r.yx * 7.0 + 0.31), chroma);       // kırmızı ve mavi için tanenin sayılarından türetilen başka kaymalar
+        float2 rb = mix(r, fract(r * 13.0 + 0.73), chroma);
+        g.r = image.eval(clamp(p + (rr * 2.0 - 1.0) * a, float2(0.5), lim)).r;
+        g.b = image.eval(clamp(p + (rb * 2.0 - 1.0) * a, float2(0.5), lim)).b;
+    }
+    return g;
+}

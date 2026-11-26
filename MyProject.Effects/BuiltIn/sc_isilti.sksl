@@ -1,0 +1,93 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_isilti",
+  "name": "Işıltı (Bling)",
+  "category": "Işık",
+  "description": "Görüntünün parlak yerlerinde göz kırpan dört kollu yıldız parıltıları belirir: mücevher, su yüzeyi ve sahne ışığı.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Mücevher", "params": { "size": 90, "intensity": 10, "threshold": 0.55, "rayLength": 5 } },
+    { "name": "Su pırıltısı", "params": { "size": 50, "intensity": 8, "threshold": 0.45, "rayLength": 2, "speed": 2 } },
+    { "name": "Büyük yıldızlar", "params": { "size": 180, "intensity": 14, "threshold": 0.3, "rayLength": 10, "colorize": 0.2 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Sparkle/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// IŞILTI — ÇOK GEÇİŞLİ EFEKT. Kare iki ayrı ızgaraya bölünür (ikincisi 2/3 aralıklı: parıltılar hizalanmasın). Her hücreye
+// tohumlu rastgele bir nokta konur. O noktadaki görüntü 'eşik'ten parlaksa orada bir yıldız yanar:
+//   yıldız = yumuşak çekirdek + yatay ve dikey iki ışın (merkeze yakın parlak, uca doğru sönük)
+//   göz kırpma = en(0, dalga(zaman·hız_i + faz_i))⁸ → her yıldız kendi anında kısa süre parlar
+//   noktaların bir kısmı parlak, kalanı sönük; renk istenirse altındaki görüntünün tonuna boyanır.
+// Fark: kaynakta yıldız komşu hücrelere de taşabilir (4 hücre okunur); burada hız için her yıldız kendi hücresinde kalır.
+// Parıltı katmanı yarım boyutta hesaplanır, son geçiş kareye IŞIK olarak ekler.
+
+// @pass glints scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uPassScale;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float size;         // @label "Aralık (px)" @unit px @min 30 @max 300 @default 80 @dice 50 160 @desc "Yıldızlar arası uzaklık (1080p pikseli); küçük = daha çok yıldız."
+uniform float intensity;    // @label "Parlaklık" @min 0 @max 30 @default 14 @dice 6 20 @desc "Yıldızların gücü."
+uniform float threshold;    // @label "Eşik" @min 0 @max 1 @default 0.35 @dice 0.2 0.7 @desc "Yalnız bu parlaklığın üstündeki yerlerde yıldız çıkar."
+uniform float rayLength;    // @label "Işın uzunluğu" @min 0.5 @max 20 @default 6 @desc "Dört kolun uzunluğu."
+uniform float colorize;     // @label "Renklendirme" @min 0 @max 1 @default 0.45 @group advanced @desc "0: beyaz yıldız; 1: altındaki rengin tonu."
+uniform float speed;        // @label "Kırpma hızı" @min 0 @max 6 @default 1.5 @group advanced @desc "Yıldızların yanıp sönme hızı."
+uniform float seed;         // @int @label "Desen" @min 0 @max 100 @default 0 @group advanced @desc "Yıldız yerlerini yeniden dağıtır."
+
+// bir ızgaranın yıldızı: px = karede (tam çözünürlük) konum
+float3 grid(float2 px, float cs, float layer) {
+    float2 cell = floor(px / cs);
+    float2 base = cell * float2(0.7548776662, 0.5698402909);
+    float n = base.x + base.y + cell.x * cell.y * 0.0173 + layer * 0.31 + seed * 0.137 + imod(abs(uSeed), 97.0) * 0.0713;
+    float3 rnd = fract(float3(n, n * 17.0 + 0.37, n * 31.0 + 0.11));        // üç rastgele sayı 0..1
+    float2 pt = (cell + 0.5 + (rnd.xy - 0.5) * 0.3) * cs;                  // hücrenin ortasına yakın nokta
+    float2 o = (px - pt) / max(uScale, 0.001);                             // yıldız merkezine uzaklık (1080p pikseli)
+    float2 a = abs(o);
+    float reach = cs * 0.34 / max(uScale, 0.001);
+    float window = clamp((reach - max(a.x, a.y)) / (reach * 0.4), 0.0, 1.0);   // hücre kenarına varmadan söner
+    // yumuşak çekirdek + iki ışın: 1/(1+u²) eğrileri (kaynaktaki üstel eğrilerin hızlı karşılığı)
+    float core = 1.0 / (1.0 + dot(a, a) * 0.12);
+    core *= core;
+    float along = 1.6 / rayLength * 0.28;
+    float rx = 1.0 / ((1.0 + a.x * a.x * 0.9) * (1.0 + a.y * along));
+    float ry = 1.0 / ((1.0 + a.y * a.y * 0.9) * (1.0 + a.x * along));
+    float star = (core + (rx + ry) * 0.55) * window;
+    // göz kırpma: üçgen dalgadan keskin tepe (yükselip sönen kısa parlama)
+    float ph = fract(uTime * speed * (0.13 + rnd.z * 0.19) + rnd.x);
+    float tri = max(1.0 - abs(ph - 0.5) * 3.0, 0.0);
+    float blink = 0.15 + 0.85 * tri * tri * (3.0 - 2.0 * tri);
+    float lvl = rnd.z > 0.45 ? 1.0 : 0.35;
+    float2 sp = clamp(pt, float2(0.5), uResolution / uPassScale - 0.5) * uPassScale;
+    float3 c = float3(image.eval(sp).rgb);                                 // noktanın altındaki renk
+    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    float pres = clamp((sqrt(l) - threshold) * 8.333, 0.0, 1.0);           // eşiğin 0,12 üstünde tam
+    float3 hue = c / max(l, 0.001) * 0.6;
+    return mix(float3(1.0), hue, colorize) * (star * blink * pres * lvl);
+}
+
+half4 main(float2 p) {
+    float gain = intensity * 0.12 * uEnv * uIntensity;
+    if (gain <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    float2 px = p / uPassScale;
+    float3 s = grid(px, size, 0.0) + grid(px + size * 0.37, size * 0.6667, 1.0);
+    return half4(half3(clamp(s * gain, 0.0, 1.0)), 1.0);
+}
+
+// @pass final in=glints
+uniform shader image;
+uniform shader glints;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    if (intensity * uEnv * uIntensity <= 0.0) return src;
+    float3 g = float3(glints.eval(p).rgb);
+    return half4(half3(clamp(float3(src.rgb) + g, 0.0, 1.0)), src.a);   // ışık eklenir
+}

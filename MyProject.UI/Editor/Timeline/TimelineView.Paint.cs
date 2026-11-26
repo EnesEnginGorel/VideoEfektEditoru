@@ -417,6 +417,7 @@ namespace MyProject.UI.Editor
         /// </summary>
         private void DrawVisualClip(Graphics g, ItemInfo it, Rectangle bar, RowInfo row, int cw)
         {
+            if (it.Clip.Generator != null) { DrawGeneratorClip(g, it, bar, cw); return; }   // G59
             ProjectDocument doc = _session.Document;
             ClipItem clip = it.Clip;
             MediaRef media = doc.FindMedia(clip.Media);

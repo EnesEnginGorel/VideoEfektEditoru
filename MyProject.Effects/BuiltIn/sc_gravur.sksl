@@ -1,0 +1,105 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_gravur",
+  "name": "Gravür",
+  "category": "Stil",
+  "description": "Banknot portresi gibi bakır baskı: görüntü, koyu yerlerde kalınlaşan ve biçimin üstünden tırmanan çizgilerle yeniden çizilir.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Sarmal merkezi" } ],
+  "styles": [
+    { "name": "Çapraz tarama", "params": { "kind": 1, "frequency": 90 } },
+    { "name": "Tek plaka", "params": { "kind": 0, "frequency": 70, "angleDeg": 25, "relief": 1 } },
+    { "name": "Sarmal", "params": { "kind": 2, "frequency": 60, "relief": 0.8, "inkColor": "#20120A" } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Engraving/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// GRAVÜR: kâğıt üzerine paralel dalgalar (kosinüs) çizilir. Bir pikselin mürekkepli olup olmadığına, dalganın o noktadaki
+// değeri bir EŞİKLE karşılaştırılarak karar verilir; eşik parlaklığa bağlıdır: koyu yerde eşik düşük → çizgi KALIN, açık yerde ince.
+//   kabartma: parlaklık dalganın fazına eklenir → çizgiler nesnelerin üstünden "tırmanır"
+//   dalgalanma: konum yavaş sinüslerle bükülür → el kazıması gibi (kaynakta Perlin gürültüsü; burada hız için sinüs)
+//   Çapraz tarama: üç plaka; ikinci ve üçüncü yalnız koyu tonlarda belirir. Sarmal: tek kesintisiz çizgi merkezden dönerek çıkar.
+// Hız: çizgi hesabı YARIM boyutlu dokuda yapılır (çizgiler birkaç piksel genişliğinde olduğundan yeterli), son geçiş boyar.
+
+// @pass ink scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float kind;        // @choice "Tek çizgi|Çapraz tarama|Sarmal" @label "Teknik" @default 1 @dice 0 2 @desc "Kazıma biçimi."
+uniform float frequency;   // @label "Çizgi sıklığı" @min 20 @max 180 @default 90 @dice 50 120 @desc "Kare yüksekliği boyunca çizgi sayısı."
+uniform float angleDeg;    // @label "Açı (°)" @min 0 @max 180 @default 8 @desc "Ana çizgilerin yönü."
+uniform float relief;      // @label "Kabartma" @min 0 @max 1.5 @default 0.6 @desc "Parlaklığın çizgileri ne kadar büktüğü."
+uniform float waviness;    // @label "Dalgalanma" @min 0 @max 1 @default 0.35 @group advanced @desc "El kazıması kıvrımı."
+uniform float contrast;    // @label "Ton karşıtlığı" @min 0.5 @max 2.5 @default 1.15 @group advanced @desc "Orta tonları boş kâğıda ya da dolu mürekkebe iter."
+uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Sarmalın merkezi (yatay)."
+uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Sarmalın merkezi (dikey)."
+
+// cos(2π·x): x tur cinsinden; yumuşatılmış üçgen dalga (hızlı, her cihazda aynı)
+float cosT(float x) {
+    float t = abs(fract(x) - 0.5) * 2.0;                      // üçgen: x=0 → 1, x=0,5 → 0
+    return t * t * (6.0 - 4.0 * t) - 1.0;                     // yumuşatılmış üçgen ≈ cos
+}
+float plate(float w, float phase, float level, float aa) {
+    float thr = mix(-1.15, 1.15, clamp(level, 0.0, 1.0));
+    return clamp((cosT(w + phase) - thr + aa) / (2.0 * aa), 0.0, 1.0);   // 1 = mürekkep
+}
+float2 dirOf(float deg) {
+    float a = (deg - 360.0 * floor(deg * 0.0027777778 + 0.5)) * 0.017453293;
+    float a2 = a * a;
+    return float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * (0.0000248016 - a2 * 0.0000002756)))),
+                  a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+}
+
+half4 main(float2 p) {
+    float lum = dot(float3(image.eval(p).rgb), float3(0.299, 0.587, 0.114));
+    float level = clamp(0.5 + (lum - 0.5) * contrast, 0.0, 1.0);
+    float2 q = p / uResolution.y;
+    if (waviness > 0.0) {
+        float2 w = float2(cosT(q.y * 1.7 + q.x * 0.63 + 0.13), cosT(q.x * 1.3 - q.y * 0.81 + 0.57));
+        q += w * (waviness * 0.012);
+    }
+    float aa = clamp(frequency * 6.2831853 / uResolution.y, 0.02, 1.0);
+    float ph = relief * level * 1.5;                          // tur cinsinden faz kayması
+    float cover;
+    if (kind < 0.5) {
+        float2 d = dirOf(angleDeg);
+        cover = plate((q.y * d.x - q.x * d.y) * frequency, ph, level, aa);
+    } else if (kind < 1.5) {
+        float2 d1 = dirOf(angleDeg);
+        float2 d2 = float2(d1.x * 0.309017 - d1.y * 0.951057, d1.x * 0.951057 + d1.y * 0.309017);    // +72°
+        float2 d3 = float2(d1.x * 0.788011 + d1.y * 0.615661, -d1.x * 0.615661 + d1.y * 0.788011);   // −38°
+        float i1 = plate((q.y * d1.x - q.x * d1.y) * frequency, ph, level, aa);
+        float i2 = plate((q.y * d2.x - q.x * d2.y) * (frequency * 0.92), ph * 0.7, level * 1.8182, aa);
+        float i3 = plate((q.y * d3.x - q.x * d3.y) * (frequency * 1.13), ph * 0.5, level * 3.5714, aa);
+        cover = max(i1, max(i2, i3));
+    } else {
+        float2 c = float2(cx * uResolution.x / uResolution.y, cy);
+        float2 v = q - c;
+        // açı (tur cinsinden, 0..1): atan yerine çok terimli yaklaşım
+        float ax = abs(v.x), ay = abs(v.y);
+        float t = min(ax, ay) / max(max(ax, ay), 0.00001);
+        float an = t * (0.1587 - (t - 1.0) * (0.0389 + 0.0106 * t));   // 0..0,125 tur
+        if (ay > ax) an = 0.25 - an;
+        if (v.x < 0.0) an = 0.5 - an;
+        if (v.y < 0.0) an = 1.0 - an;
+        cover = plate(length(v) * frequency - an, ph, level, aa);
+    }
+    return half4(half3(float3(cover)), 1.0);                  // mürekkep miktarı (gri)
+}
+
+// @pass final in=ink
+uniform shader image;
+uniform shader ink;
+uniform float uEnv;
+uniform float uIntensity;
+uniform half3 inkColor;    // @color @label "Mürekkep" @default #1A1410 @desc "Çizgi rengi."
+uniform half3 paperColor;  // @color @label "Kâğıt" @default #F4EEE2 @desc "Zemin rengi."
+uniform float amount;      // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün kare."
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float3 outc = mix(float3(paperColor), float3(inkColor), float(ink.eval(p).r));
+    if (k < 1.0) outc = mix(float3(image.eval(p).rgb), outc, k);
+    return half4(half3(outc), 1.0);
+}

@@ -79,12 +79,18 @@ namespace MyProject.Engine
     /// <summary>
     /// Video/ses/görüntü klibi. Kaynağın [InMs, OutMs) aralığını zaman çizgisinde StartMs'ten başlatır.
     /// Görüntü (image) klibinde in/out YOK, DurationMs var. Ses izindeki klipte Transform/Effects/Mask yok (null).
+    /// G59: ÜRETİCİ klibinde Media null, <see cref="Generator"/> dolu (kaynak dosya değil formül); görüntü klibi gibi DurationMs dolu.
     /// </summary>
     public sealed class ClipItem : IAnimatable
     {
         public string Id { get; set; }
-        /// <summary>Medya havuzundaki kimlik ("md_1").</summary>
+        /// <summary>Medya havuzundaki kimlik ("md_1"). Üretici klipte null.</summary>
         public string Media { get; set; }
+        /// <summary>
+        /// G59: üretici (null = eski klip: kaynağı medya). Kendi kalıcı kimliği vardır (fx_N): setParam, setKeyframe, setModulator onu bu kimlikle bulur.
+        /// Zarfı yoktur (klip boyunca tam güç): Envelope bellekte klip süresinden türetilir, belgeye yazılmaz; zaman klibin yerel zamanıdır.
+        /// </summary>
+        public EffectItem Generator { get; set; }
         public long StartMs { get; set; }
         public long InMs { get; set; }
         public long OutMs { get; set; }
@@ -104,7 +110,13 @@ namespace MyProject.Engine
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
         public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
 
+        /// <summary>
+        /// "Süreli klip" mi (kaynak zamanı yok; süre DurationMs): görüntü klibi VE G59 üretici klibi. Hız, in/out, ses gibi video kuralları ikisinde de uygulanmaz.
+        /// Medya dosyasına erişecek kod ayrıca <see cref="IsGenerator"/>'a bakmalı (üretici klipte Media null).
+        /// </summary>
         public bool IsImage { get { return DurationMs.HasValue; } }
+        /// <summary>G59: kaynağı formül olan klip mi.</summary>
+        public bool IsGenerator { get { return Generator != null; } }
         public bool IsAudioOnly { get { return Transform == null; } }
     }
 

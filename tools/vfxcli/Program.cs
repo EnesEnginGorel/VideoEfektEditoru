@@ -32,7 +32,8 @@ namespace VfxCli
         private static readonly string[][] Help =
         {
             new[] { "commands", "                                   Proje komutlarının listesi (ad, açıklama, argüman şeması) — JSON" },
-            new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON (--transitions: {effects, transitions})" },
+            new[] { "catalog", "                                    Kullanılabilir efektler ve parametreleri — JSON (--transitions: {effects, transitions}; --generators: üreticiler de)" },
+            new[] { "describe-effect <kod>", "                       Tek bir efektin, geçişin ya da üreticinin tanımı (parametreler, tutamak, stil) — JSON" },
             new[] { "curves", "                                     Eğri adları (zarf yükseliş/tutma/sönüm + keyframe 'ease'): ad, aile, tür, açıklama — JSON" },
             new[] { "text-styles", "                                Hazır yazı stilleri (Altyazı, Başlık, Kelime vurgusu…), yazı tipleri ve stil alanları — JSON"  },
             new[] { "check-effect <dosya.sksl>", "                  Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer — JSON" },
@@ -62,7 +63,7 @@ namespace VfxCli
         };
 
         private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes",
-            "analyze", "beats", "silence", "loudness", "lint", "moments", "keycolor", "help" };
+            "analyze", "beats", "silence", "loudness", "lint", "moments", "keycolor", "describe-effect", "help" };
 
         private static int Main(string[] argv)
         {
@@ -86,7 +87,8 @@ namespace VfxCli
                 switch (sub)
                 {
                     case "commands": return CmdCommands(Parse(rest, 0, 0));
-                    case "catalog": return CmdCatalog(Parse(rest, 0, 0, "transitions"));
+                    case "catalog": return CmdCatalog(Parse(rest, 0, 0, "transitions", "generators"));
+                    case "describe-effect": return CmdDescribeEffect(Parse(rest, 1, 1));
                     case "curves": return CmdCurves(Parse(rest, 0, 0));
                     case "text-styles": return CmdTextStyles(Parse(rest, 0, 0));
                     case "check-effect": return CmdCheckEffect(Parse(rest, 1, 1));
@@ -147,15 +149,37 @@ namespace VfxCli
 
         private static int CmdCatalog(Args a)
         {
-            string effects = EffectCatalog.ToJson(OpenEffects(a));
-            if (a.Has("transitions"))
+            IEffectSource source = OpenEffects(a);
+            string effects = EffectCatalog.ToJson(source);
+            if (a.Flags.Contains("transitions") || a.Flags.Contains("generators"))
             {
-                // G53: --transitions → {"effects":[…],"transitions":[…]} (varsayılan çıktı değişmez: yalnız efekt dizisi)
-                var o = new Newtonsoft.Json.Linq.JObject { ["effects"] = Newtonsoft.Json.Linq.JArray.Parse(effects), ["transitions"] = Newtonsoft.Json.Linq.JArray.Parse(TransitionLibrary.ToJson()) };
+                // G53/G59: --transitions / --generators → {"effects":[…],"transitions":[…],"generators":[…]} (varsayılan çıktı değişmez: yalnız efekt dizisi)
+                var o = new Newtonsoft.Json.Linq.JObject { ["effects"] = Newtonsoft.Json.Linq.JArray.Parse(effects) };
+                if (a.Flags.Contains("transitions")) o["transitions"] = Newtonsoft.Json.Linq.JArray.Parse(TransitionLibrary.ToJson());
+                if (a.Flags.Contains("generators")) o["generators"] = Newtonsoft.Json.Linq.JArray.Parse(GeneratorLibrary.ToJson(source));
                 Console.Out.WriteLine(o.ToString(Newtonsoft.Json.Formatting.Indented));
                 return 0;
             }
             Console.Out.WriteLine(effects);
+            return 0;
+        }
+
+        /// <summary>G59: tek tanım — efekt (yerleşik ya da --effects-dir), geçiş ya da üretici. Kodu bulunamazsa en yakın ad önerilir.</summary>
+        private static int CmdDescribeEffect(Args a)
+        {
+            string code = a.Positional[0];
+            IEffectSource source = OpenEffects(a);
+            MyProject.Effects.EffectDescriptor d = source.Resolve(code) ?? TransitionLibrary.Resolve(code) ?? GeneratorLibrary.Resolve(code);
+            if (d == null)
+            {
+                var all = source.Codes.Concat(TransitionLibrary.Codes).Concat(GeneratorLibrary.Codes).ToList();
+                string near = Closest(code, all);
+                return Fail(ErrorCodes.UnknownEffect, "'" + code + "' adlı efekt, geçiş ya da üretici yok.",
+                    near != null ? "bunu mu demek istediniz: '" + near + "'?" : "listeler: vfxcli catalog --transitions --generators", "code");
+            }
+            var o = JObject.Parse(d.ToJson());
+            o["code"] = code;
+            Console.Out.WriteLine(o.ToString(Formatting.Indented));
             return 0;
         }
 

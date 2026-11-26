@@ -1,0 +1,72 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kutupsal",
+  "name": "Kutupsal Koordinat",
+  "category": "Bozulma",
+  "description": "Görüntüyü merkez etrafında daireye sarar (küçük gezegen / halka dünyası) ya da daireyi düz şeride açar.",
+  "blend": "normal",
+  "envelope": { "attackMs": 500, "holdMs": 2500, "decayMs": 500, "curve": "smooth" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Daireyi aç", "params": { "mode": 0, "wrap": 1, "radius": 1 } },
+    { "name": "Daireye sar", "params": { "mode": 1, "scale": 1 } },
+    { "name": "Çift tur", "params": { "mode": 0, "wrap": 2, "radius": 1.4 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/PolarCoordinates/index.ts + RectangularCoordinates/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KUTUPSAL KOORDİNAT: bir noktayı "sağa-aşağı" (x, y) yerine "hangi açıda, merkezden ne kadar uzakta" diye de anlatabiliriz.
+//   Aç (Kutupsala):      ekrandaki piksel için açısını yatay konuma, uzaklığını dikey konuma çevirip kareden okuruz
+//                        → merkezin çevresi düz bir şerit olur (merkez üstte, uzaklar altta).
+//   Sar (Dikdörtgene):   tersi: pikselin yatay konumu açı, dikey konumu uzaklık sayılır → karenin üstü merkeze toplanıp daireye sarılır.
+// 'Miktar' özgün konum ile dönüştürülmüş konum arasında KONUM karışımıdır: efekt yumuşakça bükülerek gelir.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float mode;      // @choice "Daireyi aç|Daireye sar" @label "Yön" @default 1 @dice 0 1 @desc "Kutupsal dönüşümün yönü."
+uniform float wrap;      // @label "Tur" @min 0.1 @max 2 @default 1 @desc "Daireyi aç: kare genişliği kaç tam turu kaplasın."
+uniform float radius;    // @label "Yarıçap ölçeği" @min 0.1 @max 3 @default 1 @desc "Daireyi aç: dikey yönde ne kadar uzağa bakılacağı."
+uniform float scale;     // @label "Daire boyu" @min 0.1 @max 3 @default 1 @desc "Daireye sar: dairenin büyüklüğü."
+uniform float amount;    // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün kare, 1 = tam dönüşüm."
+uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Merkezin yatay yeri."
+uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Merkezin dikey yeri."
+
+// atan2 yaklaşımı (radyan, −π..π): ekran kartı ile işlemcinin atan'ı farklı hassasiyettedir; bu çok terimli ikisinde de aynıdır (hata ≈ 0,0003)
+float angleOf(float y, float x) {
+    float ax = abs(x), ay = abs(y);
+    float t = min(ax, ay) / max(max(ax, ay), 0.00001);
+    float t2 = t * t;
+    float r = t * (0.99997726 + t2 * (-0.33262347 + t2 * (0.19354346 + t2 * (-0.11643287 + t2 * (0.05265332 - t2 * 0.01172120)))));
+    if (ay > ax) r = 1.5707963 - r;
+    if (x < 0.0) r = 3.1415927 - r;
+    return (y < 0.0) ? -r : r;
+}
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float2 c = float2(cx, cy) * uResolution;
+    float2 q;
+    if (mode < 0.5) {
+        float2 d = (p - c) / uResolution.y;
+        float u = (angleOf(d.y, d.x) + 3.1415927) * 0.15915494 * wrap;     // açı → yatay (0..tur)
+        float v = length(d) * radius;                                      // uzaklık → dikey
+        q = float2(u, v) * uResolution;
+    } else {
+        float theta = p.x / uResolution.x * 6.2831853 - 3.1415927;         // yatay → açı
+        float r = p.y / uResolution.y * scale * 0.5;                       // dikey → uzaklık (yükseklik birimi; alt kenar = yarım yükseklik)
+        float x = theta * 0.31830989;
+        float sn = 4.0 * x * (1.0 - abs(x));
+        sn = 0.225 * (sn * abs(sn) - sn) + sn;
+        float y = x + 0.5;
+        y -= 2.0 * floor(y * 0.5 + 0.5);
+        float cs = 4.0 * y * (1.0 - abs(y));
+        cs = 0.225 * (cs * abs(cs) - cs) + cs;
+        q = c + float2(cs, sn) * (r * uResolution.y);
+    }
+    q = mix(p, q, k);
+    q = uResolution - abs(mod(q, 2.0 * uResolution) - uResolution);        // kare dışı: aynalama (dikişsiz)
+    return image.eval(clamp(q, float2(0.5), uResolution - 0.5));
+}

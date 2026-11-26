@@ -1,0 +1,74 @@
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "meshgrad",
+  "name": "Akan gradyan",
+  "category": "Üretici",
+  "description": "Dört renk lekesi tuval üstünde yavaşça dolaşır ve birbirine yumuşakça karışır (mesh gradyan): canlı, sakin arka planlar için.",
+  "blend": "normal",
+  "styles": [
+    { "name": "Aurora pastel", "params": { "color1": "#A18CD1", "color2": "#FBC2EB", "color3": "#8FD3F4", "color4": "#84FAB0", "softness": 0.6 } },
+    { "name": "Gece neonu", "params": { "color1": "#0F0C29", "color2": "#FF0080", "color3": "#302B63", "color4": "#00DBDE", "softness": 0.35 } },
+    { "name": "Sıcak bulut", "params": { "color1": "#FF512F", "color2": "#F09819", "color3": "#DD2476", "color4": "#FFD194", "softness": 0.5 } }
+  ]
+}*/
+// AKAN GRADYAN — tuvalde dört "renk noktası" var; her piksel en yakın noktaların rengini daha çok alır.
+//   ağırlık = 1 / (uzaklık⁴ + yumuşaklık) → yakın nokta baskın, uzak nokta az katkılı; sonuç ağırlıklı ortalama.
+// Noktalar zamanla küçük yörüngelerde dolaşır; ayrıca koordinatlar hafifçe dalgalandırılır (sıvı gibi akış hissi).
+// Rastgelelik yok: nokta fazları yalnız tohumdan gelir → aynı tohum + zaman = aynı kare.
+//
+// HIZ: görüntü zaten çok yumuşak, bu yüzden renk ÇEYREK boyutlu dokuda hesaplanır (16 kat az piksel), son geçiş yalnız büyütür.
+// (docs\EFEKT_YAZMA.md §14)
+
+// @pass field scale=0.25
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform half3 color1;    // @color @label "Renk 1" @default #4158D0 @desc "Sol üstte başlayan leke."
+uniform half3 color2;    // @color @label "Renk 2" @default #C850C0 @desc "Sağ üstte başlayan leke."
+uniform half3 color3;    // @color @label "Renk 3" @default #FFCC70 @desc "Sol altta başlayan leke."
+uniform half3 color4;    // @color @label "Renk 4" @default #21D4FD @desc "Sağ altta başlayan leke."
+uniform float speed;     // @label "Hız" @min 0 @max 3 @default 0.6 @dice 0.2 1.5 @desc "Lekelerin dolaşma hızı; 0 = durağan."
+uniform float softness;  // @label "Yumuşaklık" @min 0.05 @max 1 @default 0.28 @dice 0.15 0.65 @desc "Renklerin birbirine karışma genişliği: küçük değer belirgin lekeler, büyük değer bulanık karışım."
+
+// sin için parabol yaklaşımı (a "tur" cinsinden: 1 = tam tur). Yalnız çarpma: ucuz ve GPU = CPU.
+float wave(float a) {
+    float x = fract(a + 0.5) - 0.5;
+    return 8.0 * x * (1.0 - 2.0 * abs(x));
+}
+
+half4 main(float2 p) {
+    float shortSide = min(uResolution.x, uResolution.y);
+    float2 uv = (p - 0.5 * uResolution) / shortSide;             // merkez (0,0); kısa kenar 1 birim (çözünürlükten bağımsız)
+    float2 e = 0.5 * uResolution / shortSide;                     // tuvalin yarı boyu (aynı birimde)
+    float t = uTime * speed * 0.07;                               // yavaş zaman ("tur" cinsinden)
+    float h = fract(uSeed * 0.6180339);                           // tohumdan 0..1 faz
+    // sıvı hissi: koordinatı yavaş bir dalgayla büker (çizgiler dümdüz kalmaz)
+    uv += 0.16 * float2(wave(uv.y * 0.35 + t * 0.9 + h), wave(uv.x * 0.31 - t * 0.7 + h * 2.0));
+    // dört nokta: başlangıç köşesi + kendi küçük yörüngesi (her biri farklı hız ve faz)
+    float2 a = e * float2(-0.65, -0.65) + 0.45 * float2(wave(t * 1.1 + h), wave(t * 0.8 + h + 0.25));
+    float2 b = e * float2(0.65, -0.55) + 0.45 * float2(wave(t * 0.9 + h * 3.0 + 0.4), wave(t * 1.3 + h * 5.0));
+    float2 c = e * float2(-0.55, 0.65) + 0.45 * float2(wave(t * 1.2 + h * 7.0), wave(t * 0.7 + h * 2.0 + 0.6));
+    float2 d = e * float2(0.6, 0.6) + 0.45 * float2(wave(t * 0.75 + h * 4.0 + 0.2), wave(t * 1.05 + h * 6.0 + 0.8));
+    float k = 0.004 + softness * softness * 0.6;                  // yumuşaklık: paydaya eklenen sabit
+    float2 va = uv - a;
+    float2 vb = uv - b;
+    float2 vc = uv - c;
+    float2 vd = uv - d;
+    float da = dot(va, va);
+    float db = dot(vb, vb);
+    float dc = dot(vc, vc);
+    float dd = dot(vd, vd);
+    float wa = 1.0 / (da * da + k);
+    float wb = 1.0 / (db * db + k);
+    float wc = 1.0 / (dc * dc + k);
+    float wd = 1.0 / (dd * dd + k);
+    float3 col = (float3(color1) * wa + float3(color2) * wb + float3(color3) * wc + float3(color4) * wd) / (wa + wb + wc + wd);
+    return half4(half3(col), 1.0);
+}
+
+// @pass final in=field
+uniform shader field;
+half4 main(float2 p) {
+    return field.eval(p);                                        // küçük dokuyu tuvale büyüt (motor doğrusal süzer)
+}

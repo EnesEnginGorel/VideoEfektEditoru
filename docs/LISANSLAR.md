@@ -155,6 +155,90 @@ THE SOFTWARE.
 
 ---
 
+## shaders.com (G52 · `MyProject.Effects\BuiltIn\sc_*.sksl` ve `BuiltIn\Transitions\sc_*.sksl`)
+
+Depo: https://github.com/shader-effects-inc/shaders · commit `1f71d113ee17c23d77e95ee46a98c3f4fcbef75a` (yerel klondan okundu) · Lisans: MIT · Telif: Copyright (c) 2026 Shader Effects Inc.
+
+Kaynaktaki TypeScript/WGSL bileşenlerinin **matematiği** okunup kendi biçimimizde SkSL olarak yeniden yazıldı (dil farklı; hız için bazı adımlar sadeleştirildi, ayrıntı her dosyanın
+yorumunda). Her dosyanın üst bilgisinde `source`, `license`, `author` vardır. **Alınmayanlar:** sitedeki preset/koleksiyon/Pro içerik; `FilmStock` bileşeninin renk tablosu verisi
+(`stockLuts.ts`, CC BY-SA 4.0 — MIT değil) — `sc_filmbaski`'nin 10 renk görünümü bize ait formüllerdir, kaynaktan yalnız halasyon ve projektör titremesi fikri taşındı.
+
+| Bizim kod | Onların bileşeni (`packages/core/src/shaders/<Ad>/index.ts`) |
+|---|---|
+| `sc_solarize` | Solarize |
+| `sc_tritone` | Tritone |
+| `sc_vibrance` | Vibrance |
+| `sc_filmbaski` | FilmStock (LUT verisi hariç) |
+| `sc_donmebulanik` | AngularBlur |
+| `sc_bokeh` | BokehBlur |
+| `sc_kanalbulanik` | ChannelBlur |
+| `sc_kademelibulanik` | ProgressiveBlur |
+| `sc_dagitma` | DiffuseBlur |
+| `sc_oluklucam` | FlutedGlass |
+| `sc_camkaro` | GlassTiles |
+| `sc_kurelestir` | Spherize |
+| `sc_cubukkayma` | BarShift |
+| `sc_egme` | Bend |
+| `sc_halkadondur` | ConcentricSpin |
+| `sc_kutupsal` | PolarCoordinates + RectangularCoordinates |
+| `sc_uzatma` | Stretch |
+| `sc_perspektif` | Perspective |
+| `sc_kosesabit` | CornerPin |
+| `sc_ascii` | Ascii |
+| `sc_karatahta` | Chalkboard |
+| `sc_sikistirma` | CompressionArtifacts |
+| `sc_konturlar` | ContourLines |
+| `sc_gravur` | Engraving |
+| `sc_kagit` | Paper |
+| `sc_isilti` | Sparkle |
+| `sc_kabartmadoku` | Stone + Wool |
+| `sc_suluboya` | Watercolor |
+| `sc_yansima` | ReflectivePlane |
+| `sc_kapi` (geçiş) | BarnDoors |
+| `sc_jaluzi` (geçiş) | VenetianBlinds |
+| `sc_dilim` (geçiş) | SliceWipe |
+| `sc_saat` (geçiş) | RadialWipe |
+| `sc_halka` (geçiş) | RippleWipe |
+| `sc_elmas` (geçiş) | DiamondWipe |
+| `sc_dama` (geçiş) | CheckerWipe |
+| `sc_blok` (geçiş) | BlockDissolve |
+| `sc_cubuk` (geçiş) | RandomBars |
+| `sc_gurultu` (geçiş) | NoiseDissolve |
+| `sc_sayfa` (geçiş) | PagePeel |
+
+```
+MIT License
+
+Copyright (c) 2026 Shader Effects Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## Üretici katman shader'ları (G59 · `MyProject.Effects\BuiltIn\Generators\`)
+
+`gradient`, `meshgrad`, `pattern`, `noise`, `plasma`, `aurora`, `lensflare`, `solid` — sekizi de bu proje için **sıfırdan yazıldı**; üçüncü taraf kaynak kodu alınmadı
+(shaders.com klonu dahil). Kullanılan matematik (doğrusal karışım, değer gürültüsü + oktav toplamı, en yakın hücre uzaklığı, sinüs plazması) yaygın ders kitabı yöntemidir; bu yüzden ayrı telif satırı yoktur.
+
+---
+
 ## Yazı tipleri (G44 · `MyProject.Engine\Fonts\`)
 
 Ekrana yazı çizimi **sistem yazı tipi kullanmaz**: yazı tipi makineden makineye değişir, "aynı belge = bayt bayt aynı kare" sözü tutmazdı.

@@ -1,0 +1,39 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kapi",
+  "name": "Ahır Kapısı",
+  "category": "Geçiş",
+  "description": "Eski klip ortadan iki kanat gibi açılır (ya da iki yandan kapanır); açılan yerde yeni klip görünür.",
+  "kind": "transition",
+  "durationMs": 700,
+  "curve": "inOutCubic",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/BarnDoors/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// AHIR KAPISI: her pikselin "sırası" 0–1 arası bir sayıdır; ilerleme bu sayıyı geçince piksel yeni klibe döner.
+//   sıra = |yön eksenindeki konum − 0,5| × 2   → orta çizgi 0 (ilk açılır), iki uç 1 (son açılır)
+//   'Kenarlardan kapan' sırayı ters çevirir.   Kenar yumuşaklığı geçiş bandının genişliğidir.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float angleDeg;  // @label "Açı (°)" @min 0 @max 360 @default 0 @desc "Kanatların açılma yönü; 0 sağa-sola, 90 yukarı-aşağı."
+uniform float feather;   // @label "Kenar yumuşaklığı" @min 0 @max 0.5 @default 0.1 @desc "0 = keskin kenar."
+uniform float invert;    // @choice "Ortadan açıl|Kenarlardan kapan" @label "Yön" @default 0 @desc "Kapıların hangi taraftan hareket edeceği."
+
+half4 main(float2 p) {
+    float a = angleDeg * 0.017453293;
+    a -= 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float a2 = a * a;
+    float2 d = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * (0.0000248016 - a2 * 0.0000002756)))),
+                      a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+    float s = dot(p - uResolution * 0.5, d) / dot(abs(d), uResolution) + 0.5;
+    float c = abs(s - 0.5) * 2.0;
+    if (invert > 0.5) c = 1.0 - c;
+    float f = max(feather, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);                    // 1 = eski klip, 0 = yeni klip
+    return mix(to.eval(p), from.eval(p), half(t));
+}

@@ -1,0 +1,63 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_sayfa",
+  "name": "Sayfa Kıvırma",
+  "category": "Geçiş",
+  "description": "Eski klip bir kitap sayfası gibi köşesinden kıvrılıp kalkar; gölge ve parlamayla altından yeni klip çıkar.",
+  "kind": "transition",
+  "durationMs": 900,
+  "curve": "inOutSine",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/PagePeel/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// SAYFA KIVIRMA: köşeden karşı köşeye giden bir eksen düşün. Kat çizgisi bu eksende ilerleme kadar yol alır.
+//   • kat çizgisinin ÖNÜNDEKİ pikseller henüz kalkmamış eski sayfadır (çizgiye yakınken kıvrımın gölgesi düşer)
+//   • çizginin hemen üstündeki şeritte sayfa bir SİLİNDİR üstünde kıvrılır: ekrandaki x uzaklığı = R·sin(θ);
+//     buradan θ bulunur ve sayfanın hangi noktasının göründüğü hesaplanır; kıvrım θ'ya göre gölgelenir ve ince bir parlama alır
+//   • çizginin GERİSİ boşalmıştır: yeni klip görünür (çizgi dibinde hafif gölge)
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float corner;      // @choice "Sağ alt|Sağ üst|Sol alt|Sol üst" @label "Köşe" @default 0 @desc "Sayfanın kalkmaya başladığı köşe."
+uniform float radius;      // @label "Kıvrım yarıçapı" @min 0.03 @max 0.5 @default 0.15 @desc "Küçük: sıkı kıvrım; büyük: geniş kıvrım (köşegene oranı)."
+uniform float shading;     // @label "Kıvrım gölgesi" @min 0 @max 1 @default 0.55 @desc "Kıvrılan kısmın koyuluğu."
+uniform float highlight;   // @label "Parlama" @min 0 @max 1 @default 0.4 @desc "Kıvrım üzerindeki ışık çizgisi."
+uniform float shadow;      // @label "Düşen gölge" @min 0 @max 1 @default 1 @desc "Kıvrımın sayfaya ve alttaki klibe düşürdüğü gölge."
+
+half4 main(float2 p) {
+    float2 res = uResolution / uResolution.y;                         // yükseklik birimiyle kare boyutu
+    float2 co = float2(corner < 1.5 ? res.x : 0.0, (corner < 0.5 || (corner > 1.5 && corner < 2.5)) ? 1.0 : 0.0);
+    float2 axis = res - co * 2.0;                                     // köşeden karşı köşeye
+    float L = length(axis);
+    axis /= L;
+    float2 q = p / uResolution.y;
+    float t = dot(q - co, axis);                                      // eksendeki konum 0 … L
+    float R = max(radius * L, 0.0001);
+    // kat çizgisi eksende ilerler; sonda kıvrım şeridi de kareden çıksın diye L'yi yarıçap kadar geçer
+    float fold = uProgress * (L + R);
+    float X = (t - fold) / R + 1.0;                                    // kıvrım şeridi: kat çizgisinin gerisinde 0..1
+    float lift = clamp(uProgress * 25.0, 0.0, 1.0) * clamp((1.0 - uProgress) * 4.0, 0.0, 1.0);   // gölge gücü (başta ve sonda söner)
+    float s = (t - fold) / R;                                          // kat çizgisine uzaklık (yarıçap birimi)
+    float ahead = clamp(1.0 - s * 0.8333, 0.0, 1.0);                   // düz sayfada çizgiye yakınlık
+    float back = clamp(1.0 + (s + 1.0) * 0.6667, 0.0, 1.0);            // boşalan tarafta çizgiye yakınlık
+    float keep = clamp((t - fold) * uResolution.y + 0.5, 0.0, 1.0);    // 1 = düz sayfa, 0 = boşalmış
+    half3 col = mix(to.eval(p).rgb * half(1.0 - shadow * lift * 0.6 * back * back),
+                    from.eval(p).rgb * half(1.0 - shadow * lift * 0.5 * ahead * ahead), half(keep));
+    if (X >= 0.0 && X <= 1.0) {                                        // yalnız kıvrım şeridi (öteki pikseller bu bloğu atlar)
+        float theta = 1.5707963 - sqrt(1.0 - X) * (1.5707288 + X * (-0.2121144 + X * (0.0742610 - X * 0.0187293)));   // asin(X)
+        // sayfanın bu noktada görünen yeri: silindire sarılmış uzunluk R·θ
+        float2 src = (q + axis * (fold - R + R * theta - t)) * uResolution.y;
+        float2 o = max(max(-src, src - uResolution), 0.0);
+        if (max(o.x, o.y) < 0.5) {                                     // kıvrımda gerçekten sayfa var mı
+            half4 a = from.eval(clamp(src, float2(0.5), uResolution - 0.5));
+            float facing = sqrt(max(0.0, 1.0 - X * X));                // cos θ
+            float dlt = theta * 3.1831 - 3.25;                         // parlama: kıvrımın üçte ikisinde dar bir bant
+            float d2 = dlt * dlt;
+            float spec = highlight / (1.0 + d2 * (0.5 + d2 * 0.125));
+            col = a.rgb * half(1.0 - shading * facing * 0.9) + half(spec * lift);
+        }
+    }
+    return half4(col, 1.0);
+}

@@ -15,6 +15,7 @@ namespace MyProject.Engine
     {
         public static string Describe(ProjectDocument doc, IEffectSource effects)
         {
+            effects = GeneratorEffectSource.Wrap(effects);   // G59: üretici öğelerinin tanımı da çözülsün (listeler değişmez)
             var sb = new StringBuilder();
             string media = "yok";
             if (doc.Media != null)
@@ -48,7 +49,8 @@ namespace MyProject.Engine
                 if (t.Clips.Count == 0 && t.Texts.Count == 0) { sb.Append(": —"); continue; }
                 foreach (ClipItem c in t.Clips)
                 {
-                    sb.Append("\n     ").Append(c.Id).Append(' ').Append(c.Media).Append(' ')
+                    if (c.Generator != null) AppendGenerator(sb, c, effects);   // G59
+                    else sb.Append("\n     ").Append(c.Id).Append(' ').Append(c.Media).Append(' ')
                       .Append(Suggest.Seconds(c.StartMs)).Append('–').Append(Suggest.Seconds(Timeline.ClipEndMs(c))).Append(" sn");
                     if (!c.IsImage)
                         sb.Append("  kaynak ").Append(Suggest.Seconds(c.InMs)).Append('–').Append(Suggest.Seconds(c.OutMs))
@@ -134,6 +136,22 @@ namespace MyProject.Engine
                 }
             }
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// G59: "cl_4 · üretici Gradyan (Doğrusal) · 0.000–5.000 sn · screen · fx_7 gradient kind=0(Doğrusal) …" (karışım normal değilse yazılır;
+        /// sonrasındaki parametreler üretici öğesinin: setParam/setKeyframe fx_N ile).
+        /// </summary>
+        private static void AppendGenerator(StringBuilder sb, ClipItem c, IEffectSource effects)
+        {
+            EffectItem g = c.Generator;
+            sb.Append("\n     ").Append(c.Id).Append(" · üretici ").Append(GeneratorLibrary.DisplayName(GeneratorLibrary.Resolve(effects, g.Effect), g.Params))
+              .Append(" · ").Append(Suggest.Seconds(c.StartMs)).Append('–').Append(Suggest.Seconds(Timeline.ClipEndMs(c))).Append(" sn");
+            if (c.Blend != null && c.Blend != BlendModes.Normal) sb.Append(" · ").Append(c.Blend);
+            sb.Append(" · ").Append(g.Id).Append(' ').Append(g.Effect);
+            string prms = ParamsText(g, effects);
+            if (prms.Length > 0) sb.Append(' ').Append(prms);
+            sb.Append(" seed=").Append(g.Seed);
         }
 
         /// <summary>"fx_1 params.amplitude: 0→0 sn 0, 0.5 sn 40 (smooth)" biçiminde satırlar.</summary>

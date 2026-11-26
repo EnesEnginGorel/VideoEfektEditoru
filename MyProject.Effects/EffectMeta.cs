@@ -7,6 +7,8 @@ namespace MyProject.Effects
         public const string TransitionKind = "transition";
         /// <summary>G53: geçişin varsayılan ilerleme eğrisi (yavaş başlar, ortada hızlanır, yavaş biter).</summary>
         public const string DefaultTransitionCurve = "inOutCubic";
+        /// <summary>G59: "kind" değeri: üretici dosyası (girdisiz, kendi görüntüsünü formülle çizen katman). docs\EFEKT_YAZMA.md §17.</summary>
+        public const string GeneratorKind = "generator";
 
         public int SchemaVersion { get; set; } = 1;
         public string Code { get; set; }

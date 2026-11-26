@@ -75,6 +75,7 @@ namespace MyProject.UI.Editor
                     };
                     if (item.Envelope != null) args["envelope"] = EnvelopeJson(item.Envelope, item.Envelope.HoldMs);
                     if (!string.IsNullOrEmpty(item.Label)) args["label"] = item.Label;
+                    CarryUntilEnd(args, item);   // G63-b
                     if (ids.Count == 1) return Send("addEffect", args, id + " çoğaltıldı.");
                     cmds.Add(Cmd("addEffect", args));
                 }
@@ -89,6 +90,7 @@ namespace MyProject.UI.Editor
         {
             ClipItem c = it.Clip;
             long start = Timeline.NearestFreeStart(it.Track, it.End, it.Length, null);
+            if (c.Generator != null) { AddGeneratorDuplicate(cmds, it, start, counters); return; }   // G59-b: kaynağı medya değil formül (TAM kopya)
             var add = new JObject { ["track"] = it.Track.Id, ["media"] = c.Media, ["startMs"] = start };
             if (c.IsImage) add["durationMs"] = c.DurationMs.Value;
             else { add["inMs"] = c.InMs; add["outMs"] = c.OutMs; }

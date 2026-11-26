@@ -106,7 +106,7 @@ namespace MyProject.Engine
         /// <summary>G57-B: kullanıcının seçtiği karışım modu (BlendModes.Names). null = efektin üst bilgisindeki sabit mod geçerli (eski çıktı bayt bayt aynı); belgede yalnız doluysa yazılır.</summary>
         public string Blend { get; set; }
         /// <summary>
-        /// C63: efekt PROJENİN SONUNA kadar sürer: tutma süresi = projeSonu − startMs − attack − decay (en az 0). Proje uzayınca/kısalınca kendiliğinden uyar
+        /// C63: efekt SONA kadar sürer: tutma süresi = son − startMs − attack − decay (en az 0); son = effects izinde proje sonu, klip efektinde (G63-b) klibin sonu. Uzayınca/kısalınca kendiliğinden uyar
         /// (<see cref="ProjectDocument.ResolveUntilEnd"/> HoldMs'i günceller). Yalnız true ise belgeye yazılır; proje sonunu efektin kendisi belirlemez.
         /// </summary>
         public bool UntilEnd { get; set; }
@@ -207,6 +207,8 @@ namespace MyProject.Engine
         /// </summary>
         public void ResolveUntilEnd()
         {
+            SyncGeneratorEnvelopes();
+            ResolveClipUntilEnd();
             List<EffectItem> targets = null;
             foreach (Track t in Tracks)
                 foreach (EffectItem e in t.Items)
@@ -216,6 +218,38 @@ namespace MyProject.Engine
             long end = Timeline.ProjectDurationMs(this);
             foreach (EffectItem e in targets)
                 e.Envelope.HoldMs = EnvelopeSpec.HoldToReach(end - e.StartMs, e.Envelope.AttackMs, e.Envelope.DecayMs);
+        }
+
+        /// <summary>
+        /// G63-b: "untilEnd" KLİP efektleri kendi klibinin sonuna kadar sürer. Klip efektinde startMs kliple görelidir:
+        /// hold = klipUzunluğu − start − attack − decay (en az 0). Klip uzunluğu zaman çizgisindeki uzunluktur (görüntü klibinde süre; video klibinde kırpma ve hız hesaba katılır).
+        /// Böyle bir efekt yoksa hiçbir şeye dokunmaz.
+        /// </summary>
+        private void ResolveClipUntilEnd()
+        {
+            foreach (Track t in Tracks)
+                foreach (ClipItem c in t.Clips)
+                {
+                    if (c.Effects == null) continue;
+                    foreach (EffectItem e in c.Effects)
+                        if (e.UntilEnd && e.Envelope != null)
+                            e.Envelope.HoldMs = EnvelopeSpec.HoldToReach(Timeline.ClipLengthMs(c) - e.StartMs, e.Envelope.AttackMs, e.Envelope.DecayMs);
+                }
+        }
+
+        /// <summary>
+        /// G59: üretici öğesinin zarfı belgeye yazılmaz; bellekte "klip boyunca tam güç" olarak klip süresinden türetilir
+        /// (kırpma/bölme sonrası her komutta yeniden; üretici yoksa hiçbir şeye dokunmaz).
+        /// </summary>
+        private void SyncGeneratorEnvelopes()
+        {
+            foreach (Track t in Tracks)
+                foreach (ClipItem c in t.Clips)
+                    if (c.Generator != null)
+                    {
+                        c.Generator.StartMs = 0;
+                        c.Generator.Envelope = new EnvelopeData { AttackMs = 0, HoldMs = (int)Math.Min(int.MaxValue, Math.Max(1L, c.DurationMs ?? 1)), DecayMs = 0, Curve = "linear" };
+                    }
         }
 
         /// <summary>Derin kopya (JSON gidiş-dönüşü).</summary>
@@ -252,16 +286,28 @@ namespace MyProject.Engine
             return Tracks.SelectMany(t => t.Items);
         }
 
-        /// <summary>Effects izleri + kliplerin kendi efektleri.</summary>
+        /// <summary>Effects izleri + üretici öğeleri (G59) + kliplerin kendi efektleri.</summary>
         public IEnumerable<EffectItem> AllEffectItems()
         {
             foreach (Track t in Tracks)
             {
                 foreach (EffectItem i in t.Items) yield return i;
                 foreach (ClipItem c in t.Clips)
+                {
+                    if (c.Generator != null) yield return c.Generator;
                     if (c.Effects != null)
                         foreach (EffectItem i in c.Effects) yield return i;
+                }
             }
+        }
+
+        /// <summary>G59: üretici öğesinin (fx_N) ait olduğu klip; kimlik bir üretici öğesi değilse null.</summary>
+        public ClipItem FindGeneratorClip(string generatorItemId)
+        {
+            foreach (Track t in Tracks)
+                foreach (ClipItem c in t.Clips)
+                    if (c.Generator != null && c.Generator.Id == generatorItemId) return c;
+            return null;
         }
 
         public EffectItem FindItem(string id)
@@ -269,7 +315,7 @@ namespace MyProject.Engine
             return AllEffectItems().FirstOrDefault(i => i.Id == id);
         }
 
-        /// <summary>Efekt öğesinin bulunduğu liste (effects izinin Items'ı ya da klibin Effects'i); yoksa null.</summary>
+        /// <summary>Efekt öğesinin bulunduğu liste (effects izinin Items'ı ya da klibin Effects'i); yoksa null (G59 üretici öğesi bir listede durmaz: null).</summary>
         internal List<EffectItem> ListOf(string effectId)
         {
             foreach (Track t in Tracks)
@@ -356,7 +402,10 @@ namespace MyProject.Engine
             {
                 foreach (Track t in Tracks)
                     foreach (ClipItem c in t.Clips)
+                    {
+                        if (ReferenceEquals(c.Generator, e)) return c.StartMs;   // G59: üreticinin saati klibin başında 0
                         if (c.Effects != null && c.Effects.Contains(e)) return c.StartMs + e.StartMs;
+                    }
                 return e.StartMs;
             }
             var clip = owner as ClipItem;
@@ -430,6 +479,15 @@ namespace MyProject.Engine
             {
                 video = new Track { Id = NextTrackId(VideoKind), Kind = VideoKind };
                 Tracks.Insert(0, video);
+            }
+            else if (existing == null && video.Clips.Any(c => c.Generator != null) && !video.Clips.Any(c => c.Media == m.Id))
+            {
+                // G59: videosuz projeye (yalnız üretici katmanları) ilk video eklenince video KENDİ izine konur; yoksa zaman çizgisine hiç girmezdi.
+                // Altta ışık katmanı (Ekran/Topla) varsa video onların ALTINA, arka plan (normal karışım) varsa onların ÜSTÜNE gider.
+                bool hasBackground = Tracks.Any(t => t.Clips.Any(c => c.Generator != null && (c.Blend == null || c.Blend == BlendModes.Normal)));
+                int at = hasBackground ? Tracks.FindLastIndex(t => t.Kind == VideoKind) + 1 : Tracks.IndexOf(video);
+                video = new Track { Id = NextTrackId(VideoKind), Kind = VideoKind };
+                Tracks.Insert(at, video);
             }
             ClipItem main = video.Clips.FirstOrDefault(c => c.Media == m.Id);
             if (main == null)

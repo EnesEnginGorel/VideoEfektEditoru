@@ -1,0 +1,39 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_jaluzi",
+  "name": "Jaluzi",
+  "category": "Geçiş",
+  "description": "Eski klip paralel şeritler halinde aynı anda kapanır; her şeridin altından yeni klip açılır.",
+  "kind": "transition",
+  "durationMs": 700,
+  "curve": "inOutCubic",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/VenetianBlinds/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// JALUZİ: yön eksenindeki konum 'şerit sayısı' ile çarpılıp kesri alınır → her şerit kendi içinde 0–1 sayar.
+// İlerleme bu sayıyı geçtikçe her şeritte aynı anda bir bant yeni klibe döner (panjur kanatları gibi).
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float angleDeg;    // @label "Açı (°)" @min 0 @max 360 @default 0 @desc "Şeritlerin ilerleme yönü; 0 dikey şeritler, 90 yatay."
+uniform float stripCount;  // @int @label "Şerit sayısı" @min 2 @max 40 @default 8 @desc "Kare boyunca şerit sayısı."
+uniform float feather;     // @label "Kenar yumuşaklığı" @min 0 @max 0.5 @default 0.1 @desc "0 = keskin kenar."
+uniform float invert;      // @choice "Normal|Ters" @label "Yön" @default 0 @desc "Her şeridin hangi kenardan kapanacağı."
+
+half4 main(float2 p) {
+    float a = angleDeg * 0.017453293;
+    a -= 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float a2 = a * a;
+    float2 d = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * (0.0000248016 - a2 * 0.0000002756)))),
+                      a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+    float s = dot(p - uResolution * 0.5, d) / dot(abs(d), uResolution) + 0.5;
+    float c = fract(s * stripCount);
+    if (invert > 0.5) c = 1.0 - c;
+    float f = max(feather, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);                    // 1 = eski klip, 0 = yeni klip
+    return mix(to.eval(p), from.eval(p), half(t));
+}

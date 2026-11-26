@@ -264,7 +264,7 @@ namespace EffectsSandbox
             int checkedCount = 0; var bad = new List<string>();
             foreach (var e in BuiltInEffects.LoadAll())
             {
-                if (changed.Contains(e.Code)) continue;
+                if (changed.Contains(e.Code) || e.Code.StartsWith("sc_", StringComparison.Ordinal)) continue;   // G52: sc_ efektleri de yeni
                 checkedCount++;
                 var d = e.Descriptor;
                 string json = d.ToJson();

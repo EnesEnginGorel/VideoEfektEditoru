@@ -1,0 +1,94 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_suluboya",
+  "name": "Sulu Boya",
+  "category": "Stil",
+  "description": "Ayrıntılar boya lekeleri halinde düzleşir, kenarlar korunur; kâğıt dokusu ve hafif akıntı ile sulu boya resmi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 400, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "İnce fırça", "params": { "radius": 6, "bleed": 0.6, "paper": 0.3 } },
+    { "name": "Geniş fırça", "params": { "radius": 14, "bleed": 1.2, "paper": 0.35 } },
+    { "name": "Eski kâğıt", "params": { "radius": 9, "paper": 0.8, "paperColor": "#F2E2BE" } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Watercolor/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// SULU BOYA — ÇOK GEÇİŞLİ EFEKT (Kuwahara süzgeci). Her piksel çevresindeki dört çeyreğe bakar; her çeyrekte rengin
+// ortalaması ve "ne kadar karışık olduğu" (varyans) hesaplanır; EN SAKİN çeyreğin ortalaması pikselin rengi olur.
+// Gözle: düz alanlar boya lekesi gibi tek tona oturur ama nesne kenarları bulanmaz (kenarın karşı yakası karışık sayılır ve seçilmez).
+// Kaynak her çeyrekte ayrı örnek okur (16+); burada 3×3 örnek ızgarasını dört çeyrek PAYLAŞIR (9 okuma).
+// Ardından: kenar akıntısı (konumu yavaş dalgalarla bükme) ve kâğıt dokusu/boyası. Süzgeç 1/4 boyutta çalışır (boya zaten yumuşak).
+
+// @pass paint scale=0.25
+uniform shader image;
+uniform float uTime;
+uniform float uScale;
+uniform float uPassScale;
+uniform float uSeed;
+uniform float radius;       // @label "Fırça (px)" @unit px @min 2 @max 24 @default 9 @dice 5 14 @desc "Boya lekelerinin büyüklüğü (1080p pikseli)."
+uniform float bleed;        // @label "Akıntı" @min 0 @max 3 @default 1 @desc "Boyanın kenarlardan taşıp titremesi."
+
+float tri(float x) { return abs(fract(x) - 0.5) * 4.0 - 1.0; }      // üçgen dalga −1..1
+
+half4 main(float2 p) {
+    float2 q = p;
+    if (bleed > 0.0) {
+        float2 u = p / (uPassScale * uScale * 1080.0);                // kare yüksekliği birimi
+        float t = uTime * 0.03;
+        float2 w = float2(tri(u.y * 7.3 + tri(u.x * 3.1) * 0.4 + t), tri(u.x * 6.1 + tri(u.y * 4.7) * 0.4 + t + 0.37));
+        q += w * (bleed * 6.0 * uScale * uPassScale);
+    }
+    float r = max(radius * uPassScale, 1.0);
+    float3 a = float3(image.eval(q + float2(-r, -r)).rgb);
+    float3 b = float3(image.eval(q + float2(0.0, -r)).rgb);
+    float3 c = float3(image.eval(q + float2(r, -r)).rgb);
+    float3 d = float3(image.eval(q + float2(-r, 0.0)).rgb);
+    float3 e = float3(image.eval(q).rgb);
+    float3 f = float3(image.eval(q + float2(r, 0.0)).rgb);
+    float3 g = float3(image.eval(q + float2(-r, r)).rgb);
+    float3 h = float3(image.eval(q + float2(0.0, r)).rgb);
+    float3 i = float3(image.eval(q + float2(r, r)).rgb);
+    float3 w3 = float3(0.299, 0.587, 0.114);
+    float la = dot(a, w3), lb = dot(b, w3), lc = dot(c, w3), ld = dot(d, w3), le = dot(e, w3);
+    float lf = dot(f, w3), lg = dot(g, w3), lh = dot(h, w3), li = dot(i, w3);
+    // dört çeyrek: ortalama parlaklığın karesi ile karelerin ortalaması arasındaki fark = varyans
+    float m0 = (la + lb + ld + le) * 0.25, m1 = (lb + lc + le + lf) * 0.25;
+    float m2 = (ld + le + lg + lh) * 0.25, m3 = (le + lf + lh + li) * 0.25;
+    float v0 = (la * la + lb * lb + ld * ld + le * le) * 0.25 - m0 * m0;
+    float v1 = (lb * lb + lc * lc + le * le + lf * lf) * 0.25 - m1 * m1;
+    float v2 = (ld * ld + le * le + lg * lg + lh * lh) * 0.25 - m2 * m2;
+    float v3 = (le * le + lf * lf + lh * lh + li * li) * 0.25 - m3 * m3;
+    float3 pick = (a + b + d + e) * 0.25;
+    float best = v0;
+    if (v1 < best - 0.00002) { pick = (b + c + e + f) * 0.25; best = v1; }
+    if (v2 < best - 0.00002) { pick = (d + e + g + h) * 0.25; best = v2; }
+    if (v3 < best - 0.00002) { pick = (e + f + h + i) * 0.25; best = v3; }
+    return half4(half3(pick), 1.0);
+}
+
+// @pass final in=paint
+uniform shader image;
+uniform shader paint;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float paper;        // @label "Kâğıt" @min 0 @max 1 @default 0.35 @desc "Kâğıt tanesi ve kâğıt renginin boyaya karışması."
+uniform half3 paperColor;   // @color @label "Kâğıt rengi" @default #FBF7EC @group advanced @desc "Kâğıdın tonu."
+uniform float strength;     // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün kare."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity * strength, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float3 c = float3(paint.eval(p).rgb);
+    if (paper > 0.0) {
+        float2 cell = floor(p / (2.0 * uScale) + 0.137);
+        float v = cell.x * 197.0 + cell.y * 103.0 + cell.x * cell.y * 29.0;
+        float g = (v - 256.0 * floor(v * 0.00390625)) * 0.00392157;      // 2 piksellik kâğıt tanesi (tamsayı aritmetiği)
+        float mul = mix(1.0, 0.72 + 0.4 * g, paper);
+        c = mix(c * mul, c * float3(paperColor), paper * 0.4);
+    }
+    if (k < 1.0) c = mix(float3(image.eval(p).rgb), c, k);
+    return half4(half3(clamp(c, 0.0, 1.0)), 1.0);
+}

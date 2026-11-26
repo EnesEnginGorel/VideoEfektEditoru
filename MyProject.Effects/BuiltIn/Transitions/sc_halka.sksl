@@ -1,0 +1,38 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_halka",
+  "name": "Halka Dalga",
+  "category": "Geçiş",
+  "description": "Seçilen noktadan dışa doğru halkalar birer birer yeni klibe döner; yağmur halkası gibi atımlı bir açılma.",
+  "kind": "transition",
+  "durationMs": 900,
+  "curve": "linear",
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/RippleWipe/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// HALKA DALGA: merkeze uzaklık (en uzak köşe = 1) 'halka sayısı' kadar basamağa yuvarlanır. Aynı basamaktaki bütün pikseller
+// aynı anda değişir: halkalar merkezden dışa sırayla atlar. Yumuşaklık büyüdükçe komşu halkaların zamanlaması iç içe geçer.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float cx;       // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Halkaların merkezi (yatay)."
+uniform float cy;       // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Halkaların merkezi (dikey)."
+uniform float rings;    // @int @label "Halka sayısı" @min 2 @max 30 @default 8 @desc "Merkezden en uzak köşeye halka sayısı."
+uniform float feather;  // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.05 @desc "0 = halkalar birden değişir."
+uniform float invert;   // @choice "Merkezden dışa|Dıştan merkeze" @label "Yön" @default 0 @desc "Halkaların sırası."
+
+half4 main(float2 p) {
+    float2 c0 = float2(cx, cy) * uResolution;
+    float2 farV = max(c0, uResolution - c0);
+    float r = length(p - c0) / max(length(farV), 1.0);                    // 0 merkez … 1 en uzak köşe
+    float c = clamp((floor(r * rings) + 0.5) / rings, 0.0, 1.0);
+    if (invert > 0.5) c = 1.0 - c;
+    float f = max(feather, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return mix(to.eval(p), from.eval(p), half(t));
+}

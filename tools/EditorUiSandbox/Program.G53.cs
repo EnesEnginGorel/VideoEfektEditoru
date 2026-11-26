@@ -69,11 +69,12 @@ namespace EditorUiSandbox
 
             // ---- 1) Sekme
             form.Library.SelectTab(LibraryPanel.TabTransitions);
-            Pump(() => form.Library.Transitions.ThumbnailCount >= 14, 20000);
+            Pump(() => form.Library.Transitions.ThumbnailCount >= TransitionLibrary.Codes.Count, 60000);
             Pump(() => false, 300);
             TransitionsView tv = form.Library.Transitions;
-            Check("Geçişler sekmesi seçili ve görünür, 14 kart", form.Library.SelectedTabKey == LibraryPanel.TabTransitions && tv.Visible && tv.VisibleCodes.Count == 14, tv.VisibleCodes.Count + " kart");
-            Check("tüm kartların küçük resmi geldi (" + tv.ThumbnailCount + "/14)", tv.ThumbnailCount == 14);
+            string[] first14 = { "fade", "dipblack", "dipwhite", "push", "slide", "wipe", "circle", "zoomin", "zoomout", "spin", "whip", "glitch", "paint", "shatter" };
+            Check("Geçişler sekmesi seçili ve görünür; eski 14 kart eski sırasıyla başta, toplam ≥ 14", form.Library.SelectedTabKey == LibraryPanel.TabTransitions && tv.Visible && tv.VisibleCodes.Count >= 14 && tv.VisibleCodes.Take(14).SequenceEqual(first14), tv.VisibleCodes.Count + " kart");
+            Check("tüm kartların küçük resmi geldi (" + tv.ThumbnailCount + "/" + tv.VisibleCodes.Count + ")", tv.ThumbnailCount >= 14 && tv.ThumbnailCount == tv.VisibleCodes.Count);
             Check("kart adı yazılı: 'Çapraz geçiş' kartı var", tv.CardFor("fade") != null && tv.CardFor("fade").Title == "Çapraz geçiş");
             tv.SetSearch("savrul");
             Pump(() => false, 100);
@@ -132,7 +133,7 @@ namespace EditorUiSandbox
             var names = menu.Items.OfType<ToolStripItem>().Select(i => i.Text).ToList();
             Check("sağ tık menüsü: 'Geçişi değiştir…', 'Sil', 'Bu izdeki tüm kesmelere uygula'", names.Contains("Geçişi değiştir…") && names.Contains("Sil") && names.Contains("Bu izdeki tüm kesmelere uygula"), string.Join("|", names));
             var change = (ToolStripMenuItem)menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Geçişi değiştir…");
-            Check("'Geçişi değiştir…' alt menüsünde 14 geçiş, push işaretli", change.DropDownItems.Count == 14 && change.DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Checked && i.Text == "İtme"));
+            Check("'Geçişi değiştir…' alt menüsünde eski 14 geçiş eski sırasıyla başta (toplam ≥ 14), push işaretli", change.DropDownItems.Count >= 14 && change.DropDownItems.Cast<ToolStripItem>().Take(14).Select(i => i.Text).SequenceEqual(first14.Select(c => TransitionLibrary.Resolve(c).Meta.Name)) &&change.DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Checked && i.Text == "İtme"));
             change.DropDownItems.OfType<ToolStripMenuItem>().First(i => i.Text == "Çapraz geçiş").PerformClick();
             Pump(() => false, 150);
             Check("menüden değiştir → fade (tek komut setTransition)", s.Document.Tracks.SelectMany(t => t.Transitions).First().Transition == "fade" && s.History.Last().Command == "setTransition");

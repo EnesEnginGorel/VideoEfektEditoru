@@ -1,0 +1,94 @@
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "pattern",
+  "name": "Desen",
+  "category": "Üretici",
+  "description": "İki renkli tekrar eden desen: şerit, dama, nokta ızgarası, ızgara, altıgen, zikzak, tuğla ya da güneş ışınları. Döndürülebilir, kaydırılabilir; motion grafik arka planı ve doku için.",
+  "blend": "normal",
+  "styles": [
+    { "name": "Retro şerit", "params": { "kind": 0, "colorA": "#F4E285", "colorB": "#E4572E", "scale": 90, "angleDeg": 45, "speed": 60 } },
+    { "name": "Nokta dokusu", "params": { "kind": 2, "colorA": "#101820", "colorB": "#F2AA4C", "scale": 60, "thickness": 0.45 } },
+    { "name": "Teknik ızgara", "params": { "kind": 3, "colorA": "#0B1D3A", "colorB": "#3BA7FF", "scale": 100, "thickness": 0.15, "speed": 30 } },
+    { "name": "Bal peteği", "params": { "kind": 4, "colorA": "#F6A609", "colorB": "#5A3200", "scale": 110, "thickness": 0.5 } },
+    { "name": "Güneş patlaması", "params": { "kind": 7, "colorA": "#FFE066", "colorB": "#FF9F1C", "scale": 120, "speed": 80 } }
+  ]
+}*/
+// DESEN — görüntü, aynı küçük "karo"nun tekrarıdır: fract(x / boy) her karonun içinde 0..1 sayar, desen o sayıya bakılarak çizilir.
+// KENAR YUMUŞATMA: bir pikselin kenara uzaklığı (px) bilinirse, kenar 1 piksellik bir rampayla çizilir (kapsama = uzaklık/yumuşaklık).
+// Bu olmadan eğik kenarlar merdiven gibi kırık görünür ve hareket ederken titrer.
+uniform float2 uResolution;
+uniform float uTime;
+uniform float kind;       // @choice "Şerit|Dama|Nokta ızgarası|Izgara|Altıgen|Zikzak|Tuğla|Güneş ışınları" @label "Tür" @default 0 @dice 0 7 @desc "Tekrar eden desenin çeşidi."
+uniform half3 colorA;     // @color @label "Renk A" @default #1D3557 @desc "Zemin rengi."
+uniform half3 colorB;     // @color @label "Renk B" @default #E9C46A @desc "Desen rengi."
+uniform float scale;      // @unit px @label "Ölçek (px)" @min 8 @max 600 @default 120 @dice 40 200 @desc "Bir karonun boyu (1080p pikseli). Güneş ışınlarında küçük ölçek daha çok ışın verir."
+uniform float thickness;  // @label "Doluluk" @min 0.05 @max 0.95 @default 0.5 @dice 0.25 0.75 @desc "Desen renginin payı: şerit kalınlığı, nokta yarıçapı, çizgi kalınlığı (damada etkisiz)."
+uniform float angleDeg;   // @label "Açı (°)" @min -180 @max 180 @default 0 @dice -90 90 @desc "Desenin tuval merkezi çevresinde dönüş açısı."
+uniform float speed;      // @unit px @label "Kayma hızı (px/sn)" @min -600 @max 600 @default 0 @dice -120 120 @desc "Desenin saniyede kayma miktarı (güneş ışınlarında dönme); 0 = durağan."
+uniform float soften;     // @unit px @label "Kenar yumuşaklığı (px)" @min 0 @max 80 @default 0 @group advanced @desc "Kenarların bulanıklığı; 0 = keskin (yine de 1 piksellik yumuşatma uygulanır)."
+
+// Periyodik şerit: [0, doluluk·P) aralığı dolu. Kenara piksel uzaklığından 0..1 kapsama döner.
+float stripe(float x, float period, float duty, float aa) {
+    float d = abs(fract(x / period - duty * 0.5 + 0.5) - 0.5) * period;   // dolu şeridin orta çizgisine uzaklık (px)
+    return clamp((duty * period * 0.5 - d) / aa + 0.5, 0.0, 1.0);
+}
+// Dama için işaretli kenar: tek karolarda +1, çift karolarda -1, kenarda yumuşak geçiş
+float checkEdge(float x, float cell, float aa) {
+    float f = fract(x / cell);
+    float d = min(f, 1.0 - f) * cell;                            // en yakın karo kenarına uzaklık (px)
+    float sgn = (fract(x / (2.0 * cell)) < 0.5) ? 1.0 : -1.0;
+    return clamp(sgn * d * 2.0 / aa, -1.0, 1.0);
+}
+
+half4 main(float2 p) {
+    float aa = max(soften, 1.0);                                  // yumuşatma genişliği: en az 1 gerçek piksel
+    float2 mid = 0.5 * uResolution;
+    float2 q = p;
+    if (angleDeg != 0.0) q = rotate2(p - mid, -radians(angleDeg)) + mid;   // deseni döndürmek = pikseli tersine döndürmek
+    float m = 0.0;                                                // desen renginin payı (0 = zemin, 1 = desen)
+    if (kind < 6.5) q.x -= speed * uTime;                         // kayma (güneş ışınlarında dönmeye çevrilir)
+    if (kind < 0.5) {
+        m = stripe(q.x, scale, thickness, aa);
+    } else if (kind < 1.5) {
+        m = 0.5 - 0.5 * checkEdge(q.x, scale, aa) * checkEdge(q.y, scale, aa);   // x ve y işaretlerinin çarpımı → dama
+    } else if (kind < 2.5) {
+        float2 g = (fract(q / scale) - 0.5) * scale;              // karo merkezine göre konum
+        m = clamp((0.5 * scale * thickness - length(g)) / aa + 0.5, 0.0, 1.0);
+    } else if (kind < 3.5) {
+        float2 g = abs(fract(q / scale + 0.5) - 0.5) * scale;     // en yakın dikey / yatay çizgiye uzaklık
+        float half_w = scale * thickness * 0.1;
+        m = clamp((half_w - min(g.x, g.y)) / aa + 0.5, 0.0, 1.0);
+    } else if (kind < 4.5) {
+        // Altıgen (bal peteği): iki kaydırılmış dikdörtgen ızgaranın merkezlerinden yakın olanı seç → her piksel bir altıgene düşer
+        float2 r = float2(scale, scale * 1.7320508);
+        float2 h = r * 0.5;
+        float2 g1 = mod(q, r) - h;
+        float2 g2 = mod(q - h, r) - h;
+        float2 g = dot(g1, g1) < dot(g2, g2) ? g1 : g2;
+        float hd = max(abs(g.x), dot(abs(g), float2(0.5, 0.8660254)));   // altıgen "uzaklığı": 0 merkez, boy/2 kenar
+        float half_w = scale * thickness * 0.08;
+        m = clamp((half_w - (0.5 * scale - hd)) / aa + 0.5, 0.0, 1.0);
+    } else if (kind < 5.5) {
+        float v = q.y + abs(fract(q.x / scale) - 0.5) * scale;    // y'ye üçgen dalga ekle → düz şeritler zikzak olur
+        m = stripe(v, scale, thickness, aa * 1.4);
+    } else if (kind < 6.5) {
+        // Tuğla: sıra yüksekliği boyun yarısı, her ikinci sıra yarım tuğla kaydırılır; desen rengi = harç çizgileri
+        float rowH = scale * 0.5;
+        float row = floor(q.y / rowH);
+        float x = q.x + mod(row, 2.0) * scale * 0.5;
+        float dx = abs(fract(x / scale + 0.5) - 0.5) * scale;
+        float dy = abs(fract(q.y / rowH + 0.5) - 0.5) * rowH;
+        float half_w = rowH * thickness * 0.1;
+        m = clamp((half_w - min(dx, dy)) / aa + 0.5, 0.0, 1.0);
+    } else {
+        // Güneş ışınları: merkez çevresindeki açı eşit dilimlere bölünür; dilimin bir kısmı boyanır
+        float2 v = q - mid;
+        float n = max(3.0, floor(uResolution.y * 3.0 / scale + 0.5));   // ışın sayısı (ölçekten; çözünürlükten bağımsız)
+        float turn = atan(v.y, v.x + 0.0001) * 0.15915494 + speed * uTime / (uResolution.y * 3.1416);
+        float d = abs(fract(turn * n - thickness * 0.5 + 0.5) - 0.5);   // dolu dilimin ortasına uzaklık ("dilim" birimi)
+        float pxPer = 6.2831853 * length(v) / n;                  // bu uzaklıkta bir dilim kaç piksel
+        m = clamp((thickness * 0.5 - d) * pxPer / aa + 0.5, 0.0, 1.0);
+    }
+    return half4(mix(colorA, colorB, half(m)), 1.0);
+}

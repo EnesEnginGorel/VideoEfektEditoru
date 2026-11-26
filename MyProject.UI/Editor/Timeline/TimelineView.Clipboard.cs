@@ -101,7 +101,7 @@ namespace MyProject.UI.Editor
                 else trackArg = track.Id;
                 if (e.Clip != null)
                 {
-                    if (doc.FindMedia(e.Clip.Media) == null) { Report("Kopyalanan klibin medyası (" + e.Clip.Media + ") bu projede yok: yapıştırılamaz.", true); return false; }
+                    if (e.Clip.Generator == null && doc.FindMedia(e.Clip.Media) == null) { Report("Kopyalanan klibin medyası (" + e.Clip.Media + ") bu projede yok: yapıştırılamaz.", true); return false; }
                     AppendClipPaste(cmds, e.Clip, trackArg, start, counters, newIds);
                 }
                 else AppendTextPaste(cmds, e.Text, trackArg, start, counters, newIds);
@@ -140,6 +140,14 @@ namespace MyProject.UI.Editor
 
         private static void AppendClipPaste(JArray cmds, ClipItem c, string trackArg, long start, Dictionary<string, int> counters, List<string> newIds)
         {
+            if (c.Generator != null)   // G59-b: üretici klip addGenerator ile kurulur
+            {
+                counters["cl"]++;
+                string generatorClip = "cl_" + counters["cl"].ToString(CultureInfo.InvariantCulture);
+                newIds.Add(generatorClip);
+                AppendGeneratorCopy(cmds, c, trackArg, start, generatorClip, counters);
+                return;
+            }
             var add = new JObject { ["track"] = trackArg, ["media"] = c.Media, ["startMs"] = start };
             if (c.IsImage) add["durationMs"] = c.DurationMs.Value; else { add["inMs"] = c.InMs; add["outMs"] = c.OutMs; }
             cmds.Add(Cmd("addClip", add));
@@ -207,7 +215,20 @@ namespace MyProject.UI.Editor
             };
             if (fx.Envelope != null) args["envelope"] = EnvelopeJson(fx.Envelope, fx.Envelope.HoldMs);
             if (!string.IsNullOrEmpty(fx.Label)) args["label"] = fx.Label;
+            CarryUntilEnd(args, fx);
             return args;
+        }
+
+        /// <summary>
+        /// G63-b: "sona kadar" efektin kopyasında tutma süresi (60 sn'den uzun olabilir) gönderilmez, bayrak gönderilir: motor süreyi yeni yerine göre hesaplar.
+        /// Bayraksız efektte argümanlar hiç değişmez.
+        /// </summary>
+        private static void CarryUntilEnd(JObject args, EffectItem fx)
+        {
+            if (!fx.UntilEnd) return;
+            JObject envelope = args["envelope"] as JObject;
+            if (envelope != null) envelope.Remove("holdMs");
+            args["untilEnd"] = true;
         }
 
         private static void AppendEffectPaste(JArray cmds, EffectItem fx, string trackId, long start, Dictionary<string, int> counters, List<string> newIds)

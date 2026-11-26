@@ -71,6 +71,7 @@ namespace EditorUiSandbox
             MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             // G35 tık testinin çocuk süreci (ayrı masaüstünde; check.ps1 argümansız çalıştırır)
             if (args.Length > 0 && args[0] == ClickProbeArg) return RunClickProbeChild(args);
+            if (args.Length > 0 && args[0] == G59ChildArg) return RunG59Child(args);   // G59: kilitli ekranda tık testleri özel masaüstünde
             Console.OutputEncoding = new UTF8Encoding(false);
             // Önizleme sesi testte hoparlörden çalmasın: gerçek zamanlı tüketen sahte çıkış (G35)
             PreviewPlayer.DefaultAudioOutput = NewFakeOutput;
@@ -154,6 +155,10 @@ namespace EditorUiSandbox
                 {
                     RunG63Tests(landscape);   // hızlı yineleme (yalnız G63); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G59_ONLY") == "1")
+                {
+                    RunG59Tests(landscape);   // hızlı yineleme (yalnız G59); check.ps1 bu değişkeni kurmaz
+                }
                 else if (Environment.GetEnvironmentVariable("G47_ONLY") == "1")
                 {
                     RunG47Tests(landscape);   // hızlı yineleme (yalnız G47); check.ps1 bu değişkeni kurmaz
@@ -191,6 +196,8 @@ namespace EditorUiSandbox
                     RunG53Tests(landscape);
                     RunG47Tests(landscape);   // G47: Kütüphanem
                     RunG63Tests(landscape);   // G63: Arka planı kaldır (renk anahtarı)
+                    RunG59Tests(landscape);   // G59: üretici katman
+                    RunG52Tests(landscape);   // G52: geçiş kartları (ızgara, tek ad) + shaders.com geçişi ekleme
                 }
             }
             catch (Exception ex)

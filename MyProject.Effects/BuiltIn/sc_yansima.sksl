@@ -1,0 +1,87 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_yansima",
+  "name": "Yansıma Zemini",
+  "category": "Stil",
+  "description": "Karenin altını parlak bir zemine çevirir: üstteki görüntü ayna gibi yansır, uzaklaştıkça bulanıklaşıp söner.",
+  "blend": "normal",
+  "envelope": { "attackMs": 400, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Parlak sahne", "params": { "floorY": 0.7, "reach": 0.5, "blur": 3, "darken": 0.25 } },
+    { "name": "Su yüzeyi", "params": { "floorY": 0.6, "reach": 1, "blur": 6, "darken": 0.35, "ripple": 0.5 } },
+    { "name": "Keskin ayna", "params": { "floorY": 0.65, "reach": 1, "falloff": 0.2, "blur": 0, "darken": 0.1 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/ReflectivePlane/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// YANSIMA ZEMİNİ — ÇOK GEÇİŞLİ EFEKT. 'Zemin çizgisi'nin altındaki her piksel, çizginin üstünde aynı uzaklıktaki pikseli gösterir:
+//   yansıma y = 2 × zemin − y
+// Görünürlük zemin çizgisinden 'mesafe' kadar aşağıda sıfıra söner ('sönme bandı' bu mesafenin ne kadarının geçiş olacağı).
+// Zeminden uzaklaştıkça yansıma bulanıklaşır (küçük dokuda önce yatay sonra dikey Gauss; çizgiye yakın yer keskin kalır).
+// Ek (kaynakta yok): 'karartma' zemini koyulaştırır, 'dalgacık' yansımayı su gibi kıpırdatır.
+
+// @pass blurH scale=0.25
+uniform shader image;
+uniform float uPassScale;
+uniform float uScale;
+uniform float blur;        // @label "Bulanıklık" @min 0 @max 10 @default 3 @dice 1 6 @desc "Yansımanın zeminden uzakta ulaştığı bulanıklık."
+half4 main(float2 p) {
+    float2 d = float2(blur * 12.0 * uScale * uPassScale * 0.25, 0.0);
+    float3 s = float3(image.eval(p).rgb) * 0.2408;
+    s += (float3(image.eval(p + d).rgb) + float3(image.eval(p - d).rgb)) * 0.2012;
+    s += (float3(image.eval(p + 2.0 * d).rgb) + float3(image.eval(p - 2.0 * d).rgb)) * 0.1784;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurV scale=0.25 in=blurH
+uniform shader blurH;
+uniform float uPassScale;
+uniform float uScale;
+uniform float blur;
+half4 main(float2 p) {
+    float2 d = float2(0.0, blur * 12.0 * uScale * uPassScale * 0.25);
+    float3 s = float3(blurH.eval(p).rgb) * 0.2408;
+    s += (float3(blurH.eval(p + d).rgb) + float3(blurH.eval(p - d).rgb)) * 0.2012;
+    s += (float3(blurH.eval(p + 2.0 * d).rgb) + float3(blurH.eval(p - 2.0 * d).rgb)) * 0.1784;
+    return half4(half3(s), 1.0);
+}
+
+// @pass final in=blurV
+uniform shader image;
+uniform shader blurV;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float floorY;      // @label "Zemin çizgisi" @min 0.2 @max 0.95 @default 0.65 @dice 0.55 0.8 @desc "Yansıyan zeminin başladığı yükseklik (0 üst, 1 alt)."
+uniform float reach;   // @label "Yansıma mesafesi" @min 0.05 @max 1 @default 0.5 @desc "Yansımanın tamamen söndüğü uzaklık (kare yüksekliğine göre)."
+uniform float falloff;     // @label "Sönme bandı" @min 0 @max 1 @default 0.6 @group advanced @desc "Mesafenin ne kadarı yumuşak sönme."
+uniform float blurDistance;// @label "Bulanıklaşma mesafesi" @min 0.01 @max 1 @default 0.3 @group advanced @desc "Zeminden bu kadar aşağıda bulanıklık en yükseğe ulaşır."
+uniform float darken;      // @label "Zemin karartma" @min 0 @max 1 @default 0.3 @desc "Zeminin ne kadar koyu görüneceği."
+uniform float ripple;      // @label "Dalgacık" @min 0 @max 1 @default 0 @desc "Su yüzeyi kıpırtısı; 0 = düz ayna."
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return src;
+    float line = floorY * uResolution.y;
+    float below = (p.y - line) / uResolution.y;                          // zeminin altında + (yükseklik birimi)
+    if (below <= 0.0) return src;
+    float2 q = float2(p.x, 2.0 * line - p.y);
+    if (ripple > 0.0) {
+        float w = abs(fract(below * (40.0 - below * 18.0) - uTime * 0.8 + p.x / uResolution.y * 0.7) - 0.5) * 4.0 - 1.0;
+        q.x += w * ripple * (4.0 + below * 60.0) * uScale;
+    }
+    q = clamp(q, float2(0.5), uResolution - 0.5);
+    float b = clamp(below / blurDistance, 0.0, 1.0);
+    float3 refl = mix(float3(image.eval(q).rgb), float3(blurV.eval(q).rgb), b);
+    float fw = max(reach * falloff, 0.0001);
+    float vis = clamp((reach - below) / fw, 0.0, 1.0);
+    vis = vis * vis * (3.0 - 2.0 * vis);
+    float3 base = float3(src.rgb) * (1.0 - darken);
+    float3 floorCol = mix(base * 0.35, refl * (1.0 - darken * 0.5), vis);      // yansıma görünür bölgede; sonrasında koyu zemin
+    float edge = clamp(p.y - line, 0.0, 1.0);                             // çizgide 1 piksellik yumuşak geçiş
+    return half4(half3(mix(float3(src.rgb), floorCol, k * edge)), src.a);
+}

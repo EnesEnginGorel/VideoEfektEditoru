@@ -1,0 +1,44 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_cubuk",
+  "name": "Rastgele Çubuklar",
+  "category": "Geçiş",
+  "description": "Eski klip paralel çubuklar halinde rastgele sırayla kaybolur; sunum programlarındaki rastgele çubuk geçişi.",
+  "kind": "transition",
+  "durationMs": 800,
+  "curve": "linear",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/RandomBars/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// RASTGELE ÇUBUKLAR: kare 'çubuk sayısı' kadar banda bölünür; her banda numarasından ve tohumdan rastgele bir sıra sayısı (0–1)
+// verilir. İlerleme bu sayıyı geçince o çubuk yeni klibe döner. Aynı geçiş her oynatışta aynı sırayla çalışır.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float angleDeg;   // @label "Açı (°)" @min 0 @max 180 @default 0 @desc "0 dikey çubuklar, 90 yatay."
+uniform float barCount;   // @int @label "Çubuk sayısı" @min 2 @max 80 @default 24 @desc "Kare boyunca çubuk sayısı."
+uniform float softness;   // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.15 @desc "Her çubuğun ne kadar yavaş solacağı; 0 = birden."
+
+half4 main(float2 p) {
+    float a = angleDeg * 0.017453293;
+    a -= 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float a2 = a * a;
+    float2 d = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * (0.0000248016 - a2 * 0.0000002756)))),
+                      a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+    float s = dot(p - uResolution * 0.5, d) / dot(abs(d), uResolution) + 0.5;
+    float bar = floor(clamp(s, 0.0, 0.9999) * barCount);
+    // çubuğun rastgele sırası 0..1: yalnız tam sayı aritmetiği (256'ya bölümden kalan, iki karıştırma turu) → her cihazda aynı
+    float v = bar * (197.0 + bar * 13.0) + imod(abs(uSeed), 997.0) * 41.0 + 11.0;
+    v -= 256.0 * floor(v * 0.00390625);
+    v = v * (v * 2.0 + 41.0) + bar * 7.0;
+    v -= 256.0 * floor(v * 0.00390625);
+    float c = v * 0.00392157;
+    float f = max(softness, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return mix(to.eval(p), from.eval(p), half(t));
+}

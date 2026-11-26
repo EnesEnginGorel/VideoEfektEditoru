@@ -1,0 +1,51 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_uzatma",
+  "name": "Piksel Uzatma",
+  "category": "Bozulma",
+  "description": "Seçilen noktadan bir yöne doğru görüntüyü çizgi çizgi uzatır; hız, ışınlanma ve geçiş anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Başlangıç" },
+    { "kind": "angle", "of": "cx,cy", "param": "angleDeg", "label": "Yön" }
+  ],
+  "styles": [
+    { "name": "Sağa akış", "params": { "strength": 1, "angleDeg": 0, "falloff": 0, "cx": 0.5, "cy": 0.5 } },
+    { "name": "Aşağı eriyen", "params": { "strength": 0.6, "angleDeg": 90, "falloff": 0.25, "cx": 0.5, "cy": 0.55 } },
+    { "name": "Çapraz iz", "params": { "strength": 0.3, "angleDeg": 35, "falloff": 0.5, "cx": 0.35, "cy": 0.4 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Stretch/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// PİKSEL UZATMA: başlangıç noktasından seçilen yöne bakan yarı düzlemde, pikselin o yöndeki uzaklığı 'çarpan' kadar küçültülüp
+// kareden oradan okunur: uzaklık / (1 + güç·100·maske). Çarpan büyük olduğundan çok uzaktaki pikseller bile sınır çizgisinin
+// hemen yanındaki renkleri alır → görüntü o yöne doğru çizgiler halinde "sürülür". Geçiş uzunluğu > 0 ise sürülme yavaşça başlar.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;    // @label "Güç" @min 0 @max 1 @default 1 @dice 0.2 1 @desc "Uzatmanın miktarı; 0 = yok."
+uniform float angleDeg;    // @label "Yön (°)" @min 0 @max 360 @default 0 @desc "Uzatma yönü; 0 sağa, 90 aşağı, 180 sola, 270 yukarı."
+uniform float falloff;     // @label "Geçiş uzunluğu" @min 0 @max 1 @default 0 @desc "0: sınırdan hemen sonra çizgiler; büyüdükçe yavaşça uzamaya başlar."
+uniform float cx;          // @label "Başlangıç X" @min 0 @max 1 @default 0.5 @group advanced @desc "Sınır noktasının yatay yeri."
+uniform float cy;          // @label "Başlangıç Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Sınır noktasının dikey yeri."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0) * strength;
+    if (k <= 0.0) return image.eval(p);
+    float a = angleDeg * 0.017453293;
+    a -= 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float a2 = a * a;
+    float2 dir = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * (0.0000248016 - a2 * 0.0000002756)))),
+                        a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+    float2 c = float2(cx, cy) * uResolution;
+    float2 d = p - c;
+    float proj = dot(d, dir);                                       // piksel cinsinden yöndeki uzaklık
+    float width = (0.001 + falloff * falloff * 2.0) * uResolution.y;
+    float m = clamp(proj / width, 0.0, 1.0);                        // geride 0, geçiş sonunda 1
+    float shrink = proj - proj / (1.0 + k * k * 100.0 * m);         // ne kadar geri çekileceği
+    float2 q = p - dir * shrink;
+    return image.eval(clamp(q, float2(0.5), uResolution - 0.5));
+}

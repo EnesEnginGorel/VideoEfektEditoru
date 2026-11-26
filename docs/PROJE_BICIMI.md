@@ -279,8 +279,9 @@ Dışa aktarma süresi `Timeline.ProjectDurationMs`.
 - **`canvas.durationMs`** (isteğe bağlı, tamsayı ms ≥ 1): VİDEOSUZ proje süresi (`vfxcli new --empty`). Yalnız doluysa yazılır (eski projeler bayt bayt aynı).
   Proje süresi = `max(canvas.durationMs, en geç biten öğe)`. Medyası yokken `durationMs` doluysa proje Compositor ile çizilir; arka plan = `canvas.background`.
   `durationMs` yoksa ve medya yoksa dışa aktarma eskisi gibi `NO_MEDIA` verir. Videosuz proje en az bir `effects` izi taşır (`new --empty` açar).
-- **`untilEnd`** (efekt öğesinde, yalnız `true` ise yazılır): efekt projenin sonuna kadar sürer. `envelope.holdMs` her zaman güncel tutulur:
+- **`untilEnd`** (efekt öğesinde, yalnız `true` ise yazılır): efekt sona kadar sürer. `envelope.holdMs` her zaman güncel tutulur:
   `holdMs = projeSonu − startMs − attackMs − decayMs` (en az 0); proje sonu `untilEnd` OLMAYAN öğelerden hesaplanır (efekt kendi sonunu uzatmaz).
+  Klip efektinde (G63-b) son = klibin sonu, `startMs` kliple görelidir: `holdMs = klipUzunluğu − startMs − attackMs − decayMs` (en az 0).
   Her komut sonrası ve her dosya okumasında yeniden hesaplanır. Komutlarda: `addEffect`/`setItem` `{"untilEnd":true}`, `{"durationMs":2000}` (hold = durationMs − attack − decay; belgeye yazılmaz).
 - **Batch `"as"`:** komut nesnesine `"as":"ad"` (yalnız Batch'te); sonraki args'ta tam değer `"$ad"` = o komutun `createdIds[0]`'ı, `"$$x"` = düz `"$x"`. Belgeye yazılmaz.
 - **`addClip` iz seçimi:** `track` yoksa aynı türde, kilitsiz, aralığı boş en üstteki mevcut iz; yoksa yeni iz.
@@ -327,3 +328,24 @@ Video izinin nesnesinde isteğe bağlı `"transitions"` dizisi (`items`'tan sonr
 - `fromClip` ve `toClip` aynı video izinde olmalı ve BİTİŞİK (çıkanın bitişi = girenin başı). Elle düzenlenmiş dosyada komşuluğu bozuk / klibi olmayan / aynı çifte ikinci geçiş **uyarıyla atlanır** (proje açılır); alan türü/aralığı (durationMs 50..10000, align ∈ center|start|end) hatadır.
 - `params` eksiksiz tutulur (geçişin tanımındaki adlar; `@choice` sıra sayısı olarak). Geçiş kodu `BuiltIn\Transitions` içindedir; bilinmeyen kod render'da `UNKNOWN_EFFECT` hatası verir, klipler sert kesmeyle çizilir.
 - Biçimin ayrıntısı ve shader yazımı: `docs\EFEKT_YAZMA.md` §15. Komutlar: `addTransition`, `setTransition`, `removeTransition`, `setTransitionAll` (`removeItem` de `tr_N` kimliğini siler).
+
+## G59: üretici klip (`generator`) — (§3 ve §7'ye ek)
+
+Video izindeki klibin kaynağı medya yerine **formül** olabilir. Klip nesnesinde `media` yerine `generator` bulunur (ikisi birden ya da hiçbiri → hata):
+```json
+{ "id": "cl_4",
+  "generator": { "id": "fx_7", "effect": "gradient", "seed": 12, "params": { "kind": 0, "colorCount": 0, "color1": "#1B1464", "color2": "#F5576C" } },
+  "startMs": 0, "durationMs": 5000, "blend": "screen",
+  "transform": { "x": 0.5, "y": 0.5, "scale": 1 } }
+```
+- `schemaVersion` 2 olarak kalır; üretici içermeyen eski projeler okunup yazıldığında **bayt bayt aynıdır**.
+- `generator` bir efekt öğesidir: kendi `fx_N` kimliği vardır; `params` (`@choice` sıra sayısı), `seed`, isteğe bağlı `label`, `intensity`/`mix` (yalnız 1'den farklıysa ya da keyframe'liyse), keyframe'ler ve `modulators`.
+  `effect` = yerleşik üretici kodu ya da `user/<kod>`. Bilinmeyen yerleşik kod okuma hatasıdır ("geçerli üreticiler: …" + "bunu mu demek istediniz").
+- **Zaman ve zarf:** `durationMs` zorunlu; shader'ın `uTime`'ı klibin YEREL zamanıdır (klip taşınınca görüntü aynı kalır). Üreticinin zarfı yoktur, klip boyunca tam güçtedir
+  (`startMs`, `envelope`, öğe `blend`i yazılmaz; elle yazılırsa uyarıyla yok sayılır). Not: bölünen ya da başı kırpılan klibin yeni parçası kendi 0 anından başlar.
+- **Kare boyutu = tuval.** Sonrası sıradan klip: klip efektleri → `transform` → `mask` → klip `blend`i; geçiş de bağlanabilir. Ses, hız, `inMs/outMs` yoktur.
+- **Karışım:** klipte yazılan `blend` geçerlidir; `addGenerator` üreticinin dosya başlığındaki varsayılanı klibe yazar (`aurora`, `lensflare`: `screen`).
+- Üretici öğesi `setParam`, `setKeyframe`, `setModulator`, `setItem` (label, intensity, mix), `randomizeParams`, `applyStyle` ile değişir; `removeItem`/`moveItem`/`setMask`/`groupItems` KLİP kimliğiyle yapılır (üretici öğesi tek başına silinip taşınamaz).
+- **Komutlar:** `addGenerator {generator, startMs?=0, durationMs?=5000, track?, params?, blend?, seed?}` → `createdIds` `[cl_N, fx_N]`; `setGenerator {clip, generator}` (aynı adlı uyumlu parametreler ve keyframe'leri korunur; kimlik/tohum aynı kalır).
+  `splitAt` sağ parçaya üreticinin derin kopyasını yeni `fx_N` ile verir.
+- Videosuz projeye sonradan ana video eklenirse (`setMedia`) video, opak arka plan üreticisinin üstüne / ışık katmanlarının altına yeni izle yerleşir.

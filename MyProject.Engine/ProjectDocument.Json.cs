@@ -147,8 +147,43 @@ namespace MyProject.Engine
             return o;
         }
 
+        /// <summary>G59 üretici öğesi: yalnız anlamlı alanlar (startMs, zarf, maske, karışım üreticide yoktur: zaman ve karışım klipten gelir).</summary>
+        private static JObject GeneratorJson(EffectItem i)
+        {
+            var o = new JObject { ["id"] = i.Id, ["effect"] = i.Effect };
+            if (i.Label != null) o["label"] = i.Label;
+            o["seed"] = i.Seed;
+            if (i.Intensity != 1.0 || i.Animations.ContainsKey("intensity")) o["intensity"] = Anim(i, "intensity", i.Intensity);
+            if (i.Mix != 1.0 || i.Animations.ContainsKey("mix")) o["mix"] = Anim(i, "mix", i.Mix);
+            var prms = new JObject();
+            if (i.Params != null)
+                foreach (JProperty p in i.Params.Properties())
+                    prms[p.Name] = i.Animations.ContainsKey("params." + p.Name) ? KeysJson(i.Animations["params." + p.Name]) : p.Value.DeepClone();
+            o["params"] = prms;
+            AddModulators(o, i);
+            return o;
+        }
+
+        private static JObject GeneratorClipJson(ClipItem c)
+        {
+            var o = new JObject { ["id"] = c.Id, ["generator"] = GeneratorJson(c.Generator), ["startMs"] = c.StartMs, ["durationMs"] = c.DurationMs ?? 0 };
+            if (c.Transform != null) o["transform"] = TransformJson(c, c.Transform);
+            // ses alanları üreticide anlamsız: yalnız (elle) değiştirildiyse yazılır
+            if (c.Volume != 1.0 || c.Animations.ContainsKey("volume")) o["volume"] = Anim(c, "volume", c.Volume);
+            if (c.FadeInMs != 0) o["fadeInMs"] = c.FadeInMs;
+            if (c.FadeOutMs != 0) o["fadeOutMs"] = c.FadeOutMs;
+            var fx = new JArray();
+            foreach (EffectItem e in c.Effects ?? new List<EffectItem>()) fx.Add(EffectJson(e));
+            o["effects"] = fx;
+            o["mask"] = c.Mask == null ? (JToken)JValue.CreateNull() : MaskJson(c, c.Mask);
+            if (BlendModes.ForStorage(c.Blend) != null) o["blend"] = c.Blend;
+            AddModulators(o, c);
+            return o;
+        }
+
         private static JObject ClipJson(ClipItem c)
         {
+            if (c.Generator != null) return GeneratorClipJson(c);
             var o = new JObject { ["id"] = c.Id, ["media"] = c.Media, ["startMs"] = c.StartMs };
             if (c.IsImage) o["durationMs"] = c.DurationMs.Value;
             else
@@ -640,28 +675,7 @@ namespace MyProject.Engine
                 if (ReadAnim(o, "intensity", path + ".intensity", item, "intensity", 1.0, out v, 0, 1e6)) item.Intensity = v;
                 if (ReadAnim(o, "mix", path + ".mix", item, "mix", 1.0, out v)) item.Mix = v;
 
-                JToken pt = o["params"];
-                if (pt == null || pt.Type == JTokenType.Null) item.Params = new JObject();
-                else if (!(pt is JObject)) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params' nesne olmalı.", null, path + ".params"));
-                else
-                {
-                    var np = new JObject();
-                    foreach (var prop in ((JObject)pt).Properties())
-                    {
-                        JToken pv = prop.Value;
-                        string pp = path + ".params." + prop.Name;
-                        // Sayıları normalle: 20 ve 20.0 aynı biçimde saklansın
-                        if (pv.Type == JTokenType.Integer || pv.Type == JTokenType.Float) np[prop.Name] = Suggest.NumToken(Suggest.ToDouble(pv));
-                        else if (pv.Type == JTokenType.String) np[prop.Name] = new JValue((string)pv);
-                        else if (pv.Type == JTokenType.Object)
-                        {
-                            List<Keyframe> keys = ReadKeys((JObject)pv, pp, double.MinValue, double.MaxValue);
-                            if (keys != null) { item.Animations["params." + prop.Name] = keys; np[prop.Name] = Suggest.NumToken(keys[0].V); }
-                        }
-                        else _errs.Add(new EngineError(ErrorCodes.BadType, "'" + pp + "' sayı, metin ya da {\"keys\":[…]} olmalı.", null, pp));
-                    }
-                    item.Params = np;
-                }
+                ReadParams(o, path, item);
 
                 var eo = o["envelope"] as JObject;
                 if (eo == null)
@@ -710,6 +724,67 @@ namespace MyProject.Engine
                 return _errs.Count == before ? item : null;
             }
 
+            /// <summary>Öğenin "params" nesnesi (efekt ve G59 üretici öğesi ortak): sayı, metin ya da {"keys":[…]} (keyframe'liyse taban = ilk anahtar).</summary>
+            private void ReadParams(JObject o, string path, EffectItem item)
+            {
+                JToken pt = o["params"];
+                if (pt == null || pt.Type == JTokenType.Null) item.Params = new JObject();
+                else if (!(pt is JObject)) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".params' nesne olmalı.", null, path + ".params"));
+                else
+                {
+                    var np = new JObject();
+                    foreach (var prop in ((JObject)pt).Properties())
+                    {
+                        JToken pv = prop.Value;
+                        string pp = path + ".params." + prop.Name;
+                        // Sayıları normalle: 20 ve 20.0 aynı biçimde saklansın
+                        if (pv.Type == JTokenType.Integer || pv.Type == JTokenType.Float) np[prop.Name] = Suggest.NumToken(Suggest.ToDouble(pv));
+                        else if (pv.Type == JTokenType.String) np[prop.Name] = new JValue((string)pv);
+                        else if (pv.Type == JTokenType.Object)
+                        {
+                            List<Keyframe> keys = ReadKeys((JObject)pv, pp, double.MinValue, double.MaxValue);
+                            if (keys != null) { item.Animations["params." + prop.Name] = keys; np[prop.Name] = Suggest.NumToken(keys[0].V); }
+                        }
+                        else _errs.Add(new EngineError(ErrorCodes.BadType, "'" + pp + "' sayı, metin ya da {\"keys\":[…]} olmalı.", null, pp));
+                    }
+                    item.Params = np;
+                }
+            }
+
+            /// <summary>
+            /// G59: klibin "generator" nesnesi: {"id":"fx_7","effect":"gradient","params":{…}} + isteğe bağlı label, seed, intensity, mix, modulators.
+            /// Bilinmeyen yerleşik kod hatadır; "user/…" kodları belge okunurken denetlenemez (kaynak render sırasında bilinir).
+            /// </summary>
+            private EffectItem ReadGenerator(JToken token, string path)
+            {
+                var o = token as JObject;
+                if (o == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", "{\"id\":\"fx_1\",\"effect\":\"gradient\",\"params\":{}}", path)); return null; }
+                int before = _errs.Count;
+                var item = new EffectItem();
+                string id, effect, label;
+                long seed;
+                double v;
+                if (ReadString(o, "id", path + ".id", _errs, true, out id)) { item.Id = id; CheckId(id, "fx", path + ".id"); }
+                if (ReadString(o, "effect", path + ".effect", _errs, true, out effect))
+                {
+                    item.Effect = effect;
+                    if (effect != null && !effect.StartsWith(GeneratorLibrary.UserPrefix, StringComparison.Ordinal) && GeneratorLibrary.Resolve(effect) == null)
+                        _errs.Add(new EngineError(ErrorCodes.UnknownEffect, "Bilinmeyen üretici: '" + effect + "'. Geçerli üreticiler: " + string.Join(", ", GeneratorLibrary.Codes) + ".",
+                            Suggest.Hint(effect, GeneratorLibrary.Codes, "geçerli üreticiler"), path + ".effect"));
+                }
+                if (ReadString(o, "label", path + ".label", _errs, false, out label)) item.Label = label;
+                if (ReadLong(o, "seed", path + ".seed", _errs, false, 0, out seed)) item.Seed = (int)seed;
+                if (ReadAnim(o, "intensity", path + ".intensity", item, "intensity", 1.0, out v, 0, 1e6)) item.Intensity = v;
+                if (ReadAnim(o, "mix", path + ".mix", item, "mix", 1.0, out v)) item.Mix = v;
+                ReadParams(o, path, item);
+                foreach (string ignored in new[] { "startMs", "envelope", "mask", "blend", "untilEnd" })
+                    if (o[ignored] != null)
+                        _result.Warnings.Add("'" + path + "." + ignored + "' yok sayıldı: üretici öğesinde zaman, zarf, maske ve karışım yoktur (bunlar klibindir).");
+                item.Envelope = new EnvelopeData { AttackMs = 0, HoldMs = 1, DecayMs = 0, Curve = "linear" };   // süre ResolveUntilEnd'de klibe eşitlenir
+                ReadModulators(o, path, item);
+                return _errs.Count == before ? item : null;
+            }
+
             /// <summary>G57-B: isteğe bağlı "blend" alanı. Yoksa null; geçersiz addan hata (geçerli modlar + "bunu mu demek istediniz").</summary>
             private string ReadBlend(JObject o, string path)
             {
@@ -739,7 +814,23 @@ namespace MyProject.Engine
                 if (ReadLong(o, "startMs", path + ".startMs", _errs, true, 0, out start)) c.StartMs = start;
 
                 MediaRef media = null;
-                if (ReadString(o, "media", path + ".media", _errs, true, out mediaId))
+                JToken gt = o["generator"];
+                bool isGenerator = gt != null && gt.Type != JTokenType.Null;
+                bool hasMedia = o["media"] != null && o["media"].Type != JTokenType.Null;
+                if (isGenerator)
+                {
+                    // G59: kaynağı formül olan klip (medyasız, süreli)
+                    if (hasMedia)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + "' klibinde hem 'media' hem 'generator' var: klibin tek bir kaynağı olur.",
+                            "dosyadan klip için 'generator'ı, formülle çizilen katman için 'media'yı silin", path + ".generator"));
+                    if (trackKind != VideoKind)
+                        _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + "': üretici klibi yalnız \"video\" izinde olur (ses izine konamaz).", "klibi bir video izine taşıyın", path + ".generator"));
+                    c.Generator = ReadGenerator(gt, path + ".generator");
+                }
+                else if (!hasMedia)
+                    _errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + path + ".media' alanı eksik.",
+                        "klibin kaynağı gerekir: dosyadan klip için \"media\":\"md_1\", formülle çizilen katman için \"generator\":{\"id\":\"fx_1\",\"effect\":\"gradient\",\"params\":{}}", path + ".media"));
+                else if (ReadString(o, "media", path + ".media", _errs, true, out mediaId))
                 {
                     c.Media = mediaId;
                     media = doc.FindMedia(mediaId);
@@ -753,7 +844,7 @@ namespace MyProject.Engine
                 }
                 if (_errs.Count > before) return null;
 
-                if (media.Kind == MediaRef.ImageKind)
+                if (isGenerator || media.Kind == MediaRef.ImageKind)
                 {
                     if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, 1, out n)) c.DurationMs = n;
                 }

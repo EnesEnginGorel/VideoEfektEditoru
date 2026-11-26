@@ -75,6 +75,9 @@ namespace EffectsSandbox
             Step("G58. Çok geçişli efekt (@pass) + glow / lightrays / gaussblur", StepG58All);
             Step("G51. Efekt fabrikası: 14 yeni efekt (biçim, gözle ölçüm, belirlenimlilik, çözünürlük, hız)", StepG51All);
             Step("G63. Renk anahtarı (colorkey): yeşil/mavi perde, siyah/beyaz zemin, taşma, ters, maske, hız", StepG63All);
+            Step("G59. Üretici katman shader'ları (kind generator): biçim, 8 üretici, belirlenimlilik, çözünürlük, hız", StepG59All);
+            Step("G52. shaders.com taşıması: sc_ efekt + geçişler (lisans, güç 0, uçlar, görünürlük, belirlenimlilik, hız, temas sayfaları)", StepG52All);
+            Step("G63-b. Renk anahtarı hızlandırması: görüntü bayt bayt aynı + 1080p hız", StepG63bAll);
             total.Stop();
 
             Console.WriteLine();
@@ -245,7 +248,7 @@ namespace EffectsSandbox
             Check("Prelude satır sayısı dosyadan hesaplandı (G41: prelude büyüdü; sayı = metindeki \n sayısı)", EffectCompiler.PreludeLineCount == EffectCompiler.Prelude.Count(ch => ch == (char)10), "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey") == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey" && !e.Code.StartsWith("sc_", StringComparison.Ordinal)) == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Stil, Doğa, Genel (G51: Stil ve Doğa eklendi; ilk altı ve 'Genel' sonda aynı)",
@@ -1010,7 +1013,7 @@ namespace EffectsSandbox
 
         // Bilerek ağır efektler: pikselde 12 örnek ortalar; CPU Skia'da 1080p'de bir image.eval ≈ 15 ms → 12 × 15 ≈ 180 ms/kare.
         // Kabul (BM kararı, G29-b): kısa darbe efektleri, 480p önizlemede ~40 ms; örnek azaltmak izde "hayalet" kopyalar bırakır. Sınır 250 ms.
-        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur", "sparks" }; // K-043: sparks ağır efekt; yeniden tasarım sonra;
+        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur", "sparks", "sc_bokeh" }; // K-043: sparks ağır efekt; yeniden tasarım sonra; G52: sc_bokeh = 32 örnekli mercek bulanıklığı
 
         private static void Step14Speed1080()
         {

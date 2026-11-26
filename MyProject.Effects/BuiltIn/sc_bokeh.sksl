@@ -1,0 +1,94 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_bokeh",
+  "name": "Bokeh (Mercek) Bulanıklığı",
+  "category": "Bozulma",
+  "description": "Fotoğraf merceği gibi odak dışı bulanıklık: parlak noktalar diyafram biçiminde (daire, altıgen, halka…) ışık disklerine açılır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 400, "holdMs": 2500, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Yumuşak daire", "params": { "radius": 28, "shape": 0, "gain": 3 } },
+    { "name": "Altıgen ışıklar", "params": { "radius": 48, "shape": 1, "gain": 7, "threshold": 0.55 } },
+    { "name": "Ayna mercek", "params": { "radius": 44, "shape": 4, "gain": 6 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/BokehBlur/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// BOKEH — ÇOK GEÇİŞLİ EFEKT. Gerçek mercekte odak dışındaki her nokta, diyaframın biçiminde bir DİSKE yayılır.
+// Bunu taklit etmek için her piksel, çevresindeki disk içine serpilmiş 32 noktayı okur ve ağırlıklı ortalar:
+//   • noktalar "altın açı sarmalı" ile dizilir (i. nokta: açı = i × 137,5°, uzaklık = √((i+½)/32)) → disk boşluksuz dolar
+//   • biçim: o açıdaki yarıçapı çokgenin kenarına kadar kısaltırız (altıgen, sekizgen, kare) ya da yalnız dış halkayı kullanırız
+//   • PARLAK noktaya daha büyük ağırlık (1 + kazanç·parlaklık fazlası²) → ışıklar disk olarak "patlar", koyu yerler sakin bulanıklaşır
+//   • disk kenarı biraz daha parlak ağırlıklıdır (sabun köpüğü halkası)
+// Hız: toplama 1/4 boyutta yapılır (16 kat az piksel).
+
+// @pass small scale=0.5
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float radius;   // @label "Yarıçap (px)" @unit px @min 0 @max 80 @default 36 @dice 16 56 @desc "Odak dışılık: ışık disklerinin yarıçapı (1080p pikseli). 0 = net kare."
+half4 main(float2 p) {
+    if (radius * uEnv * uIntensity < 0.001) return half4(0.0, 0.0, 0.0, 1.0);
+    return image.eval(p);
+}
+
+// @pass gather scale=0.25 in=small
+uniform shader small;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uPassScale;
+uniform float radius;
+uniform float gain;       // @label "Işık patlaması" @min 0 @max 10 @default 4 @dice 2 8 @desc "Parlak noktaların disk olarak ne kadar öne çıkacağı."
+uniform float threshold;  // @label "Işık eşiği" @min 0 @max 1 @default 0.6 @group advanced @desc "Bu parlaklığın üstü 'ışık' sayılır."
+uniform float shape;      // @choice "Daire|Altıgen|Sekizgen|Kare|Halka" @label "Diyafram" @default 0 @dice 0 4 @desc "Işık disklerinin biçimi."
+uniform float angleDeg;   // @label "Diyafram açısı (°)" @min 0 @max 360 @default 0 @group advanced @desc "Biçimi döndürür."
+
+half4 main(float2 p) {
+    float R = radius * uEnv * uIntensity * uPassScale;          // disk yarıçapı (bu dokunun pikseli)
+    if (R <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    float a = radians(angleDeg);
+    a = a - 6.2831853 * floor(a * 0.15915494 + 0.5);
+    float a2 = a * a;
+    float2 rt = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 + a2 * (-0.0013888889 + a2 * 0.0000248016))),
+                       a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 + a2 * (-0.0001984127 + a2 * 0.0000027557)))));
+    float2 u = float2(1.0, 0.0);                                // birim yön; her turda altın açı kadar döner
+    float3 acc = float3(0.0);
+    float wsum = 0.0;
+    for (int i = 0; i < 32; i++) {
+        float t = (float(i) + 0.5) * 0.03125;                   // 0..1
+        float rn = sqrt(t);
+        if (shape > 3.5) rn = 0.66 + 0.34 * t;                  // Halka: yalnız dış şerit
+        else if (shape > 2.5) rn *= 0.7071 / max(abs(u.x), abs(u.y));                                              // Kare
+        else if (shape > 1.5) rn *= 0.9239 / max(max(abs(u.x), abs(u.y)), 0.7071 * max(abs(u.x + u.y), abs(u.x - u.y)));  // Sekizgen
+        else if (shape > 0.5) rn *= 0.866 / max(abs(u.x), max(abs(0.5 * u.x + 0.866 * u.y), abs(0.5 * u.x - 0.866 * u.y)));  // Altıgen
+        float2 off = u * (rn * R);
+        off = float2(rt.x * off.x - rt.y * off.y, rt.y * off.x + rt.x * off.y);   // diyafram açısı
+        float3 c = float3(small.eval(p + off).rgb);
+        float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+        float hi = clamp((l - threshold) * 2.857, 0.0, 1.0);    // eşiğin 0,35 üstünde tam ışık
+        float w = (1.0 + gain * hi * hi) * (1.0 + 0.6 * t * t * t * t);
+        acc += c * w;
+        wsum += w;
+        u = float2(-0.737369 * u.x - 0.675490 * u.y, 0.675490 * u.x - 0.737369 * u.y);   // 137,508° döndür
+    }
+    return half4(half3(acc / wsum), 1.0);
+}
+
+// @pass final in=gather
+uniform shader image;
+uniform shader gather;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float radius;
+half4 main(float2 p) {
+    float r = radius * uEnv * uIntensity;
+    if (r < 0.001) return image.eval(p);
+    float d = 2.5 * uScale;
+    // küçük dokudaki örnek benekleri 4 komşunun ortalamasıyla yumuşatılır
+    float3 b = (float3(gather.eval(p + float2(d, d)).rgb) + float3(gather.eval(p + float2(-d, d)).rgb)
+              + float3(gather.eval(p + float2(d, -d)).rgb) + float3(gather.eval(p - float2(d, d)).rgb)) * 0.25;
+    float k = clamp(r / (6.0 * uScale), 0.0, 1.0);              // çok küçük yarıçapta keskin kareyle karışır
+    return half4(half3(mix(float3(image.eval(p).rgb), b, k)), 1.0);
+}

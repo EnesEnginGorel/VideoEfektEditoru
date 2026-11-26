@@ -1,0 +1,48 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_saat",
+  "name": "Saat İbresi",
+  "category": "Geçiş",
+  "description": "Bir saat ibresi merkez etrafında dönerek eski klibi süpürür; geçtiği dilimde yeni klip görünür.",
+  "kind": "transition",
+  "durationMs": 900,
+  "curve": "inOutSine",
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/RadialWipe/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// SAAT İBRESİ: her pikselin merkez etrafındaki açısı, başlangıç açısından itibaren "kaçta kaç tur" diye 0–1 sayıya çevrilir.
+// İlerleme bu sayıyı geçince piksel yeni klibe döner: dönen bir ibre gibi. 'İki yöne' seçeneğinde iki ibre zıt yönlere açılır.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float startAngle;  // @label "Başlangıç açısı (°)" @min 0 @max 360 @default 270 @desc "İbrenin başladığı yön; 0 sağ, 90 aşağı, 270 yukarı (saat 12)."
+uniform float dir;         // @choice "Saat yönünde|Saat yönünün tersine|İki yöne" @label "Dönüş" @default 0 @desc "İbrenin dönüş yönü."
+uniform float feather;     // @label "Kenar yumuşaklığı" @min 0 @max 0.3 @default 0.02 @desc "0 = keskin ibre."
+uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Dönme merkezi (yatay)."
+uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Dönme merkezi (dikey)."
+
+// açı, TUR cinsinden (0..1; 0 = sağ, saat yönünde artar): atan yerine çok terimli yaklaşım (hızlı, her cihazda aynı)
+float turnOf(float2 v) {
+    float ax = abs(v.x), ay = abs(v.y);
+    float t = min(ax, ay) / max(max(ax, ay), 0.00001);
+    float t2 = t * t;
+    float r = t * (0.15911852 + t2 * (-0.05193870 + t2 * (0.02866023 - t2 * 0.01095240)));
+    if (ay > ax) r = 0.25 - r;
+    if (v.x < 0.0) r = 0.5 - r;
+    if (v.y < 0.0) r = 1.0 - r;
+    return r;
+}
+
+half4 main(float2 p) {
+    float c = fract(turnOf(p - float2(cx, cy) * uResolution) - startAngle * 0.0027777778);
+    if (dir > 1.5) c = min(c, 1.0 - c) * 2.0;
+    else if (dir > 0.5) c = 1.0 - c;
+    float f = max(feather, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return mix(to.eval(p), from.eval(p), half(t));
+}

@@ -8,6 +8,8 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 |---|---|
 | `vfxcli commands` | Proje komutları (ad, açıklama, argüman şeması) — JSON dizi |
 | `vfxcli catalog` | Efektler ve parametre aralıkları — JSON dizi (`--transitions`: `{effects, transitions}`; G53: klip arası geçişler ayrı listede) |
+| `vfxcli catalog --generators` | (G59) Aynı katalog + üretici katmanlar: `{effects, generators}` (`--transitions` ile birlikte: üç liste). Bayraksız `catalog` çıktısı değişmedi |
+| `vfxcli describe-effect <kod>` | (G59) Tek tanım: efekt (`shake`, `user/<kod>`), geçiş ya da üretici (`gradient`) — parametreler, aralıklar, tutamaklar, hızlı stiller (JSON). Yanlış kodda en yakın ad önerilir (çıkış 1) |
 | `vfxcli text-styles` | Hazır yazı stilleri (`[{name, description, style}]`), yazı tipleri ve `style` alan adları — JSON (`listTextStyles` sorgusu; `applyTextStyle` adları). Yazı komutları (`setTextStyle`, `applyTextStyle`, `splitWords`, `setWord`, `importSrt`) `vfxcli commands` listesindedir |
 | `vfxcli curves` | Eğri adları (zarf `attackCurve` / `curve` / `holdCurve` ve keyframe `ease`): `[{ "name", "family", "kind", "description" }]` — JSON dizi; son satır özel `cubic-bezier(x1, y1, x2, y2)` yazımı (`listCurves` sorgusu) |
 | `vfxcli check-effect <dosya.sksl>` | Yazdığın efekti ayrıştırır, derler, ne kadar ağır olduğunu ölçer (Shader editöründeki Derle ile aynı kod); JSON |
@@ -156,11 +158,42 @@ Kare hızı kaynağınki kalır. Açık seçenek (`--crf`, `--height`, `--limite
 
 ### Efekt süresi: `durationMs` / `untilEnd` (C63)
 `addEffect`/`setItem` args'ında: `"durationMs":2000` (attack+hold+decay toplamı; hold = durationMs − attack − decay, negatif olursa hata) ya da `"untilEnd":true`
-(efekt projenin sonuna kadar sürer; proje uzayınca/kısalınca tutma kendiliğinden uyar; vinyet/gren için). İkisi (ve `envelope.holdMs`) birlikte verilmez; `untilEnd` yalnız effects izinde.
+(efekt sona kadar sürer: effects izinde proje sonuna, klip efektinde klip sonuna kadar; uzayınca/kısalınca tutma kendiliğinden uyar; vinyet/gren, renk anahtarı için). İkisi (ve `envelope.holdMs`) birlikte verilmez.
 
 ### Hazır animasyonlar (C62)
 `zoomIn`/`zoomOut` MEVCUT ölçeğin 0,5 katı ↔ mevcut ölçek arasında gider. `kenBurns` `"amount"` (1,0–2,0; varsayılan 1,15) ve `"direction"` (`in`|`out`) alır;
 ölçek hiçbir an mevcut ölçeğin altına inmez (fitClip `fill` ile oturtulmuş görselde kenar siyah açılmaz).
+
+## G59: üretici katman — videosuz motion grafik
+
+**Üretici**, kaynağı video/foto değil FORMÜL olan klip: `gradient` Gradyan · `meshgrad` Akan gradyan · `pattern` Desen · `noise` Gürültü · `plasma` Plazma · `aurora` Kutup ışığı · `lensflare` Lens parlaması · `solid` Düz renk.
+Parametre adları ve aralıkları: `vfxcli catalog --generators` ya da `vfxcli describe-effect pattern`.
+
+Baştan sona örnek (hiç video yok):
+```powershell
+tools\vfxcli\bin\Debug\net48\vfxcli.exe new motion.vfxproj --empty --aspect 9:16 --duration-ms 5000
+```
+`motion.json` (tek Batch = tek geri al adımı):
+```json
+[
+  { "command": "addGenerator", "as": "zemin", "args": { "generator": "gradient", "durationMs": 5000,
+      "params": { "colorCount": "3 renk", "color1": "#2B1055", "color2": "#D53A7A", "color3": "#FFB15C", "angleDeg": 90 } } },
+  { "command": "addGenerator", "args": { "generator": "lensflare", "durationMs": 5000, "params": { "sourceX": 0.25, "sourceY": 0.2 } } },
+  { "command": "addText", "args": { "text": "Merhaba", "startMs": 0, "durationMs": 5000 } }
+]
+```
+```powershell
+tools\vfxcli\bin\Debug\net48\vfxcli.exe apply motion.vfxproj motion.json
+```
+```powershell
+tools\vfxcli\bin\Debug\net48\vfxcli.exe render motion.vfxproj --out motion.mp4 --height 1280
+```
+
+- `addGenerator {generator, startMs?=0, durationMs?=5000, track?, params?, blend?, seed?}` → `createdIds` = `[cl_N, fx_N]` (klip + üretici öğesi). `track` verilmezse aralığı boş video izi, yoksa üstte yeni iz.
+- Karışım verilmezse üreticinin kendi varsayılanı yazılır (`aurora`, `lensflare` = `screen`; ötekiler `normal`). Video üstüne ışık katmanı: yalnız `addGenerator lensflare` yeter.
+- Üretici parametreleri `fx_N` kimliğiyle değişir: `setParam {"id":"fx_2","name":"size","value":1.4}`, `setKeyframe`, `setModulator`. Klibin kendisi (`cl_N`) sıradan kliptir: `moveClip`, `trimClip`, `splitAt`, `setTransform`, `setMask`, `setClip {blend}`, klip efekti (`addEffect {"clip":"cl_1",…}`), geçiş.
+- `setGenerator {clip, generator}`: tür değişir; aynı adlı uyumlu ayarlar korunur, elle değiştirdiğin ama yeni türe uymayanlar uyarıda sayılır.
+- `describe` satırı: `cl_1 · üretici Gradyan (Doğrusal) · 0.000–5.000 sn · fx_1 gradient …`. `lint`: `GENERATOR_HIDES_BELOW` (bilgi): opak üretici alttaki videoyu tamamen örtüyorsa "karışımı Ekran/Topla yapın ya da opaklığı düşürün".
 
 ## G45: videoyu "duymak" — analiz katmanı (vuruş, sessizlik, ses yüksekliği, lint, moments)
 Biçimler, algoritmalar ve sınırlar: [ANALIZ.md](ANALIZ.md). Hepsi aynı `analysis.json` önbelleğini kullanır (çalışma kopyasının yanında; ikinci çağrı ≤ 200 ms).
@@ -209,7 +242,7 @@ vfxcli render proje.vfxproj --out reels.mp4 --height 1920 ; vfxcli lint proje.vf
 vfxcli keycolor proje.vfxproj --clip cl_2 --at 1500
 # {"ok":true,"clip":"cl_2","atMs":1500,"color":"#00B140","coverage":0.987,"confidence":1.0}
 # komut.json:
-#   [{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"durationMs":3000}},
+#   [{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"untilEnd":true}},
 #    {"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]
 vfxcli apply proje.vfxproj komut.json
 vfxcli frame proje.vfxproj --at 1500 --out kare.png ; vfxcli lint proje.vfxproj --fast
@@ -218,4 +251,4 @@ vfxcli frame proje.vfxproj --at 1500 --out kare.png ; vfxcli lint proje.vfxproj 
 - `warning` varsa (`coverage` < 0,35: kenarda tek baskın renk yok) rengi elle seçin; efekt yine de eklenebilir.
 - Hata: klip yok → `NOT_FOUND` + "bunu mu demek istediniz: cl_1"; medya dosyası yok → `NOT_FOUND`; çıkış kodu 1.
 - `lint`: `COLORKEY_ON_TRACK` (efekt izinde: tuval saydam olur), `COLORKEY_MIX` (Karışım % < 100 etkisiz), `COLORKEY_NOTHING_BELOW` (altında görüntü yok; bilgi).
-- `durationMs` en çok 60000: daha uzun klipte anahtar ilk 60 saniyeyi kapsar (klibi bölüp ikinci parçaya ayrıca ekleyin).
+- `untilEnd:true`: anahtar klip sonuna kadar sürer (60 sn sınırı yok); klip uzatılır ya da kırpılırsa kendiliğinden uyar.

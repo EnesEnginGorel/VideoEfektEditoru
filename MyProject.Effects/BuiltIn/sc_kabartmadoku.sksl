@@ -1,0 +1,92 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kabartmadoku",
+  "name": "Kabartma Dokusu",
+  "category": "Stil",
+  "description": "Görüntüyü mermer taşa kazınmış ya da yün kumaşa dokunmuş gibi gösterir: doku kabartısı ışığı ve konumu büker.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Mermer", "params": { "kind": 0, "scale": 1, "depth": 0.7, "contrast": 0 } },
+    { "name": "Yün kumaş", "params": { "kind": 1, "scale": 4, "depth": 0.6, "contrast": -0.5 } },
+    { "name": "Kaba kaya", "params": { "kind": 0, "scale": 2.5, "depth": 1, "contrast": 0.5, "distortion": 0.5 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Stone/index.ts + Wool/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KABARTMA DOKUSU — ÇOK GEÇİŞLİ EFEKT. Bir "yükseklik haritası" kurulur, sonra kare bu haritayla aydınlatılıp hafifçe bükülür:
+//   parlaklık = 1 + (yükseklik − 0,5) × derinlik     (tepe aydınlık, çukur koyu)
+//   konum kayması = haritanın o noktadaki eğimi × bükme   (görüntü dokunun üstüne yayılmış gibi)
+// TAŞ (mermer): rastgele değer gürültüsü katmanları (her katman iki kat sık, yarı güçte); ikinci bir katman takımı konumu
+// büktüğü için damarlar oluşur.  YÜN: iki yönlü iplik dalgaları (yatay ve dikey lifler üst üste) + gürültüyle düzensizleştirme.
+// Hız: harita 1/4 boyutlu dokuda hesaplanır.
+
+// @pass relief scale=0.25
+uniform float uSeed;
+uniform float uPassScale;
+uniform float uScale;
+uniform float kind;        // @choice "Taş|Yün" @label "Doku" @default 0 @dice 0 1 @desc "Mermer taş damarları ya da dokuma yün."
+uniform float scale;       // @label "Doku sıklığı" @min 0.3 @max 6 @default 1 @dice 0.7 3 @desc "Küçük: iri desen; büyük: ince doku."
+uniform float seed;        // @int @label "Desen" @min 0 @max 100 @default 0 @group advanced @desc "Farklı doku deseni."
+
+// Değer gürültüsü 0..1: kafes noktalarının rastgele sayıları yalnız TAM sayılarla üretilir (256'ya bölümden kalan; her cihazda
+// aynı sonuç, hash fonksiyonundan çok daha hızlı). Dört köşe tek seferde (float4) hesaplanır, araları yumuşakça doldurulur.
+float val(float2 g, float off) {
+    float2 i = floor(g);
+    float2 f = g - i;
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float4 x = float4(i.x, i.x + 1.0, i.x, i.x + 1.0);
+    float4 y = float4(i.y, i.y, i.y + 1.0, i.y + 1.0);
+    float4 v = x * (197.0 + x * 13.0) + y * (103.0 + y * 59.0) + x * y * 29.0 + off;   // tam sayı karışımı
+    v -= 256.0 * floor(v * 0.00390625);                      // 0..255
+    v = v * (v * 2.0 + 41.0) + x * 7.0 + y * 3.0;            // ikinci karıştırma turu: düzenli çizgileri kırar
+    v -= 256.0 * floor(v * 0.00390625);
+    return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y) * 0.00392157;
+}
+float wave(float x) { return abs(fract(x) - 0.5) * 2.0; }    // üçgen dalga 0..1
+
+half4 main(float2 p) {
+    float2 q = p / (uPassScale * uScale * 1080.0) * (scale * 4.0);        // kare yüksekliği = scale·4 birim
+    float off = imod(seed * 13.0 + imod(abs(uSeed), 256.0) * 7.0, 256.0);
+    float h;
+    if (kind < 0.5) {
+        float wx = val(q * 1.3 + 7.1, off);                                // büküm alanı
+        float wy = val(q * 1.3 + 19.7, off);
+        float2 w = q + (float2(wx, wy) - 0.5) * 1.6;
+        h = val(w, off) * 0.55 + val(w * 2.03, off + 37.0) * 0.3 + val(w * 4.11, off + 91.0) * 0.15;
+        h = clamp((h - 0.5) * 1.7 + 0.5, 0.0, 1.0);
+        h = 1.0 - abs(h - 0.5) * 2.0;                                      // sırtlar: damar çizgileri
+    } else {
+        float n = val(q * 1.7, off) - 0.5;
+        float yatay = wave(q.y * 2.0 + n * 0.9);
+        float dikey = wave(q.x * 2.0 - n * 0.9);
+        float sira = wave(q.x) * wave(q.y);                                // hangi iplik üstte
+        h = mix(yatay, dikey, clamp((sira - 0.2) * 3.0, 0.0, 1.0)) * 0.75 + val(q * 6.0, off + 53.0) * 0.25;
+    }
+    return half4(half(h), half(h), half(h), 1.0);
+}
+
+// @pass final in=relief
+uniform shader image;
+uniform shader relief;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float depth;        // @label "Kabartı" @min 0 @max 1 @default 0.6 @dice 0.35 0.8 @desc "Doku ışık-gölge gücü."
+uniform float contrast;     // @label "Doku karşıtlığı" @min -0.8 @max 1 @default 0 @group advanced @desc "Dokunun açık-koyu farkını artırır ya da yumuşatır."
+uniform float distortion;   // @label "Bükme" @min 0 @max 1 @default 0.2 @group advanced @desc "Görüntünün dokuya göre kayma miktarı."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    float h = float(relief.eval(p).r);
+    float e = 4.0 * uScale;
+    float2 grad = float2(float(relief.eval(p + float2(e, 0.0)).r), float(relief.eval(p + float2(0.0, e)).r)) - h;   // eğim
+    float2 q = p + grad * (distortion * k * 60.0 * uScale);
+    float3 c = float3(image.eval(clamp(q, float2(0.5), uResolution - 0.5)).rgb);
+    float hAdj = (h - 0.5) * (contrast + 1.0);
+    float br = clamp(1.0 + hAdj * (depth * k * 1.1), 0.0, 1.6);
+    return half4(half3(clamp(c * br, 0.0, 1.0)), 1.0);
+}

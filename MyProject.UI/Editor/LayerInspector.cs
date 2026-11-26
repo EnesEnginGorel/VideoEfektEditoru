@@ -70,6 +70,12 @@ namespace MyProject.UI.Editor
         private readonly RoundButton _removeBg = new RoundButton { Text = RemoveBackgroundText, Kind = ButtonKind.Secondary };
         private readonly Label _bgInfo = new Label();
         private string _bgNote;   // EditorForm'un koyduğu geçici not (ör. "Kenarda baskın zemin rengi yok")
+        // G59: üretici klip kartı: tür seçimi + "Üretici ayarları →" (parametreler ItemInspector'da açılır; olayı EditorForm karşılar)
+        public const string GeneratorSettingsText = "Üretici ayarları →";
+        private Section _generator;
+        private readonly RoundComboBox _generatorBox = new RoundComboBox();
+        private readonly RoundButton _generatorSettings = new RoundButton { Text = GeneratorSettingsText, Kind = ButtonKind.Secondary };
+        private readonly List<string> _generatorCodes = new List<string>();
 
         private EditorSession _session;
         private IEffectSource _effects;
@@ -86,7 +92,7 @@ namespace MyProject.UI.Editor
         private int _gestureCounter;
         private long _lastMs = long.MinValue;
 
-        private enum Kind { None, Clip, Image, Text, Camera }
+        private enum Kind { None, Clip, Image, Text, Camera, Generator }
 
         public LayerInspector()
         {
@@ -113,6 +119,7 @@ namespace MyProject.UI.Editor
             Controls.Add(_content);
             Controls.Add(_emptyLabel);
 
+            BuildGenerator();    // G59: üretici klipte "Üretici" kartı en üstte
             BuildBackground();   // G63: "Arka plan" kartı en üstte (düğme kaydırmadan görünsün)
             BuildBasic();
             BuildSpeed();
@@ -170,6 +177,15 @@ namespace MyProject.UI.Editor
             _bgNote = note;
             UpdateBackgroundCard();
         }
+
+        /// <summary>G59: üretici türü kutusu (görünen adlar; seçmek setGenerator gönderir).</summary>
+        public RoundComboBox GeneratorBox { get { return _generatorBox; } }
+        /// <summary>G59: "Üretici ayarları →" düğmesi.</summary>
+        public RoundButton GeneratorSettingsButton { get { return _generatorSettings; } }
+        /// <summary>G59: "Üretici" kartı görünür mü (seçili klip üretici klibi).</summary>
+        public bool GeneratorSectionShown { get { return _generator != null && _generator.Shown; } }
+        /// <summary>G59: "Üretici ayarları →" basıldı (üretici öğesinin kimliği). EditorForm parametreleri ItemInspector'da açar.</summary>
+        public event Action<string> GeneratorSettingsRequested;
 
         /// <summary>Bölümlerin başlıkları (görünenler, görsel sırayla).</summary>
         public IList<string> VisibleSectionTitles
@@ -299,6 +315,17 @@ namespace MyProject.UI.Editor
             var r = new ParamRow(label, hint, editor, editorWidth, null);
             s.Items.Add(r);
             return r;
+        }
+
+        /// <summary>G59: üretici klip için "Üretici" kartı: tür seçimi + yazılı "Üretici ayarları →" düğmesi.</summary>
+        private void BuildGenerator()
+        {
+            _generator = NewSection("Üretici");
+            _generatorBox.AccessibleName = "Üretici türü";
+            AddLabeled(_generator, "Tür", "Katmanı hangi formülün çizeceği. Aynı adlı ayarlar korunur, uymayanlar varsayılana döner.", _generatorBox, 0);
+            _tips.SetToolTip(_generatorSettings, "Üreticinin renk, ölçek, hız gibi ayarları sağda açılır; \"← Klip ayarlarına dön\" ile buraya dönersiniz.");
+            _generator.Items.Add(new FlowRow(_generatorSettings));
+            Seal(_generator);
         }
 
         /// <summary>G63: klip/foto için "Arka plan" kartı: yazılı düğme + bilgi satırı.</summary>
@@ -462,6 +489,13 @@ namespace MyProject.UI.Editor
             _outApply.Click += (s, e) => ApplyPreset("out", _outPreset.SelectedIndex);
             _kenBurns.Click += (s, e) => RunSimple("applyAnimation", new JObject { ["id"] = _id, ["preset"] = "kenBurns" });
             _removeBg.Click += (s, e) => { var h = RemoveBackgroundRequested; if (h != null && _id != null) h(_id); };
+            _generatorBox.SelectedIndexChanged += (s, e) => { if (!_loading) SendGenerator(); };   // G59
+            _generatorSettings.Click += (s, e) =>
+            {
+                ClipItem clip = _session != null && _id != null ? _session.Document.FindClip(_id) : null;
+                var h = GeneratorSettingsRequested;
+                if (h != null && clip != null && clip.Generator != null) h(clip.Generator.Id);
+            };
             _cameraReset.Click += (s, e) => RunSimple("setCamera", new JObject { ["x"] = 0.5, ["y"] = 0.5, ["zoom"] = 1.0, ["rotationDeg"] = 0.0 });
         }
 
@@ -522,6 +556,40 @@ namespace MyProject.UI.Editor
         private void BeginInvokeSafe(Action a)
         {
             if (IsHandleCreated) BeginInvoke(a); else a();
+        }
+
+        /// <summary>G59: tür kutusu → setGenerator (tek Geri Al adımı); uymayan ayarlar durum çubuğunda söylenir.</summary>
+        private void SendGenerator()
+        {
+            int i = _generatorBox.SelectedIndex;
+            if (_id == null || i < 0 || i >= _generatorCodes.Count) return;
+            _executing = true;
+            CommandResult r;
+            try { r = _session.Execute("setGenerator", new JObject { ["clip"] = _id, ["generator"] = _generatorCodes[i] }); }
+            finally { _executing = false; }
+            if (!r.Ok) { _report(EffectListView.ErrorText(r), true); BeginInvokeSafe(() => LoadFromDocument(false)); return; }
+            _report(r.Warnings.Count > 0 ? r.Warnings[0] : "Üretici türü: " + _generatorBox.Items[i] + ".", false);
+            LoadFromDocument(false);
+        }
+
+        /// <summary>Tür kutusunu doldurur (yerleşikler + kullanıcının üreticileri) ve klibin üreticisini seçer.</summary>
+        private void LoadGeneratorBox(ClipItem clip)
+        {
+            bool was = _loading;
+            _loading = true;
+            try
+            {
+                List<string> codes = GeneratorLibrary.AllCodes(_effects);
+                if (!codes.SequenceEqual(_generatorCodes))
+                {
+                    _generatorCodes.Clear();
+                    _generatorCodes.AddRange(codes);
+                    _generatorBox.Items.Clear();
+                    foreach (string code in codes) _generatorBox.Items.Add(GeneratorLibrary.Resolve(_effects, code).Meta.Name);
+                }
+                _generatorBox.SelectedIndex = _generatorCodes.IndexOf(clip.Generator.Effect);
+            }
+            finally { _loading = was; }
         }
 
         private void SendBlend(string name)
@@ -641,7 +709,14 @@ namespace MyProject.UI.Editor
             {
                 ClipItem clip = doc.FindClip(_id);
                 TextItem text = clip == null ? doc.FindText(_id) : null;
-                if (clip != null && clip.Transform != null)
+                if (clip != null && clip.Generator != null)
+                {
+                    kind = Kind.Generator;   // G59: medya, hız ve ses alanları yok
+                    EffectDescriptor d = GeneratorLibrary.Resolve(_effects, clip.Generator.Effect);
+                    title = _id + " · Üretici · " + (d != null ? d.Meta.Name : clip.Generator.Effect);
+                    LoadGeneratorBox(clip);
+                }
+                else if (clip != null && clip.Transform != null)
                 {
                     MediaRef media = doc.FindMedia(clip.Media);
                     kind = clip.IsImage ? Kind.Image : Kind.Clip;
@@ -658,8 +733,9 @@ namespace MyProject.UI.Editor
             if (selectionChanged) _scroll.AutoScrollPosition = new Point(0, 0);
 
             // hangi bölümler görünür
-            bool clipLike = kind == Kind.Clip || kind == Kind.Image;
-            _background.Shown = clipLike;
+            bool clipLike = kind == Kind.Clip || kind == Kind.Image || kind == Kind.Generator;
+            _generator.Shown = kind == Kind.Generator;
+            _background.Shown = clipLike && kind != Kind.Generator;   // üreticide arka plan kaldırma yok
             _basic.Shown = clipLike;
             _speed.Shown = kind == Kind.Clip;
             _mask.Shown = clipLike;
@@ -771,7 +847,7 @@ namespace MyProject.UI.Editor
 
         private void UpdateAnimButtons()
         {
-            _kenBurns.Visible = _kind == Kind.Clip || _kind == Kind.Image;
+            _kenBurns.Visible = _kind == Kind.Clip || _kind == Kind.Image || _kind == Kind.Generator;
             _kenBurns.Kind = _kind == Kind.Image ? ButtonKind.Secondary : ButtonKind.Secondary;
         }
 

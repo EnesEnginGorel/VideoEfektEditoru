@@ -1,0 +1,107 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_donmebulanik",
+  "name": "Dönme Bulanıklığı",
+  "category": "Bozulma",
+  "description": "Görüntü seçilen noktanın etrafında hızla dönüyormuş gibi yay biçiminde bulanıklaşır; merkez net kalabilir. Dönüş ve baş dönmesi anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 150, "holdMs": 800, "decayMs": 400, "curve": "smooth" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Hafif dönüş", "params": { "intensity": 10, "focus": 0 } },
+    { "name": "Fırıldak", "params": { "intensity": 60, "focus": 0 } },
+    { "name": "Net merkez", "params": { "intensity": 45, "focus": 0.35 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/AngularBlur/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// DÖNME BULANIKLIĞI — ÇOK GEÇİŞLİ EFEKT (docs\EFEKT_YAZMA.md §14).
+// Fikir: bir pikselin rengi, merkez etrafında biraz döndürülmüş birçok kopyanın ORTALAMASIDIR. Toplam dönme yayı = güç × 0,005 radyan
+// (güç 20 → yaklaşık 6°). Merkezden uzak pikselde yay uzun (çok bulanık), merkezde kısa (net) olur.
+// Özgün bileşen 32 örnek okur; CPU'da bu çok yavaş. Hile: 6 örnekli İKİ geçiş art arda = 36 farklı açı:
+//   1. geçiş: adım = yay/36 (sık, kısa),   2. geçiş: adım = yay/6 (seyrek; 1. geçişin sonucunu okur, boşlukları o doldurmuştur).
+// İki geçiş de 1/4 boyutta çalışır; son geçiş, yayın birkaç pikselden kısa olduğu yerde (merkeze yakın) keskin kareyi geri koyar.
+
+// @pass fine scale=0.25
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;   // @label "Bulanıklık" @min 0 @max 100 @default 20 @dice 10 60 @desc "Dönme yayının uzunluğu; 0 = net kare, 100 ≈ 29 derecelik yay."
+uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Dönme merkezinin yatay yeri (0 sol, 1 sağ)."
+uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Dönme merkezinin dikey yeri (0 üst, 1 alt)."
+
+half4 main(float2 p) {
+    float a = intensity * 0.005 * uEnv * uIntensity / 36.0;       // ince adım (radyan)
+    if (a <= 0.0) return image.eval(p);
+    float2 c = float2(cx, cy) * uResolution;
+    float2 v = p - c;
+    float2 rs = float2(1.0 - a * a * 0.5, a);                     // (cos a, sin a): a küçük olduğundan seri yeter
+    float b = -2.5 * a;                                           // ilk örnek yayın başında
+    float b2 = b * b;
+    float2 r0 = float2(1.0 - b2 * (0.5 - b2 * 0.041666667), b * (1.0 - b2 * 0.16666667));
+    v = float2(r0.x * v.x - r0.y * v.y, r0.y * v.x + r0.x * v.y);
+    float3 s = float3(0.0);
+    for (int i = 0; i < 6; i++) {
+        float2 q = clamp(c + v, float2(0.5), uResolution - 0.5);
+        s += float3(image.eval(q).rgb);
+        v = float2(rs.x * v.x - rs.y * v.y, rs.y * v.x + rs.x * v.y);   // vektörü bir adım daha döndür
+    }
+    return half4(half3(s * 0.16666667), 1.0);
+}
+
+// @pass coarse scale=0.25 in=fine
+uniform shader fine;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;
+uniform float cx;
+uniform float cy;
+half4 main(float2 p) {
+    float a = intensity * 0.005 * uEnv * uIntensity / 6.0;        // kaba adım (radyan): ince geçişin 6 katı
+    if (a <= 0.0) return fine.eval(p);
+    float2 c = float2(cx, cy) * uResolution;
+    float2 v = p - c;
+    float a2 = a * a;
+    float2 rs = float2(1.0 - a2 * (0.5 - a2 * 0.041666667), a * (1.0 - a2 * 0.16666667));
+    float b = -2.5 * a;
+    float b2 = b * b;
+    float2 r0 = float2(1.0 - b2 * (0.5 - b2 * (0.041666667 - b2 * 0.0013888889)), b * (1.0 - b2 * (0.16666667 - b2 * 0.0083333333)));
+    v = float2(r0.x * v.x - r0.y * v.y, r0.y * v.x + r0.x * v.y);
+    float3 s = float3(0.0);
+    for (int i = 0; i < 6; i++) {
+        float2 q = clamp(c + v, float2(0.5), uResolution - 0.5);
+        s += float3(fine.eval(q).rgb);
+        v = float2(rs.x * v.x - rs.y * v.y, rs.y * v.x + rs.x * v.y);
+    }
+    return half4(half3(s * 0.16666667), 1.0);
+}
+
+// @pass final in=coarse
+uniform shader image;
+uniform shader coarse;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;
+uniform float cx;
+uniform float cy;
+uniform float focus;       // @label "Net bölge" @min 0 @max 1 @default 0 @desc "Merkez çevresinde keskin kalacak dairenin büyüklüğü (en uzak köşeye göre); 0 = yok."
+half4 main(float2 p) {
+    float a = intensity * 0.005 * uEnv * uIntensity;              // toplam yay (radyan)
+    if (a <= 0.0) return image.eval(p);
+    float2 c = float2(cx, cy) * uResolution;
+    float dist = length(p - c);
+    float arc = dist * a / max(uScale, 0.001);                    // bu pikseldeki yay uzunluğu (1080p pikseli)
+    float m = clamp((arc - 2.0) * 0.125, 0.0, 1.0);               // yay 2 px'in altında: keskin kare, 10 px'in üstünde: tamamen bulanık
+    if (focus > 0.0) {
+        float2 farPt = max(c, uResolution - c);
+        float d = dist / max(length(farPt), 1.0);
+        float t = clamp((d - focus * 0.7) / max(focus * 0.6, 0.0001), 0.0, 1.0);
+        m *= t * t * (3.0 - 2.0 * t);                             // net bölgenin içi 0 (keskin), dışı 1
+    }
+    return half4(mix(image.eval(p).rgb, coarse.eval(p).rgb, half(m)), 1.0);
+}

@@ -19,6 +19,10 @@
 // ÇIKTI PREMULTIPLIED alfa: renk, alfa ile ÇARPILMIŞ döner (half4(rgb * a, a)). Skia böyle bekler ve
 // motor bu efektin sonucunu alfa korunarak yazar; saydam piksel altındaki katmanı gösterir.
 // Karışım % (Mix) bu efektte anlamsızdır (100 bırakın); inceltmek için Tolerans/Yumuşaklık kullanın.
+//
+// HIZ (G63-b): işlemci yolunda Skia bir `if { ... }` bloğunu, hiçbir piksel içine girmiyorsa ATLAR; ama erken `return`
+// sonraki satırları atlatmaz. Bu yüzden kod tek dönüşlü bloklar halinde yazılıdır: seçilmeyen ayırma modu, görünüm,
+// taşma bastırma ve zaten saydam (a = 0) piksellerin renk işi hiç hesaplanmaz.
 uniform shader image;
 uniform float uEnv;
 uniform float uIntensity;
@@ -30,56 +34,52 @@ uniform float mode;          // @choice "Otomatik|Renk|Parlaklık" @label "Ayır
 uniform float invert;        // @choice "Hayır|Evet" @label "Ters çevir" @default 0 @desc "Evet: zemin kalır, nesne silinir (rengi tutan bölgeyi gösterir)."
 uniform float view;          // @choice "Sonuç|Maske|Önce" @label "Görünüm" @default 0 @desc "Sonuç: anahtarlanmış görüntü. Maske: siyah-beyaz alfa (beyaz kalır, siyah silinir). Önce: efektsiz kare."
 
-// Rec.709 parlaklığı: gözün yeşile çok, maviye az duyarlı olduğunu yansıtan ağırlıklar.
-float lumaOf(float3 c) {
-    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-}
-
-// Renk farkı (Cb, Cr), her biri −0.5…0.5: mavi-sarı ekseni ve kırmızı-camgöbeği ekseni. Griler (0, 0).
-float2 chromaOf(float3 c, float y) {
-    return float2((c.b - y) * 0.538900, (c.r - y) * 0.635000);   // = (B−Y)/1.8556 ve (R−Y)/1.5748 (bölme yerine çarpma: hız)
-}
-
 half4 main(float2 p) {
-    half4 src = image.eval(p);
-    float3 rgb = float3(src.rgb);                                // premultiplied renk (video/foto opak: alfa 1 → düz renk)
-    float k = clamp(uEnv * uIntensity, 0.0, 1.0);                // 0 = efekt etkisiz, kare aynen kalır
-
+    half4 result = image.eval(p);                                // premultiplied renk (video/foto opak: alfa 1 → düz renk)
+    float3 c = float3(result.rgb);
     float3 key = float3(keyColor);
-    float yk = lumaOf(key);                                      // anahtarın parlaklığı
-    float2 ck = chromaOf(key, yk);                               // anahtarın rengi (Cb, Cr)
-    float sat = length(ck) * 2.0;                                // anahtar ne kadar canlı: 0 gri/siyah/beyaz, 1 tam doygun
 
-    // w = parlaklığın payı. Gri zeminde (sat ≈ 0) w = 1: yalnız açık-koyu farkı ayırır; canlı zeminde w = 0: yalnız renk.
-    float w = 1.0 - clamp(sat * 2.0, 0.0, 1.0);                  // Otomatik
-    if (mode > 0.5 && mode < 1.5) w = 0.0;                       // Renk: parlaklığı yok say
-    if (mode > 1.5) w = 1.0;                                     // Parlaklık: rengi yok say
+    // YCbCr ayrımı. Parlaklık (Rec.709): gözün yeşile çok, maviye az duyarlı olduğunu yansıtan ağırlıklar.
+    // Renk farkı (Cb, Cr) = ((B − Y)/1,8556 , (R − Y)/1,5748) → bölme yerine çarpma (0,5389 ve 0,635): hız. Griler (0, 0).
+    // (Yardımcı fonksiyon çağırmadan satır içinde yazıldı: işlemcide birkaç ms daha hızlı. Toplama sırası eskisiyle aynı: sonuç bit bit aynı.)
+    float yk = 0.2126 * key.r + 0.7152 * key.g + 0.0722 * key.b;                 // anahtarın parlaklığı
+    float2 ck = (key.br - yk) * float2(0.538900, 0.635000);                      // anahtarın rengi (Cb, Cr)
+    float yp = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;                       // pikselin parlaklığı
 
-    // d = birleşik uzaklık (0 = anahtarla aynı renk): renk uzaklığı ile parlaklık uzaklığı w oranında karışır.
-    float yp = lumaOf(rgb);                                      // pikselin parlaklığı
-    float dC = 2.0 * length(chromaOf(rgb, yp) - ck);             // renk uzaklığı (×2: parlaklık farkıyla aynı ölçeğe getirir)
-    float dY = abs(yp - yk);                                     // parlaklık uzaklığı
-    float d = mix(dC, dY, w);
+    // d = birleşik uzaklık (0 = anahtarla aynı renk). Önce renk uzaklığı (×2: parlaklık farkıyla aynı ölçeğe gelir) …
+    float d = 2.0 * length((c.br - yp) * float2(0.538900, 0.635000) - ck);
+    // … sonra gerekiyorsa parlaklık uzaklığı w oranında karıştırılır:
+    if (mode < 0.5) {                                            // Otomatik
+        float sq = dot(ck, ck);                                  // anahtar ne kadar canlı (karesi): gri/siyah/beyazda 0
+        // w = 1 − 4·|Cb,Cr|: gri zeminde 1 (yalnız açık-koyu ayırır); canlılık 0,25'i geçince 0 (yalnız renk: karışım hiç hesaplanmaz)
+        if (sq < 0.0625) d = mix(d, abs(yp - yk), 1.0 - sqrt(sq) * 4.0);
+    } else if (mode > 1.5) {                                     // Parlaklık: rengi yok say
+        d = mix(d, abs(yp - yk), 1.0);
+    }                                                            // Renk (mode 1): yalnız renk uzaklığı
 
     // alfa: d tolerans altında 0 (zemin, saydam), tolerans+yumuşaklık üstünde 1 (nesne, opak), arada yumuşak geçiş
     float a = smoothstep(tolerance, tolerance + softness + 0.0001, d);
     a = abs(invert - a);                                         // Ters çevir (invert 0/1): 1 − a → zemini tut, nesneyi sil
-    float af = mix(1.0, a, k);                                   // zarf/şiddet 0 iken alfa 1 (değişmez)
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);                // 0 = efekt etkisiz
+    a = mix(1.0, a, k);                                          // zarf/şiddet 0 iken alfa 1 (değişmez)
 
-    if (view > 1.5) return src;                                  // Önce: girdi kare aynen
-    if (view > 0.5) return half4(half(af), half(af), half(af), 1.0);   // Maske: beyaz = kalır, siyah = silinir
-    float fa = af * float(src.a);                                // kaynağın alfası da korunur
-
-    // Taşma bastırma: nesne kenarına karışan zemin rengini sök. Anahtarın BASKIN kanalı (yeşil perdede G, mavi perdede B, kırmızı zeminde R)
-    // kalan iki kanalın en büyüğünü aşamaz: G = min(G, max(R, B)). Gözle: kenardaki yeşil ışıma griye/nesnenin rengine döner.
-    // Baskın kanal yoksa (gri/siyah/beyaz ya da sarı/camgöbeği gibi iki kanallı anahtar) taşma bastırma atlanır.
-    // Koşullar yalnız uniform'a bağlı: seçilmeyen dal hiç çalışmaz (hız; her işlem 1080p'de ~1 ms).
-    float s = clamp(spill * k, 0.0, 1.0) * (1.0 - invert);       // bastırma payı (0 = hiç, 1 = tam); Ters çevirde zemin TUTULUR, boyası bozulmaz → 0
-    float r = rgb.r, g = rgb.g, b = rgb.b;
-    if (s > 0.0) {
-        if (key.g > max(key.r, key.b) + 0.06) g -= max(g - max(r, b), 0.0) * s;        // yeşil baskın: G'yi max(R, B)'ye doğru kıs
-        else if (key.b > max(key.r, key.g) + 0.06) b -= max(b - max(r, g), 0.0) * s;   // mavi baskın: B'yi max(R, G)'ye doğru kıs
-        else if (key.r > max(key.g, key.b) + 0.06) r -= max(r - max(g, b), 0.0) * s;   // kırmızı baskın: R'yi max(G, B)'ye doğru kıs
+    if (view > 0.5) {
+        if (view < 1.5) result = half4(half3(float3(a)), 1.0);   // Maske: beyaz = kalır, siyah = silinir
+        else result = image.eval(p);                             // Önce: girdi kare aynen
+    } else if (a > 0.0) {
+        // Taşma bastırma: nesne kenarına karışan zemin rengini sök. Anahtarın BASKIN kanalı (yeşil perdede G, mavi perdede B, kırmızı zeminde R)
+        // kalan iki kanalın en büyüğünü aşamaz: G = min(G, max(R, B)). Gözle: kenardaki yeşil ışıma griye/nesnenin rengine döner.
+        // Baskın kanal yoksa (gri/siyah/beyaz ya da sarı/camgöbeği gibi iki kanallı anahtar) taşma bastırma atlanır.
+        // 'spill > invert': taşma 0 ise ya da Ters çevir açıksa (zemin TUTULUR, boyası bozulmaz) blok hiç çalışmaz.
+        if (spill > invert) {
+            float s = spill * k;                                 // bastırma payı (0 = hiç, 1 = tam)
+            if (key.g > max(key.r, key.b) + 0.06) c.g -= max(c.g - max(c.r, c.b), 0.0) * s;        // yeşil baskın: G'yi max(R, B)'ye doğru kıs
+            else if (key.b > max(key.r, key.g) + 0.06) c.b -= max(c.b - max(c.r, c.g), 0.0) * s;   // mavi baskın: B'yi max(R, G)'ye doğru kıs
+            else if (key.r > max(key.g, key.b) + 0.06) c.r -= max(c.r - max(c.g, c.b), 0.0) * s;   // kırmızı baskın: R'yi max(G, B)'ye doğru kıs
+        }
+        result = half4(half3(c * a), half(a * float(result.a)));   // Sonuç: premultiplied renk + alfa (kaynağın alfası korunur)
+    } else {
+        result = half4(0.0);                                     // tamamen saydam zemin: hesap yok
     }
-    return half4(half(r * af), half(g * af), half(b * af), half(fa));   // Sonuç: premultiplied renk + alfa
+    return result;
 }

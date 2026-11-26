@@ -241,6 +241,7 @@ namespace MyProject.UI.Editor
             foreach (string code in _effects.Codes)
             {
                 EffectDescriptor d = _effects.Resolve(code);
+                if (d != null && d.IsGenerator) continue;   // G59-b: kullanıcı üreticisi efekt kartı olmaz (üstteki "Üretici ▾" menüsünde)
                 string name = d != null ? d.Meta.Name : code;
                 string category = d != null ? d.Meta.Category : null;
                 bool isUser = code.StartsWith("user/", StringComparison.Ordinal);

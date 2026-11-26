@@ -55,7 +55,7 @@ namespace MyProject.Engine
         private static void AddDurationFields(JObject p)
         {
             p["durationMs"] = S.Int("C63: efektin TOPLAM süresi, ms (attack+hold+decay); tutma = durationMs − attackMs − decayMs. envelope.holdMs ve untilEnd ile birlikte verilmez.", 1, 60000);
-            p["untilEnd"] = new JObject { ["type"] = "boolean", ["description"] = "true: efekt PROJENİN SONUNA kadar sürer (tutma süresi proje sonuna göre kendiliğinden hesaplanır; proje uzayınca/kısalınca uyar). Yalnız effects izindeki efektte; vinyet/gren gibi tüm videoyu kaplayan efektler için. false: bayrağı kaldırır." };
+            p["untilEnd"] = new JObject { ["type"] = "boolean", ["description"] = "true: efekt SONA kadar sürer: effects izindeki efekt PROJENİN sonuna, klip efekti KLİBİN sonuna kadar (tutma süresi kendiliğinden hesaplanır; proje/klip uzayınca ya da kısalınca uyar). Tüm videoyu kaplayan vinyet/gren ya da klip boyunca renk anahtarı için. false: bayrağı kaldırır." };
         }
 
         internal static JObject ItemProps(bool forAdd)
@@ -298,38 +298,45 @@ namespace MyProject.Engine
             if (a["label"] != null) item.Label = LabelOrNull((string)a["label"]);
             if (a["envelope"] != null)
             {
-                // untilEnd efektte kayıtlı tutma süresi proje sonundan türetilmiştir; taban olarak 0'dan başla (60000 ms sınırı yanlışlıkla takılmasın)
+                // untilEnd efektte kayıtlı tutma süresi proje/klip sonundan türetilmiştir; taban olarak 0'dan başla (60000 ms sınırı yanlışlıkla takılmasın)
                 EnvelopeData baseEnv = item.Envelope;
+                JObject given = (JObject)a["envelope"];
                 if (item.UntilEnd)
                 {
                     baseEnv = item.Envelope.Clone();
                     baseEnv.HoldMs = baseEnv.AttackMs + baseEnv.DecayMs == 0 ? 1 : 0;
+                    // G63-b: öğe "sona kadar" KALIYORSA gönderilen holdMs zaten ezilecek (denetçi zarfın tamamını yollar; 60 sn'den uzun klipte aralık hatası vermesin)
+                    if (a["durationMs"] == null && a["untilEnd"] == null && given["holdMs"] != null)
+                    {
+                        given = (JObject)given.DeepClone();
+                        given.Remove("holdMs");
+                    }
                 }
-                EnvelopeData env = ResolveEnvelope(c, baseEnv, (JObject)a["envelope"], p + ".envelope");
+                EnvelopeData env = ResolveEnvelope(c, baseEnv, given, p + ".envelope");
                 if (env == null) return;
                 item.Envelope = env;
             }
             if (a["durationMs"] != null || a["untilEnd"] != null)
             {
-                bool onEffectsTrack = c.Doc.Tracks.Any(t => t.Items.Contains(item));
                 bool untilEnd;
-                if (!ApplyDurationArgs(c, a, p, item.Envelope, onEffectsTrack, out untilEnd)) return;
+                if (!ApplyDurationArgs(c, a, p, item.Envelope, out untilEnd)) return;
                 item.UntilEnd = untilEnd;
             }
         }
 
         /// <summary>
-        /// C63: addEffect/setItem 'durationMs' (attack+hold+decay toplamı) ve 'untilEnd' (projenin sonuna kadar). env'in tutma süresini ayarlar.
-        /// untilEnd = true ise tutma sonradan EditorSession tarafından proje sonuna göre hesaplanır (ProjectDocument.ResolveUntilEnd).
+        /// C63: addEffect/setItem 'durationMs' (attack+hold+decay toplamı) ve 'untilEnd' (sona kadar). env'in tutma süresini ayarlar.
+        /// untilEnd = true ise tutma sonradan EditorSession tarafından hesaplanır (ProjectDocument.ResolveUntilEnd):
+        /// effects izindeki efekt proje sonuna, klip efekti (G63-b) kendi klibinin sonuna kadar.
         /// </summary>
-        private static bool ApplyDurationArgs(CommandContext c, JObject a, string p, EnvelopeData env, bool allowUntilEnd, out bool untilEnd)
+        private static bool ApplyDurationArgs(CommandContext c, JObject a, string p, EnvelopeData env, out bool untilEnd)
         {
             untilEnd = false;
             JObject given = a["envelope"] as JObject;
             bool wantsUntilEnd = a["untilEnd"] != null && (bool)((JValue)a["untilEnd"]).Value;
             if (wantsUntilEnd && a["durationMs"] != null)
             {
-                c.Err(ErrorCodes.InvalidValue, "'durationMs' ile 'untilEnd' birlikte verilmez.", "ya sabit süre (durationMs) ya da projenin sonuna kadar (untilEnd:true)", p + ".untilEnd");
+                c.Err(ErrorCodes.InvalidValue, "'durationMs' ile 'untilEnd' birlikte verilmez.", "ya sabit süre (durationMs) ya da sona kadar (untilEnd:true)", p + ".untilEnd");
                 return false;
             }
             if ((wantsUntilEnd || a["durationMs"] != null) && given != null && given["holdMs"] != null)
@@ -340,11 +347,6 @@ namespace MyProject.Engine
             }
             if (wantsUntilEnd)
             {
-                if (!allowUntilEnd)
-                {
-                    c.Err(ErrorCodes.InvalidValue, "'untilEnd' yalnız effects izindeki efektte kullanılır (klip efektinin sonu kliptir).", "klip efekti için 'durationMs' verin ya da efekti effects izine koyun", p + ".untilEnd");
-                    return false;
-                }
                 untilEnd = true;
                 return true;   // tutma, belge her değiştiğinde ResolveUntilEnd ile hesaplanır
             }
@@ -438,10 +440,13 @@ namespace MyProject.Engine
 
             JObject given = a["params"] as JObject;
             JObject prms = ResolveParams(c, desc, given, null, p + ".params");
-            EnvelopeData env = ResolveEnvelope(c, ToData(desc.Meta.Envelope), a["envelope"] as JObject, p + ".envelope");
+            EnvelopeData baseEnv = ToData(desc.Meta.Envelope);
+            // G63-b: "sona kadar" istenirse tutma sonradan hesaplanır; efektin varsayılan tutması (colorkey'de 60000) verilen yükselişle birlikte sınıra takılmasın
+            if (a["untilEnd"] != null && (bool)((JValue)a["untilEnd"]).Value) baseEnv.HoldMs = 1;
+            EnvelopeData env = ResolveEnvelope(c, baseEnv, a["envelope"] as JObject, p + ".envelope");
             if (c.Errors.Count > errorsBefore) return null;
             bool untilEnd;
-            if (!ApplyDurationArgs(c, a, p, env, checkMedia, out untilEnd)) return null;   // C63: durationMs / untilEnd
+            if (!ApplyDurationArgs(c, a, p, env, out untilEnd)) return null;   // C63: durationMs / untilEnd
 
             return new EffectItem
             {

@@ -1,0 +1,67 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kurelestir",
+  "name": "Küreleştir",
+  "category": "Bozulma",
+  "description": "Görüntünün ortasını cam bir küreye sarar: küre içinde görüntü bombeleşir, kenarında ışık parlar, dışı karartılır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 400, "holdMs": 2500, "decayMs": 500, "curve": "smooth" },
+  "handles": [
+    { "kind": "point", "x": "cx", "y": "cy", "label": "Küre merkezi" },
+    { "kind": "point", "x": "lx", "y": "ly", "label": "Işık" }
+  ],
+  "styles": [
+    { "name": "Cam küre", "params": { "radius": 1, "depth": 1, "light": 0.5, "outside": 0 } },
+    { "name": "Siyah fonda gezegen", "params": { "radius": 0.9, "depth": 2, "light": 0.9, "outside": 1, "color": "#9CC8FF" } },
+    { "name": "Balık gözü damla", "params": { "radius": 0.7, "depth": 1.5, "light": 0.4, "outside": 2 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Spherize/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KÜRELEŞTİR: merkezi (cx, cy), yarıçapı R olan bir yarım küre hayal edilir. Küre içindeki piksel için:
+//   s = merkeze uzaklık / R,   z = √(1 − s²)  (kürenin o noktadaki kabarıklığı)
+//   renk, merkeze daha yakın bir yerden alınır:  uzaklık / (1 + z × derinlik)  → ortada büyütme, kenarda sıkışma (küreye sarılmış gibi).
+// Kenar ışığı: küre yüzeyinin bize en yan durduğu yerlerde (z küçük) ve ışığın olduğu yönde parlar.
+// Küre dışı: koyulaştırılmış kare, siyah ya da özgün kare.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float radius;     // @label "Yarıçap" @min 0.2 @max 2 @default 0.95 @dice 0.6 1.2 @desc "Kürenin büyüklüğü; 1 = kare yüksekliği kadar çap."
+uniform float depth;      // @label "Derinlik" @min 0 @max 4 @default 1 @dice 0.5 2 @desc "Kürenin ne kadar kabarık olduğu; 0 = düz."
+uniform float light;      // @label "Kenar ışığı" @min 0 @max 1.5 @default 0.5 @desc "Küre kenarındaki parlamanın gücü."
+uniform float lightSoft;  // @label "Işık yumuşaklığı" @min 0 @max 1 @default 0.5 @group advanced @desc "0: ince keskin kenar ışığı; 1: geniş ışıma."
+uniform half3 color;      // @color @label "Işık rengi" @default #FFFFFF @group advanced @desc "Kenar ışığının rengi."
+uniform float outside;    // @choice "Karart|Siyah|Aynen" @label "Küre dışı" @default 0 @desc "Kürenin dışında ne görüneceği."
+uniform float cx;         // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Küre merkezinin yatay yeri."
+uniform float cy;         // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Küre merkezinin dikey yeri."
+uniform float lx;         // @label "Işık X" @min 0 @max 1 @default 0.3 @group advanced @desc "Işığın yatay yönü."
+uniform float ly;         // @label "Işık Y" @min 0 @max 1 @default 0.3 @group advanced @desc "Işığın dikey yönü."
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    if (k <= 0.0) return src;
+    float2 c = float2(cx, cy) * uResolution;
+    float R = radius * uResolution.y * 0.5;
+    float2 s = (p - c) / R;
+    float r2 = dot(s, s);
+    float z = sqrt(max(0.0, 1.0 - r2));
+    float2 q = c + (p - c) / (1.0 + z * depth * k);
+    float3 ball = float3(image.eval(clamp(q, float2(0.5), uResolution - 0.5)).rgb);
+    float cov = clamp((1.0 - r2) * R * 0.5 + 0.5, 0.0, 1.0);            // küre kenarı 1 piksellik yumuşak
+    if (light > 0.0) {
+        float2 ld = normalize(float2(lx - 0.5, ly - 0.5) + 0.0001);
+        float2 nd = s / (sqrt(r2) + 0.0001);
+        float dr = max(0.0, dot(nd, ld));
+        float f = 1.0 - z;
+        float f2 = f * f;
+        float fres = mix(f2 * f2 * f, f, lightSoft);                    // keskin ↔ yumuşak kenar eğrisi
+        ball += float3(color) * (fres * dr * dr * light * 2.0 * k);
+    }
+    float3 back = (outside < 0.5) ? float3(src.rgb) * (1.0 - 0.65 * k)
+                : (outside < 1.5) ? float3(src.rgb) * (1.0 - k)
+                : float3(src.rgb);
+    return half4(half3(clamp(mix(back, ball, cov), 0.0, 1.0)), 1.0);
+}

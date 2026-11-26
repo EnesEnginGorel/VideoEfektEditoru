@@ -1,0 +1,51 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_cubukkayma",
+  "name": "Çubuk Kaydırma",
+  "category": "Bozulma",
+  "description": "Kareyi paralel çubuklara böler ve her çubuğu kendi boyunca farklı miktarda kaydırır; kırık, kolaj ya da bozuk ekran hissi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 120, "holdMs": 1500, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Kolaj dilimleri", "params": { "count": 6, "angleDeg": 0, "intensity": 0.15, "speed": 0 } },
+    { "name": "Yatay bozulma", "params": { "count": 24, "angleDeg": 90, "intensity": 0.08, "speed": 1.5 } },
+    { "name": "Çapraz kırık", "params": { "count": 10, "angleDeg": 35, "intensity": 0.25, "speed": 0.3 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/BarShift/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// ÇUBUK KAYDIRMA: kare, seçilen açıda paralel çubuklara bölünür (0° = dikey çubuklar). Her çubuğa numarasından tohumlu bir
+// rastgele sayı verilir (−1..1) ve çubuk KENDİ DOĞRULTUSUNDA o kadar kaydırılır (dikey çubuk yukarı-aşağı). Hız > 0 ise her çubuk
+// kendi hızı ve yönüyle akmaya devam eder. Kare dışına çıkan yer: aynalama, uzatma ya da döşeme.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float count;       // @int @label "Çubuk sayısı" @min 1 @max 60 @default 6 @dice 4 24 @desc "Uzun kenar boyunca çubuk sayısı."
+uniform float angleDeg;    // @label "Açı (°)" @min 0 @max 180 @default 0 @desc "Çubukların yönü; 0 dikey, 90 yatay."
+uniform float intensity;   // @label "Kayma" @min 0 @max 1 @default 0.15 @dice 0.05 0.3 @desc "En büyük kayma (kare yüksekliğine göre)."
+uniform float speed;       // @label "Hız" @min 0 @max 5 @default 0 @group advanced @desc "Çubukların akma hızı; 0 = sabit."
+uniform float seed;        // @int @label "Desen" @min 0 @max 100 @default 0 @group advanced @desc "Farklı kayma deseni."
+uniform float edges;       // @choice "Aynala|Uzat|Döşe" @label "Kenar" @default 0 @group advanced @desc "Kare dışına taşan yerlerin nasıl doldurulacağı."
+
+half4 main(float2 p) {
+    float k = intensity * uEnv * uIntensity;
+    if (k <= 0.0) return image.eval(p);
+    float a = angleDeg * 0.017453293 - 1.5707963 * step(90.0001, angleDeg) * 2.0;   // 90°'nin üstü: −90..0 aralığına (aynı doğrultu)
+    float a2 = a * a;
+    float2 cs = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 - a2 * 0.0013888889)), a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 - a2 * 0.0001984127))));
+    float2 d = p - uResolution * 0.5;
+    float u = dot(d, cs);                                                     // çubuklara dik eksendeki konum
+    float bar = floor(u * count / max(uResolution.x, uResolution.y) + 0.5 * count);   // kaçıncı çubuk
+    // çubuk numarasından 0..1 rastgele sayı: altın oran dizisi + karesel terim (hash fonksiyonlarından çok daha hızlı)
+    float h = fract(bar * 0.7548776662 + bar * bar * 0.1517 + seed * 0.5698 + imod(abs(uSeed), 97.0) * 0.3819);
+    float spd = fract(h * 97.0);                                              // çubuğun kendi hızı 0..1
+    float shift = (h * 2.0 - 1.0 + uTime * speed * (spd - 0.5) * 0.4) * k * uResolution.y;
+    float2 q = p + float2(-cs.y, cs.x) * shift;                               // çubuk doğrultusunda kaydır
+    if (edges < 0.5) q = uResolution - abs(mod(q, 2.0 * uResolution) - uResolution);   // aynala
+    else if (edges > 1.5) q = mod(q, uResolution);                            // döşe
+    return image.eval(clamp(q, float2(0.5), uResolution - 0.5));
+}

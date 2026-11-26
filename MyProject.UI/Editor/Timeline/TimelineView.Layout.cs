@@ -371,6 +371,7 @@ namespace MyProject.UI.Editor
             if (t.Kind == ProjectDocument.TextKind) return t.Texts.Count > 0 ? Clip30(t.Texts[0].Text) : null;
             ClipItem first = t.Clips.OrderBy(c => c.StartMs).FirstOrDefault();
             if (first == null) return null;
+            if (first.Generator != null) return GeneratorName(first);   // G59
             ProjectDocument doc = _session.Document;
             MediaRef m = doc.FindMedia(first.Media);
             if (m == null) return null;

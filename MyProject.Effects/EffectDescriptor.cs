@@ -37,6 +37,8 @@ namespace MyProject.Effects
         public bool IsMultiPass { get { return Passes.Count > 0; } }
         /// <summary>G53: dosya bir klip arası GEÇİŞ mi ("kind": "transition")? Değilse klasik efekt.</summary>
         public bool IsTransition { get { return Meta != null && Meta.Kind == EffectMeta.TransitionKind; } }
+        /// <summary>G59: dosya bir ÜRETİCİ mi ("kind": "generator")? Girdi görüntüsü yoktur; zaman çizgisinde klip olarak durur.</summary>
+        public bool IsGenerator { get { return Meta != null && Meta.Kind == EffectMeta.GeneratorKind; } }
 
         private static readonly Regex HeaderRegex = new Regex(@"\A\s*/\*\s*(\{.*?\})\s*\*/", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex UniformRegex = new Regex(@"^\s*uniform\s+(\w+)\s+(\w+)\s*;\s*(//(.*))?$", RegexOptions.Compiled);
@@ -75,6 +77,11 @@ namespace MyProject.Effects
             foreach (CompileError pe in passErrors) result.Errors.Add("Satır " + pe.Line + ": " + pe.Message);
             var parameters = ParseParams(sksl, m.Index + m.Length, result.Errors, passes);
             if (meta != null && meta.Kind == EffectMeta.TransitionKind) CheckTransitionBody(sksl, passes, result.Errors);   // G53
+            if (meta != null && meta.Kind == EffectMeta.GeneratorKind)   // G59
+            {
+                CheckGeneratorBody(sksl, m.Index + m.Length, result.Errors);
+                if (result.Errors.Count == 0) sksl = DeclareGeneratorInput(sksl, m.Index + m.Length, passes);
+            }
 
             // G57-A: handles ve styles parametrelere başvurur, bu yüzden parametrelerden sonra denetlenir
             List<EffectHandle> handles = new List<EffectHandle>();
@@ -152,14 +159,15 @@ namespace MyProject.Effects
 
             // G53: "kind" yoksa klasik efekt (aşağıdaki eski yol bayt bayt aynı); "transition" ise iki girdili geçiş
             string kind = OptionalString(o, "kind", errors);
-            bool isTransition = false;
+            bool isTransition = false, isGenerator = false;
             if (kind != null && kind != "effect")
             {
                 if (kind == EffectMeta.TransitionKind) isTransition = true;
+                else if (kind == EffectMeta.GeneratorKind) isGenerator = true;   // G59
                 else
                 {
-                    string guess = TextHelp.Closest(kind, new[] { "effect", "transition" });
-                    errors.Add("Üst bilgi: 'kind' değeri \"" + kind + "\" geçersiz. Geçerli değerler: effect (varsayılan; yazmayabilirsiniz), transition." +
+                    string guess = TextHelp.Closest(kind, new[] { "effect", "transition", "generator" });
+                    errors.Add("Üst bilgi: 'kind' değeri \"" + kind + "\" geçersiz. Geçerli değerler: effect (varsayılan; yazmayabilirsiniz), transition, generator." +
                                (guess != null ? " Bunu mu demek istediniz: " + guess + "?" : ""));
                 }
             }
@@ -181,9 +189,52 @@ namespace MyProject.Effects
 
             meta.Source = OptionalString(o, "source", errors);
             meta.License = OptionalString(o, "license", errors);
-            meta.Envelope = ParseEnvelopeHeader(o["envelope"], errors);
+            if (isGenerator)
+            {
+                // G59: üreticinin zarfı yoktur (klip boyunca tam güç); eski kodlar Envelope'un null olmamasına güvendiği için sentetik zarf atanır
+                meta.Kind = EffectMeta.GeneratorKind;
+                if (o["envelope"] != null) errors.Add("Üst bilgi: üretici dosyasında 'envelope' olmaz (üretici klip boyunca tam güçtedir; süresini klip belirler).");
+                meta.Envelope = new EnvelopeSpec { AttackMs = 0, HoldMs = GeneratorPreviewMs, DecayMs = 0, Curve = "linear" };
+            }
+            else meta.Envelope = ParseEnvelopeHeader(o["envelope"], errors);
 
             return errors.Count == before ? meta : null;
+        }
+
+        // ---------------------------------------------------------------- G59: üretici dosyası
+
+        /// <summary>Üreticinin sentetik zarf süresi (ms): yalnız küçük resim / maliyet ölçümü gibi klibi olmayan yerlerde kullanılır.</summary>
+        public const int GeneratorPreviewMs = 5000;
+
+        private static readonly Regex BlockCommentRegex = new Regex(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex LineCommentRegex = new Regex(@"//[^\n]*", RegexOptions.Compiled);
+        private static readonly Regex ShaderImageRegex = new Regex(@"\buniform\s+shader\s+image\s*;", RegexOptions.Compiled);
+        private static readonly Regex ImageWordRegex = new Regex(@"\bimage\b", RegexOptions.Compiled);
+
+        /// <summary>Yorumları atılmış kod (üst bilgi ve // satırları içinde geçen "image" sözcüğü kural ihlali sayılmasın).</summary>
+        private static string StripComments(string code)
+        {
+            return LineCommentRegex.Replace(BlockCommentRegex.Replace(code, " "), "");
+        }
+
+        /// <summary>Üretici kuralı: kaynağı yoktur, bu yüzden 'image' girdisini okuyamaz (bildirmesine gerek yok, bildirse de okuyamaz).</summary>
+        private static void CheckGeneratorBody(string sksl, int bodyStart, List<string> errors)
+        {
+            string code = ShaderImageRegex.Replace(StripComments(sksl.Substring(bodyStart)), "");
+            if (ImageWordRegex.IsMatch(code))
+                errors.Add("Üretici dosyası 'image' girdisini okuyamaz: üreticinin kaynağı yoktur (boş tuvalde çalışır). 'image' satırlarını kaldırıp rengi p ve uTime'dan hesaplayın. " +
+                           "Var olan görüntüyü değiştirmek istiyorsanız bu bir efekttir: üst bilgideki \"kind\": \"generator\" alanını silin (docs\\EFEKT_YAZMA.md §17).");
+        }
+
+        /// <summary>
+        /// Motorun efekt zinciri tek geçişli shader'a her zaman bir 'image' girdisi bağlar (boş/saydam kare); bildirim yoksa Skia hata verir.
+        /// Yazar bununla uğraşmasın: bildirim üst bilginin bittiği satıra eklenir (satır numaraları DEĞİŞMEZ; derleme hataları yine doğru satırı gösterir).
+        /// Çok geçişli (@pass) üreticide gerekmez: motor yalnız bildirilen girdileri bağlar.
+        /// </summary>
+        private static string DeclareGeneratorInput(string sksl, int headerEnd, List<EffectPassSpec> passes)
+        {
+            if (passes.Count > 0 || ShaderImageRegex.IsMatch(StripComments(sksl.Substring(headerEnd)))) return sksl;
+            return sksl.Substring(0, headerEnd) + " uniform shader image;" + sksl.Substring(headerEnd);
         }
 
         // ---------- G53: geçiş dosyası ----------
@@ -606,6 +657,11 @@ namespace MyProject.Effects
                 o["kind"] = EffectMeta.TransitionKind;
                 o["durationMs"] = Meta.DurationMs;
                 o["curve"] = Meta.TransitionCurve;
+            }
+            if (IsGenerator)   // G59: üreticide zarf yok; 'blend' klibin varsayılan karışım modudur
+            {
+                o.Remove("envelope");
+                o["kind"] = EffectMeta.GeneratorKind;
             }
             if (Meta.Source != null) o["source"] = Meta.Source;
             if (Meta.License != null) o["license"] = Meta.License;

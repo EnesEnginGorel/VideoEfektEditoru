@@ -1,0 +1,33 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_elmas",
+  "name": "Elmas Silme",
+  "category": "Geçiş",
+  "description": "Bir ızgaranın her hücresinde ortadan bir baklava (elmas) büyür; büyüyen elmaslar birleşip yeni klibi açar.",
+  "kind": "transition",
+  "durationMs": 800,
+  "curve": "inOutCubic",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/DiamondWipe/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// ELMAS SİLME: her hücrede sıra = |x − orta| + |y − orta| (hücre birimiyle). Bu "baklava uzaklığı" ortada 0, köşelerde 1'dir;
+// ilerleme büyüdükçe her hücrede ortadan bir elmas büyür ve sonda komşu elmaslar köşelerde birleşip kareyi tamamen kaplar.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float size;     // @label "Hücre boyu" @min 0.03 @max 0.4 @default 0.12 @desc "Hücrenin kare genişliğine oranı."
+uniform float feather;  // @label "Kenar yumuşaklığı" @min 0 @max 0.4 @default 0.05 @desc "0 = keskin elmas kenarı."
+uniform float invert;   // @choice "Ortadan|Köşelerden" @label "Büyüme" @default 0 @desc "Yeni klip hücrenin ortasından mı köşelerinden mi açılsın."
+
+half4 main(float2 p) {
+    float2 loc = fract(p / (size * uResolution.x)) - 0.5;
+    float c = abs(loc.x) + abs(loc.y);
+    if (invert > 0.5) c = 1.0 - c;
+    float f = max(feather, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return mix(to.eval(p), from.eval(p), half(t));
+}

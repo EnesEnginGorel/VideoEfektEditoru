@@ -1,0 +1,83 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_halkadondur",
+  "name": "Halka Döndürme",
+  "category": "Bozulma",
+  "description": "Merkezden dışa eş halkaların her biri görüntüyü farklı miktarda döndürür; kasa kilidi ya da optik yanılsama etkisi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 2500, "decayMs": 400, "curve": "smooth" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Kasa kilidi", "params": { "intensity": 35, "rings": 6, "smoothness": 0.03, "speed": 0.2 } },
+    { "name": "Yumuşak girdap", "params": { "intensity": 20, "rings": 10, "smoothness": 1, "speed": 0.1 } },
+    { "name": "Hızlı diskler", "params": { "intensity": 60, "rings": 12, "smoothness": 0.05, "speed": 2, "chaos": 1 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/ConcentricSpin/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// HALKA DÖNDÜRME: pikselin merkeze uzaklığı hangi halkada olduğunu söyler. Her halkaya tohumlu bir dönme açısı verilir
+// (±en büyük açı) ve zamanla kendi hızıyla dönmeye devam eder. Halka sınırında iki komşu açı yumuşakça karıştırılır
+// (yumuşaklık küçükse keskin dişli, büyükse akışkan girdap). Pikselin rengi, merkez etrafında o açı kadar döndürülmüş yerden okunur.
+// Hız: her pikselin dönme açısı YARIM boyutlu dokuda hesaplanır (açı 2×2 pikselde aynıdır); son geçiş açıyı okuyup döndürür.
+// Açı iki renk kanalına bölünerek saklanır (kaba kısım + ince kısım ≈ 16 bit hassasiyet).
+
+// @pass turn scale=0.5
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;    // @label "En büyük açı (°)" @min 0 @max 100 @default 20 @dice 10 60 @desc "Bir halkanın en çok ne kadar döneceği."
+uniform float rings;        // @label "Halka sayısı" @min 1 @max 30 @default 8 @dice 4 16 @desc "Kare yüksekliği boyunca halka sıklığı."
+uniform float smoothness;   // @label "Halka geçişi" @min 0 @max 1 @default 0.03 @desc "0: keskin halka sınırları; 1: akışkan geçiş."
+uniform float speed;        // @label "Dönme hızı" @min -5 @max 5 @default 0.1 @group advanced @desc "Zamanla sürekli dönüş; 0 = sabit."
+uniform float chaos;        // @label "Hız farkı" @min 0 @max 1 @default 0.5 @group advanced @desc "Halkaların hız ve yön bakımından ne kadar farklılaştığı."
+uniform float seed;         // @int @label "Desen" @min 0 @max 100 @default 0 @group advanced @desc "Farklı açı dağılımı."
+uniform float cx;           // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Merkezin yatay yeri."
+uniform float cy;           // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Merkezin dikey yeri."
+
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    float rc = length(p - float2(cx, cy) * uResolution) * (rings / uResolution.y);
+    float n = floor(rc);
+    // bu halka (x) ve bir dıştaki halka (y) için rastgele sayılar 0..1: altın oran dizisi + karesel terim
+    float2 nn = float2(n, n + 1.0);
+    float2 h = fract(nn * (nn * 0.1517 + 0.7548776662) + seed * 0.5698 + imod(abs(uSeed), 97.0) * 0.3819);
+    float amax = intensity * 0.017453293 * k;                           // en büyük açı (radyan)
+    float2 ang = (h * 2.0 - 1.0) * amax;
+    if (speed != 0.0) ang += (1.0 - chaos * (2.0 - fract(h * 53.0) * 2.0)) * (uTime * speed * 0.25 * k);   // her halka kendi hızıyla döner
+    // açıları yarım tur birimine çevir (1 birim = 180°): kolay sarma
+    ang *= 0.31830989;
+    float diff = ang.y - ang.x;
+    diff -= 2.0 * floor(diff * 0.5 + 0.5);                              // en kısa yoldan geçiş
+    float he = smoothness * 0.5 + 0.01;
+    float m = clamp((rc - n - 1.0) * (0.5 / he) + 1.0, 0.0, 1.0);       // halkanın dış kenarındaki geçiş bandı
+    float x = ang.x + diff * (m * m * (3.0 - 2.0 * m));
+    float v = fract(x * 0.5 + 0.5) * 255.0;                             // açıyı 0..255 arasına sar
+    return half4(half(floor(v) * (1.0 / 255.0)), half(fract(v)), 0.0, 1.0);   // kırmızı = kaba, yeşil = ince kısım
+}
+
+// @pass final in=turn
+uniform shader image;
+uniform shader turn;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float cx;
+uniform float cy;
+half4 main(float2 p) {
+    if (uEnv * uIntensity <= 0.0) return image.eval(p);
+    float2 c = float2(cx, cy) * uResolution;
+    float2 d = p - c;
+    half4 t = turn.eval(floor(p * 0.5) * 2.0 + 1.0);                    // küçük dokunun tam piksel ortası
+    float x = (floor(float(t.r) * 255.0 + 0.5) + float(t.g)) * 0.0078431373 - 1.0;   // iki kanaldan açı: −1..1 (yarım tur birimi)
+    float sn = 4.0 * x * (1.0 - abs(x));
+    sn = 0.225 * (sn * abs(sn) - sn) + sn;                              // sin yaklaşımı (gerçek sin'den hızlı, her yerde aynı)
+    float y = x + 0.5;
+    y -= 2.0 * floor(y * 0.5 + 0.5);
+    float cs = 4.0 * y * (1.0 - abs(y));
+    cs = 0.225 * (cs * abs(cs) - cs) + cs;                              // cos yaklaşımı
+    float2 q = c + float2(cs * d.x - sn * d.y, sn * d.x + cs * d.y);
+    return image.eval(clamp(q, float2(0.5), uResolution - 0.5));
+}

@@ -47,13 +47,18 @@ namespace MyProject.Engine.Gizmo
             local = Math.Max(0, ctx.Ms - clip.StartMs);
             TransformData tr = clip.Transform;
             if (tr == null) return null;
-            MediaRef media = ctx.Doc.FindMedia(clip.Media);
-            if (media == null || media.Kind == MediaRef.AudioKind || media.Width < 1 || media.Height < 1) return null;
-            double fit = Math.Min((double)ctx.CanvasW / media.Width, (double)ctx.CanvasH / media.Height);
+            double width = ctx.CanvasW, height = ctx.CanvasH;   // G59: üretici klip tuval boyutunda çizilir (medyası yok)
+            if (clip.Generator == null)
+            {
+                MediaRef media = ctx.Doc.FindMedia(clip.Media);
+                if (media == null || media.Kind == MediaRef.AudioKind || media.Width < 1 || media.Height < 1) return null;
+                width = media.Width; height = media.Height;
+            }
+            double fit = Math.Min(ctx.CanvasW / width, ctx.CanvasH / height);
             double scale = V(clip, "transform.scale", tr.Scale, local);
             return new BoxFrame(
                 V(clip, "transform.x", tr.X, local) * ctx.CanvasW, V(clip, "transform.y", tr.Y, local) * ctx.CanvasH,
-                media.Width * fit * scale, media.Height * fit * scale,
+                width * fit * scale, height * fit * scale,
                 V(clip, "transform.rotationDeg", tr.RotationDeg, local), tr.FlipH, tr.FlipV, cam);
         }
 
@@ -237,13 +242,13 @@ namespace MyProject.Engine.Gizmo
 
         // ---------------------------------------------------------------- efekt
 
-        /// <summary>Efektin çalıştığı alan: effects izindeki efekt = tuval; klibin kendi efekti = klibin kutusu. (Maske ve `handles` bu alanda tanımlıdır.)</summary>
+        /// <summary>Efektin çalıştığı alan: effects izindeki efekt = tuval; klibin kendi efekti (G59: ya da üretici öğesi) = klibin kutusu. (Maske ve `handles` bu alanda tanımlıdır.)</summary>
         internal static BoxFrame EffectSpace(GizmoContext ctx, EffectItem fx, CameraMap cam, out long local, out ClipItem owningClip)
         {
             owningClip = null;
             foreach (Track t in ctx.Doc.Tracks)
                 foreach (ClipItem c in t.Clips)
-                    if (c.Effects != null && c.Effects.Contains(fx)) owningClip = c;
+                    if (c.Generator == fx || c.Effects != null && c.Effects.Contains(fx)) owningClip = c;
             local = Math.Max(0, ctx.Ms - ctx.Doc.OriginOf(fx));
             if (owningClip == null) return new BoxFrame(ctx.CanvasW / 2.0, ctx.CanvasH / 2.0, ctx.CanvasW, ctx.CanvasH, 0, false, false, cam);
             long clipLocal;
@@ -263,7 +268,7 @@ namespace MyProject.Engine.Gizmo
                 ctx.Doc.FindClip(owning.Id, out ot);
                 if (ot != null && ot.Hidden) return null;
             }
-            Track fxTrack = ctx.Doc.Tracks.FirstOrDefault(t => t.Items.Contains(fx) || t.Clips.Any(c => c.Effects != null && c.Effects.Contains(fx)));
+            Track fxTrack = ctx.Doc.Tracks.FirstOrDefault(t => t.Items.Contains(fx) || t.Clips.Any(c => c.Generator == fx || c.Effects != null && c.Effects.Contains(fx)));
             if (fxTrack != null && fxTrack.Hidden) return null;
 
             var set = new GizmoSet { ItemId = fx.Id, Target = GizmoTarget.Effect, Mode = GizmoMode.Transform, Locked = fxTrack != null && fxTrack.Locked, Title = fx.Id };

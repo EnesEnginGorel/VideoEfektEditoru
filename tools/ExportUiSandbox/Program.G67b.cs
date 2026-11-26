@@ -103,7 +103,7 @@ namespace ExportUiSandbox
         {
             Section("15b) G67-b (e) geçiş küçük resmi: ad etiketi her geçişte okunur (WCAG ≥ " + UiTheme.ThumbLabelMinContrast + ":1)");
             string[] codes = TransitionLibrary.Codes.ToArray();
-            Check("14 geçiş var", codes.Length == 14, codes.Length.ToString());
+            Check("eski 14 geçiş eski sırasıyla başta, toplam ≥ 14", codes.Length >= 14 && codes.Take(14).SequenceEqual(new[] { "fade", "dipblack", "dipwhite", "push", "slide", "wipe", "circle", "zoomin", "zoomout", "spin", "whip", "glitch", "paint", "shatter" }), codes.Length.ToString());
             double worstAll = double.MaxValue; string worstCode = "";
             foreach (string code in codes)
             {
@@ -137,8 +137,8 @@ namespace ExportUiSandbox
                 view.Visible = true;
                 f.Show();
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                while (view.ThumbnailCount < 14 && sw.Elapsed.TotalSeconds < 30) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
-                Check("14 geçiş küçük resmi geldi", view.ThumbnailCount == 14, view.ThumbnailCount + "/14");
+                while (view.ThumbnailCount < codes.Length && sw.Elapsed.TotalSeconds < 60) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                Check("bütün geçiş küçük resimleri geldi (≥ 14)", view.ThumbnailCount >= 14 && view.ThumbnailCount == codes.Length, view.ThumbnailCount + "/" + codes.Length);
                 string how = "";
                 var files = new List<string>();
                 foreach (ThemeKind kind in new[] { ThemeKind.Dark, ThemeKind.Light })

@@ -1,0 +1,92 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_kanalbulanik",
+  "name": "Kanal Bulanıklığı",
+  "category": "Bozulma",
+  "description": "Kırmızı, yeşil ve mavi kanalı ayrı ayrı bulanıklaştırır: kenarlarda yumuşak renkli saçaklar, rüya ve eski mercek hissi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Mavi sis", "params": { "red": 0, "green": 20, "blue": 70 } },
+    { "name": "Kızıl rüya", "params": { "red": 80, "green": 15, "blue": 0 } },
+    { "name": "Yeşil hayalet", "params": { "red": 0, "green": 90, "blue": 0 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/ChannelBlur/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// KANAL BULANIKLIĞI — ÇOK GEÇİŞLİ EFEKT. Kaynağın yöntemi: üç ayrı bulanıklık hesaplamak yerine TEK bulanıklık (en büyük kanalın
+// yarıçapıyla) yapılır; sonra her kanal "keskin kare ↔ bulanık kare" arasında kendi payı kadar karıştırılır:
+//   pay(kanal) = o kanalın bulanıklığı / en büyük bulanıklık      (en büyük kanal tam bulanık, 0 olan kanal tam keskin)
+// Yarıçap (1080p pikseli) = ayar × 0,3. Bulanıklık 1/4 boyutta, önce yatay sonra dikey (Gauss) yapılır.
+
+// @pass down scale=0.5
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float red;      // @label "Kırmızı" @min 0 @max 100 @default 0 @dice 0 80 @desc "Kırmızı kanalın bulanıklığı; 0 = keskin."
+uniform float green;    // @label "Yeşil" @min 0 @max 100 @default 20 @dice 0 80 @desc "Yeşil kanalın bulanıklığı; 0 = keskin."
+uniform float blue;     // @label "Mavi" @min 0 @max 100 @default 60 @dice 0 80 @desc "Mavi kanalın bulanıklığı; 0 = keskin."
+half4 main(float2 p) {
+    if (max(red, max(green, blue)) * uEnv * uIntensity <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
+    return image.eval(p);
+}
+
+// @pass blurH scale=0.25 in=down
+uniform shader down;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float red;
+uniform float green;
+uniform float blue;
+half4 main(float2 p) {
+    float sigma = max(red, max(green, blue)) * 0.3 * uEnv * uIntensity * uScale * 0.75;
+    float2 d = float2(sigma * uPassScale * 0.75, 0.0);
+    float3 s = float3(down.eval(p).rgb) * 0.3014;
+    s += (float3(down.eval(p + d).rgb) + float3(down.eval(p - d).rgb)) * 0.2275;
+    s += (float3(down.eval(p + 2.0 * d).rgb) + float3(down.eval(p - 2.0 * d).rgb)) * 0.0979;
+    s += (float3(down.eval(p + 3.0 * d).rgb) + float3(down.eval(p - 3.0 * d).rgb)) * 0.0240;
+    return half4(half3(s), 1.0);
+}
+
+// @pass blurV scale=0.25 in=blurH
+uniform shader blurH;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float red;
+uniform float green;
+uniform float blue;
+half4 main(float2 p) {
+    float sigma = max(red, max(green, blue)) * 0.3 * uEnv * uIntensity * uScale * 0.75;
+    float2 d = float2(0.0, sigma * uPassScale * 0.75);
+    float3 s = float3(blurH.eval(p).rgb) * 0.3014;
+    s += (float3(blurH.eval(p + d).rgb) + float3(blurH.eval(p - d).rgb)) * 0.2275;
+    s += (float3(blurH.eval(p + 2.0 * d).rgb) + float3(blurH.eval(p - 2.0 * d).rgb)) * 0.0979;
+    s += (float3(blurH.eval(p + 3.0 * d).rgb) + float3(blurH.eval(p - 3.0 * d).rgb)) * 0.0240;
+    return half4(half3(s), 1.0);
+}
+
+// @pass final in=blurV
+uniform shader image;
+uniform shader blurV;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float red;
+uniform float green;
+uniform float blue;
+half4 main(float2 p) {
+    float3 ch = float3(red, green, blue) * (uEnv * uIntensity);
+    float mx = max(ch.r, max(ch.g, ch.b));
+    half4 src = image.eval(p);
+    if (mx <= 0.0) return src;
+    // en büyük yarıçap 4 pikselden küçükken küçük dokunun kendi yumuşaklığı fazla gelirdi: payı oranla küçült
+    float fade = clamp(mx * 0.075, 0.0, 1.0);                       // mx × 0,3 px / 4 px
+    float3 pay = ch / mx * fade;
+    float3 sharp = float3(src.rgb);
+    float3 soft = float3(blurV.eval(p).rgb);
+    return half4(half3(mix(sharp, soft, pay)), src.a);
+}

@@ -1,0 +1,101 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_ascii",
+  "name": "ASCII Sanatı",
+  "category": "Stil",
+  "description": "Görüntüyü harf ve işaretlerden oluşan bir bilgisayar sanatı olarak çizer: parlak yerlerde dolu, koyu yerlerde seyrek işaretler.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Renkli klasik", "params": { "cellSize": 30, "set": 0, "tintMode": 0 } },
+    { "name": "Yeşil terminal", "params": { "cellSize": 24, "set": 2, "tintMode": 1, "ink": "#33FF66" } },
+    { "name": "Blok mozaik", "params": { "cellSize": 36, "set": 1, "tintMode": 0 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Ascii/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// ASCII SANATI: kare, küçük karelere (hücre) bölünür. Her hücrenin ORTASINDAKİ rengin parlaklığına göre bir işaret seçilir
+// (parlak → dolu işaret '#', koyu → seyrek '.' ve boşluk) ve işaret o rengin kendisiyle (ya da tek renkle) siyah zemine çizilir.
+// Özgün bileşen yazı tipinden bir "işaret atlası" üretir; burada yazı tipi yok: her işaret 4 sütun × 5 satırlık küçük bir noktalı resim
+// olarak TEK bir sayıya yazılmıştır (her satır 0–15 arası bir sayı; sayı = satır0 + satır1·16 + … + satır4·65536). Bir noktanın
+// yanıp yanmadığı, o satır sayısının ilgili ikilik basamağına bakılarak bulunur.
+// Hız: işaretler YARIM boyutlu dokuda çizilir (bir işaret noktası birkaç pikseldir); son geçiş o dokuyu karışımsız okur.
+
+// @pass glyphs scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uPassScale;
+uniform float cellSize;    // @label "Hücre (px)" @unit px @min 12 @max 96 @default 30 @dice 18 48 @desc "Bir işaretin kapladığı karenin boyu (1080p pikseli)."
+uniform float set;         // @choice "Klasik|Bloklar|İkili (01)" @label "İşaret takımı" @default 0 @dice 0 2 @desc "Hangi işaretler kullanılacak."
+uniform float tintMode;    // @choice "Kaynak rengi|Tek renk" @label "Boyama" @default 0 @desc "İşaretler görüntünün rengiyle mi, seçilen tek renkle mi çizilsin."
+uniform half3 ink;         // @color @label "Tek renk" @default #33FF66 @group advanced @desc "Boyama 'Tek renk' iken işaret rengi."
+uniform float glyphSize;   // @label "İşaret boyu" @min 0.5 @max 1 @default 0.85 @group advanced @desc "İşaretin hücre içinde kapladığı oran."
+uniform float gamma;       // @label "Ton eğrisi" @min 0.4 @max 2.5 @default 1 @group advanced @desc "1'den küçük: koyu yerler de dolu işaret alır; büyük: daha seyrek."
+
+// Parlaklık basamağı i (0 = en dolu … 9 = boş) için noktalı resim
+float glyph(float i) {
+    if (set < 0.5) {                       // # @ % * = + - : . (boşluk)
+        if (i < 0.5) return 719610.0;      // #  satırlar 10,15,10,15,10
+        if (i < 1.5) return 494518.0;      // @  6,11,11,8,7
+        if (i < 2.5) return 742573.0;      // %  13,10,4,5,11
+        if (i < 3.5) return 618345.0;      // *  9,6,15,6,9
+        if (i < 4.5) return 61680.0;       // =  0,15,0,15,0
+        if (i < 5.5) return 28512.0;       // +  0,6,15,6,0
+        if (i < 6.5) return 3840.0;        // -  0,0,15,0,0
+        if (i < 7.5) return 24672.0;       // :  0,6,0,6,0
+        if (i < 8.5) return 393216.0;      // .  0,0,0,0,6
+        return 0.0;
+    }
+    if (set < 1.5) {                       // dolu blok → seyrek tarama
+        if (i < 1.5) return 1048575.0;     // dolu
+        if (i < 3.5) return 1027935.0;     // yoğun tarama
+        if (i < 5.5) return 678490.0;      // dama
+        if (i < 7.5) return 10280.0;       // seyrek nokta
+        return 0.0;
+    }
+    if (i < 4.5) return 432534.0;          // 0
+    if (i < 8.5) return 467554.0;          // 1
+    return 0.0;
+}
+
+half4 main(float2 p) {
+    float2 fp = p / uPassScale + 0.013;                              // karedeki (tam çözünürlük) konum; küçük pay: piksel tam işaret sınırında kalmasın
+    float2 cell = floor(fp / cellSize);
+    float2 center = min(floor((cell + 0.5) * cellSize) + 0.5, uResolution / uPassScale - 0.5);   // hücre ortasındaki piksel
+    float3 c = float3(image.eval(center * uPassScale).rgb);
+    float l = dot(c, float3(0.299, 0.587, 0.114));
+    if (gamma != 1.0) l = pow(max(l, 0.0001), gamma);
+    float idx = clamp(floor((1.0 - l) * 10.0 + 0.0007), 0.0, 9.0);   // parlak → 0 (küçük pay: tam sınırdaki ton iki tarafta aynı basamağa düşsün)
+    float2 f = (fp / cellSize - cell - 0.5) / glyphSize + 0.5;      // işaret kutusu içi konum 0..1
+    float on = 0.0;
+    if (f.x >= 0.0 && f.x < 1.0 && f.y >= 0.0 && f.y < 1.0) {
+        float col = floor(f.x * 5.0 - 0.5);                         // 4 sütun + iki yanda yarım boşluk
+        float row = floor(f.y * 5.0);
+        if (col >= 0.0 && col < 4.0) {
+            float g = glyph(idx);
+            float rdiv = (row < 0.5) ? 1.0 : (row < 1.5) ? 16.0 : (row < 2.5) ? 256.0 : (row < 3.5) ? 4096.0 : 65536.0;
+            float rows = floor(g / rdiv);
+            float bits = rows - 16.0 * floor(rows * 0.0625);         // bu satırın 4 noktası (16'ya bölümden kalan)
+            float cdiv = (col < 0.5) ? 8.0 : (col < 1.5) ? 4.0 : (col < 2.5) ? 2.0 : 1.0;
+            float cb = floor(bits / cdiv);
+            on = cb - 2.0 * floor(cb * 0.5);                         // bu sütun yanık mı (1) sönük mü (0)
+        }
+    }
+    float3 tc = (tintMode < 0.5) ? c : float3(ink) * (0.35 + 0.65 * l);
+    return half4(half3(tc * on), 1.0);                               // siyah zemin üstünde renkli işaret
+}
+
+// @pass final in=glyphs
+uniform shader image;
+uniform shader glyphs;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;      // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün kare."
+half4 main(float2 p) {
+    float k = clamp(uEnv * uIntensity * amount, 0.0, 1.0);
+    if (k <= 0.0) return image.eval(p);
+    half4 c = glyphs.eval(floor(p * 0.5) * 2.0 + 1.0);               // küçük dokunun tam piksel ortası (işaretler keskin kalır)
+    if (k < 1.0) return half4(mix(image.eval(p).rgb, c.rgb, half(k)), 1.0);
+    return half4(c.rgb, 1.0);
+}

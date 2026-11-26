@@ -33,6 +33,8 @@ namespace MyProject.UI.Export
         private readonly ProjectDocument _doc;
         private readonly IEffectSource _effects;
         private readonly bool _hasAudio;
+        private readonly bool _canExport;       // ana video var ya da (G59) videosuz proje: kare tuvalden, süre proje sonundan
+        private readonly long _durationMs;
         private readonly long _totalFrames;
         private readonly List<int?> _resolutionHeights = new List<int?>();   // sekme sırasıyla aynı; null = kaynak boyutu
         private readonly ExportEta _eta = new ExportEta();
@@ -82,8 +84,11 @@ namespace MyProject.UI.Export
             FrameRate fps;
             bool fpsOk = FrameRate.TryParse(snapshot.Fps, out fps) && fps.IsValid;
             bool hasMedia = snapshot.Media != null;
-            _totalFrames = hasMedia && fpsOk ? Math.Max(1, TimeMap.FrameAtMs(fps, snapshot.Media.DurationMs)) : 0;
-            _hasAudio = hasMedia && ProbeHasAudio(snapshot.Media.Path);
+            bool videoless = !hasMedia && RenderService.UsesCompositor(snapshot);
+            _canExport = hasMedia || videoless;
+            _durationMs = hasMedia ? snapshot.Media.DurationMs : videoless ? MyProject.Engine.Timeline.ProjectDurationMs(snapshot) : 0;
+            _totalFrames = _canExport && fpsOk ? Math.Max(1, TimeMap.FrameAtMs(fps, _durationMs)) : 0;
+            _hasAudio = hasMedia ? ProbeHasAudio(snapshot.Media.Path) : videoless && HasClipAudio(snapshot);
 
             Text = "Dışa Aktar";
             UiTheme.Apply(this);
@@ -96,10 +101,10 @@ namespace MyProject.UI.Export
 
             BuildLayout();
             FillChoices(displayName);
-            UpdateSummary(hasMedia, fpsOk);
+            UpdateSummary(fpsOk);
             UpdateProgress(0.0);
 
-            if (!hasMedia)
+            if (!_canExport)
             {
                 SetStatus("Projede video yok: önce bir video açın.");
                 _exportButton.Enabled = false;
@@ -224,7 +229,7 @@ namespace MyProject.UI.Export
             _qualityHint.Visible = hasPreset;
             if (!hasPreset)
             {
-                _audioNote.Text = _hasAudio || _doc.Media == null ? "" : "Videoda ses yok";
+                _audioNote.Text = NoAudioNote();
                 return;
             }
             _savedResolutionItems = new List<string>(_resolutionTabs.Items);
@@ -270,7 +275,7 @@ namespace MyProject.UI.Export
             if (_running) return null;
             var failed = new ExportResult();
 
-            if (_doc.Media == null)
+            if (!_canExport)
             {
                 failed.Errors.Add(new EngineError(ErrorCodes.NoMedia, "Projede video yok.", "önce bir video açın", "media"));
                 return failed;
@@ -515,12 +520,12 @@ namespace MyProject.UI.Export
         private void FillChoices(string displayName)
         {
             MediaRef media = _doc.Media;
-            int sourceHeight = media != null ? media.Height : 0;
+            int sourceHeight = media != null ? media.Height : _canExport ? _doc.Canvas.Height : 0;   // videosuz: kaynak = tuval
 
             // Kaynaktan büyük olmayan basamaklar (büyütme yok) küçükten büyüğe, en sonda "Kaynak" (varsayılan)
             foreach (int h in HeightSteps)
             {
-                if (media != null && h <= sourceHeight)
+                if (h <= sourceHeight)
                 {
                     _resolutionTabs.Items.Add(h + "p");
                     _resolutionHeights.Add(h);
@@ -545,7 +550,7 @@ namespace MyProject.UI.Export
 
             _audioToggle.Checked = _hasAudio;
             _audioToggle.Enabled = _hasAudio;
-            _audioNote.Text = _hasAudio || media == null ? "" : "Videoda ses yok";
+            _audioNote.Text = NoAudioNote();
             _audioNote.ForeColor = UiTheme.MutedText;
 
             string folder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
@@ -553,13 +558,35 @@ namespace MyProject.UI.Export
             _pathBox.Text = ChooseOutputPath(folder, displayName);
         }
 
-        private void UpdateSummary(bool hasMedia, bool fpsOk)
+        private void UpdateSummary(bool fpsOk)
         {
-            if (!hasMedia) { _summaryLabel.Text = ""; return; }
+            if (!_canExport) { _summaryLabel.Text = ""; return; }
             int effectCount = _doc.EffectsTrack != null ? _doc.EffectsTrack.Items.Count : 0;
-            string seconds = (_doc.Media.DurationMs / 1000.0).ToString("0.0", Tr);
-            _summaryLabel.Text = seconds + " sn · " + (fpsOk ? _totalFrames.ToString(Tr) : "?") + " kare · " + effectCount + " efekt · kaynak "
-                + _doc.Media.Width + "x" + _doc.Media.Height;
+            string seconds = (_durationMs / 1000.0).ToString("0.0", Tr);
+            _summaryLabel.Text = seconds + " sn · " + (fpsOk ? _totalFrames.ToString(Tr) : "?") + " kare · " + effectCount + " efekt · "
+                + (_doc.Media != null ? "kaynak " + _doc.Media.Width + "x" + _doc.Media.Height : "videosuz, tuval " + _doc.Canvas.Width + "x" + _doc.Canvas.Height);
+        }
+
+        /// <summary>Ses yoksa ses satırında yazan not; ses varsa (ya da dışa aktarılamıyorsa) boş.</summary>
+        private string NoAudioNote()
+        {
+            if (_hasAudio || !_canExport) return "";
+            return _doc.Media != null ? "Videoda ses yok" : "Projede ses yok: çıktı sessiz";
+        }
+
+        /// <summary>Videosuz projede herhangi bir klibin kaynağında ses var mı (ör. müzik izi).</summary>
+        private static bool HasClipAudio(ProjectDocument doc)
+        {
+            var source = new MyProject.Engine.Audio.FfmpegAudioSource();
+            foreach (Track t in doc.Tracks)
+                foreach (ClipItem c in t.Clips)
+                {
+                    MediaRef m = c.Media == null || c.IsImage ? null : doc.FindMedia(c.Media);
+                    if (m == null) continue;
+                    try { if (source.HasAudio(m)) return true; }
+                    catch (Exception) { }
+                }
+            return false;
         }
 
         // ---------------------------------------------------------------- Durum
@@ -575,7 +602,7 @@ namespace MyProject.UI.Export
             _audioToggle.Enabled = !running && _hasAudio;
             _openFolderToggle.Enabled = !running;
             _exactCpuToggle.Enabled = !running;
-            _exportButton.Enabled = !running && _doc.Media != null;
+            _exportButton.Enabled = !running && _canExport;
             _cancelButton.Enabled = running;
             _cancelButton.Kind = running ? ButtonKind.Danger : ButtonKind.Secondary;   // iptal sürerken dikkat çeksin
             if (!running) _progressBar.Indeterminate = false;

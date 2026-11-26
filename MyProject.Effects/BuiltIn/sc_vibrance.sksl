@@ -1,0 +1,39 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_vibrance",
+  "name": "Canlılık",
+  "category": "Renk",
+  "description": "Soluk renkleri canlandırır, zaten canlı olanlara az dokunur (ten renkleri patlamaz); eksi değerde renkleri soldurur.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Hafif canlı", "params": { "intensity": 0.5 } },
+    { "name": "Güçlü", "params": { "intensity": 1.4 } },
+    { "name": "Soluk film", "params": { "intensity": -0.8 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/Vibrance/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// CANLILIK (vibrance): "doygunluk" bütün renkleri aynı oranda artırır; canlılık ise AKILLI davranır.
+//   en büyük = üç kanalın en büyüğü, ortalama = üç kanalın ortalaması.
+//   (en büyük − ortalama) pikselin ne kadar renkli olduğunu söyler: soluk renkte küçük, canlı renkte büyük.
+//   karışım payı = (en büyük − ortalama) × güç × (−3). Sonuç = renk ile "en büyük" arasında bu pay kadar karışım:
+//   güç artı ise pay eksidir → kanallar en büyükten UZAKLAŞIR (renk canlanır); eksi ise en büyüğe yaklaşır (solar).
+// Gri piksel (en büyük = ortalama) hiç değişmez.
+uniform shader image;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;   // @label "Canlılık" @min -2 @max 2 @default 1 @dice -0.8 1.6 @desc "Artı: soluk renkler canlanır. Eksi: renkler solar. 0 = değişmez."
+
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    float k = intensity * uEnv * uIntensity;
+    if (abs(k) <= 0.0) return src;
+    float3 c = float3(src.rgb);
+    float mx = max(c.r, max(c.g, c.b));
+    float avg = (c.r + c.g + c.b) * 0.33333333;
+    float amt = (mx - avg) * k * -3.0;
+    float3 outc = clamp(mix(c, float3(mx), amt), 0.0, 1.0);
+    return half4(half3(outc), src.a);
+}

@@ -24,8 +24,11 @@ namespace MyProject.UI.Editor
             public Host() { SetStyle(ControlStyles.Selectable, true); TabStop = false; }
         }
 
-        private string _filter = "";   // arama kutusu yok (14 kart; eski testler "her sekmede 3 arama kutusu" bekler): süzgeç yalnız SetSearch ile
+        private string _filter = "";   // arama kutusu yok (eski testler "her sekmede 3 arama kutusu" bekler): süzgeç yalnız SetSearch ile
         private readonly Host _host = new Host { Dock = DockStyle.Fill, AutoScroll = true };
+        // Kartlar bu iç tuvalin üstünde SABİT konumlarda durur; kaydırma yalnız tuvali bir bütün olarak oynatır.
+        // (Kartlar doğrudan kaydırılan panele konunca, yerleşim sürerken kaydırma konumu değişirse tek tek kartlar kayık kalabiliyordu.)
+        private readonly Host _canvas = new Host { Location = Point.Empty };
         private readonly Label _hint = new Label
         {
             Dock = DockStyle.Top, ForeColor = UiTheme.MutedText, AutoSize = false, Height = UiTheme.RowHeight * 2, Padding = new Padding(UiTheme.SmallGap),
@@ -45,6 +48,8 @@ namespace MyProject.UI.Editor
             Dock = DockStyle.Fill;
             Visible = false;
             AccessibleName = "Geçişler";
+            _canvas.BackColor = UiTheme.Surface;
+            _host.Controls.Add(_canvas);
             Controls.Add(_host);
             Controls.Add(_hint);
             _host.Resize += (s, e) => { LayoutCards(); _resizeTimer.Stop(); _resizeTimer.Start(); };
@@ -69,7 +74,7 @@ namespace MyProject.UI.Editor
                 card.SetTip(d.Meta.Name + " · " + d.Meta.Description + " (zaman çizgisinde iki klibin birleştiği yere sürükleyin)");
                 card.CardClicked += (s, e) => Select(key);
                 card.LoopNeeded += (s, e) => RequestLoop(card);
-                _host.Controls.Add(card);
+                _canvas.Controls.Add(card);
                 _cards.Add(card);
                 _byKey[key] = card;
                 _titles[key] = d.Meta.Name;
@@ -107,31 +112,32 @@ namespace MyProject.UI.Editor
             try
             {
                 _host.SuspendLayout();
+                _canvas.SuspendLayout();
                 int pad = UiTheme.Space1, gap = UiTheme.Space1;
                 int usable = _host.Width - UiTheme.ScrollBarAllowance - 2 * pad;
                 if (usable > 0)
                 {
                     int cols = _host.Width >= UiTheme.LibraryThreeColumnWidth ? 3 : 2;
                     int cardW = (usable - gap * (cols - 1)) / cols;
-                    int y0 = _host.AutoScrollPosition.Y;
-                    int y = y0 + pad;
-                    int col = 0, rowH = 0;
+                    int cardH = LibraryCard.HeightFor(cardW, false);
                     string needle = LibraryPanel.Normalize(_filter.Trim());
+                    int n = 0;
                     foreach (LibraryCard c in _cards)
                     {
                         bool match = needle.Length == 0 || LibraryPanel.Normalize(c.Title).Contains(needle) || LibraryPanel.Normalize(c.Subtitle).Contains(needle);
-                        c.Visible = false;
-                        if (!match) continue;
-                        int h = LibraryCard.HeightFor(cardW, false);
-                        c.SetBounds(pad + col * (cardW + gap), y, cardW, h);
-                        c.Visible = true;
-                        rowH = Math.Max(rowH, h);
-                        if (++col >= cols) { y += rowH + gap; col = 0; rowH = 0; }
+                        if (match)
+                        {
+                            // ızgara: n. kart → sütun n % cols, satır n / cols; konum tuvale göredir (kaydırmadan bağımsız)
+                            c.SetBounds(pad + (n % cols) * (cardW + gap), pad + (n / cols) * (cardH + gap), cardW, cardH);
+                            n++;
+                        }
+                        c.Visible = match;
                     }
-                    if (col > 0) y += rowH + gap;
-                    _host.AutoScrollMinSize = new Size(0, y - y0 + pad);
+                    int rows = (n + cols - 1) / cols;
+                    _canvas.SetBounds(_host.AutoScrollPosition.X, _host.AutoScrollPosition.Y, pad * 2 + usable, pad * 2 + rows * (cardH + gap));
                 }
-                _host.ResumeLayout(false);
+                _canvas.ResumeLayout(false);
+                _host.ResumeLayout(true);
             }
             finally { _layouting = false; }
             EnsureThumbs();

@@ -328,7 +328,54 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `rain` | Yağmur | **Çok geçişli**, (screen) Eğik düşen yakın/uzak yağmur çizgileri (sütun hash'i). ≈ 56 ms |
 | `ledscreen` | LED Ekran | Hücre başına yuvarlak/kare/RGB şeritli LED, aralar siyah. ≈ 36 ms |
 | `glitchslice` | Kayan Dilim Glitch | İnce yatay dilimler tohumla sağa/sola fırlar, RGB ayrılır; kısa darbe. ≈ 80 ms |
-| `colorkey` | Renk Anahtarı (Arka Planı Kaldır) | (G63) Seçilen zemin rengini (yeşil/mavi perde, siyah, beyaz…) SAYDAM yapar; altındaki katman görünür. **Yalnız klibe eklenir** (§16). Tolerans, kenar yumuşaklığı, taşma bastırma, Otomatik·Renk·Parlaklık ayırma, ters çevir, Sonuç·Maske·Önce görünümü. ≈ 65 ms |
+| `colorkey` | Renk Anahtarı (Arka Planı Kaldır) | (G63) Seçilen zemin rengini (yeşil/mavi perde, siyah, beyaz…) SAYDAM yapar; altındaki katman görünür. **Yalnız klibe eklenir** (§16). Tolerans, kenar yumuşaklığı, taşma bastırma, Otomatik·Renk·Parlaklık ayırma, ters çevir, Sonuç·Maske·Önce görünümü. ≈ 43 ms |
+| `sc_solarize` | Solarizasyon | (Renk · G52) Eşikten parlak yerler negatife döner, koyular aynen kalır. ≈ 23 ms |
+| `sc_tritone` | Üç Ton | (Renk · G52) Gölge, orta ton ve ışık üç ayrı renge boyanır. ≈ 55 ms |
+| `sc_vibrance` | Canlılık | (Renk · G52) Soluk renkler canlanır, zaten canlı olanlar az değişir; eksi değer soldurur. ≈ 22 ms |
+| `sc_filmbaski` | Film Baskısı | (Renk · G52) **Çok geçişli.** 10 analog film görünümü, parlakların çevresinde kızıl halasyon, projektör titremesi. ≈ 87 ms |
+| `sc_donmebulanik` | Dönme Bulanıklığı | (Bozulma · G52) **Çok geçişli.** Merkez etrafında yay biçiminde dönme bulanıklığı; merkez net. ≈ 59 ms |
+| `sc_bokeh` | Bokeh (Mercek) Bulanıklığı | (Bozulma · G52) **Çok geçişli, ağır.** Parlak noktalar diyafram biçiminde (daire, altıgen, halka…) disklere açılır. ≈ 180 ms |
+| `sc_kanalbulanik` | Kanal Bulanıklığı | (Bozulma · G52) **Çok geçişli.** Kırmızı/yeşil/mavi ayrı ayrı yumuşar: renkli saçaklar. ≈ 47 ms |
+| `sc_kademelibulanik` | Kademeli Bulanıklık | (Bozulma · G52) **Çok geçişli.** Bir taraf net, seçilen yöne doğru bulanıklık artar. ≈ 87 ms |
+| `sc_dagitma` | Dağınık Bulanıklık | (Bozulma · G52) **Çok geçişli.** Pikseller rastgele komşularla yer değiştirir: buzlu cam, kum. ≈ 72 ms |
+| `sc_oluklucam` | Oluklu Cam | (Bozulma · G52) **Çok geçişli.** Silindir cam çubukların arkasından bakar gibi bükme, renk saçağı, parlama. ≈ 81 ms |
+| `sc_camkaro` | Cam Karolar | (Bozulma · G52) Her karenin içinde büyüteç gibi bükülen cam karo duvar. ≈ 53 ms |
+| `sc_kurelestir` | Küreleştir | (Bozulma · G52) Ortaya cam küre: bombeli görüntü, kenar ışığı, dışı karartılır. ≈ 71 ms |
+| `sc_cubukkayma` | Çubuk Kaydırma | (Bozulma · G52) Paralel çubuklar kendi doğrultularında farklı miktarda kayar. ≈ 82 ms |
+| `sc_egme` | Eğme (Kavisli Ekran) | (Bozulma · G52) Karenin uçları gerçek perspektifle size doğru ya da arkaya kıvrılır. ≈ 82 ms |
+| `sc_halkadondur` | Halka Döndürme | (Bozulma · G52) **Çok geçişli.** Eş merkezli halkalar farklı açılarda döner. ≈ 83 ms |
+| `sc_kutupsal` | Kutupsal Koordinat | (Bozulma · G52) Kareyi daireye sarar ya da daireyi düz şeride açar (küçük gezegen). ≈ 61 ms |
+| `sc_uzatma` | Piksel Uzatma | (Bozulma · G52) Bir noktadan seçilen yöne görüntü çizgiler halinde uzar. ≈ 54 ms |
+| `sc_perspektif` | 3B Perspektif | (Bozulma · G52) Görüntü levha gibi sağa-sola, öne-arkaya döner. ≈ 91 ms |
+| `sc_kosesabit` | Köşe Sabitleme | (Bozulma · G52) Dört köşe istenen noktalara çekilir (tabelaya/ekrana oturtma); 4 tutamak. ≈ 94 ms |
+| `sc_ascii` | ASCII Sanatı | (Stil · G52) **Çok geçişli.** Görüntü işaretlerle (#, @, %, … ya da blok/01) siyah zemine çizilir. ≈ 69 ms |
+| `sc_karatahta` | Kara Tahta | (Stil · G52) **Çok geçişli.** Tebeşir kenar çizgileri, çapraz tarama ve toz. ≈ 86 ms |
+| `sc_sikistirma` | Sıkıştırma Bozulması | (Stil · G52) **Çok geçişli.** JPEG blokları, bantlaşan tonlar, renk sızması. ≈ 66 ms |
+| `sc_konturlar` | Kontur Çizgileri | (Stil · G52) Parlaklık harita yükselti eğrilerine döner. ≈ 86 ms |
+| `sc_gravur` | Gravür | (Stil · G52) **Çok geçişli.** Banknot gibi kazıma çizgileri: tek, çapraz ya da sarmal. ≈ 64 ms |
+| `sc_kagit` | Kâğıt Dokusu | (Stil · G52) **Çok geçişli.** Lifli, pütürlü kâğıda basılmış görünüm. ≈ 67 ms |
+| `sc_isilti` | Işıltı (Bling) | (Işık · G52) **Çok geçişli.** Parlak yerlerde göz kırpan dört kollu yıldızlar. ≈ 81 ms |
+| `sc_kabartmadoku` | Kabartma Dokusu | (Stil · G52) **Çok geçişli.** Mermer taş ya da yün kumaş kabartısı üstüne basılmış görüntü. ≈ 90 ms |
+| `sc_suluboya` | Sulu Boya | (Stil · G52) **Çok geçişli.** Kuwahara süzgeciyle boya lekeleri, kâğıt tanesi, akıntı. ≈ 73 ms |
+| `sc_yansima` | Yansıma Zemini | (Stil · G52) **Çok geçişli.** Karenin altı, uzaklaştıkça bulanıklaşıp sönen aynalı zemin olur. ≈ 68 ms |
+
+**Shaders.com'dan taşınan geçişler (G52, `BuiltIn\Transitions\`, biçim §15):**
+
+| code | Ad | Ne yapar |
+|---|---|---|
+| `sc_kapi` | Ahır Kapısı | (Geçiş) Ortadan iki kanat açılır ya da iki yandan kapanır. ≈ 47 ms |
+| `sc_jaluzi` | Jaluzi | (Geçiş) Paralel şeritler aynı anda kapanır. ≈ 45 ms |
+| `sc_dilim` | Dilim Kaydırma | (Geçiş) Şeritler zıt yönlere kayıp gider. ≈ 71 ms |
+| `sc_saat` | Saat İbresi | (Geçiş) Dönen ibre eski klibi süpürür. ≈ 48 ms |
+| `sc_halka` | Halka Dalga | (Geçiş) Merkezden dışa halkalar sırayla değişir. ≈ 37 ms |
+| `sc_elmas` | Elmas Silme | (Geçiş) Izgarada büyüyen baklavalar. ≈ 30 ms |
+| `sc_dama` | Dama Silme | (Geçiş) Dama kareleri iki dalgada silinir. ≈ 43 ms |
+| `sc_blok` | Blok Erime | (Geçiş) Bloklar rastgele sırayla dağılır. ≈ 58 ms |
+| `sc_cubuk` | Rastgele Çubuklar | (Geçiş) Çubuklar rastgele sırayla kaybolur. ≈ 75 ms |
+| `sc_gurultu` | Gürültülü Erime | (Geçiş) Organik lekeler büyüyerek yeni klibi açar. ≈ 77 ms |
+| `sc_sayfa` | Sayfa Kıvırma | (Geçiş) Sayfa köşeden kıvrılıp kalkar, gölge ve parlama. ≈ 87 ms |
+
+Süreler 1080p, CPU, tek kare (G52 worker ölçümü). Kaynak ve lisans: `docs\LISANSLAR.md` "shaders.com".
 
 ## 12. Işık efektleri (G41: lineer toplama, yumuşak tavan, sıcaklık rampası, iki genişlikli hale) ve GPU/CPU tutarlılığı
 
@@ -612,9 +659,12 @@ Bütün efektler şimdiye kadar opak kare döndürdü (§7 kural 5). **Alfa üre
    Efekt İZİNE (tuvale) konursa tüm tuval saydam olur ve çıktı SİYAH çıkar — `vfxcli lint` bunu `COLORKEY_ON_TRACK` olarak yakalar. Arayüz ("Arka planı kaldır") hep klibe ekler.
 3. **Karışım (Mix) 1 olmalı, blend `normal`:** motor `normal` blend + Mix = 1 efektin çıktısını `Src` ile yazar (alfa korunur). Mix < 1'de önce girdi opak çizilir, efekt üstüne bindirilir → alfa kaybolur, zemin kalır
    (`COLORKEY_MIX` uyarısı). Şiddeti Tolerans/Kenar yumuşaklığı ile ayarla, Mix ile değil.
-4. **Zarf:** efekt klip boyunca tam güçte olmalı: üst bilgide `attackMs 0 · holdMs 60000 · decayMs 0`; klibe eklerken `addEffect {"effect":"colorkey","clip":"cl_1","startMs":0,"durationMs":<klip süresi, en çok 60000>}`.
+4. **Zarf:** efekt klip boyunca tam güçte olmalı: üst bilgide `attackMs 0 · holdMs 60000 · decayMs 0`; klibe eklerken `addEffect {"effect":"colorkey","clip":"cl_1","startMs":0,"untilEnd":true}` (klip sonuna kadar sürer; 60 sn sınırı yoktur, klip uzatılınca/kırpılınca uyar).
    `uEnv = 0` (ya da `Güç` 0) iken alfa 1 kalır → kare bayt bayt aynıdır.
 5. Altında hiçbir katman yoksa saydam alan tuval rengi (varsayılan siyah) olarak görünür (`COLORKEY_NOTHING_BELOW`, bilgi düzeyi).
+6. **Hız dersi (G63-b):** CPU'da Skia, hiçbir pikselin girmediği bir `if { … }` BLOĞUNU atlar; ama erken `return` sonraki satırları **atlatmaz** (onlar yine hesaplanır, yalnız sonucu yok sayılır).
+   Bu yüzden `colorkey` tek dönüşlü bloklar halinde yazılıdır: seçilmeyen ayırma modu, görünüm, taşma bastırma ve zaten saydam piksellerin renk işi hesaplanmaz.
+   Sonuç eskisiyle bayt bayt aynı, 1080p'de ≈ 66 → ≈ 43 ms (zemini çoğunlukta olan yeşil perde karesi; karenin tamamı nesneyse ≈ 56 ms). Yeni efektte seçenekleri `if (…) { … } else { … }` bloklarıyla ayır.
 
 ### 16.1 `colorkey` nasıl ayırır? (YCbCr)
 Renk iki parçaya bölünür: **Y** parlaklık (`0,2126·R + 0,7152·G + 0,0722·B`, Rec.709) ve **Cb, Cr** renk bilgisi (`(B−Y)/1,8556`, `(R−Y)/1,5748`; griler `0, 0`).
@@ -627,4 +677,50 @@ Alfa: `a = smoothstep(Tolerans, Tolerans + Yumuşaklık, d)` — `d` toleransın
 ### 16.2 Anahtar rengi nereden gelir?
 `keyColor` parametresi: renk kutusu · önizlemede **Damlalık** (tıklanan noktanın EFEKTSİZ karedeki rengi) · **Otomatik renk** (karenin kenar şeridinde — kısa kenarın %6'sı — en sık görülen renk; `vfxcli keycolor`, MCP `key_color`).
 Kenarda baskın renk yoksa (kapsama < %35) tahmin uyarı taşır ("Kenarda baskın bir zemin rengi yok"); renk damlalıkla seçilir.
-Komutla: `[{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"durationMs":3000}},{"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]`
+Komutla: `[{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"untilEnd":true}},{"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]`
+
+## 17. Üretici yazma (`kind: generator`)
+
+Efekt bir görüntüyü **değiştirir**; **üretici** görüntüyü **sıfırdan çizer**. Girdi resmi yoktur: her piksel için renk yalnız pikselin konumundan (`p`), tuval boyutundan,
+zamandan, tohumdan ve parametrelerden hesaplanır. Zaman çizgisinde sıradan bir klip gibi durur (taşı, kırp, dönüştür, maskele, karışım modu, klip efekti).
+
+### Küçük örnek: iki renkli doğrusal gradyan
+```
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "ikirenk",
+  "name": "İki renk",
+  "category": "Üretici",
+  "description": "İki renk arasında düz (doğrusal) geçiş.",
+  "blend": "normal"
+}*/
+uniform float2 uResolution;
+uniform half3 colorA;     // @color @label "Sol renk" @default #1B1464
+uniform half3 colorB;     // @color @label "Sağ renk" @default #F5576C
+uniform float angleDeg;   // @label "Açı (°)" @min -180 @max 180 @default 0
+
+half4 main(float2 p) {
+    float2 q = p - 0.5 * uResolution;                       // merkeze göre konum (piksel)
+    float a = radians(angleDeg);
+    float2 d = float2(cos(a), sin(a));                       // geçişin yönünü gösteren ok
+    float len = abs(d.x) * uResolution.x + abs(d.y) * uResolution.y;   // tuvalin o yöndeki boyu
+    float t = clamp(dot(q, d) / len + 0.5, 0.0, 1.0);       // 0 = başlangıç kenarı, 1 = karşı kenar
+    return half4(mix(colorA, colorB, half(t)), 1.0);        // üretici opak döner
+}
+```
+**Gözle ne yapar:** `dot(q, d)` pikselin ok yönünde ne kadar ilerde olduğunu söyler; bunu tuvalin o yöndeki boyuna bölünce soldan sağa (açı 0) 0'dan 1'e artan bir sayı çıkar.
+`mix` bu sayıya göre iki rengi karıştırır: solda tam Sol renk, ortada yarı yarıya, sağda tam Sağ renk. Açıyı 90 yapınca aynı geçiş yukarıdan aşağı akar.
+
+### Kurallar
+1. Üst bilgide `"kind": "generator"`; **`envelope` yazılmaz** (hata): üretici klip boyunca tam güçtedir. Giriş/çıkış için klibe opaklık keyframe'i ya da hazır animasyon ver.
+2. **`image` okunmaz** (`image.eval` hata verir) ve `uniform shader image;` bildirmen gerekmez — motor tek geçişli üreticiye boş bir girdi kendisi ekler. Videoyu değiştirmek istiyorsan yazdığın şey efekttir.
+3. Standart uniform'lardan işine yarayanları bildir: `uResolution`, `uTime` (klibin yerel zamanı, sn), `uSeed` (klibe özel tohum). `uEnv` hep 1'dir.
+4. `uTime` ve `uSeed` dışında rastgelelik/zaman kaynağı yok: aynı tohum + zaman = bayt bayt aynı kare.
+5. Konumlar 0–1, piksel boyutları `@unit px` (1080p referanslı): 540p önizleme ile 1080p çıktı aynı görünür. Ölçeği `uResolution`'a göre kur.
+6. Alfa: dolu arka plan için `a = 1`. Işık katmanları (parlama, kutup ışığı) siyah zemin üstüne ışık çizip üst bilgide `"blend": "screen"` verir: siyah alttakini değiştirmez, ışık üstüne eklenir.
+7. `@choice`, `@int`, `@color`, `handles`, `styles`, `@pass` (§13–14) efektlerdeki gibidir. Yumuşak (düşük ayrıntılı) görüntüleri `// @pass ... scale=0.25|0.5` ile küçük dokuda hesapla:
+   CPU'da kapı 1080p'de 100 ms/kare; her gürültü örneği pahalıdır (§14.3).
+
+Dosyayı denemek: `vfxcli check-effect ikirenk.sksl`, sonra `--effects-dir <klasör>` ile `vfxcli apply <proje> -` → `[{"command":"addGenerator","args":{"generator":"user/ikirenk"}}]`.
+Yerleşik üreticiler `MyProject.Effects\BuiltIn\Generators\` klasöründedir (sıra: `BuiltInGenerators.cs`); her birinin başında formülün gözle ne yaptığı anlatılır.

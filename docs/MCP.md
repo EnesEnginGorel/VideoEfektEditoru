@@ -142,6 +142,12 @@ Analiz `analysis.json` olarak çalışma kopyasının yanında önbelleklenir; a
 
 ## G63: arka planı kaldır (renk anahtarı) — `key_color` (toplam 18 araç)
 "Yeşil perdeyi kaldır, arkasına şu videoyu koy" gibi isteklerde: önce `key_color {"project":"…","clip":"cl_2"}` (zemin rengi + güven), sonra `apply_commands` ile TEK Batch:
-`[{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"durationMs":3000}},{"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]`
-(`durationMs` = klip süresi, en çok 60000). `colorkey` YALNIZ klibe eklenir; efekt izine eklenirse tüm tuval saydam olur (`lint` → `COLORKEY_ON_TRACK`). Altına başka bir video/foto klibi konmalıdır (`addClip`; aynı anda çakışan klip yeni üst iz açar).
+`[{"command":"addEffect","as":"ck","args":{"effect":"colorkey","clip":"cl_2","startMs":0,"untilEnd":true}},{"command":"setParam","args":{"id":"$ck","name":"keyColor","value":"#00B140"}}]`
+(`untilEnd:true` = klip sonuna kadar, klip uzatılınca/kırpılınca uyar). `colorkey` YALNIZ klibe eklenir; efekt izine eklenirse tüm tuval saydam olur (`lint` → `COLORKEY_ON_TRACK`). Altına başka bir video/foto klibi konmalıdır (`addClip`; aynı anda çakışan klip yeni üst iz açar).
 Sonra `contact_sheet`/`render_frame` ile gözle kontrol; `colorkey` parametreleri `tolerance`, `softness`, `spill`, `mode` (Otomatik·Renk·Parlaklık), `invert`, `view` (Sonuç·Maske·Önce). Biçim: [EFEKT_YAZMA.md](EFEKT_YAZMA.md) §16.
+
+## G59: üretici katman (videosuz, formülle çizilen)
+Yeni araç yok (araç sayısı 18). `list_effects` aracına isteğe bağlı `generators: true` verilirse yanıtta `generators` dizisi de döner (kod, ad, açıklama, varsayılan karışım, parametreler): `gradient`, `meshgrad`, `pattern`, `noise`, `plasma`, `aurora`, `lensflare`, `solid`. Üretici `addEffect` ile DEĞİL `addGenerator` komutuyla eklenir; tür `setGenerator` ile değişir.
+"9:16 videosuz tanıtım yap" isteği: `new_project {"project":"…","empty":true,"aspect":"9:16","durationMs":5000}` → `apply_commands`:
+`[{"command":"addGenerator","args":{"generator":"gradient","durationMs":5000}},{"command":"addGenerator","args":{"generator":"lensflare","durationMs":5000}},{"command":"addText","args":{"text":"Merhaba","startMs":0,"durationMs":5000}}]`
+→ `contact_sheet` ile gözle kontrol. Ayarlar üretici öğesinin `fx_N` kimliğiyle (`setParam`, `setKeyframe`, `setModulator`). Ayrıntı: [VFXCLI.md](VFXCLI.md) "G59", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G59".

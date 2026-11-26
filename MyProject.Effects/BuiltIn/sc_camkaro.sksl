@@ -1,0 +1,44 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_camkaro",
+  "name": "Cam Karolar",
+  "category": "Bozulma",
+  "description": "Görüntü cam karo duvarın arkasındaymış gibi her karenin içinde büyüteç gibi bükülür.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
+  "styles": [
+    { "name": "Banyo camı", "params": { "intensity": 2, "tileCount": 20, "rotation": 0, "roundness": 0 } },
+    { "name": "Çapraz karo", "params": { "intensity": 3, "tileCount": 12, "rotation": 45, "roundness": 0 } },
+    { "name": "Su damlaları", "params": { "intensity": 5, "tileCount": 9, "rotation": 0, "roundness": 1 } }
+  ],
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/GlassTiles/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// CAM KAROLAR: kare, (istenirse döndürülmüş) kare bir ızgaraya bölünür. Her piksel kendi karosunun merkezinden ne kadar uzaktaysa
+// o kadar DIŞARIDAN renk alır:  kayma = (karo içi konum, −0,5..0,5) × güç × 0,025.  Gözle her karo küçük bir büyüteç gibi bükülür.
+// 'Yuvarlaklık' kaymayı karo köşelerine doğru söndürür (1 − uzaklık² × 4·yuvarlaklık) → karolar damla gibi yuvarlak görünür.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;   // @label "Kırılma" @min 0 @max 10 @default 2 @dice 1 5 @desc "Karoların görüntüyü ne kadar büktüğü; 0 = düz cam."
+uniform float tileCount;   // @int @label "Karo sayısı" @min 2 @max 80 @default 20 @dice 8 40 @desc "Uzun kenar boyunca karo sayısı."
+uniform float rotation;    // @label "Izgara açısı (°)" @min 0 @max 90 @default 0 @group advanced @desc "Karo ızgarasının dönüşü."
+uniform float roundness;   // @label "Yuvarlaklık" @min 0 @max 1 @default 0 @desc "1'e yaklaştıkça karolar yuvarlak damla gibi görünür."
+
+half4 main(float2 p) {
+    float k = intensity * uEnv * uIntensity;
+    if (k <= 0.0) return image.eval(p);
+    float a = rotation * 0.017453293;
+    float a2 = a * a;
+    float2 cs = float2(1.0 + a2 * (-0.5 + a2 * (0.041666667 - a2 * 0.0013888889)), a * (1.0 + a2 * (-0.16666667 + a2 * (0.0083333333 - a2 * 0.0001984127))));
+    float side = max(uResolution.x, uResolution.y) / tileCount;           // karonun piksel boyu (kare)
+    float2 d = p - uResolution * 0.5;
+    float2 r = float2(cs.x * d.x - cs.y * d.y, cs.y * d.x + cs.x * d.y) + uResolution * 0.5;
+    float2 g = r / side;
+    float2 loc = fract(g) - 0.5;                                          // karo içi konum, merkez (0, 0)
+    float rf = max(1.0 - dot(loc, loc) * roundness * 4.0, 0.0);
+    float2 off = loc * (k * 0.025 * rf) * uResolution.y;
+    return image.eval(clamp(p + off, float2(0.5), uResolution - 0.5));
+}

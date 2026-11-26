@@ -195,7 +195,7 @@ namespace EffectsSandbox
             foreach (var e in MyProject.Effects.BuiltInEffects.LoadAll())
             {
                 if (G58Codes.Contains(e.Code)) { if (e.Descriptor.IsMultiPass) multi++; continue; }
-                if (G51Codes.Contains(e.Code)) continue;   // G51: yeni efektlerin bir kısmı çok geçişli; onlar Program.G51.cs'te sınanır
+                if (G51Codes.Contains(e.Code) || e.Code.StartsWith("sc_", StringComparison.Ordinal)) continue;   // G51 / G52: yeni efektlerin bir kısmı çok geçişli; onlar Program.G51.cs / G52.cs'te sınanır
                 single++;
                 if (e.Descriptor.IsMultiPass || e.Descriptor.ToJson().Contains("\"passes\"")) jsonBad++;
             }

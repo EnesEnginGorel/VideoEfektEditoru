@@ -254,7 +254,7 @@ namespace MyProject.UI.Editor
             // Kart açılırken CardPanel çocukları "daraltmadan önceki" görünürlüğe döndürür; o sırada değişen ipuçlarını yeniden eşle
             _commonCard.CollapsedChanged += (s, e) =>
             {
-                if (!_commonCard.Collapsed) { _mixHint.Visible = _mixHintOn; _seedRow.Visible = _advanced.Expanded; }
+                if (!_commonCard.Collapsed) { _mixHint.Visible = _mixHintOn; _seedRow.Visible = _advanced.Expanded; ApplyGeneratorRows(); }
                 LayoutCards();
             };
             _paramsCard.CollapsedChanged += (s, e) => { if (!_paramsCard.Collapsed) _noParams.Visible = _noParamsOn; LayoutCards(); };
@@ -318,6 +318,26 @@ namespace MyProject.UI.Editor
             _eyedropper.Click += (s, e) => { var h = EyedropperRequested; if (h != null && _itemId != null) h(_itemId); };
             _autoColor.Click += (s, e) => { var h = AutoKeyColorRequested; if (h != null && _itemId != null) h(_itemId); };
             _keyBack.Click += (s, e) => { var h = BackToClipRequested; if (h != null && _itemId != null) h(_itemId); };
+        }
+
+        // G59-b: üretici öğesinde başlangıç, karışım modu ve zarf anlamsız (süre ve karışım KLİBİN alanları): gizlenir
+        private bool _isGenerator;
+        private Control _startRow, _blendRow;
+
+        /// <summary>G59-b: "Başlangıç" satırı gösteriliyor mu (üretici öğesinde hayır).</summary>
+        public bool StartRowShown { get { return !_isGenerator; } }
+        /// <summary>G59-b: "Karışım modu" satırı gösteriliyor mu (üretici öğesinde hayır).</summary>
+        public bool BlendRowShown { get { return !_isGenerator; } }
+        /// <summary>G59-b: "Zarf" kartı gösteriliyor mu (üretici öğesinde hayır).</summary>
+        public bool EnvelopeCardShown { get { return _paramsShown && !_isGenerator; } }
+        /// <summary>Test/tanı: gizlenen satırların denetimleri.</summary>
+        public Control StartRow { get { return _startRow; } }
+        public Control BlendRow { get { return _blendRow; } }
+        public Panel EnvelopeHost { get { return _envelopeHost; } }
+
+        private void ApplyGeneratorRows()
+        {
+            if (!_commonCard.Collapsed) { _startRow.Visible = !_isGenerator; _blendRow.Visible = !_isGenerator; }
         }
 
         /// <summary>G63: renk anahtarı kartı görünür mü (seçili öğe colorkey ise).</summary>
@@ -490,6 +510,10 @@ namespace MyProject.UI.Editor
             _content.Visible = true;
             _keyShown = item.Effect == "colorkey";   // G63
             _keyHost.Visible = _keyShown;
+            _isGenerator = _session.Document.FindGeneratorClip(_itemId) != null;   // G59-b
+            ApplyGeneratorRows();
+            _savePreset.Visible = _canSavePreset && !_isGenerator;   // üretici "hazır ayar" olamaz (efekt olarak eklenemez)
+            UpdateButtonsHeight();
             EffectDescriptor desc = _effects.Resolve(item.Effect);
             string name = desc != null ? desc.Meta.Name : item.Effect;
             _titleText = item.Id + " · " + name;
@@ -536,7 +560,7 @@ namespace MyProject.UI.Editor
             _warning.Visible = false;
             _paramsShown = true;
             _paramsHost.Visible = true;
-            _envelopeHost.Visible = true;
+            _envelopeHost.Visible = !_isGenerator;
             _defaults.Enabled = true;
             _savePreset.Enabled = true;
             BindPanel(desc, item);
@@ -726,7 +750,7 @@ namespace MyProject.UI.Editor
                 JToken value = p.Type == "color" ? (JToken)defaults.Colors[p.Name] : (JToken)defaults.Floats[p.Name];
                 commands.Add(Command("setParam", new JObject { ["id"] = _itemId, ["name"] = p.Name, ["value"] = value }));
             }
-            commands.Add(Command("setItem", new JObject
+            if (!_isGenerator) commands.Add(Command("setItem", new JObject   // üreticinin zarfı yok
             {
                 ["id"] = _itemId,
                 ["envelope"] = EnvelopeForCommand(EnvelopeJsonOf(defaults.Envelope))
@@ -879,13 +903,15 @@ namespace MyProject.UI.Editor
             _mixHint.Visible = false;
             _mix.ValueChanged += (s, e) => { SetMixHint(); LayoutCards(); };
 
+            _startRow = new ParamPanel.ScrubLine(_start, null);
+            _blendRow = new ParamRow("Karışım modu", "Efektin sonucunun altındaki görüntüyle birleşme biçimi. 'Efektin kendi' = efektin varsayılanı (ışık efektleri Topla/Ekran kullanır).", _blendBox, 0, null);
             var items = new List<Control>
             {
-                new ParamPanel.ScrubLine(_start, null),
+                _startRow,
                 new ParamPanel.ScrubLine(_intensity, null),
                 new ParamPanel.ScrubLine(_mix, null),
                 _mixHint,
-                new ParamRow("Karışım modu", "Efektin sonucunun altındaki görüntüyle birleşme biçimi. 'Efektin kendi' = efektin varsayılanı (ışık efektleri Topla/Ekran kullanır).", _blendBox, 0, null),
+                _blendRow,
                 new ParamRow("Etiket", "Zaman çizgisinde ve listede görünen kısa ad.", _label, 0, null),
                 _advanced,
                 _seedRow
@@ -923,8 +949,9 @@ namespace MyProject.UI.Editor
 
         private void UpdateButtonsHeight()
         {
-            _buttonGap.Visible = _canSavePreset;
-            int rows = _canSavePreset ? 2 : 1;
+            bool save = _canSavePreset && !_isGenerator;
+            _buttonGap.Visible = save;
+            int rows = save ? 2 : 1;
             _buttons.Height = _buttons.Padding.Vertical + rows * UiTheme.ControlHeight + (rows - 1) * UiTheme.Space2;
         }
 
@@ -942,6 +969,7 @@ namespace MyProject.UI.Editor
             {
                 if (ReferenceEquals(c, _mixHint) && !_mixHintOn) continue;
                 if (ReferenceEquals(c, _seedRow) && !_advanced.Expanded) continue;
+                if (_isGenerator && (ReferenceEquals(c, _startRow) || ReferenceEquals(c, _blendRow))) continue;
                 commonContent += c.Height;
             }
             int paramsContent = _panel.ParamsHeight + (_noParamsOn ? _noParams.Height : 0);
@@ -952,7 +980,7 @@ namespace MyProject.UI.Editor
             if (_stylesShown) total += SetHostHeight(_stylesHost, CardHeight(_stylesCard, stylesContent));
             total += SetHostHeight(_paramsHost, CardHeight(_paramsCard, paramsContent));
             total += SetHostHeight(_modHost, CardHeight(_modCard, _modSection.Height));
-            total += SetHostHeight(_envelopeHost, CardHeight(_envelopeCard, _panel.EnvelopeCardHeight - _envelopeCard.Padding.Vertical));
+            if (!_isGenerator) total += SetHostHeight(_envelopeHost, CardHeight(_envelopeCard, _panel.EnvelopeCardHeight - _envelopeCard.Padding.Vertical));
             if (_paramsShown) total += _musicHost.Height;
             if (_keyShown) total += _keyHost.Height;
             _scroll.AutoScrollMinSize = new Size(0, total);

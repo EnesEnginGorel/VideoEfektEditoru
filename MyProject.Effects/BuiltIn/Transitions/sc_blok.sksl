@@ -1,0 +1,37 @@
+/*{
+  "schemaVersion": 1,
+  "code": "sc_blok",
+  "name": "Blok Erime",
+  "category": "Geçiş",
+  "description": "Eski klip kare bloklar halinde rastgele sırayla dağılır; altından yeni klip çıkar.",
+  "kind": "transition",
+  "durationMs": 800,
+  "curve": "linear",
+  "source": "shaders.com (github.com/shader-effects-inc/shaders) packages/core/src/shaders/BlockDissolve/index.ts @1f71d11",
+  "license": "MIT",
+  "author": "Copyright (c) 2026 Shader Effects Inc."
+}*/
+// BLOK ERİME: kare küçük kare bloklara bölünür; her bloğa konumundan ve tohumdan rastgele bir sıra sayısı (0–1) verilir.
+// İlerleme bu sayıyı geçince blok yeni klibe döner. Yumuşaklık bloğun birden mi yoksa solarak mı değişeceğini belirler.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float blockSize;  // @label "Blok boyu" @min 0.01 @max 0.25 @default 0.05 @desc "Bloğun kare genişliğine oranı."
+uniform float softness;   // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.15 @desc "0 = bloklar birden değişir."
+
+half4 main(float2 p) {
+    float2 cell = floor(p / (blockSize * uResolution.x));
+    // bloğun rastgele sırası 0..1: yalnız tam sayı aritmetiği (256'ya bölümden kalan, iki karıştırma turu) → her cihazda aynı
+    float v = cell.x * (197.0 + cell.x * 13.0) + cell.y * (103.0 + cell.y * 59.0) + cell.x * cell.y * 29.0 + imod(abs(uSeed), 997.0) * 41.0 + 11.0;
+    v -= 256.0 * floor(v * 0.00390625);
+    v = v * (v * 2.0 + 41.0) + cell.x * 7.0 + cell.y * 3.0;
+    v -= 256.0 * floor(v * 0.00390625);
+    float c = v * 0.00392157;
+    float f = max(softness, 0.0005);
+    float front = uProgress * (1.0 + 2.0 * f) - f;
+    float t = clamp((c - front + f) / (2.0 * f), 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return mix(to.eval(p), from.eval(p), half(t));
+}

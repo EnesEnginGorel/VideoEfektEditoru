@@ -14,5 +14,7 @@
   <ItemGroup>
     <!-- Yerleşik efektler ve prelude: dosya adı manifest'te "MyProject.Effects.BuiltIn.<ad>.sksl" olur -->
     <EmbeddedResource Include="BuiltIn\**\*" />
+    <!-- G59: üreticiler ayrı adla gömülür ("MyProject.Effects.Generators.<ad>.sksl"): efekt listesi (BuiltInEffects) onları görmez -->
+    <EmbeddedResource Update="BuiltIn\Generators\*.sksl" LogicalName="MyProject.Effects.Generators.%(Filename).sksl" />
   </ItemGroup>
 </Project>

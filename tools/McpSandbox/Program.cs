@@ -261,6 +261,7 @@ namespace McpSandbox
 
             RunG45(c);   // G45: analiz araçları (Program.G45.cs)
             RunG63(c);   // G63: key_color (Program.G63.cs)
+            RunG59(c);   // G59: üretici katman (Program.G59.cs)
 
             Section("12b) G65: boş proje, takma adlı Batch, contact_sheet, kısmi render + preset");
             string eproj = Path.Combine(_dir, "bos.vfxproj");
