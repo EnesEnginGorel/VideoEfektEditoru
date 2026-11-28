@@ -177,6 +177,7 @@ namespace MyProject.UI.Editor
             _timeline.Shortcuts = _shortcuts;
             _shortcuts.Changed += (s, e) => UpdateShortcutTips();
             _beats = new BeatsToolbar(this, () => Session, _timeline, _preview, ShowStatus, SetBeatsProgress);
+            _beats.PlayheadMs = () => _transport.PlayheadMs;   // G69: "Darbe karesi (kafada)"
             BuildLayout();
             UpdateShortcutTips();
             if (_shortcuts.LoadWarning != null) ShowStatus(_shortcuts.LoadWarning, true);

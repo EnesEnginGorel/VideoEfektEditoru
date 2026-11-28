@@ -324,6 +324,7 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `thermal` | Termal Kamera | Parlaklığı mavi-mor-kırmızı-sarı-beyaz sıcaklık rampasına çevirir (4 skala). ≈ 38 ms |
 | `riso` | Risograf | **Çok geçişli.** İki mürekkep rengi, kayık hizalama, kâğıt greni. ≈ 60 ms |
 | `tiltshift` | Minyatür (tilt-shift) | **Çok geçişli.** Odak bandı dışında 1/8 dokuda bulanıklık + doygunluk: maket görünümü. ≈ 47 ms |
+| `radialburst` | Radyal Patlama | (Darbe · G69) **Çok geçişli** (yarı boyutta ışın haritası). Merkezden fırlayan 8–64 dilim: Çizgi · Dolu dilim · Halftone (nokta deseni); tohumlu boy/parlaklık, zarfla uzar; Güç 1–2 daha uzun ve kalın; `normal` karışım (siyah manga çizgisi de olur). ≈ 41 ms |
 | `sharpen` | Keskinleştir | **Çok geçişli.** Unsharp mask (4 komşu ortalaması, yarı dokuda); halka sınırlı. ≈ 46 ms |
 | `rain` | Yağmur | **Çok geçişli**, (screen) Eğik düşen yakın/uzak yağmur çizgileri (sütun hash'i). ≈ 56 ms |
 | `ledscreen` | LED Ekran | Hücre başına yuvarlak/kare/RGB şeritli LED, aralar siyah. ≈ 36 ms |

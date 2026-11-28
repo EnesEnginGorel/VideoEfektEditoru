@@ -584,7 +584,12 @@ namespace MyProject.UI.Editor
         {
             long limit = PreviousEnd(it);
             if (it.Kind == ItemKind.VideoClip || it.Kind == ItemKind.AudioClip)
-                limit = Math.Max(limit, it.Start - (long)Math.Floor(it.Clip.InMs / it.Clip.Speed));   // kaynağın başından öteye uzatılamaz
+            {
+                double room = it.Clip.InMs;   // kaynağın başından öteye uzatılamaz
+                MediaRef source = it.Clip.Reverse ? _session.Document.FindMedia(it.Clip.Media) : null;
+                if (source != null) room = Math.Max(0, source.DurationMs - it.Clip.OutMs);   // G68: ters klibin başı kaynağın SONUdur
+                limit = Math.Max(limit, it.Start - (long)Math.Floor(room / it.Clip.Speed));
+            }
             if (it.Kind == ItemKind.Effect) limit = 0;
             return Math.Max(0, limit);
         }
@@ -601,7 +606,8 @@ namespace MyProject.UI.Editor
                 {
                     List<Keyframe> keys;
                     it.Clip.Animations.TryGetValue("speed", out keys);
-                    double t = Animatable.SolveTime(it.Clip.Speed, keys, Math.Max(1, media.DurationMs - it.Clip.InMs));
+                    // G68: ters klibin sonu kaynağın başına doğru uzar
+                    double t = Animatable.SolveTime(it.Clip.Speed, keys, it.Clip.Reverse ? Math.Max(1, it.Clip.OutMs) : Math.Max(1, media.DurationMs - it.Clip.InMs));
                     limit = Math.Min(limit, it.Start + (long)Math.Floor(t + 1e-6));
                 }
             }
@@ -875,6 +881,8 @@ namespace MyProject.UI.Editor
             if (it.Clip.Generator != null) return GeneratorTipText(it.Clip, s);   // G59
             MediaRef m = _session.Document.FindMedia(it.Clip.Media);
             string src = it.Clip.IsImage ? "" : "\nKaynak: " + (it.Clip.InMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + "–" + (it.Clip.OutMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn";
+            if (it.Clip.Reverse) src += " (ters oynar)";
+            if (it.Clip.FreezeAtMs.HasValue) src = "\nDonmuş kare: kaynağın " + (it.Clip.FreezeAtMs.Value / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn anı";   // G68
             return it.Id + " · " + (m != null ? System.IO.Path.GetFileName(m.Path ?? "") : "?") + " · " + s + src
                 + "\nKenarlardan sürükleyerek kırpın, S ile kafadan bölün.";
         }

@@ -70,6 +70,8 @@ namespace MyProject.Engine.Render
         private readonly Dictionary<TransitionItem, PreparedTransition> _transitions = new Dictionary<TransitionItem, PreparedTransition>();
         private TransitionRenderer _transitionRenderer;
         private RenderTarget _holdA, _holdB;
+        // G68: ters kliplerin kaynak hesabı (Prepare'de bir kez; kopyanın hazır olup olmadığına her karede bakılır)
+        private readonly Dictionary<string, ReverseSource> _reverse = new Dictionary<string, ReverseSource>(StringComparer.Ordinal);
 
         // GPU (varsa): çizim hedefleri GPU yüzeyleridir; hata olursa _useGpu false olur ve kare CPU'da yeniden çizilir
         private readonly GpuDevice _gpu;
@@ -191,7 +193,7 @@ namespace MyProject.Engine.Render
                         if (e.Mask != null || e.Animations.Count > 0 || e.Modulators.Count > 0) return false;   // G60: modülatör yalnız Compositor'da
                 }
             }
-            if (main == null || main.Media != media.Id || main.IsImage) return false;
+            if (main == null || main.Media != media.Id || main.IsImage || main.Reverse) return false;   // G68: donmuş/ters klip Compositor ister
             if (main.StartMs != 0 || main.InMs != 0 || main.OutMs != media.DurationMs || main.Speed != 1.0) return false;
             if (main.Mask != null || main.Animations.Count > 0 || main.Modulators.Count > 0) return false;
             if (BlendModes.ForStorage(main.Blend) != null) return false;   // G57-B: karışım modu yalnız Compositor'da
@@ -220,6 +222,7 @@ namespace MyProject.Engine.Render
             _prepared.Clear();
             _transitions.Clear();
             _texts.Clear();
+            _reverse.Clear();
             ReadErrors.Clear();
             ReadWarnings.Clear();
             _imageErrors.Clear();
@@ -296,6 +299,8 @@ namespace MyProject.Engine.Render
                     if (clip.Effects != null)
                         for (int ei = 0; ei < clip.Effects.Count; ei++)
                             Build(clip.Effects[ei], cpath + ".effects[" + ei + "]", result);
+                    ReverseSource reverse = clip.Reverse ? ReverseSources.Describe(snapshot, clip) : null;   // G68
+                    if (reverse != null) _reverse[clip.Id] = reverse;
                 }
             }
             result.ActiveItemCount = _prepared.Count;
@@ -500,8 +505,10 @@ namespace MyProject.Engine.Render
         {
             long end = Timeline.ClipEndMs(clip);
             double src;
-            if (clip.IsImage) src = Math.Max(0.0, Math.Min(tMs - clip.StartMs, clip.DurationMs.Value));
+            if (clip.FreezeAtMs.HasValue) src = clip.FreezeAtMs.Value;   // G68: donmuş parça geçişte de aynı kare
+            else if (clip.IsImage) src = Math.Max(0.0, Math.Min(tMs - clip.StartMs, clip.DurationMs.Value));
             else if (tMs >= clip.StartMs && tMs < end) src = Timeline.SourceMs(clip, (long)Math.Floor(tMs + 1e-6));
+            else if (clip.Reverse) src = tMs < clip.StartMs ? clip.OutMs : clip.InMs;   // G68: ters klipte pay yok, uç kare donar
             else
             {
                 MediaRef media = _doc.FindMedia(clip.Media);
@@ -586,10 +593,29 @@ namespace MyProject.Engine.Render
                 int rh = (int)Math.Max(2, Math.Min(Math.Round(fitH), media.Height));
                 VideoClipSource source;
                 if (!_sources.TryGetValue(clip.Id, out source)) { source = new VideoClipSource(_fps); _sources[clip.Id] = source; }
-                source.Configure(media.Path, rw, rh);
+                string readPath = media.Path;
+                long readDurationMs = media.DurationMs, k;
+                bool seeksAnyFrame = clip.FreezeAtMs.HasValue;
+                ReverseSource reverse;
+                if (clip.FreezeAtMs.HasValue)
+                    // G68 donmuş parça: hep aynı kaynak karesi
+                    k = Math.Max(0, Math.Min(TimeMap.FrameAtMs(_fps, media.DurationMs) - 1, TimeMap.FrameAtMs(_fps, clip.FreezeAtMs.Value)));
+                else if (clip.Reverse && _reverse.TryGetValue(clip.Id, out reverse))
+                {
+                    // G68 ters klip: hazır ters kopya DÜZ okunur (sıralı, hızlı). Kopya henüz yoksa (arka planda hazırlanıyor) aynı kare
+                    // asıl kaynaktan okunur: görüntü doğru ama her karede yeniden konumlanıldığı için yavaş. Dışa aktarma kopyayı önceden hazırlar.
+                    long j = reverse.ProxyFrame(clip, ac.SourceMs);
+                    if (reverse.IsReady) { readPath = reverse.Path; readDurationMs = reverse.DurationMs; k = j; }
+                    else { k = reverse.EndFrame - 1 - j; seeksAnyFrame = true; }
+                }
+                else k = TimeMap.FrameAtMs(_fps, (long)Math.Round(ac.SourceMs));
+                source.Configure(readPath, rw, rh);
                 source.LastUsed = _frameCounter;
-                long k = TimeMap.FrameAtMs(_fps, (long)Math.Round(ac.SourceMs));
-                bool ok = source.Advance(k, media.DurationMs);
+                bool ok = source.Advance(k, readDurationMs);
+                // G68: doğrudan bir kareye atlanıyorsa (donmuş parça, kopyasız ters klip) kaynağın son 1–3 karesi süre yuvarlaması yüzünden
+                // olmayabilir: bir önceki kare denenir (düz oynatmada son karenin tutulmasıyla aynı sonuç)
+                for (long back = 1; !ok && seeksAnyFrame && back <= 3 && k - back >= 0; back++) ok = source.Advance(k - back, readDurationMs);
+                if (clip.FreezeAtMs.HasValue) source.CloseReader();   // tek kare yeter: çözülmüş kare tamponda kalır, ffmpeg süreci beklemede tutulmaz
                 if (source.Error != null && !ReadErrors.Contains(source.Error)) ReadErrors.Add(source.Error);
                 if (source.Warning != null && !ReadWarnings.Contains(source.Warning)) ReadWarnings.Add(source.Warning);
                 if (!ok) return;

@@ -195,6 +195,19 @@ tools\vfxcli\bin\Debug\net48\vfxcli.exe render motion.vfxproj --out motion.mp4 -
 - `setGenerator {clip, generator}`: tür değişir; aynı adlı uyumlu ayarlar korunur, elle değiştirdiğin ama yeni türe uymayanlar uyarıda sayılır.
 - `describe` satırı: `cl_1 · üretici Gradyan (Doğrusal) · 0.000–5.000 sn · fx_1 gradient …`. `lint`: `GENERATOR_HIDES_BELOW` (bilgi): opak üretici alttaki videoyu tamamen örtüyorsa "karışımı Ekran/Topla yapın ya da opaklığı düşürün".
 
+## G68: klip zamanı — kare dondurma, ters oynatma, hız rampası (`apply` ile)
+
+Ayrı alt komut yok; üç yetenek de proje komutudur. "2. saniyede 0,5 sn dondur, sonra ters oynat" (tek videolu projede klip `cl_1`; komut.json):
+```
+#   [{"command":"freezeFrame","args":{"id":"cl_1","atMs":2000,"durationMs":500}},
+#    {"command":"setClip","args":{"id":"cl_2","reverse":true}}]
+vfxcli apply proje.vfxproj komut.json
+vfxcli contact-sheet proje.vfxproj --at 1500,2000,2400,2600,3500 --out kare.png
+```
+- `freezeFrame` sonrası `createdIds` = `[donmuş parça, sağ parça]`; tek klipli projede sağ parça `cl_2`, donmuş parça `cl_3` olur (yukarıdaki ikinci komut sağ parçayı ters oynatır).
+- Hız rampası: `{"command":"applySpeedRamp","args":{"id":"cl_1","ramp":"slowFast"}}` (`slowFast`, `montage`, `hero`, `flashForward`, `slowStop`, `speedIn`, `none`; isteğe bağlı `fromMs`, `toMs`, `ripple`). Rampalı klipte ses çalınmaz.
+- Ters klipte `frame`, `contact-sheet` ve `render` ters çalışma kopyasını gerekirse önce hazırlar (medyanın yanında `*.rev_*.mp4`; ikinci kez beklenmez). Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G68".
+
 ## G45: videoyu "duymak" — analiz katmanı (vuruş, sessizlik, ses yüksekliği, lint, moments)
 Biçimler, algoritmalar ve sınırlar: [ANALIZ.md](ANALIZ.md). Hepsi aynı `analysis.json` önbelleğini kullanır (çalışma kopyasının yanında; ikinci çağrı ≤ 200 ms).
 Girdi bir proje (`.vfxproj`; zamanlar PROJE zamanı) ya da tek video/ses dosyası (zamanlar kaynak zamanı) olabilir; video dosyası önce çalışma kopyasına çevrilir (`--cache-dir`).
@@ -234,6 +247,18 @@ vfxcli apply proje.vfxproj kes.json --dry-run     # kes.json: {"command":"cutSil
 vfxcli render proje.vfxproj --out reels.mp4 --height 1920 ; vfxcli lint proje.vfxproj --fast
 ```
 `beats --place` aynen çalışmaya devam eder (çıktısı değişmedi); `placeOnBeats` ondan fazlasını yapar (paket, preset, güce göre şiddet, aralık).
+
+## G69: AMV darbe karesi ve vuruşta geçiş (`apply` ile)
+İki niyet komutu (biçim: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G69"); ikisi de tek geri al adımıdır.
+```
+vfxcli analyze proje.vfxproj                      # vuruşlar (placeTransitionsOnBeats için şart; hitFrame için gerekmez)
+# "her 4 vuruşta kaydırma geçişi" (komut.json):
+#   [{"command":"placeTransitionsOnBeats","args":{"transition":"push","every":4}}]
+# "3,2 sn'de darbe karesi":
+#   [{"command":"hitFrame","args":{"atMs":3200}}]
+vfxcli apply proje.vfxproj komut.json
+vfxcli contact-sheet proje.vfxproj --at 3200,3300,3450,3650 --out darbe.png
+```
 
 ## G63: arka planı kaldır — renk anahtarı (`keycolor`)
 `colorkey` efekti bir zemin rengini (yeşil/mavi perde, siyah, beyaz) saydam yapar; katmanları üst üste koymak için gerekir. Efekt biçimi: [EFEKT_YAZMA.md](EFEKT_YAZMA.md) §16.

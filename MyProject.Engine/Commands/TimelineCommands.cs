@@ -216,7 +216,9 @@ namespace MyProject.Engine
             if (!CheckSourceRange(c, c.Doc.FindMedia(clip.Media), inMs, outMs, p)) return;
             bool keep = a["keepContentAnimation"] != null && (bool)a["keepContentAnimation"];
             long shift = 0;   // baş kırpmada klibin başlangıcının zaman çizgisinde kayacağı ms (yalnız keepContentAnimation)
-            if (keep && inMs != clip.InMs)
+            // G68: ters klibin BAŞI kaynağın sonudur (outMs): başı kırpılan klipte outMs değişir
+            long headDelta = clip.Reverse ? clip.OutMs - outMs : inMs - clip.InMs;
+            if (keep && headDelta != 0)
             {
                 if (clip.Animations.ContainsKey("speed") && clip.Animations["speed"].Count > 0)
                 {
@@ -225,7 +227,7 @@ namespace MyProject.Engine
                     return;
                 }
                 // Gözle: kaynaktan Δkaynak ms atlanırsa klip zaman çizgisinde Δkaynak/hız ms sağa başlar; animasyon bu kadar sola kayar ki içerikle aynı karede kalsın.
-                shift = (long)Math.Round((inMs - clip.InMs) / clip.Speed, MidpointRounding.AwayFromZero);
+                shift = (long)Math.Round(headDelta / clip.Speed, MidpointRounding.AwayFromZero);
             }
             long oldIn = clip.InMs, oldOut = clip.OutMs;
             clip.InMs = inMs;
@@ -300,12 +302,23 @@ namespace MyProject.Engine
                 FadeOutMs = left.FadeOutMs,
                 Blend = left.Blend,   // G67-b: klip karışım modu iki parçada da aynı
                 Mask = left.Mask != null ? left.Mask.Clone() : null,
-                Effects = left.Effects != null ? new List<EffectItem>() : null
+                Effects = left.Effects != null ? new List<EffectItem>() : null,
+                FreezeAtMs = left.FreezeAtMs,   // G68: donmuş parçanın iki yarısı da aynı kareyi gösterir
+                Reverse = left.Reverse
             };
             if (left.IsImage)
             {
                 right.DurationMs = end - at;
                 left.DurationMs = local;
+            }
+            else if (left.Reverse)
+            {
+                // G68: ters klip sondan başa oynar: sol parça kaynağın ÜST kısmını [kesim, out), sağ parça ALT kısmını [in, kesim) alır
+                long cut = (long)Math.Round(Timeline.SourceMs(left, at), MidpointRounding.AwayFromZero);
+                cut = Math.Max(left.InMs + 1, Math.Min(left.OutMs - 1, cut));
+                right.InMs = left.InMs;
+                right.OutMs = cut;
+                left.InMs = cut;
             }
             else
             {

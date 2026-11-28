@@ -1,0 +1,31 @@
+(BM notu: Dalga D8 promptlarının (G68, G69) ikisinin de okuduğu ortak dosya.)
+
+## Ortak kurallar
+- _DALGA_D1_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (oku: C:\Proje\_PLANLAMA\GOREVLER\_DALGA_D1_ORTAK.txt, yalnız "Ortak kurallar" bölümü;
+  oradaki dosya sahipliği tablosu D1'indir, SENİN tablon aşağıda). _PLANLAMA'da başka dosya okuma. İnternetten kod KOPYALAMA.
+- Arayüz kuralları: onay PNG ile — `tools\Shared\ScreenCapture` ile koyu + açık temada `screen_*.png` (sandbox'ta `PreviewBackend = Cpu`).
+  Tıklama/sürükleme testleri GERÇEK fare yolundan (WM_ mesajı ya da SendInput); PerformClick RoundButton'da çift Click'i gizledi. Ekran kilitliyse BİLGİ ile atla, "BM kilitsiz koşsun" yaz.
+  Renk/yazı/boşluk yalnız UiTheme'den, kit kontrolleri, form iş mantığı içermez. Yeni özellik editörde YAZILI düğmeyle görünür.
+- **YENİ KURAL — motor↔arayüz eşliği:** motora eklediğin HER yetenek (komut × hangi öğe türü × argüman) için raporda bir satır: "arayüz yolu: <panel → kontrol>" ya da
+  "yalnız komut/yapay zekâ (neden)". Arayüz yolu olmayan yetenek BM onayı olmadan kabul edilmez. Öğrenci motorda olup arayüzde olmayan özellikleri bulamıyor.
+- Bu dalgada aynı anda iki worker: G68 klip zamanı (hız rampası arayüzü, kare dondurma, ters oynatma) ve G69 darbe karesi (radyal patlama efekti, çizgi roman yazı stili,
+  "Darbe karesi" niyet komutu, vuruşa geçiş). G69'un `hitFrame` komutu G68'in `freezeFrame` komutunu kullanır: SÖZLEŞME aşağıda; G69 o parçayı en sona bırakır.
+- Makine yüklü olabilir: hız ölçümleri "paralel yükte" (BM boş makinede strict yeniden ölçer). check.ps1'i KOŞMA (iki worker aynı bin klasörlerini kullanır, koşular karışır);
+  kendi sandbox'larını tek tek koş (`dotnet build <proje>` → `dotnet run --no-build --project <proje>`). Tam koşuyu BM yapar.
+- Ekran gece boyunca karartılmış (parlaklık 0) ama açık; kilitlenmemesi beklenir. `Get-Process LogonUI` varsa kilitli say.
+
+## SÖZLEŞME: freezeFrame (G68 yazar, G69 kullanır)
+`freezeFrame {"id":"cl_N","atMs":<proje zamanı>,"durationMs":<int, 100..10000>}` → klibi atMs'te böler, araya o andaki kaynak karesini durationMs boyunca gösteren
+DONMUŞ parça koyar, sağdaki parça ve aynı izde sağdaki her şey durationMs kadar sağa kayar (dalgalı). Tek Batch = tek geri al. createdIds: [donmuş parça, sağ parça].
+Donmuş parça belgede: `"freezeAtMs": <kaynak ms>` alanlı klip (DurationMs dolu, sesi yok). Hata: atMs klibin dışında / ses klibi / görüntü klibi → anlaşılır Türkçe + ipucu.
+
+## Dosya sahipliği (Dalga D8)
+| Görev | Yalnız o yazar |
+|---|---|
+| G68 klip zamanı | MyProject.Engine\Model\ProjectModel.cs (yalnız ClipItem'a EKLE: FreezeAtMs, Reverse), MyProject.Engine\Model\Timeline.cs (SourceMs/ClipLengthMs dondurma + ters), MyProject.Engine\ProjectDocument.Json.cs (yalnız yeni alanlar), YENİ MyProject.Engine\Model\SpeedRamps.cs, YENİ MyProject.Engine\Commands\ClipTimeCommands.cs + CommandRegistry.ClipTime.cs, MyProject.Engine\Commands\CommandRegistry.cs (yalnız kayıt satırı), MyProject.Engine\Commands\TimelineCommands.cs (yalnız bölme/kırpmada yeni alanların kopyası), MyProject.Engine\Render\ (yalnız donmuş/ters kaynak okuma yolu: Compositor kaynak dalı, RenderService.*, kare okuyucu konumlandırma), MyProject.Video\ (yalnız ters çalışma kopyası: YENİ ReverseProxy.cs ya da benzeri), MyProject.Engine\Audio\ (ters/donmuş parçada ses: sessiz ya da ters), MyProject.Engine\ProjectDescriber.cs + Analysis\ProjectLint.cs (yalnız EKLE), MyProject.UI\Editor\LayerInspector.cs (Hız bölümü: "Hız rampası ▾", "Ters oynat", "Kareyi dondur"), MyProject.UI\Editor\Timeline\ (yalnız donmuş/ters klip çizimi, hız eğrisi çizgisi, sağ tık menüsüne iki satır), tools\vfxcli\ + tools\vfxmcp\ (yalnız EKLE), docs\PROJE_BICIMI.md + VFXCLI.md + MCP.md (yalnız EKLE), YENİ tools\EngineSandbox\Program.G68.cs, YENİ tools\RenderSandbox\Program.G68.cs (+ golden\g68_*.png), YENİ tools\VideoSandbox\Program.G68.cs (gerekirse), YENİ tools\EditorUiSandbox\G68Tests.cs |
+| G69 darbe karesi | YENİ MyProject.Effects\BuiltIn\radialburst.sksl, MyProject.Engine\Model\TextStyle.cs (yalnız yeni hazır stil "comic" ve gereken yeni giriş türü EKLE), MyProject.Engine\Render\ yazı çizimi (yalnız yeni stilin çizimi: kalın kontur + hale + titreme), MyProject.Engine\Commands\IntentCommands.cs + CommandRegistry.Intent.cs (yalnız EKLE: hitFrame, placeTransitionsOnBeats), MyProject.UI\Editor\Beats\ (yalnız "♪ Vuruşlar ▾" menüsüne iki satır), MyProject.UI\Editor\Text\ (yalnız stil listesine "Çizgi roman"), docs\EFEKT_YAZMA.md (yalnız §11 satırı), docs\PROJE_BICIMI.md + VFXCLI.md + MCP.md (yalnız EKLE), YENİ tools\EffectsSandbox\Program.G69.cs, YENİ tools\EngineSandbox\Program.G69.cs, YENİ tools\RenderSandbox\Program.G69.cs (+ golden\g69_*.png), YENİ tools\EditorUiSandbox\G69Tests.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), *.csproj (yalnız yeni Compile/EmbeddedResource satırları), MyProject.UI\UiTheme.cs (yalnız yeni belirteç), docs\PROJE_BICIMI.md / VFXCLI.md / MCP.md (ikisi de farklı bölüme ekler), MyProject.UI\Editor\EditorForm.cs (gerekirse yalnız bağlantı satırı; ötekinin satırına dokunma), tools\vfxmcp\VfxTools.cs |
+- Burada adı geçmeyen dosyaya (CLAUDE.md, check.ps1, MyProject.Effects\EffectChain.cs, EffectCompiler.cs, _prelude.sksl, mevcut *.sksl'ler, EditorSession.cs, Modulation\,
+  ItemInspector.cs, PreviewView.cs, Library\, giriş/güvenlik kodu, Database\, BLL\, DAL\ …) DOKUNMA; gerekirse raporda "BM'den istek" yaz.
+- Public imzalar korunur (EditorSession, RenderService, EffectChain, Compositor, TimelineView, ItemInspector, LayerInspector public üyeleri; sandbox'lar kullanır).
+- Eski projeler bayt bayt aynı yazılır (yeni alanlar yalnız varsayılandan farklıysa belgeye girer). schemaVersion 2 kalır.

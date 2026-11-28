@@ -65,6 +65,7 @@ namespace RenderSandbox
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G44") { T_G44_Render(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G59") { T_G59_Generators(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G42") { T_G42_Render(); T_G42_MixSpeed(); T_G42_PreviewLatency(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G68") { T_G68_ClipTime(); goto Summary; }
                 Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 T01_EmptyDoc(m);
                 T02_Determinism(m);
@@ -107,6 +108,8 @@ namespace RenderSandbox
                 T_G63_Key();
                 T_G59_Generators(); // G59 üretici katman
                 T_G52_Port(); // G52 shaders.com taşıması
+                T_G68_ClipTime();
+                T_G69_Hit(); // G69 darbe karesi, Çizgi roman yazısı
             }
             catch (Exception ex)
             {

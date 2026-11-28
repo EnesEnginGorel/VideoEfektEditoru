@@ -117,9 +117,9 @@ namespace EngineSandbox
             // ---- hazır stiller
             Section("G44) hazır stiller (applyTextStyle, listTextStyles)");
             string[] names = { "Altyazı", "Başlık", "Kelime vurgusu", "Kutulu", "Neon", "Alt bant" };
-            Check("6 hazır stil, adlar sırayla", TextStyles.All.Select(x => x.Name).SequenceEqual(names));
+            Check("7 hazır stil, adlar sırayla", TextStyles.All.Select(x => x.Name).SequenceEqual(names.Concat(new[] { "Çizgi roman" })));
             JObject list = CommandRegistry.ListTextStyles();
-            Check("listTextStyles: 6 stil, 4 yazı tipi, her stil description + style", ((JArray)list["styles"]).Count == 6 && ((JArray)list["fonts"]).Count == 4 && ((JArray)list["styles"]).All(x => (string)x["description"] != null && x["style"] is JObject));
+            Check("listTextStyles: 7 stil, 4 yazı tipi, her stil description + style", ((JArray)list["styles"]).Count == 7 &&((JArray)list["fonts"]).Count == 4 && ((JArray)list["styles"]).All(x => (string)x["description"] != null && x["style"] is JObject));
             Check("hazır stillerin hepsi şemadan geçer", TextStyles.All.All(x => { var errs = new System.Collections.Generic.List<EngineError>(); return TextStyleSpec.Parse(x.Style, "style", errs) != null && errs.Count == 0; }));
             s = G44Session(out id);
             foreach (string n in names)

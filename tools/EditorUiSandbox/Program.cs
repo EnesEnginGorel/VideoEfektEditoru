@@ -72,6 +72,7 @@ namespace EditorUiSandbox
             // G35 tık testinin çocuk süreci (ayrı masaüstünde; check.ps1 argümansız çalıştırır)
             if (args.Length > 0 && args[0] == ClickProbeArg) return RunClickProbeChild(args);
             if (args.Length > 0 && args[0] == G59ChildArg) return RunG59Child(args);   // G59: kilitli ekranda tık testleri özel masaüstünde
+            if (args.Length > 0 && args[0] == G68ChildArg) return RunG68Child(args);   // G68: aynı yöntem
             Console.OutputEncoding = new UTF8Encoding(false);
             // Önizleme sesi testte hoparlörden çalmasın: gerçek zamanlı tüketen sahte çıkış (G35)
             PreviewPlayer.DefaultAudioOutput = NewFakeOutput;
@@ -171,6 +172,10 @@ namespace EditorUiSandbox
                 {
                     RunG49Tests(landscape);   // hızlı yineleme (yalnız G49); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G68_ONLY") == "1")
+                {
+                    RunG68Tests(landscape);   // hızlı yineleme (yalnız G68); check.ps1 bu değişkeni kurmaz
+                }
                 else
                 {
                     RunPlayerTests(landscape, portrait);
@@ -198,6 +203,8 @@ namespace EditorUiSandbox
                     RunG63Tests(landscape);   // G63: Arka planı kaldır (renk anahtarı)
                     RunG59Tests(landscape);   // G59: üretici katman
                     RunG52Tests(landscape);   // G52: geçiş kartları (ızgara, tek ad) + shaders.com geçişi ekleme
+                    RunG69Tests(landscape);   // G69: darbe karesi, vuruşlarda geçiş, Çizgi roman
+                    RunG68Tests(landscape);   // G68: klip zamanı (hız rampası, kare dondurma, ters oynatma)
                 }
             }
             catch (Exception ex)

@@ -3,7 +3,29 @@
 > Gün/hafta yok; **dalga** var. Bir dalgadaki görevler birbirinden bağımsızdır, aynı anda farklı Sonnet sohbetlerinde
 > yürütülebilir. Bir dalga, öncekinin görevleri ✅ olunca açılır. Görev promptları `GOREVLER/` altında.
 > Durumlar: ⬜ yazılmadı · 📝 prompt hazır · 🔨 worker'da · 🔎 incelemede · ✅ onaylandı · 🔁 düzeltme
-> Son güncelleme: 2026-10-22 (akşam, BM devri)
+> Son güncelleme: 2026-11-26 (Oturum 19 sonu). Aşağıdaki "GÜNCEL" bölümü geçerlidir; M1/M2/M3 tabloları tarihçedir.
+
+## GÜNCEL YOL HARİTASI (2026-11-26)
+
+**Zaman:** Teslim Aralık'tı; hoca biraz daha uzattı (yeni tarih öğrencide). Acele yok. Yeni özelliklerin yanında düzeltme ve tasarım dalgaları da var.
+**Bitti (D1–D7, son commit 83aeaa9):** vfxcli/MCP, çok geçişli efektler, analiz, Geçmiş/komut kutusu/Önce-Sonra, modülatör, niyet komutları,
+93 efekt (29'u shaders.com MIT), 25 geçiş, Kütüphanem, renk anahtarı (klip sonuna kadar), üretici katman (8 üretici, videosuz proje + dışa aktarma).
+
+| Sıra | Dalga | İçerik | Kaynak |
+|---|---|---|---|
+| 1 | **D8 · AMV** | Hız rampası arayüzü + hazır rampalar, kare dondurma, ters oynatma ‖ darbe karesi kombosu (dondurma + posterize/halftone + YENİ radyal patlama) + çizgi roman yazı stili ("POW") + vuruşa geçiş | C45-2, C55, G46 |
+| 2 | **D9 · Düzeltme** | **İLK İŞ (BM, kod yok): motor↔arayüz eşleme tablosu** → `_PLANLAMA\MOTOR_ARAYUZ_ESLEME.md`: her komut × öğe türü (klip/efekt/yazı/üretici/kamera) × argüman için arayüz yolu ya da "YOK"; komut düzeyi tarama: 53 komutun 50'si arayüzde, hiç çağrılmayan `clearKeyframes`, `clearModulators`, `setWord`. "YOK"lar D9 görevlerine ve ortak kullanım oturumunun kontrol listesine girer. **Öğrenci bulguları (BM doğruladı):** Güç kaydırıcısı 50 efektte 1'den sonra etkisiz (efekt başına üst sınır); efekt parametresine keyframe arayüzü (satır başına ◆, işaret, test); efekt maskesi arayüzü (motor var, denetçide yok); yön/merkez için ekranda tutamak (C26). D7 backlog: colorkey ≤ 40 ms (Y/CbCr ön-hesap), denetçide untilEnd "Tutma" kutusu, efekt izinde "sona kadar" çoğaltma, üreticide bölme sonrası zaman sürekliliği, LeaveComposition oynatma kafası, `wave` türü/açı, EFEKT_YAZMA §13.1 notu; kırılgan testler (PresetUi 13e, G49-5, Library sekme ~100 ms, tek seferlik 0xC0000374) + D8'den çıkanlar | G52/G59 raporları |
+| 3 | **D10 · Tasarım** | Önce BM tüm ekranların koyu/açık PNG turu + öğrencinin istek listesi → tutarlılık (boşluk, ikon, yazı), 1280'de araç şeridi (✦ yalnız simge), denetçi kalabalığı, boş durumlar/ilk açılış, simgeler; ekran başına küçük görevler | TASARIM.md, öğrenci |
+| 4 | **D11 · Motion grafik** | Şekil katmanı (dikdörtgen/daire/yol + "çizgiyi çiz"), yazıda harf/kelime kaydırmalı animasyon, kalan ~40 shaders.com doku üreticisi (G52-b), anime aura akışı (A yolu) | C49, C54, C17 |
+| 5 | **D12 · Görünüm** | Harekete bağlı bulanıklık ("deklanşör"), LUT (.cube), dikey videoda bulanık dolgu arka plan, filmgrain tane boyutu, yeni yazı tipleri (OFL), yuvarlak/çokgen maske | C45-5, C40, C19, C66 |
+| 6 | **Sağlamlaştırma** | Gerçek müzikle vuruş bulma (testdata mp3), gerçek telefon klipleri, temiz makinede kurulum + ilk açılış sağlık kontrolü (C43), uzun projede hız | C43, C52 |
+| 7 | **Teslim** (hoca deyince) | Demo provası (tools\demo), G56 teslim paketi, G55-b (HTTPS sıfırlama, ilk giriş e-posta kodu, parola 8/6 kararı öğrencinin), F04–F10, hocaya 3 soru, `_PLANLAMA` temizliği | PROJE_DOSYASI_PLANI |
+
+**Ortak kullanım oturumu:** öğrenci D8 ya da D12'den sonra editörün başına oturur; eksikler birlikte tek tek bulunur (her biri hata bildirimi kuralıyla BM'de doğrulanır) → düzeltme dalgası.
+Sıra esnek: öğrenci "önce tasarım" derse D10 öne alınır. Her dalga: prompt → 2 worker → inceleme → strict (kilitsiz) → commit.
+**Rafta (öğrenci istemedikçe açılmaz):** C24 proje kilidi, C25 roller, C3 PIN, Fourier/SFX ses, HDR, Whisper altyazı, G61 kare geçmişi, G62 ikinci girdi, G33 GLSL dönüştürücü, RIFE ağır çekim.
+
+---
 
 ## Kilometre taşları
 

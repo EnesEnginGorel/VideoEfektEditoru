@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+using MyProject.Engine;
 using MyProject.UI.Controls;
 
 namespace MyProject.UI.Editor.Beats
@@ -17,6 +18,17 @@ namespace MyProject.UI.Editor.Beats
         public bool SelectedRangeOnly { get; set; }
 
         public const double StrongThreshold = 0.6;
+    }
+
+    /// <summary>G69: "Vuruşlarda geçiş…" iletişiminin seçimi.</summary>
+    public sealed class TransitionsOnBeatsChoice
+    {
+        public string Transition { get; set; }
+        /// <summary>1, 2, 4 ya da 8.</summary>
+        public int Every { get; set; }
+        public bool SelectedRangeOnly { get; set; }
+        /// <summary>0 = otomatik (geçişin varsayılanı; kısa parçalarda kısalır).</summary>
+        public int DurationMs { get; set; }
     }
 
     /// <summary>
@@ -83,6 +95,87 @@ namespace MyProject.UI.Editor.Beats
                 refresh();
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
                 return new PlaceOnBeatsChoice { Every = everyValue(), StrongOnly = strong.Checked, SelectedRangeOnly = range.SelectedIndex == 1 };
+            }
+        }
+
+        /// <summary>
+        /// G69: geçiş türü + "her kaç vuruşta" + aralık + süre. countFor(every, selectedRangeOnly) kaç vuruş kesileceğini döner (canlı özet);
+        /// sınırı aşarsa onay düğmesi kapanır. transitions = (kod, görünen ad). İptal → null.
+        /// </summary>
+        public static TransitionsOnBeatsChoice AskTransitions(IWin32Window owner, IList<KeyValuePair<string, string>> transitions, bool canUseRange, Func<int, bool, int> countFor, int maxCount)
+        {
+            using (Form dlg = NewDialog(owner, "Vuruşlarda geçiş"))
+            {
+                var title = new Label { Text = "Video, müziğin vuruşlarında bölünür ve her kesmeye seçtiğiniz geçiş konur (tek geri al adımı).", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var kindLabel = new Label { Text = "Geçiş", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var kind = new RoundComboBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Geçiş türü" };
+                foreach (KeyValuePair<string, string> t in transitions) kind.Items.Add(t.Value);
+                int push = 0;
+                for (int i = 0; i < transitions.Count; i++) if (transitions[i].Key == "push") push = i;
+                kind.SelectedIndex = push;
+                var every = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Hangi vuruşlar" };
+                every.Items.Add("Her vuruş");
+                every.Items.Add("Her 2.");
+                every.Items.Add("Her 4. (ölçü)");
+                every.Items.Add("Her 8.");
+                every.SelectedIndex = 2;
+                var range = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Aralık", Enabled = canUseRange };
+                range.Items.Add("Tüm proje");
+                range.Items.Add("Seçili klipler");
+                range.SelectedIndex = 0;
+                var durationLabel = new Label { Text = "Geçiş süresi, ms (0 = otomatik)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var duration = new NumberBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Minimum = 0, Maximum = TransitionRules.MaxDurationMs, Increment = 50, Value = 0, AccessibleName = "Geçiş süresi" };
+                var summary = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var ok = new RoundButton { Text = "Geçiş koy", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Vuruşlara geçiş koy" };
+                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
+                cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
+
+                int[] values = BeatCutLimits.EveryValues;
+                Action refresh = () =>
+                {
+                    int n = countFor(values[Math.Max(0, every.SelectedIndex)], range.SelectedIndex == 1);
+                    bool tooMany = n > maxCount;
+                    summary.Text = n == 0 ? "Bu seçimde vuruş yok." : "≈ " + n + " kesim yapılacak" + (tooMany ? " — en çok " + maxCount + "; daha seyrek seçin." : ".");
+                    summary.ForeColor = n == 0 || tooMany ? UiTheme.Danger : UiTheme.MutedText;
+                    ok.Enabled = n > 0 && !tooMany;
+                };
+                every.SelectedIndexChanged += (s, e) => refresh();
+                range.SelectedIndexChanged += (s, e) => refresh();
+
+                var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
+                bar.Controls.Add(ok);
+                bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
+                bar.Controls.Add(cancel);
+                dlg.ClientSize = new Size(UiTheme.SidePanelWidth * 2, UiTheme.ControlHeight * 11 + UiTheme.Space2 * 3 + UiTheme.Space4 * 4);
+                dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
+                dlg.Controls.Add(bar);
+                // Dock=Top: son eklenen en üstte durur
+                dlg.Controls.Add(summary);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(duration);
+                dlg.Controls.Add(durationLabel);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(range);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(every);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(kind);
+                dlg.Controls.Add(kindLabel);
+                dlg.Controls.Add(title);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                UiTheme.Apply(dlg);
+                refresh();
+                if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
+                int ms = (int)duration.Value;
+                return new TransitionsOnBeatsChoice
+                {
+                    Transition = transitions[Math.Max(0, kind.SelectedIndex)].Key,
+                    Every = values[Math.Max(0, every.SelectedIndex)],
+                    SelectedRangeOnly = range.SelectedIndex == 1,
+                    DurationMs = ms <= 0 ? 0 : Math.Max(TransitionRules.MinDurationMs, ms)
+                };
             }
         }
 

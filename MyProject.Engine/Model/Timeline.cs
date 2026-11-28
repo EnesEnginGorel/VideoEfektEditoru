@@ -36,12 +36,15 @@ namespace MyProject.Engine
         /// <summary>
         /// Klibin ms anında kaynakta okunacak yeri: inMs + ∫₀^(ms−startMs) hız(τ) dτ — hız eğrisinin altındaki alan, kaynakta kat edilen süredir.
         /// [inMs, outMs] aralığına sıkıştırılır. Görüntü klibinde kaynak zamanı yoktur: yerel zaman döner.
+        /// G68: ters klipte aynı alan SONDAN geriye sayılır (outMs − ∫hız); donmuş parçada kaynak zamanı hep freezeAtMs'tir.
         /// </summary>
         public static double SourceMs(ClipItem clip, long ms)
         {
+            if (clip.FreezeAtMs.HasValue) return clip.FreezeAtMs.Value;   // G68: zaman durdu
             double local = Math.Max(0, ms - clip.StartMs);
             if (clip.IsImage) return Math.Min(local, clip.DurationMs.Value);
-            double src = clip.InMs + Animatable.Integrate(clip.Speed, KeysOf(clip, "speed"), local);
+            double travelled = Animatable.Integrate(clip.Speed, KeysOf(clip, "speed"), local);
+            double src = clip.Reverse ? clip.OutMs - travelled : clip.InMs + travelled;   // G68: ters oynatma aynadır
             return Math.Min(Math.Max(src, clip.InMs), clip.OutMs);
         }
 

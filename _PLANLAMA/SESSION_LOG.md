@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-11-28 · BM · Oturum 20 — Dalga D8 (G68 ‖ G69) + D9 eşleme tablosu
+- Ö (03:35): "11:00'de haftalık sınır sıfırlanıyor, sormadan ilerle; 07:20'ye alarm; ekran kilitlenmesin ama siyah olsun". BM: parlaklık 0 (eski 60, %TEMP%m_brightness_eski.txt),
+  ekran açık tutucu (SetThreadExecutionState, 11:20'ye kadar arka planda), keep-awake; alarmlar 07:21 ve 10:47 (CronCreate). Ö (09:20): "devam, 11'e kadar bitir".
+- **Dalga D8** (_DALGA_D8_ORTAK.txt; yeni ortak kural: motor↔arayüz eşliği raporda): **G68** klip zamanı (applySpeedRamp + 6 rampa, freezeFrame SÖZLEŞMESİ, ters oynatma parça parça ters kopya)
+  ‖ **G69** darbe karesi (radialburst, "Çizgi roman" yazı stili, hitFrame, placeTransitionsOnBeats). start_session Sonnet/medium ×2 (get_session doğrulandı): G68 local_87ccd0c9…, G69 local_464b27e5….
+- D9 ilk işi (motor↔arayüz eşleme tablosu → _PLANLAMA\MOTOR_ARAYUZ_ESLEME.md) alt ajana (sonnet, salt okuma) verildi.
+- G69'a BM onayları: 5 eski sayım satırı (EffectsSandbox Program.cs:251, G57:263, G58:198; EngineSandbox/EditorUiSandbox G44 yazı stili 6→7). G68 + G69 ✅ (incelemeler görev dosyalarında).
+- D9 eşleme tablosu hazır: _PLANLAMA\MOTOR_ARAYUZ_ESLEME.md — 147 yetenek: 97 VAR, 13 KISMEN, 35 YOK, 2 "?"; 22 maddelik D9 aday listesi (en önemli: efekt satırında ◆ yok, efektte untilEnd/süre yok,
+  ses klibinde denetçi boş, efekt maskesi yok, yazıda setWord/satır aralığı/gölge yok).
+- Ekran 10:19'da KİLİTLENMİŞ bulundu (ekran açık tutucu çalışıyordu; neden bilinmiyor). **BM strict 10:19:** 13 GEÇTİ; EditorUi 15 KALDI = kilitli ekran gerçek-fare kontrolleri (D7 kilitli koşusuyla aynı liste). D8 commit'i auto-mod sınıflandırıcısınca REDDEDİLDİ (öğrenci uyurken) → her şey `git add -A` ile stage'de; öğrenci "commit et" deyince tek commit.
+- **AÇIK:** EditorUiSandbox kilitsiz koşusu (G68 + G69 arayüz tıkları dahil). G68-b/G69-b listesi görev dosyalarında.
+- **SONRAKİ:** öğrenci gelince: ekranı aç → EditorUiSandbox tek başına (kilitsiz) → D9 (MOTOR_ARAYUZ_ESLEME aday listesi + Bulgu 1–4 + G68-b/G69-b).
+
+---
+
 ## 2026-11-26 · BM · Oturum 19 — Dalga D7 (G59 ‖ G52 + G63-b)
 - Ö: "fare testini yap, D7'yi yap; istersen fare testini sonra yap, D7'yi bitir; D8'e ben deyince" → fare testi (EditorUiSandbox kilitsiz) D7 sonundaki BM strict koşusuna katıldı.
 - shaders.com deposu (MIT, ~9 MB, commit 1f71d11) salt-okunur başvuru olarak `C:\VFX_Referans\_acik_kaynak\shaders_com`'a klonlandı (çalıştırılmaz). 200 bileşen role göre süzüldü:
@@ -22,7 +37,26 @@
 - G59 ✅, G52 ✅ (incelemeler görev dosyalarında). Commit = D7.
 - **Backlog:** colorkey Y/CbCr ön-hesap (≤ 40 ms), `wave` türü/açı, EFEKT_YAZMA §13.1 erken-return notu, untilEnd öğede "Tutma" kutusu, efekt izinde "sona kadar" çoğaltma,
   üreticide bölme sonrası zaman sürekliliği, LeaveComposition oynatma kafası, shaders.com kalan ~40 doku üreticisi (G52-b).
-- **SONRAKİ:** DUR. D8 öğrenci "D8'e geçelim" deyince.
+- Ö: "commit et" → **83aeaa9** = D7. Ö: "burada duralım; hoca teslimi biraz daha uzattı, rahatız; yol haritasını göster, düzeltme/tasarım da olacak"
+  → YOL_HARITASI.md başına GÜNCEL bölüm (D8 AMV → D9 düzeltme → D10 tasarım → D11 motion grafik → D12 görünüm → sağlamlaştırma → teslim). DUR.
+- Ö: kullanırken bulduğu 2 "hata" + KURAL: "hatayı sen bul, tespit et, yanlışsam söyle" → YENI_OTURUM_PROMPTU "Hata bildirimi kuralı" + hafıza (user-bug-reports).
+  - **Bulgu 1 ("Güç belli bir yerden sonra etki etmiyor") = GERÇEK, arayüz yanıltıcı:** 93 efektin 50'sinde formül `clamp(uEnv·uIntensity, 0, 1)` (özgün→efekt karışımı; %100'ün üstü anlamsız),
+    ama denetçideki Güç kaydırıcısı ve komut şeması her efekt için 0–4. Yani bu 50 efektte Güç 1'den sonra hiçbir şey değiştirmez, kullanıcıya söylenmez.
+    Tavanlı: colorgrade colorkey crt digitalnoise dither duotone edges emboss flash halftone hexmosaic invert kaleido ledscreen mono oldfilm pixelate posterize riso sketch speedlines st_palet strobe thermal threshold tiltshift tint tunnel vhs vignette + 20 sc_*.
+    D9 önerisi: efekt başlığına güç üst sınırı (ör. `"intensityMax": 1`, BuiltIn'de taramayla doldurulur) → kaydırıcı/şema/hata mesajı ona göre; ya da bu efektlerde >1 "aşırı sürme" anlamı (öğrenci seçer).
+  - **Bulgu 2 ("efekt parametresine keyframe koyamıyorum") = motor ÇALIŞIYOR, arayüz gizliyor:** vfxcli'de tunnel `params.depth` 2 sn 0,5 → 5 sn 1,4 keyframe'i, sabit 0,5/1,4 render'ıyla BAYT BAYT aynı (EngineSandbox dışı BM ölçümü, %TEMP%m_kf).
+    Editörde tek yol: "Otomatik keyframe" açık + kafayı taşı + kaydırıcıyı oynat (ItemInspector → PropertyEdit). Ama: (a) parametre kartında satır başına ◆ YOK (LayerInspector dönüşüm satırlarında var),
+    (b) oynatma satırındaki "◆ Keyframe" efekt seçiliyken YALNIZ Güç'e anahtar koyar (TimelineView.Tools KeyframePathsOf), (c) anahtarlı parametre panelde işaretlenmiyor,
+    (d) bu yol EditorUi testinde hiç sınanmamış. D9 önerisi: ParamPanel'e satır başına ◆ + ◀◆ ◆▶ (LayerInspector gibi), anahtarlı satır işareti, gerçek fare testi.
+  - **Bulgu 3 ("efektlere maske uygulanabiliyor mu?") = motor VAR, arayüz YOK:** `setMask` efekt öğesini kabul ediyor (rect/ellipse, yumuşak kenar, ters, mask.* keyframe; Compositor çiziyor).
+    Arayüzde maske bölümü yalnız KLİPTE (LayerInspector "Maske" + "Maskeyi tuvalde düzenle"); efekt denetçisinde (ItemInspector) yok → bugün efekt maskesi yalnız komut kutusu / vfxcli / MCP ile. D9: efekt denetçisine Maske kartı + tuval tutamağı.
+  - **Bulgu 4 ("efektlerin yönü değişiyor mu?") = KISMEN:** 13 efektte açı/yön parametresi (emboss, halftone, motionblur, rgbsplit, rotshake, tiltshift, sc_bokeh, sc_cubukkayma, sc_egme, sc_gravur, sc_kademelibulanik, sc_oluklucam, sc_uzatma),
+    20 efektte merkez X/Y; ama ekranda sürüklenebilir yön/merkez tutamağı yok (C26 `@handle` yapılmadı) ve öteki efektlerde yön sabit. D9/D10 adayı: C26 tutamakları + yönü olan efektlerde açı parametresi taraması.
+- Ö: "D8 ya da D12'den sonra editörün başına oturacağım, eksikleri birlikte tek tek bulup düzelteceğiz" → yol haritasına **ortak kullanım oturumu** eklendi.
+- Ö: "motor destekliyor da neden arayüzde yok, böyle çok var mı?" → BM sayımı: 53 komutun 50'si arayüzde; boşluk öğe/argüman düzeyinde (efekt maskesi, parametre keyframe'i, efektte untilEnd, Güç üst sınırı).
+  Neden: K-020 (önce motor + vfxcli, arayüz sonra) + BM promptları yalnız "ana yazılı düğme" istedi, motorun genellemelerine ayrı arayüz şartı koymadı + eşlik testi yoktu.
+  Önlem: YENI_OTURUM_PROMPTU'na "Motor↔arayüz eşliği" kuralı. Ö: "yaz, sonra yaparız" → eşleme tablosu D9'un İLK İŞİ (YOL_HARITASI).
+- **SONRAKİ:** öğrenci "devam" deyince D8 (sıra esnek; "önce tasarım" derse D10 öne). D9 = eşleme tablosu + Bulgu 1–4 + backlog.
 
 ---
 

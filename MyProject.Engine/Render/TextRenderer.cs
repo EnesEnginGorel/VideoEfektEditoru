@@ -16,6 +16,9 @@ namespace MyProject.Engine.Render
     ///
     /// ÇİZİM SIRASI (alttan üste), her şey blok merkezine göre:
     ///   1) arka kutu (varsa)   2) her kelime için: [vurgu kutusu] → gölge → kontur → dolgu
+    ///   G69: dış hale (halo) varsa İKİ tur: önce bütün kelimelerin vurgu kutusu/gölge/halesi, sonra bütün kontur+dolgular;
+    ///   böylece bir kelimenin halesi komşusunun yazısının üstüne binmez. Hale = konturdan daha geniş bir çizgi (genişlik 2·(kontur + hale));
+    ///   üstüne kontur ve dolgu gelince dışta yalnız "hale" kalınlığında bir halka kalır.
     ///   Kontur dolgudan ÖNCE çizilir: kontur çizgisi yazı kenarının iki yanına yayılır (genişlik 2w); sonra dolgu üstüne gelip içteki
     ///   yarısını örter, geriye yalnız DIŞA taşan w kalınlığında bant görünür. Sonra çizseydik kontur harfin içini yer, harf inceleşirdi.
     ///   Gölge = aynı yazının bulanık, kaymış kopyası; bulanıklık Gauss sigma ≈ blurPx / 2 (sigma, "yarıçapın yarısı" kadar yumuşatır).
@@ -29,6 +32,11 @@ namespace MyProject.Engine.Render
         private const float RefHeight = 1080f;
         private const double SlideDistancePx = 60;   // kayma animasyonunda başlangıç uzaklığı (1080p referansı)
         private const int MaxCachedLayouts = 2000;
+        // G69 "popShake" girişi: pop biter bitmez İKİ kare (30 kare/sn'de) titreme; sonra yazı yerine oturur.
+        private const double ShakeStepMs = 1000.0 / 30.0;   // bir titreme konumunun süresi
+        private const int ShakeSteps = 2;
+        private const double ShakePx = 14;                  // 1080p referansı: kayma uzaklığı
+        private const double ShakeDeg = 3;                  // eklenen dönme
 
         private readonly Dictionary<string, Layout> _layouts = new Dictionary<string, Layout>(StringComparer.Ordinal);
 
@@ -233,6 +241,8 @@ namespace MyProject.Engine.Render
             if (spec.Out != null && spec.Out.Ms > 0 && remaining < spec.Out.Ms)
                 Apply(spec.Out, hasWords, Easing.Progress(spec.Out.Curve, Math.Max(0.0, remaining) / spec.Out.Ms), false, ref alpha, ref scaleMul, ref dy, ref reveal);
             if (alpha <= 0.0 || scale <= 0.0) return;
+            double shakeX = 0.0, shakeY = 0.0, shakeDeg = 0.0;
+            if (spec.In != null && spec.In.Kind == "popShake") Shake(p.Item.Id, localMs - spec.In.Ms, out shakeX, out shakeY, out shakeDeg);
 
             float k = canvasH / RefHeight;
             int shown = reveal >= 1.0 ? int.MaxValue : (int)Math.Ceiling(reveal * lay.TotalChars - 1e-9);
@@ -243,9 +253,9 @@ namespace MyProject.Engine.Render
             try
             {
                 canvas.Translate((float)(x * canvasW), (float)(y * canvasH));
-                canvas.RotateDegrees((float)rotationDeg);
+                canvas.RotateDegrees((float)(rotationDeg + spec.TiltDeg + shakeDeg));
                 canvas.Scale((float)(scale * scaleMul) * k);
-                canvas.Translate(0f, (float)dy);
+                canvas.Translate((float)shakeX, (float)(dy + shakeY));
 
                 float margin = Margin(spec, lay);
                 bool layer = alpha < 0.999;
@@ -262,6 +272,8 @@ namespace MyProject.Engine.Render
                 {
                     DrawBlockBox(canvas, spec, lay, paint);
 
+                    bool halo = spec.Halo != null && spec.Halo.WidthPx > 0;
+                    for (int pass = halo ? 0 : 1; pass < 2; pass++)   // halesiz stilde tek tur (eski çizim sırası aynen)
                     foreach (WordBox wb in lay.Words)
                     {
                         string text = wb.Text;
@@ -288,7 +300,7 @@ namespace MyProject.Engine.Render
                             else if (localMs < tw.StartMs) wAlpha = spec.UpcomingOpacity;
                             active = spec.Highlight != null && localMs >= tw.StartMs && localMs < tw.StartMs + tw.DurationMs;
                         }
-                        DrawWord(canvas, font, paint, spec, lay, wb, text, wAlpha, wScale, active, margin);
+                        DrawWord(canvas, font, paint, spec, lay, wb, text, wAlpha, wScale, active, margin, !halo || pass == 0, !halo || pass == 1);
                     }
                 }
 
@@ -305,6 +317,7 @@ namespace MyProject.Engine.Render
             double pr = Math.Max(0.0, Math.Min(1.0, prog));
             string kind = a.Kind;
             if (kind == "wordPop" && !hasWords) kind = "pop";   // kelime zamanı yoksa bütün blok tek parça "pop" olur
+            if (kind == "popShake") kind = "pop";               // G69: büyüme "pop" ile aynı; titreme Shake'te
             switch (kind)
             {
                 case "fade": alpha *= pr; break;
@@ -326,10 +339,34 @@ namespace MyProject.Engine.Render
             }
         }
 
+        /// <summary>
+        /// G69 titreme: pop bittikten sonraki iki karede yazıyı bir yöne ShakePx kadar iter, ikinci karede yaklaşık ters yöne iter
+        /// ve hafifçe döndürür. Yön yazının kimliğinden türer (System.Random yok): aynı proje her seferinde aynı titrer.
+        /// sinceMs = pop'un bitişinden beri geçen süre; pencerenin dışında her şey 0.
+        /// </summary>
+        internal static void Shake(string itemId, double sinceMs, out double dx, out double dy, out double deg)
+        {
+            dx = 0; dy = 0; deg = 0;
+            if (sinceMs < 0 || sinceMs >= ShakeSteps * ShakeStepMs) return;
+            int step = (int)Math.Floor(sinceMs / ShakeStepMs);
+            uint h = 2166136261u;                                   // FNV-1a: kimlik metnini tek sayıya karıştırır
+            unchecked
+            {
+                foreach (char ch in itemId ?? "") h = (h ^ ch) * 16777619u;
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+            }
+            // yön kimlikten (0–359°); ikinci karede yarım tur ters + 25° sapma: iki kare birbirinden belirgin farklı
+            double angle = ((h % 360u) + step * 205.0) * Math.PI / 180.0;
+            dx = Math.Cos(angle) * ShakePx;
+            dy = Math.Sin(angle) * ShakePx;
+            deg = (step == 0 ? 1.0 : -1.0) * ((h & 1024u) != 0u ? ShakeDeg : -ShakeDeg);
+        }
+
         private static float Margin(TextStyleSpec s, Layout l)
         {
             double m = 0.3 * s.SizePx + 12;
             if (s.Stroke != null) m += 2 * s.Stroke.WidthPx;
+            if (s.Halo != null) m += 2 * s.Halo.WidthPx;
             if (s.Shadow != null) m += s.Shadow.BlurPx * 1.5 + Math.Abs(s.Shadow.DxPx) + Math.Abs(s.Shadow.DyPx);
             if (s.Box != null) m += s.Box.PaddingPx;
             if (s.Highlight != null && s.Highlight.Box != null) m += s.Highlight.Box.PaddingPx;
@@ -372,8 +409,9 @@ namespace MyProject.Engine.Render
             }
         }
 
+        /// <summary>under = vurgu kutusu, gölge ve (varsa) hale; over = kontur ve dolgu. Halesiz stilde ikisi aynı çağrıda true'dur.</summary>
         private static void DrawWord(SKCanvas canvas, SKFont font, SKPaint paint, TextStyleSpec spec, Layout lay, WordBox wb, string text,
-            double alpha, double popScale, bool active, float margin)
+            double alpha, double popScale, bool active, float margin, bool under, bool over)
         {
             float baseline = lay.Baseline(wb.Line);
             float cx = wb.X + wb.Width / 2f;
@@ -407,7 +445,7 @@ namespace MyProject.Engine.Render
                 }
 
                 // vurgu kutusu (kelimenin arkası)
-                if (active && spec.Highlight.Box != null)
+                if (under && active && spec.Highlight.Box != null)
                 {
                     TextBoxSpec hb = spec.Highlight.Box;
                     paint.Reset();
@@ -419,7 +457,7 @@ namespace MyProject.Engine.Render
                 }
 
                 // gölge
-                if (spec.Shadow != null && spec.Shadow.Opacity > 0)
+                if (under && spec.Shadow != null && spec.Shadow.Opacity > 0)
                 {
                     TextShadowSpec sh = spec.Shadow;
                     paint.Reset();
@@ -432,6 +470,20 @@ namespace MyProject.Engine.Render
                     paint.MaskFilter = null;
                     if (blur != null) blur.Dispose();
                 }
+
+                // G69 hale: konturdan geniş çizgi; üstüne gelen kontur+dolgu ortasını örter, dışta halo.widthPx kalınlığında halka kalır
+                if (under && spec.Halo != null && spec.Halo.WidthPx > 0)
+                {
+                    double strokeW = spec.Stroke == null ? 0 : spec.Stroke.WidthPx;
+                    paint.Reset();
+                    paint.IsAntialias = true;
+                    paint.Style = SKPaintStyle.Stroke;
+                    paint.StrokeWidth = (float)(2.0 * (strokeW + spec.Halo.WidthPx));
+                    paint.StrokeJoin = SKStrokeJoin.Round;
+                    paint.Color = Col(spec.Halo.Rgb, 1.0);
+                    DrawString(canvas, text, wb, tx, baseline, font, paint);
+                }
+                if (!over) return;   // finally bloğu Restore'ları yine yapar
 
                 // kontur (dolgudan ÖNCE: iç yarısını dolgu örter, yalnız dışa taşan widthPx kalır)
                 if (spec.Stroke != null && spec.Stroke.WidthPx > 0)

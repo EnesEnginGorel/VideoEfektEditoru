@@ -260,7 +260,7 @@ namespace EffectsSandbox
             Check("Eski 'sparks' preset'i (6 parametre) açılır", PresetValues.TryParse("{\"params\":{\"cx\":0.3,\"cy\":0.4,\"speed\":1.2,\"gravity\":0.6,\"size\":5,\"color\":\"#FFC04A\"}}", Descriptor("sparks")).Success);
 
             // Eski efektler (46 + st_*): yeni özelliği YOK, dökümleri değişmedi
-            var changed = new HashSet<string>(G57AllCodes.Concat(G58Codes).Concat(G51Codes).Concat(new[] { "colorkey" }));   // G63: colorkey de yeni (@choice kullanır)   // G58: çok geçişli yeni efektler de "eski" sayılmaz
+            var changed = new HashSet<string>(G57AllCodes.Concat(G58Codes).Concat(G51Codes).Concat(new[] { "colorkey", "radialburst" }));   // G63: colorkey de yeni (@choice kullanır)   // G58: çok geçişli yeni efektler de "eski" sayılmaz
             int checkedCount = 0; var bad = new List<string>();
             foreach (var e in BuiltInEffects.LoadAll())
             {

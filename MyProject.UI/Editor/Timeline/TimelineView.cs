@@ -269,6 +269,7 @@ namespace MyProject.UI.Editor
         {
             base.OnHandleCreated(e);
             EnsureStrips();   // tutamak yokken gelen medyalar şimdi yüklensin (BeginInvoke tutamak ister)
+            SyncReverseProxies();   // G68: açılan projede ters klip varsa kopyası arka planda hazırlanır
         }
 
         /// <summary>Session.Changed'de çağrılır. Seçim kimlikle korunur; sürüklenen öğe yok olduysa sürükleme iptal edilir.</summary>
@@ -279,6 +280,7 @@ namespace MyProject.UI.Editor
             PruneSelection();
             if (_mode != DragMode.None && _dragId != null && FindInfo(_dragId) == null) CancelDrag();
             EnsureStrips();
+            SyncReverseProxies();   // G68
             SyncScrollBars();
             Invalidate();
         }

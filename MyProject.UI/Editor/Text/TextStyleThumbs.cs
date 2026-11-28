@@ -39,6 +39,7 @@ namespace MyProject.UI.Editor
             JObject style = (JObject)preset.Style.DeepClone();
             style["sizePx"] = 300;
             Scale(style["stroke"] as JObject, "widthPx");
+            Scale(style["halo"] as JObject, "widthPx");
             JObject sh = style["shadow"] as JObject;
             if (sh != null) { Scale(sh, "blurPx"); Scale(sh, "dxPx"); Scale(sh, "dyPx"); }
             JObject box = style["box"] as JObject;

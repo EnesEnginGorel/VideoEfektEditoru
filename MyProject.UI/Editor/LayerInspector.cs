@@ -55,6 +55,19 @@ namespace MyProject.UI.Editor
         private readonly RoundButton _crop = new RoundButton { Text = "Kırp (C)", Kind = ButtonKind.Secondary };
         private readonly ScrubSlider _fadeIn = new ScrubSlider();
         private readonly ScrubSlider _fadeOut = new ScrubSlider();
+        // G68 klip zamanı: hız rampası, ters oynatma, kare dondurma ("Hız ve ses" kartında)
+        public const string RampButtonText = "Hız rampası ▾";
+        public const string RampRemoveText = "Rampayı kaldır";
+        public const string FreezeButtonText = "Kareyi dondur";
+        private readonly RoundButton _ramp = new RoundButton { Text = RampButtonText, Kind = ButtonKind.Secondary };
+        private readonly RoundButton _rampRemove = new RoundButton { Text = RampRemoveText, Kind = ButtonKind.Secondary };
+        private readonly Label _rampInfo = new Label();
+        private readonly ToggleSwitch _reverse = new ToggleSwitch { Text = "" };
+        private readonly NumberBox _freezeMs = new NumberBox();
+        private readonly RoundButton _freeze = new RoundButton { Text = FreezeButtonText, Kind = ButtonKind.Secondary };
+        public static readonly string[] RampRangeLabels = { "Tüm klip", "Kafadan sonrası", "Kafaya kadar" };
+        private readonly RoundComboBox _rampRange = new RoundComboBox();
+        private readonly ToggleSwitch _rampRipple = new ToggleSwitch { Text = "", Checked = true };
         private readonly RoundComboBox _maskShape = new RoundComboBox();
         private readonly ToggleSwitch _maskInvert = new ToggleSwitch { Text = "" };
         private readonly RoundButton _maskEdit = new RoundButton { Text = "Maskeyi tuvalde düzenle", Kind = ButtonKind.Secondary };
@@ -376,12 +389,193 @@ namespace MyProject.UI.Editor
         {
             _speed = NewSection("Hız ve ses");
             AddRow(_speed, "speed", "Hız", "1 = normal, 2 = iki kat hızlı (0,1–10).", 1, 0.1, 10, 0.1, 2, "×", 1);
+            BuildClipTime();   // G68
             AddRow(_speed, "volume", "Ses", "100 % = orijinal ses; 0 = sessiz.", 100, 0, 400, 5, 0, "%", 100);
             _fadeIn.Label = "Ses giriş sönmesi"; _fadeIn.Description = "Sesin sıfırdan yükselme süresi (ms)."; _fadeIn.Minimum = 0; _fadeIn.Maximum = 60000; _fadeIn.SoftMaximum = 5000; _fadeIn.IsInteger = true; _fadeIn.Step = 50; _fadeIn.Unit = "ms";
             _fadeOut.Label = "Ses çıkış sönmesi"; _fadeOut.Description = "Sesin sıfıra inme süresi (ms)."; _fadeOut.Minimum = 0; _fadeOut.Maximum = 60000; _fadeOut.SoftMaximum = 5000; _fadeOut.IsInteger = true; _fadeOut.Step = 50; _fadeOut.Unit = "ms";
             _speed.Items.Add(new ParamPanel.ScrubLine(_fadeIn, null));
             _speed.Items.Add(new ParamPanel.ScrubLine(_fadeOut, null));
             Seal(_speed);
+        }
+
+        /// <summary>G68: hız rampası (hazır "yavaşla–hızlan" eğrileri), ters oynatma ve kare dondurma satırları.</summary>
+        private void BuildClipTime()
+        {
+            _tips.SetToolTip(_ramp, "Hazır hız eğrisi seçin (AMV'nin yavaşla–hızlan hareketi). Klibin süresi yeniden hesaplanır, sağındaki klipler kayar. Tek Geri Al adımı.");
+            _tips.SetToolTip(_rampRemove, "Hız anahtarlarını siler, klip normal hıza (1×) döner.");
+            _speed.Items.Add(new FlowRow(_ramp, _rampRemove));
+            _rampInfo.Dock = DockStyle.Top;
+            _rampInfo.Height = UiTheme.ControlHeight;
+            _rampInfo.ForeColor = UiTheme.MutedText;
+            _rampInfo.AutoEllipsis = true;
+            _speed.Items.Add(_rampInfo);
+            foreach (string label in RampRangeLabels) _rampRange.Items.Add(label);
+            _rampRange.SelectedIndex = 0;
+            _rampRange.AccessibleName = "Rampa aralığı";
+            AddLabeled(_speed, "Rampa aralığı", "Rampanın klibin neresine uygulanacağı. Aralık seçilirse dışı sabit hızda kalır; sınır oynatma çizgisidir.", _rampRange, 0);
+            _rampRipple.AccessibleName = "Sağdakiler kaysın";
+            AddLabeled(_speed, "Sağdakiler kaysın", "Açık: klibin süresi değişince aynı izde sağdaki her şey o kadar kayar. Kapalı: yerinde kalır (üst üste binecekse işlem yapılmaz).", _rampRipple, 0);
+            _reverse.AccessibleName = "Ters oynat";
+            AddLabeled(_speed, "Ters oynat", "Klip sondan başa oynar (ses de ters). İlk seferde ters bir kopya arka planda hazırlanır.", _reverse, 0);
+            _freezeMs.Minimum = 100;
+            _freezeMs.Maximum = 10000;
+            _freezeMs.Increment = 100;
+            _freezeMs.Unit = "ms";
+            _freezeMs.Value = 1000;
+            _freezeMs.AccessibleName = "Dondurma süresi";
+            AddLabeled(_speed, "Dondurma süresi", "Donmuş karenin ekranda kalacağı süre.", _freezeMs, UiTheme.ButtonWidth + UiTheme.Space5);
+            _tips.SetToolTip(_freeze, "Oynatma çizgisindeki kareyi dondurur: klip orada bölünür, araya donmuş parça girer, sağdakiler kayar. Tek Geri Al adımı.");
+            _speed.Items.Add(new FlowRow(_freeze));
+        }
+
+        /// <summary>G68: "Hız rampası ▾" düğmesi.</summary>
+        public RoundButton RampButton { get { return _ramp; } }
+        /// <summary>G68: "Rampayı kaldır" düğmesi (hız anahtarı yoksa pasif).</summary>
+        public RoundButton RampRemoveButton { get { return _rampRemove; } }
+        /// <summary>G68: rampa durum satırının metni.</summary>
+        public string RampInfoText { get { return _rampInfo.Text; } }
+        /// <summary>G68: "Ters oynat" anahtarı.</summary>
+        public ToggleSwitch ReverseSwitch { get { return _reverse; } }
+        /// <summary>G68: dondurma süresi kutusu (ms).</summary>
+        public NumberBox FreezeMsBox { get { return _freezeMs; } }
+        /// <summary>G68: "Kareyi dondur" düğmesi.</summary>
+        public RoundButton FreezeButton { get { return _freeze; } }
+        /// <summary>G68: "Rampa aralığı" kutusu (Tüm klip · Kafadan sonrası · Kafaya kadar).</summary>
+        public RoundComboBox RampRangeBox { get { return _rampRange; } }
+        /// <summary>G68: "Sağdakiler kaysın" anahtarı (varsayılan açık).</summary>
+        public ToggleSwitch RampRippleSwitch { get { return _rampRipple; } }
+        /// <summary>G68: açık rampa menüsü (test tıklaması için; kapalıysa null).</summary>
+        public ContextMenuStrip OpenRampMenu { get; private set; }
+
+        /// <summary>G68: her maddesi küçük eğri resmi + Türkçe ad olan hız rampası menüsü.</summary>
+        public ContextMenuStrip BuildRampMenu()
+        {
+            var menu = new ContextMenuStrip { ImageScalingSize = new Size(UiTheme.ButtonWidth, UiTheme.RowHeight) };
+            ThemeToolStripRenderer.Style(menu);
+            menu.ShowImageMargin = true;   // temalı menü resim sütununu kapatır; eğri resimleri için açılır
+            foreach (SpeedRamp r in SpeedRamps.All)
+            {
+                SpeedRamp ramp = r;
+                var item = new ToolStripMenuItem(ramp.Name + "   (" + ramp.Summary + ")") { Image = RampImage(ramp, menu.ImageScalingSize) };
+                item.Click += (s, e) => ApplyRamp(ramp.Code);
+                menu.Items.Add(item);
+            }
+            return menu;
+        }
+
+        /// <summary>
+        /// Rampanın küçük resmi: yatay eksen klibin süresi, dikey eksen hız (logaritmik: noktalı çizgi 1×, üstü hızlı, altı yavaş).
+        /// </summary>
+        private static Bitmap RampImage(SpeedRamp ramp, Size size)
+        {
+            var bmp = new Bitmap(size.Width, size.Height);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                float pad = UiTheme.Space1 / 2f, w = size.Width - 1 - pad * 2, h = size.Height - 1 - pad * 2;
+                // log10(hız) −0,9..0,7 aralığı (0,125×..5×) resmin altından üstüne
+                Func<double, float> yOf = v => (float)(size.Height - 1 - pad - Math.Max(0.0, Math.Min(1.0, (Math.Log10(v) + 0.9) / 1.6)) * h);
+                var pts = new PointF[size.Width / 2];
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    double u = i / (double)(pts.Length - 1);
+                    pts[i] = new PointF((float)(pad + u * w), yOf(ramp.Sample(u)));
+                }
+                using (var dash = new Pen(UiTheme.MutedText) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot }) g.DrawLine(dash, pad, yOf(1.0), pad + w, yOf(1.0));
+                using (var pen = new Pen(UiTheme.Accent, 2f)) g.DrawLines(pen, pts);
+            }
+            return bmp;
+        }
+
+        private void ShowRampMenu()
+        {
+            if (_id == null) return;
+            ContextMenuStrip menu = BuildRampMenu();
+            OpenRampMenu = menu;
+            menu.Closed += (s, e) =>
+            {
+                if (OpenRampMenu == menu) OpenRampMenu = null;
+                BeginInvokeSafe(() =>
+                {
+                    foreach (ToolStripItem i in menu.Items) if (i.Image != null) i.Image.Dispose();
+                    menu.Dispose();
+                });
+            };
+            menu.Show(_ramp, new Point(0, _ramp.Height));
+        }
+
+        /// <summary>G68: rampayı "Rampa aralığı" seçimine göre seçili klibe uygular ("none" = kaldır).</summary>
+        public void ApplyRamp(string code)
+        {
+            SpeedRamp ramp = SpeedRamps.Find(code);
+            var args = new JObject { ["id"] = _id, ["ramp"] = code };
+            if (!_rampRipple.Checked) args["ripple"] = false;
+            string where = "";
+            if (ramp != null && _rampRange.SelectedIndex > 0)
+            {
+                ClipItem clip = _id != null ? _session.Document.FindClip(_id) : null;
+                if (clip == null) return;
+                long at = _playhead(), end = MyProject.Engine.Timeline.ClipEndMs(clip);
+                if (at <= clip.StartMs || at >= end)
+                {
+                    _report("\"" + RampRangeLabels[_rampRange.SelectedIndex] + "\" için oynatma çizgisini klibin içine getirin (" + Seconds(clip.StartMs) + "–" + Seconds(end) + " sn; şu an " + Seconds(at) + " sn).", true);
+                    return;
+                }
+                args[_rampRange.SelectedIndex == 1 ? "fromMs" : "toMs"] = at;
+                where = " " + RampRangeLabels[_rampRange.SelectedIndex].ToLower(CultureInfo.GetCultureInfo("tr-TR")) + " (" + Seconds(at) + " sn)";
+            }
+            RunClipTime("applySpeedRamp", args,
+                ramp == null ? "Hız rampası kaldırıldı (1×)." : "Hız rampası uygulandı: " + ramp.Name + " (" + ramp.Summary + ")" + where + ".");
+        }
+
+        private void SendReverse()
+        {
+            RunClipTime("setClip", new JObject { ["id"] = _id, ["reverse"] = _reverse.Checked }, _reverse.Checked ? "Klip ters oynuyor." : "Klip düz oynuyor.");
+        }
+
+        private void SendFreeze()
+        {
+            ClipItem clip = _id != null ? _session.Document.FindClip(_id) : null;
+            if (clip == null) return;
+            long at = _playhead(), end = MyProject.Engine.Timeline.ClipEndMs(clip);
+            if (at <= clip.StartMs || at >= end)
+            {
+                _report("Kareyi dondurmak için oynatma çizgisini klibin içine getirin (" + Seconds(clip.StartMs) + "–" + Seconds(end) + " sn; şu an " + Seconds(at) + " sn).", true);
+                return;
+            }
+            long duration = (long)_freezeMs.Value;
+            RunClipTime("freezeFrame", new JObject { ["id"] = _id, ["atMs"] = at, ["durationMs"] = duration },
+                Seconds(at) + " sn'deki kare " + Seconds(duration) + " sn donduruldu (sağdaki klipler kaydı).");
+        }
+
+        private static string Seconds(long ms)
+        {
+            return (ms / 1000.0).ToString("0.0##", CultureInfo.InvariantCulture).Replace('.', ',');
+        }
+
+        /// <summary>Komutu çalıştırır; hatayı ya da başarı iletisini (varsa motorun uyarısıyla) durum satırına yazar.</summary>
+        private void RunClipTime(string command, JObject args, string okText)
+        {
+            if (_id == null) return;
+            _executing = true;
+            CommandResult r;
+            try { r = _session.Execute(command, args); }
+            finally { _executing = false; }
+            if (!r.Ok) { _report(EffectListView.ErrorText(r), true); BeginInvokeSafe(() => LoadFromDocument(false)); return; }
+            _report(r.Warnings.Count > 0 ? okText + " " + r.Warnings[r.Warnings.Count - 1] : okText, false);
+            LoadFromDocument(false);
+        }
+
+        /// <summary>Rampa satırı ve ters anahtarı belgeden.</summary>
+        private void LoadClipTime(ClipItem clip)
+        {
+            _reverse.Checked = clip.Reverse;
+            List<Keyframe> keys;
+            bool keyed = clip.Animations.TryGetValue("speed", out keys) && keys.Count > 0;
+            _rampRemove.Enabled = keyed;
+            _rampInfo.Text = keyed
+                ? "Hız değişiyor: " + keys.Min(k => k.V).ToString("0.##", CultureInfo.GetCultureInfo("tr-TR")) + "× – " + keys.Max(k => k.V).ToString("0.##", CultureInfo.GetCultureInfo("tr-TR")) + "× (rampada ses çalınmaz)"
+                : "Sabit hız (rampa yok).";
         }
 
         private void BuildMask()
@@ -488,6 +682,10 @@ namespace MyProject.UI.Editor
             _inApply.Click += (s, e) => ApplyPreset("in", _inPreset.SelectedIndex);
             _outApply.Click += (s, e) => ApplyPreset("out", _outPreset.SelectedIndex);
             _kenBurns.Click += (s, e) => RunSimple("applyAnimation", new JObject { ["id"] = _id, ["preset"] = "kenBurns" });
+            _ramp.Click += (s, e) => ShowRampMenu();   // G68
+            _rampRemove.Click += (s, e) => ApplyRamp(SpeedRamps.None);
+            _reverse.CheckedChanged += (s, e) => { if (!_loading) SendReverse(); };
+            _freeze.Click += (s, e) => SendFreeze();
             _removeBg.Click += (s, e) => { var h = RemoveBackgroundRequested; if (h != null && _id != null) h(_id); };
             _generatorBox.SelectedIndexChanged += (s, e) => { if (!_loading) SendGenerator(); };   // G59
             _generatorSettings.Click += (s, e) =>
@@ -720,7 +918,8 @@ namespace MyProject.UI.Editor
                 {
                     MediaRef media = doc.FindMedia(clip.Media);
                     kind = clip.IsImage ? Kind.Image : Kind.Clip;
-                    title = _id + " · " + (clip.IsImage ? "Foto" : "Klip") + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
+                    string what = clip.FreezeAtMs.HasValue ? "Donmuş kare" : clip.IsImage ? "Foto" : clip.Reverse ? "Klip (ters)" : "Klip";   // G68
+                    title = _id + " · " + what + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
                 }
                 else if (text != null) { kind = Kind.Text; title = _id + " · Yazı: katman ayarları"; }
             }
@@ -799,6 +998,7 @@ namespace MyProject.UI.Editor
                     _flipV.Checked = clip.Transform.FlipV;
                     if (!_fadeIn.IsDragging) _fadeIn.Value = clip.FadeInMs;
                     if (!_fadeOut.IsDragging) _fadeOut.Value = clip.FadeOutMs;
+                    LoadClipTime(clip);   // G68
                     _maskShape.SelectedIndex = clip.Mask == null ? 0 : (clip.Mask.Shape == "ellipse" ? 2 : 1);
                     _maskInvert.Checked = clip.Mask != null && clip.Mask.Invert;
                 }

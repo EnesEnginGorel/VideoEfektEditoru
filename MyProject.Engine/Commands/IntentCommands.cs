@@ -8,6 +8,16 @@ using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
 {
+    /// <summary>G69: placeTransitionsOnBeats sınırları (arayüz iletişim kutusu da aynı sayıları kullanır).</summary>
+    public static class BeatCutLimits
+    {
+        /// <summary>Tek komutta en çok bu kadar vuruş kesilir.</summary>
+        public const int MaxCuts = 200;
+        /// <summary>Bölmeden doğan parça bundan kısa olmaz; vuruşa bu kadar yakın hazır kesme varsa o kullanılır.</summary>
+        public const long MinPieceMs = 100;
+        public static readonly int[] EveryValues = { 1, 2, 4, 8 };
+    }
+
     /// <summary>
     /// G46 niyet komutları: "her vuruşa flaş koy", "klipleri vuruşa oturt", "sessiz yerleri kes", "Reels'e hazırla".
     /// Bir NİYET, temel komutların (addEffect, placePack, moveClip, setItem, splitAt, removeItem, setCanvas, fitClip) SIRAYLA çalıştırılmasıdır;
@@ -471,6 +481,311 @@ namespace MyProject.Engine
                 foreach (ClipItem x in tr.Clips.Where(x => x.StartMs >= cutEnd).OrderBy(x => x.StartMs).ToList())
                     if (!Run(c, "moveClip", new JObject { ["id"] = x.Id, ["startMs"] = x.StartMs - len }, p)) return false;
             return true;
+        }
+
+        // ---------------------------------------------------------------- hitFrame (G69)
+
+        internal static JObject HitProps()
+        {
+            return new JObject
+            {
+                ["atMs"] = S.Int("Darbe anı, zaman çizgisinde ms (örn. 3200 = 3,2 sn).", 0),
+                ["clip"] = S.Str("Hangi video klibi (cl_N); verilmezse atMs'teki en üstteki video klibi."),
+                ["freezeMs"] = S.Int("Darbe karesinin süresi, ms (100–10000, varsayılan 400): donma, efektler ve yazı bu kadar sürer.", 100, 10000),
+                ["freeze"] = new JObject { ["type"] = "boolean", ["description"] = "true (varsayılan): kare donar, sağdaki klipler freezeMs kadar kayar. false: dondurmadan, efektler o ana konur." },
+                ["look"] = S.Enum("Donan karenin görünümü: posterize (renk bantları, varsayılan) ya da halftone (siyah-beyaz gazete noktaları).", "posterize", "halftone"),
+                ["text"] = S.Str("Üstteki yazı (varsayılan \"POW!\"); boş metin \"\" = yazı konmaz."),
+                ["style"] = S.Str("Yazı hazır stili (varsayılan \"comic\" = Çizgi roman; listTextStyles'taki adlar da olur).")
+            };
+        }
+
+        public static void HitFrame(CommandContext c, JObject a, string p)
+        {
+            long at = CommandContext.Long(a, "atMs");
+            long len = a["freezeMs"] != null ? CommandContext.Long(a, "freezeMs") : 400;
+            bool freeze = Bool(a, "freeze", true);
+            string look = a["look"] != null ? (string)a["look"] : "posterize";
+            string text = a["text"] != null ? (string)a["text"] : "POW!";
+            string styleName = a["style"] != null ? (string)a["style"] : TextStyles.ComicAlias;
+
+            ClipItem clip = HitClip(c, a, at, p);
+            if (clip == null) return;
+            TextStyles.Preset style = TextStyles.Find(styleName);
+            if (style == null)
+            {
+                c.Err(ErrorCodes.NotFound, "'" + styleName + "' adlı hazır yazı stili yok.",
+                    Suggest.Hint(styleName, new[] { TextStyles.ComicAlias }.Concat(TextStyles.Names), "hazır stiller"), p + ".style");
+                return;
+            }
+
+            // 1) Dondurma (G68 freezeFrame). Sabit görüntü / üretici / donmuş parça zaten hareketsizdir: dondurulmaz.
+            string targetId = clip.Id;
+            long local = at - clip.StartMs;
+            if (freeze && clip.IsImage)
+            {
+                c.Warnings.Add("'" + clip.Id + "' dondurulmadı (sabit görüntü, üretici ya da zaten donmuş parça); efektler doğrudan bu klibe kondu.");
+                freeze = false;
+            }
+            if (freeze)
+            {
+                if (CommandRegistry.Find("freezeFrame") == null)
+                {
+                    c.Err(ErrorCodes.InvalidValue, "Bu sürümde kare dondurma (freezeFrame) yok.", "freeze:false verin: efektler dondurmadan konur", p + ".freeze");
+                    return;
+                }
+                // Vuruş çoğu zaman tam kesmeye denk gelir; freezeFrame ise klibin İÇİNDE bir an ister: uçlardan bir kare içeri alınır
+                long frameMs = FrameStepMs(c.Doc);
+                long end = Timeline.ClipEndMs(clip);
+                long inside = Math.Max(clip.StartMs + frameMs, Math.Min(end - frameMs, at));
+                if (end - clip.StartMs < 2 * frameMs)
+                {
+                    c.Err(ErrorCodes.OutOfRange, "'" + clip.Id + "' dondurmak için çok kısa (" + (end - clip.StartMs) + " ms).", "daha uzun bir klip seçin ya da freeze:false verin", p + ".clip");
+                    return;
+                }
+                if (inside != at) c.Warnings.Add("Darbe anı klibin ucunda olduğu için dondurma " + at + " ms yerine " + inside + " ms'ye alındı.");
+                int n = c.Created.Count;
+                if (!Run(c, "freezeFrame", new JObject { ["id"] = clip.Id, ["atMs"] = inside, ["durationMs"] = len }, p)) return;
+                targetId = c.Created[n];   // sözleşme: createdIds = [donmuş parça, sağ parça, …]
+                local = 0;
+            }
+
+            // 2) Efektler: sıra önemli — önce renk bantları, sonra yakınlaşma, en üste ışınlar ve flaş
+            long flashDecay = Math.Min(180, len - 30);
+            long zoomDecay = Math.Min(260, len - 40);
+            long burstDecay = Math.Min(200, (len - 60) / 2);
+            if (!HitEffect(c, targetId, look, local, 0, len, 0, null, p)) return;
+            if (!HitEffect(c, targetId, "zoompunch", local, 40, 0, zoomDecay, null, p)) return;
+            if (!HitEffect(c, targetId, "radialburst", local, 60, len - 60 - burstDecay, burstDecay, null, p)) return;
+            if (!HitEffect(c, targetId, "flash", local, 30, 0, flashDecay, 0.8, p)) return;
+
+            // 3) Yazı: videonun ÜSTÜNDEKİ boş bir yazı izine (yoksa yeni iz)
+            ClipItem target = c.Doc.FindClip(targetId);
+            long textStart = target.StartMs + local;
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                Track videoTrack;
+                c.Doc.FindClip(targetId, out videoTrack);
+                var args = new JObject
+                {
+                    ["text"] = text, ["startMs"] = textStart, ["durationMs"] = len,
+                    ["transform"] = new JObject { ["x"] = 0.5, ["y"] = 0.5 },
+                    ["style"] = style.Style.DeepClone()
+                };
+                int videoIndex = c.Doc.Tracks.IndexOf(videoTrack);
+                Track free = c.Doc.Tracks.Skip(videoIndex + 1).LastOrDefault(t => t.Kind == ProjectDocument.TextKind && !t.Locked
+                    && t.Texts.All(x => x.StartMs + x.DurationMs <= textStart || x.StartMs >= textStart + len));
+                if (free != null) args["track"] = free.Id;
+                if (!Run(c, "addText", args, p)) return;
+            }
+            Note(c, "darbe karesi " + (textStart / 1000.0).ToString("0.##", CultureInfo.InvariantCulture).Replace('.', ',') + " sn");
+        }
+
+        /// <summary>Darbe karesinin klibi: 'clip' verildiyse o (atMs içinde olmalı), yoksa atMs'teki en üstteki video izindeki klip.</summary>
+        private static ClipItem HitClip(CommandContext c, JObject a, long at, string p)
+        {
+            var videoClips = c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).SelectMany(t => t.Clips).Where(x => x.Effects != null).ToList();
+            string where = videoClips.Count == 0 ? "projede video klibi yok (önce addClip)"
+                : "video klipleri: " + string.Join(", ", videoClips.OrderBy(x => x.StartMs).Take(12).Select(x => x.Id + " " + x.StartMs + "–" + Timeline.ClipEndMs(x) + " ms"));
+            if (a["clip"] != null)
+            {
+                string id = (string)a["clip"];
+                ClipItem x = videoClips.FirstOrDefault(v => v.Id == id);
+                if (x == null)
+                {
+                    c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli video klibi bulunamadı.", Suggest.Hint(id, videoClips.Select(v => v.Id), "video klipleri"), p + ".clip");
+                    return null;
+                }
+                if (at < x.StartMs || at >= Timeline.ClipEndMs(x))
+                {
+                    c.Err(ErrorCodes.OutOfRange, "'atMs' (" + at + ") '" + id + "' klibinin içinde değil (" + x.StartMs + "–" + Timeline.ClipEndMs(x) + " ms).", where, p + ".atMs");
+                    return null;
+                }
+                return x;
+            }
+            for (int i = c.Doc.Tracks.Count - 1; i >= 0; i--)   // iz listesi alttan üste: sondan başa = en üstteki
+            {
+                Track t = c.Doc.Tracks[i];
+                if (t.Kind != ProjectDocument.VideoKind) continue;
+                ClipItem x = t.Clips.FirstOrDefault(v => v.Effects != null && v.StartMs <= at && at < Timeline.ClipEndMs(v));
+                if (x != null) return x;
+            }
+            c.Err(ErrorCodes.NotFound, at + " ms'de video klibi yok.", where, p + ".atMs");
+            return null;
+        }
+
+        private static bool HitEffect(CommandContext c, string clipId, string effect, long startMs, long attack, long hold, long decay, double? intensity, string p)
+        {
+            var args = new JObject
+            {
+                ["effect"] = effect, ["clip"] = clipId, ["startMs"] = startMs,
+                ["envelope"] = new JObject { ["attackMs"] = attack, ["holdMs"] = Math.Max(0, hold), ["decayMs"] = Math.Max(0, decay), ["curve"] = "linear" }
+            };
+            if (intensity.HasValue) args["intensity"] = intensity.Value;
+            return Run(c, "addEffect", args, p);
+        }
+
+        private static long FrameStepMs(ProjectDocument doc)
+        {
+            MyProject.Video.FrameRate fps;
+            if (!MyProject.Video.FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid) return 40;
+            return (long)Math.Ceiling(1000.0 * fps.Den / fps.Num);
+        }
+
+        // ---------------------------------------------------------------- placeTransitionsOnBeats (G69)
+
+        internal static JObject BeatCutProps()
+        {
+            return new JObject
+            {
+                ["transition"] = S.Str("Geçiş kodu (ör. \"push\" = kaydırma/itme, \"whip\", \"zoomin\", \"dipwhite\" = flaş): " + string.Join(", ", TransitionLibrary.Codes) + "."),
+                ["every"] = S.Int("Hangi vuruşlar: 1, 2, 4 (ölçü başı, varsayılan) ya da 8. İlk ölçü başından sayılır.", 1, 8),
+                ["fromMs"] = S.Int("Yalnız bu andan sonraki vuruşlar (proje zamanı, ms).", 0),
+                ["toMs"] = S.Int("Yalnız bu ana kadarki vuruşlar (proje zamanı, ms).", 0),
+                ["track"] = S.Str("Hangi video izi; verilmezse klipleri en uzun süre kaplayan video izi."),
+                ["durationMs"] = S.Int("Geçiş süresi, ms; verilmezse geçişin varsayılanı (kısa parçalarda kendiliğinden kısalır).", TransitionRules.MinDurationMs, TransitionRules.MaxDurationMs),
+                ["media"] = S.Str("Hangi medyanın vuruşları (md_N); verilmezse otomatik."),
+                ["minConfidence"] = S.Num("Vuruş güveni bundan düşükse hata (0..1, varsayılan 0,3; 0 = denetimi kapat).", 0, 1)
+            };
+        }
+
+        public static void PlaceTransitionsOnBeats(CommandContext c, JObject a, string p)
+        {
+            string code = (string)a["transition"];
+            var desc = TransitionLibrary.Resolve(code);
+            if (desc == null)
+            {
+                c.Err(ErrorCodes.UnknownEffect, "'" + code + "' adlı geçiş bulunamadı.", Suggest.Hint(code, TransitionLibrary.Codes, "geçerli geçişler"), p + ".transition");
+                return;
+            }
+            int every = a["every"] != null ? (int)CommandContext.Long(a, "every") : 4;
+            if (!BeatCutLimits.EveryValues.Contains(every))
+            {
+                c.Err(ErrorCodes.InvalidValue, "'every' 1, 2, 4 ya da 8 olmalı, verilen " + every + ".", "bunu mu demek istediniz: 4 (ölçü başları)?", p + ".every");
+                return;
+            }
+            long from = a["fromMs"] != null ? CommandContext.Long(a, "fromMs") : 0;
+            long to = a["toMs"] != null ? CommandContext.Long(a, "toMs") : long.MaxValue;
+            if (to <= from)
+            {
+                c.Err(ErrorCodes.OutOfRange, "'toMs' (" + to + ") 'fromMs'ten (" + from + ") büyük olmalı.", "örn. fromMs 0, toMs 10000", p + ".toMs");
+                return;
+            }
+
+            // Video izi
+            var videoTracks = c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).ToList();
+            Track track;
+            if (a["track"] != null)
+            {
+                string id = (string)a["track"];
+                track = videoTracks.FirstOrDefault(t => t.Id == id);
+                if (track == null)
+                {
+                    c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli video izi bulunamadı.", Suggest.Hint(id, videoTracks.Select(t => t.Id), "video izleri"), p + ".track");
+                    return;
+                }
+            }
+            else track = videoTracks.Where(t => t.Clips.Count > 0).OrderByDescending(t => t.Clips.Sum(x => Timeline.ClipLengthMs(x))).FirstOrDefault();
+            if (track == null || track.Clips.Count == 0)
+            {
+                c.Err(ErrorCodes.NotFound, "Video izinde klip yok; geçiş konacak bir şey bulunamadı.", "önce videoyu zaman çizgisine ekleyin (addClip)", p + ".track");
+                return;
+            }
+            string trackId = track.Id;
+
+            // Vuruşlar (analiz önbelleğinden)
+            var all = AnalysisAccess.Cached(c.Doc);
+            string why;
+            AnalyzedMedia src = AnalysisAccess.PickSource(all, a["media"] != null ? (string)a["media"] : null, true, out why);
+            if (src == null)
+            {
+                bool missing = why == AnalysisAccess.MissingMessage;
+                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
+                return;
+            }
+            double minConf = a["minConfidence"] != null ? CommandContext.Double(a, "minConfidence") : 0.3;
+            if (src.Analysis.Confidence < minConf)
+            {
+                c.Err(AnalysisReports.LowConfidenceCode,
+                    "Vuruş güveni düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + " < " + minConf.ToString("0.00", CultureInfo.InvariantCulture)
+                    + "): bu sesin düzenli vuruşu yok ya da belirsiz; bu vuruşlardan kesmek müzikle uyumsuz çıkar.",
+                    "sesi kontrol edin; yine de kesmek için minConfidence 0 verin", p + ".minConfidence");
+                return;
+            }
+            List<long> times = BeatPlacement.Select(ProjectAnalysis.BeatsInProject(c.Doc, src), new BeatPlacement.Filter { Every = every })
+                .Select(b => b.AtMs).Where(t => t >= from && t <= to).Distinct().OrderBy(t => t).ToList();
+            if (times.Count == 0)
+            {
+                c.NoChange = true;
+                c.Warnings.Add("Seçilen vuruş yok (aralıkta vuruş yok ya da ses vuruşsuz); proje değişmedi.");
+                return;
+            }
+            if (times.Count > BeatCutLimits.MaxCuts)
+            {
+                c.Err(ErrorCodes.OutOfRange, times.Count + " vuruş seçildi; tek komutta en çok " + BeatCutLimits.MaxCuts + " kesim yapılır.",
+                    (every < 8 ? "every " + (every * 2) + " deneyin, " : "") + "fromMs/toMs ile aralığı daraltın", p + ".every");
+                return;
+            }
+
+            // 1) Kesimler: önce bütün bölmeler (geçişler sonra eklenir, yoksa bölme onları bozardı)
+            var pairs = new List<KeyValuePair<string, string>>();
+            int splits = 0, outside = 0, edge = 0;
+            foreach (long t in times)
+            {
+                Track tr = c.Doc.FindTrack(trackId);
+                var near = TransitionRules.Cuts(tr).Where(k => Math.Abs(k.Value.StartMs - t) <= BeatCutLimits.MinPieceMs)
+                    .OrderBy(k => Math.Abs(k.Value.StartMs - t)).FirstOrDefault();
+                if (near.Key != null)
+                {
+                    var pair = new KeyValuePair<string, string>(near.Key.Id, near.Value.Id);
+                    if (!pairs.Contains(pair)) pairs.Add(pair);
+                    continue;
+                }
+                ClipItem host = tr.Clips.FirstOrDefault(x => x.StartMs < t && t < Timeline.ClipEndMs(x));
+                if (host == null) { outside++; continue; }
+                if (t - host.StartMs < BeatCutLimits.MinPieceMs || Timeline.ClipEndMs(host) - t < BeatCutLimits.MinPieceMs) { edge++; continue; }
+                // Klibin SONUNDAKİ kesmeye ait geçiş bölünce sağ parçanın olur: bölme sırasında kenara alınıp sağ parçaya bağlanır
+                var outgoing = tr.Transitions.Where(x => x.FromClip == host.Id).ToList();
+                foreach (TransitionItem x in outgoing) tr.Transitions.Remove(x);
+                int n = c.Created.Count;
+                if (!Run(c, "splitAt", new JObject { ["id"] = host.Id, ["atMs"] = t }, p)) return;
+                string rightId = c.Created[n];   // splitAt'in ilk ürettiği kimlik = sağ parça
+                foreach (TransitionItem x in outgoing) { x.FromClip = rightId; c.Doc.FindTrack(trackId).Transitions.Add(x); }
+                pairs.Add(new KeyValuePair<string, string>(host.Id, rightId));
+                splits++;
+            }
+
+            // 2) Geçişler
+            int added = 0, existing = 0, shortened = 0;
+            foreach (KeyValuePair<string, string> pair in pairs)
+            {
+                Track tr = c.Doc.FindTrack(trackId);
+                if (tr.Transitions.Any(x => x.FromClip == pair.Key && x.ToClip == pair.Value)) { existing++; continue; }
+                long duration;
+                if (a["durationMs"] != null) duration = CommandContext.Long(a, "durationMs");
+                else
+                {
+                    long shortest = Math.Min(Timeline.ClipLengthMs(c.Doc.FindClip(pair.Key)), Timeline.ClipLengthMs(c.Doc.FindClip(pair.Value)));
+                    duration = Math.Max(TransitionRules.MinDurationMs, Math.Min(desc.Meta.DurationMs, shortest * 8 / 10));
+                }
+                int warnings = c.Warnings.Count;
+                if (!Run(c, "addTransition", new JObject { ["fromClip"] = pair.Key, ["toClip"] = pair.Value, ["transition"] = code, ["durationMs"] = duration }, p)) return;
+                if (c.Warnings.Count > warnings) { shortened++; c.Warnings.RemoveRange(warnings, c.Warnings.Count - warnings); }   // tek tek değil, özet uyarı
+                added++;
+            }
+
+            if (outside > 0) c.Warnings.Add(outside + " vuruş atlandı: o anda '" + trackId + "' izinde klip yok.");
+            if (edge > 0) c.Warnings.Add(edge + " vuruş atlandı: klibin ucuna " + BeatCutLimits.MinPieceMs + " ms'den yakın.");
+            if (existing > 0) c.Warnings.Add(existing + " kesmede zaten geçiş vardı; onlara dokunulmadı.");
+            if (shortened > 0) c.Warnings.Add(shortened + " geçiş kısa klipler yüzünden istenenden kısa uygulanacak.");
+            if (code == "fade" && splits > 0) c.Warnings.Add("'fade' aynı klibin iki parçası arasında gözle görünmez; push, whip, zoomin ya da dipwhite deneyin.");
+            if (added == 0 && splits == 0)
+            {
+                c.NoChange = true;
+                c.Warnings.Insert(0, "Hiçbir öğe konmadı: seçilen vuruşlarda kesilecek yer yok; proje değişmedi.");
+                return;
+            }
+            if (src.Analysis.Confidence < 0.5) c.Warnings.Add("Vuruş güveni orta/düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + "): vuruşlar tahmindir; sonucu dinleyerek kontrol edin.");
+            Note(c, added + " geçiş (" + splits + " bölme)");
         }
 
         // ---------------------------------------------------------------- setPlatform

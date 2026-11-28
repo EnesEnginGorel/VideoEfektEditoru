@@ -137,8 +137,19 @@ Analiz `analysis.json` olarak çalışma kopyasının yanında önbelleklenir; a
 **Hata kodları (makine okur):** `LOW_CONFIDENCE` (vuruşsuz ses; `minConfidence:0` zorlar), `NO_AUDIO` (ses izi yok), `UNKNOWN_EFFECT` (hiçbir şey eklenmez, dosya değişmez), `OUT_OF_RANGE` (`every` 1–16, `thresholdDb` −120..0, `minMs` 50–600000, `count` 1–48),
 `UNKNOWN_ARG` (yazım hatası → "bunu mu demek istediniz"). `silence` yalnız öneri verir: **kesme uygulanmaz**, kullanıcı onayı gerekir. `lint` aracı çalıştıysa `isError:false` döner; projede `error` bulgusu varsa JSON'da `"ok": false` olur.
 
+## G68: klip zamanı (kare dondurma, ters oynatma, hız rampası)
+Yeni araç yok: `apply_commands` ile `freezeFrame`, `applySpeedRamp` ve `setClip {"reverse":true}` (şemalar `list_commands` çıktısındadır). "2. saniyede 0,5 sn dondur, sonra ters oynat":
+`[{"command":"freezeFrame","args":{"id":"cl_1","atMs":2000,"durationMs":500}},{"command":"setClip","args":{"id":"cl_2","reverse":true}}]`
+(tek klipli projede `freezeFrame` sağ parçaya `cl_2`, donmuş parçaya `cl_3` kimliğini verir; başka projede dönen `createdIds` = [donmuş, sağ] sırasını okuyun). Yavaşla-hızlan: `applySpeedRamp {"id":"cl_1","ramp":"slowFast"}` (rampalı klipte ses çalınmaz).
+Ters klipte ilk `render_frame`/`render` ters kopyayı hazırladığı için birkaç saniye uzun sürebilir. Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G68".
+
 ## G46: niyet komutları
 `apply_commands` ile gönderilen dört niyet komutu LLM'in ilk tercihi olmalıdır (sunucu yönergesi ve araç açıklaması bunu söyler): `placeOnBeats` (her vuruşa efekt/paket), `alignToBeats` (vuruşa hizala), `cutSilences` (sessizliği kes; önce `dryRun`), `setPlatform` (reels/tiktok/shorts/youtube/square/portrait45 + güvenli alan). "Her 2 vuruşa flaş + sarsıntı, 9:16" = tek `apply_commands` çağrısı: `[{"command":"placeOnBeats","args":{"effect":"flash","every":2}},{"command":"placeOnBeats","args":{"effect":"shake","every":2}},{"command":"setPlatform","args":{"preset":"reels"}}]`. Önce `analyze` aracı çalışmalıdır; yoksa `ANALYSIS_MISSING` hatası ipucuyla döner. Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G46".
+
+## G69: darbe karesi ve vuruşta geçiş
+Yeni araç yok: `apply_commands` ile iki niyet komutu daha (ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G69").
+- "Her 4 vuruşta kaydırma geçişi" (önce `analyze`): `[{"command":"placeTransitionsOnBeats","args":{"transition":"push","every":4}}]`
+- "3,2 sn'de darbe karesi": `[{"command":"hitFrame","args":{"atMs":3200}}]` (isteğe bağlı `text`, `look`, `freezeMs`, `freeze`).
 
 ## G63: arka planı kaldır (renk anahtarı) — `key_color` (toplam 18 araç)
 "Yeşil perdeyi kaldır, arkasına şu videoyu koy" gibi isteklerde: önce `key_color {"project":"…","clip":"cl_2"}` (zemin rengi + güven), sonra `apply_commands` ile TEK Batch:

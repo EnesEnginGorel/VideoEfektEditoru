@@ -78,6 +78,7 @@ namespace EffectsSandbox
             Step("G59. Üretici katman shader'ları (kind generator): biçim, 8 üretici, belirlenimlilik, çözünürlük, hız", StepG59All);
             Step("G52. shaders.com taşıması: sc_ efekt + geçişler (lisans, güç 0, uçlar, görünürlük, belirlenimlilik, hız, temas sayfaları)", StepG52All);
             Step("G63-b. Renk anahtarı hızlandırması: görüntü bayt bayt aynı + 1080p hız", StepG63bAll);
+            Step("G69. Radyal patlama (radialburst): dilimler, tohum, Güç 0–2, biçimler, hız", StepG69All);
             total.Stop();
 
             Console.WriteLine();
@@ -248,7 +249,7 @@ namespace EffectsSandbox
             Check("Prelude satır sayısı dosyadan hesaplandı (G41: prelude büyüdü; sayı = metindeki \n sayısı)", EffectCompiler.PreludeLineCount == EffectCompiler.Prelude.Count(ch => ch == (char)10), "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey" && !e.Code.StartsWith("sc_", StringComparison.Ordinal)) == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey" && !e.Code.StartsWith("sc_", StringComparison.Ordinal) && e.Code != "radialburst") == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Stil, Doğa, Genel (G51: Stil ve Doğa eklendi; ilk altı ve 'Genel' sonda aynı)",

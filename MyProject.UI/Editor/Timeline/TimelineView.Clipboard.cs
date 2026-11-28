@@ -131,9 +131,9 @@ namespace MyProject.UI.Editor
             return start;
         }
 
-        private static void AppendKeyframes(JArray cmds, string id, IAnimatable owner)
+        private static void AppendKeyframes(JArray cmds, string id, IAnimatable owner, string skipPath = null)
         {
-            foreach (KeyValuePair<string, List<Keyframe>> kv in owner.Animations.OrderBy(k => k.Key, StringComparer.Ordinal))
+            foreach (KeyValuePair<string, List<Keyframe>> kv in owner.Animations.Where(k => k.Key != skipPath).OrderBy(k => k.Key, StringComparer.Ordinal))
                 foreach (Keyframe k in kv.Value)
                     cmds.Add(Cmd("setKeyframe", new JObject { ["id"] = id, ["path"] = kv.Key, ["tMs"] = k.TMs, ["v"] = k.V, ["ease"] = k.Ease }));
         }
@@ -149,11 +149,10 @@ namespace MyProject.UI.Editor
                 return;
             }
             var add = new JObject { ["track"] = trackArg, ["media"] = c.Media, ["startMs"] = start };
-            if (c.IsImage) add["durationMs"] = c.DurationMs.Value; else { add["inMs"] = c.InMs; add["outMs"] = c.OutMs; }
-            cmds.Add(Cmd("addClip", add));
             counters["cl"]++;
             string id = "cl_" + counters["cl"].ToString(CultureInfo.InvariantCulture);   // kimlik sayaçtan önceden bilinir (belirlenimli)
             newIds.Add(id);
+            AppendClipSource(cmds, c, add, id);   // G68: donmuş / ters / hız rampalı klip
             var set = new JObject { ["id"] = id };
             if (!c.IsImage && c.Speed != 1.0 && !c.Animations.ContainsKey("speed")) set["speed"] = c.Speed;
             if (c.Volume != 1.0 && !c.Animations.ContainsKey("volume")) set["volume"] = c.Volume;
@@ -180,7 +179,7 @@ namespace MyProject.UI.Editor
                 {
                     ["shape"] = c.Mask.Shape, ["x"] = c.Mask.X, ["y"] = c.Mask.Y, ["w"] = c.Mask.W, ["h"] = c.Mask.H, ["feather"] = c.Mask.Feather, ["invert"] = c.Mask.Invert
                 } }));
-            AppendKeyframes(cmds, id, c);   // taban değerler yukarıda yazıldı; anahtarlar üstüne
+            AppendKeyframes(cmds, id, c, c.IsImage ? null : "speed");   // taban değerler yukarıda yazıldı; anahtarlar üstüne (hız anahtarları AppendClipSource'ta)
             if (c.Effects != null)
                 foreach (EffectItem fx in c.Effects)
                 {

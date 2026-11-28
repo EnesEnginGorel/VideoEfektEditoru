@@ -150,6 +150,9 @@ namespace MyProject.Engine.Render
             result.Width = size.Width;
             result.Height = size.Height;
 
+            // G68: ters kliplerin çalışma kopyası önce hazırlanır (tek kare de dışa aktarma ile bayt bayt aynı olsun)
+            if (!ReverseSources.EnsureAll(doc, null, CancellationToken.None, result.Errors)) return result;
+
             using (var comp = new Compositor(effects))
             {
                 RenderPrepareResult prep = comp.Prepare(doc, size.Width, size.Height);
@@ -184,6 +187,12 @@ namespace MyProject.Engine.Render
             }
 
             var sw = Stopwatch.StartNew();
+            // G68: ters kliplerin çalışma kopyası (yoksa) şimdi hazırlanır; ilerlemenin ilk %30'u. İptalde yarım dosya kalmaz.
+            if (ReverseSources.Missing(doc).Count > 0)
+            {
+                if (!ReverseSources.EnsureAll(doc, progress == null ? null : new ScaledProgress(progress, 0.0, 0.3), ct, result.Errors)) return result;
+                if (progress != null) progress = new ScaledProgress(progress, 0.3, 0.7);
+            }
             using (var comp = new Compositor(effects, opt.Backend))
             {
                 result.BackendInfo = comp.BackendInfo;

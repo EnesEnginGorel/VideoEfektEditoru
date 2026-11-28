@@ -192,6 +192,7 @@ namespace MyProject.UI.Editor
             doc.IdCounters.TryGetValue("cl", out n);
             string newId = "cl_" + (n + 1).ToString(CultureInfo.InvariantCulture);   // kimlik sayaçtan önceden bilinir (belirlenimli)
             var add = new JObject { ["media"] = c.Media, ["startMs"] = c.StartMs, ["inMs"] = c.InMs, ["outMs"] = c.OutMs };
+            if (c.Reverse) add["reverse"] = true;   // G68: ters klibin sesi de ters
             Track target = doc.Tracks.FirstOrDefault(t => t.Kind == ProjectDocument.AudioKind && FreeOf(t, it.Start, it.Length, new string[0]));
             var cmds = new JArray();
             if (target != null) add["track"] = target.Id;

@@ -55,6 +55,8 @@ namespace MyProject.Engine
                     if (!c.IsImage)
                         sb.Append("  kaynak ").Append(Suggest.Seconds(c.InMs)).Append('–').Append(Suggest.Seconds(c.OutMs))
                           .Append(" hız=").Append(AnimatedPathText(c, "speed", c.Speed));
+                    if (c.Reverse) sb.Append(" ters");   // G68
+                    if (c.FreezeAtMs.HasValue) sb.Append("  donmuş kare @ kaynak ").Append(Suggest.Seconds(c.FreezeAtMs.Value)).Append(" sn");   // G68
                     if (c.Volume != 1 || c.Animations.ContainsKey("volume")) sb.Append(" ses=").Append(AnimatedPathText(c, "volume", c.Volume));
                     if (c.Effects != null && c.Effects.Count > 0) sb.Append("  efektler: ").Append(string.Join(", ", c.Effects.Select(e => e.Id + " " + e.Effect)));
                     if (c.Mask != null) sb.Append("  maske=").Append(c.Mask.Shape);

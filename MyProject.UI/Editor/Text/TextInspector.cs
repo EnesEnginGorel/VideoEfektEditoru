@@ -25,8 +25,8 @@ namespace MyProject.UI.Editor
 
         private static readonly string[] FontNames = TextStyleSpec.Fonts;
         private static readonly string[] FontLabels = { "Inter", "Noto Sans", "Anton (başlık)", "Bebas Neue (büyük harf)" };
-        private static readonly string[] AnimLabels = { "Yok", "Belir (fade)", "Pop", "Aşağıdan kay", "Yukarıdan kay", "Daktilo", "Kelime kelime pop" };
-        private static readonly string[] AnimKinds = { null, "fade", "pop", "slideUp", "slideDown", "typewriter", "wordPop" };
+        private static readonly string[] AnimLabels = { "Yok", "Belir (fade)", "Pop", "Aşağıdan kay", "Yukarıdan kay", "Daktilo", "Kelime kelime pop", "Pop + titreme" };
+        private static readonly string[] AnimKinds = { null, "fade", "pop", "slideUp", "slideDown", "typewriter", "wordPop", "popShake" };
 
         private readonly Label _emptyLabel = new Label();
         private readonly Panel _content = new Panel();
@@ -295,7 +295,7 @@ namespace MyProject.UI.Editor
             if (_loading || _itemId == null) return;
             if (index <= 0) { SendStyle(new JObject { [which] = JValue.CreateNull() }); return; }
             string kind = AnimKinds[index];
-            if (which == "out" && kind == "wordPop") { Report("Kelime kelime pop yalnız girişte kullanılır; çıkış için başka bir animasyon seçin.", true); ResyncLater(); return; }
+            if (which == "out" && (kind == "wordPop" || kind == "popShake")) { Report((kind == "wordPop" ? "Kelime kelime pop" : "Pop + titreme") + " yalnız girişte kullanılır; çıkış için başka bir animasyon seçin.", true); ResyncLater(); return; }
             SendStyle(new JObject { [which] = new JObject { ["kind"] = kind, ["ms"] = ms } });
         }
 

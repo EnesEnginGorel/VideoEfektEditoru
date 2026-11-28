@@ -40,6 +40,26 @@ namespace MyProject.UI.Editor
         private static Color ImageBarColor { get { return UiTheme.Blend(UiTheme.Warning, UiTheme.TimelineVideoBar, 0.55); } }
         private static Color TextBarColor { get { return UiTheme.Blend(UiTheme.Accent, UiTheme.TimelineVideoBar, 0.5); } }
         private static Color WaveColor { get { return UiTheme.Blend(UiTheme.Accent, UiTheme.TimelineRuler, 0.2); } }
+        private static Color FreezeBarColor { get { return UiTheme.Blend(UiTheme.Accent, UiTheme.TimelineVideoBar, 0.75); } }   // G68: donmuş parça
+
+        /// <summary>G68: donmuş parçanın ve ters klibin izdeki simgeleri.</summary>
+        public const string FrozenMark = "❄ Donmuş", ReverseMark = "⟲";
+
+        /// <summary>G68: klip çubuğunda yazacak ad: donmuş parçada "❄ Donmuş", ters klipte "⟲ ad".</summary>
+        internal static string ClipCaption(ClipItem clip, string file)
+        {
+            if (clip.FreezeAtMs.HasValue) return FrozenMark;
+            return clip.Reverse ? ReverseMark + " " + file : file;
+        }
+
+        /// <summary>Test için: öğenin çubuğunda yazan klip adı (klip değilse null).</summary>
+        public string CaptionOf(string id)
+        {
+            ItemInfo it = FindInfo(id);
+            if (it == null || it.Clip == null) return null;
+            MediaRef media = _session.Document.FindMedia(it.Clip.Media);
+            return ClipCaption(it.Clip, media == null || string.IsNullOrEmpty(media.Path) ? "video" : Path.GetFileName(media.SourcePath ?? media.Path));
+        }
 
         private static Color GroupColor(int index)
         {
@@ -279,6 +299,8 @@ namespace MyProject.UI.Editor
             else if (it.Effect != null && it.Effect.SourcePackId.HasValue)
                 using (var pen = new Pen(UiTheme.TimelinePackLine, 2f)) g.DrawLine(pen, r.Left + corner, r.Bottom - 2, r.Right - corner, r.Bottom - 2);
 
+            DrawSpeedCurve(g, it, r, cw);   // G68: hızı anahtarlı klipte ince eğri
+
             // hız rozeti: "2×"; hız anahtarlıysa "~×"
             if (it.Clip != null && !it.Clip.IsImage)
             {
@@ -331,6 +353,54 @@ namespace MyProject.UI.Editor
             if (it.Anim != null && it.Anim.Animations.Count > 0)
                 foreach (DiamondInfo d in TimelineItems.Diamonds(it.Anim))
                     DrawDiamond(g, DiamondCenter(it, d.TMs), selected && IsDiamondSelected(it.Id, d.TMs), true, !selected);
+        }
+
+        /// <summary>
+        /// G68: hızı anahtarlı klibin üstüne ince hız eğrisi. Dikey eksen LOGARİTMİKtir: 1× (kesikli çizgi) çubuğun ortasındadır; yukarısı hızlı
+        /// (en üst 10×), aşağısı yavaş (en alt 0,1×). Logaritma sayesinde "2 kat hızlı" ile "2 kat yavaş" ortadan eşit uzaklıkta görünür.
+        /// </summary>
+        private void DrawSpeedCurve(Graphics g, ItemInfo it, Rectangle r, int cw)
+        {
+            PointF[] pts = SpeedCurvePoints(it, r, cw);
+            if (pts == null) return;
+            GraphicsState saved = g.Save();
+            g.SetClip(Rectangle.Intersect(r, new Rectangle(ContentLeft, r.Top, Math.Max(0, cw - ContentLeft), r.Height)), CombineMode.Intersect);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float mid = SpeedCurveY(1.0, r);
+            using (var basePen = new Pen(Color.FromArgb(110, UiTheme.TimelineBarText)) { DashStyle = DashStyle.Dash }) g.DrawLine(basePen, r.Left, mid, r.Right, mid);
+            using (var halo = new Pen(Color.FromArgb(170, UiTheme.PreviewBackground), 3.5f)) g.DrawLines(halo, pts);
+            using (var pen = new Pen(UiTheme.TimelineMarker, 1.6f)) g.DrawLines(pen, pts);
+            g.Restore(saved);
+        }
+
+        private static float SpeedCurveY(double speed, Rectangle r)
+        {
+            double t = (Math.Log10(Math.Max(0.1, Math.Min(10.0, speed))) + 1.0) / 2.0;   // 0,1× → 0, 1× → 0,5, 10× → 1
+            return (float)(r.Bottom - UiTheme.SmallGap - t * (r.Height - UiTheme.SmallGap * 2));
+        }
+
+        private PointF[] SpeedCurvePoints(ItemInfo it, Rectangle r, int cw)
+        {
+            List<Keyframe> keys;
+            if (it.Clip == null || it.Clip.IsImage || !it.Clip.Animations.TryGetValue("speed", out keys) || keys.Count == 0) return null;
+            int x0 = Math.Max(r.Left, ContentLeft), x1 = Math.Min(r.Right, cw);
+            if (x1 - x0 < 4) return null;
+            var pts = new List<PointF>();
+            for (int x = x0; ; x += 2)
+            {
+                int at = Math.Min(x, x1);
+                double localMs = (at - r.Left) * 1000.0 / _pps;
+                pts.Add(new PointF(at, SpeedCurveY(Animatable.Evaluate(it.Clip.Speed, keys, localMs), r)));
+                if (at >= x1) break;
+            }
+            return pts.ToArray();
+        }
+
+        /// <summary>Test için: klibin çubuğundaki hız eğrisinin noktaları (hız anahtarı yoksa null).</summary>
+        public PointF[] SpeedCurveOf(string id)
+        {
+            ItemInfo it = FindInfo(id);
+            return it == null ? null : SpeedCurvePoints(it, BarRect(it), CanvasWidth);
         }
 
         /// <summary>
@@ -423,12 +493,14 @@ namespace MyProject.UI.Editor
             MediaRef media = doc.FindMedia(clip.Media);
             MediaStripEntry entry = EntryOf(media);
             bool image = it.Kind == ItemKind.ImageClip;
-            Color fill = image ? ImageBarColor : UiTheme.TimelineVideoBar;
+            bool frozen = clip.FreezeAtMs.HasValue;   // G68
+            Color fill = frozen ? FreezeBarColor : image ? ImageBarColor : UiTheme.TimelineVideoBar;
             FillBar(g, bar, fill);
 
             string file = media == null || string.IsNullOrEmpty(media.Path) ? "video"
                 : ReferenceEquals(media, doc.Media) && !string.IsNullOrEmpty(MediaDisplayName) ? MediaDisplayName
                 : Path.GetFileName(media.SourcePath ?? media.Path);
+            file = ClipCaption(clip, file);   // G68: ❄ Donmuş / ⟲ ad
             int visLeft = Math.Max(bar.Left, ContentLeft), visRight = Math.Min(bar.Right, cw);
 
             if (entry != null && entry.Thumbs != null && entry.Thumbs.Count > 0 && visRight > visLeft)
@@ -444,10 +516,11 @@ namespace MyProject.UI.Editor
                     int x = bar.Left + k * tw;
                     if (x >= visRight) break;
                     int idx = 0;
-                    if (!image && entry.ThumbIntervalMs > 0)
+                    if ((!image || frozen) && entry.ThumbIntervalMs > 0)
                     {
                         double localMs = (k * tw + tw / 2.0) * 1000.0 / _pps;        // döşemenin ortası klibin kaçıncı ms'sinde
-                        double srcMs = constantSpeed ? clip.InMs + localMs * clip.Speed : Timeline.SourceMs(clip, clip.StartMs + (long)localMs);
+                        double srcMs = frozen ? clip.FreezeAtMs.Value                // G68: donmuş parça hep aynı kare
+                            : constantSpeed ? SourceAtConstantSpeed(clip, localMs) : Timeline.SourceMs(clip, clip.StartMs + (long)localMs);
                         idx = (int)Math.Round(srcMs / entry.ThumbIntervalMs);         // n. kare n·aralık anını gösterir
                         idx = Math.Max(0, Math.Min(entry.Thumbs.Count - 1, idx));
                     }
@@ -484,6 +557,12 @@ namespace MyProject.UI.Editor
             if (row.HasAudioPart && !image) DrawClipWave(g, it, WaveRect(it, row), entry, media, cw, true);
         }
 
+        /// <summary>Sabit hızlı klipte yerel ms'nin kaynaktaki yeri (G68: ters klipte sondan geriye).</summary>
+        private static double SourceAtConstantSpeed(ClipItem clip, double localMs)
+        {
+            return clip.Reverse ? Math.Max(0.0, clip.OutMs - localMs * clip.Speed) : clip.InMs + localMs * clip.Speed;
+        }
+
         // ---------------------------------------------------------------- Ses klibi + dalga formu
 
         private void DrawAudioClip(Graphics g, ItemInfo it, Rectangle bar, int cw)
@@ -493,7 +572,7 @@ namespace MyProject.UI.Editor
             MediaStripEntry entry = EntryOf(media);
             FillBar(g, bar, AudioBarColor);
             DrawClipWave(g, it, bar, entry, media, cw, false);
-            string file = media == null || string.IsNullOrEmpty(media.Path) ? "ses" : Path.GetFileName(media.SourcePath ?? media.Path);
+            string file = ClipCaption(it.Clip, media == null || string.IsNullOrEmpty(media.Path) ? "ses" : Path.GetFileName(media.SourcePath ?? media.Path));
             int visLeft = Math.Max(bar.Left, ContentLeft), visRight = Math.Min(bar.Right, cw);
             Rectangle tr = new Rectangle(visLeft + UiTheme.SmallGap, bar.Top, Math.Max(0, visRight - visLeft - UiTheme.SmallGap), UiTheme.RowHeight / 2 + 1);
             TextRenderer.DrawText(g, file, UiTheme.CaptionFont, tr, UiTheme.TimelineBarText, LeftText);
@@ -540,11 +619,12 @@ namespace MyProject.UI.Editor
                 {
                     double l0 = (x - r.Left) * 1000.0 / _pps, l1 = (x + 1 - r.Left) * 1000.0 / _pps;     // sütunun klip içindeki ms aralığı
                     double s0, s1;
-                    if (constantSpeed) { s0 = clip.InMs + l0 * clip.Speed; s1 = clip.InMs + l1 * clip.Speed; }
+                    if (constantSpeed) { s0 = SourceAtConstantSpeed(clip, l0); s1 = SourceAtConstantSpeed(clip, l1); }
                     else { s0 = Timeline.SourceMs(clip, clip.StartMs + (long)l0); s1 = Timeline.SourceMs(clip, clip.StartMs + (long)l1); }
+                    if (s1 < s0) { double swap = s0; s0 = s1; s1 = swap; }   // G68: ters klipte kaynak geriye akar
                     int b0 = (int)Math.Floor(s0 / 1000.0 * wave.BucketsPerSecond);
                     int b1 = Math.Max(b0 + 1, (int)Math.Ceiling(s1 / 1000.0 * wave.BucketsPerSecond));
-                    if (b0 >= peaks.Length) break;
+                    if (b0 >= peaks.Length) { if (clip.Reverse) continue; break; }
                     if (b1 > peaks.Length) b1 = peaks.Length;
                     float peak = 0;
                     for (int b = Math.Max(0, b0); b < b1; b++) if (peaks[b] > peak) peak = peaks[b];

@@ -299,6 +299,22 @@ Ses/video analizi (vuruş, sessizlik, ses yüksekliği, sahne kesmesi) proje bel
 - **`platform` alanı:** kök düzeyde, yalnız `setPlatform` verilince yazılır (yoksa JSON eskisiyle bayt bayt aynı). Geçersiz ad okuma hatasıdır.
 - **Güvenli alan tablosu** (`PlatformTable`, Engine): tuvale oran olarak örtülen kenarlar. reels/tiktok/shorts: alt **%20**, sağ **%12**, üst **%8** (Reels/TikTok/Shorts yaratıcı kılavuzlarının ortak, bilerek tutucu özeti; platformlar değiştirebilir, resmî ölçü değildir) → güvenli dikdörtgen x 0, y 0,08, w 0,88, h 0,72. youtube: her kenardan **%5** (başlık-güvenli alan geleneği). square/portrait45: pay yok (arayüz videoyu örtmez). Editörde Platform ▾ → "Güvenli alanı göster" yalnız önizlemede çizer; dışa aktarmaya girmez.
 
+## G69: darbe karesi, vuruşlarda geçiş, "Çizgi roman" yazısı (§3 ve §7'ye ek)
+**Yazı stili ek alanları** (`style`; yalnız verilince yazılır, eski projeler aynen):
+
+| Alan | Anlam | Varsayılan / aralık |
+|---|---|---|
+| `halo` | `{ color, widthPx }` konturun DIŞINDA ikinci halka (kontur + halo genişliğinde çizilir, kontur ve dolgu üstte) | yok; `#FFFFFF`, 6 (0..100) |
+| `tiltDeg` | stilin eğimi, derece (artı = saat yönü); öğenin `transform.rotationDeg` değerine eklenir. Tuvaldeki seçim çerçevesi bu eğimi göstermez | 0 (−45..45) |
+| `in.kind: "popShake"` | `pop` gibi büyür; bitince iki kare (66,7 ms) titrer (±14 px, ±3°; yön yazı kimliğinden türer, belirlenimli). Yalnız `in` | `ms` 220, `curve` `outBack` |
+
+Yeni hazır stil **Çizgi roman** (takma ad `comic`): Anton 220, BÜYÜK HARF, #FFD400, siyah kontur 8, beyaz halo 7, −8°, `popShake`.
+
+- **`hitFrame`** `{atMs, clip?, freezeMs 100..10000 (400), freeze (true), look posterize|halftone (posterize), text ("POW!"; "" = yazısız), style ("comic")}`: AMV darbe karesi, TEK geri al adımı. Sırayla: `freezeFrame` (G68; sağdaki klipler `freezeMs` kayar) → donmuş parçaya `look` + `zoompunch` + `radialburst` + `flash` → videonun üstündeki boş yazı izine (yoksa yeni) yazı. `clip` yoksa `atMs`'teki en üst video klibi. Dondurma anı klibin ucundaysa bir kare içeri alınır (uyarı). Görüntü/üretici/donmuş klip dondurulmaz (uyarı). `freeze:false`: zaman çizgisi kaymaz, efektler klibin o anına konur. `createdIds` = [donmuş parça, sağ parça, …efektler, yazı]. Dikkat: dondurma sağdaki kesimleri müziğe göre `freezeMs` geciktirir.
+  Örnek ("3,2 sn'de darbe karesi"): `{"command":"hitFrame","args":{"atMs":3200}}`
+- **`placeTransitionsOnBeats`** `{transition, every 1|2|4|8 (4 = ölçü başı), fromMs, toMs, track, durationMs 50..10000, media, minConfidence (0,3)}`: seçilen vuruşlarda video izindeki klipleri `splitAt` ile böler ve kesimlere `addTransition` koyar; TEK geri al adımı. Vuruşa 100 ms'den yakın hazır kesme bölünmeden kullanılır; ucu 100 ms'den kısa parça üretilmez; geçişi olan kesmeye dokunulmaz; bölünen klibin sonundaki geçiş sağ parçaya taşınır. `durationMs` yoksa geçişin varsayılanı, kısa parçada parçanın %80'i. En çok **200** kesim. `track` yoksa klipleri en uzun süre kaplayan video izi. Vuruş analizi yoksa `ANALYSIS_MISSING`. Aynı klibin iki parçası arasında `fade` gözle görünmez (uyarı); ayrıca o iki parçanın aynı sesi eşit güçle karıştığından geçiş ortasında ses yükselir (müzik ayrı izdeyse videonun sesini kısın).
+  Örnek ("her 4 vuruşta kaydırma geçişi"): `{"command":"placeTransitionsOnBeats","args":{"transition":"push","every":4}}`
+
 ## G60: modülatör (`modulators`) — bir sayıyı müziğe / salınıma / gürültüye bağla
 Keyframe'in "otomatik" hâli: keyframe'de değeri siz zamana dizersiniz, modülatörde müzik ya da bir dalga dizer. Efekt, klip, yazı ve kamerada isteğe bağlı `modulators` dizisi (yalnız boş değilse yazılır; modülatörsüz proje JSON'u eskisiyle bayt bayt aynıdır).
 ```json
@@ -319,6 +335,29 @@ Keyframe'in "otomatik" hâli: keyframe'de değeri siz zamana dizersiniz, modüla
 - **Komutlar** (§7'ye ek): `setModulator {id, target, source, amount, beat|level|lfo|noise}` (aynı hedefe varsa DEĞİŞTİRİR; art arda aynı hedef geri alma adımında birleşir), `removeModulator {id, target}`, `clearModulators {id}`. `id` = fx_/cl_/tx_ ya da `"camera"`. `vfxcli commands` ve MCP listesinde kendiliğinden görünür.
 - **Belirlenimli**: aynı proje + aynı analysis.json + aynı kare = bayt bayt aynı; sinyaller önceki kareye bağlı değildir (önizlemede atlayıp geri sarmak serbest). Modülatörlü belge hızlı (eski Renderer) yola girmez. Kod: `MyProject.Engine\Modulation\` (`ModulatorSpec`, `SignalProvider`).
 - **Bilinen sınır:** `splitAt` sağ parçaya modülatörleri kopyalamaz (komut dosyası bu görevin sahipliğinde değil; BM'ye istek).
+
+## G68: klip zamanı — donmuş parça (`freezeAtMs`), ters oynatma (`reverse`), hız rampası (§3, §5 ve §7'ye ek)
+
+İki yeni klip alanı vardır; **yalnız kullanıldığında yazılır** (eski projeler okunup yazılınca bayt bayt aynı, `schemaVersion` 2 kalır).
+
+- **Donmuş parça** — video izinde, video medyalı klip; `inMs/outMs/speed` yok, görüntü klibi gibi `durationMs` var:
+  ```json
+  { "id": "cl_3", "media": "md_1", "startMs": 2000, "durationMs": 500, "freezeAtMs": 3000, "transform": { }, "volume": 1, "fadeInMs": 0, "fadeOutMs": 0, "effects": [], "mask": null }
+  ```
+  `freezeAtMs` = KAYNAK zamanı (0 ≤ değer < medya süresi). Klip süresi boyunca o anın tek karesi gösterilir, sesi yoktur. `Timeline.SourceMs` hep `freezeAtMs` döner.
+- **Ters oynatma** — `"reverse": true`: kaynak `[inMs, outMs)` aralığı sondan başa oynar. `SourceMs = outMs − ∫hız` (hız ve rampa aynen çalışır; klip süresi değişmez).
+  Çizim ve ses, medyanın yanında hazırlanan **ters çalışma kopyasından** okunur: `<medya>.rev_<16 hex>.mp4` (yalnız seste `.m4a`); anahtar = kaynak yolu + boyutu + zamanı + kare aralığı + boyut.
+  Kopya `.part`'a yazılır, kare sayısı doğrulanır, sonra taşınır; 2 saniyelik parçalar halinde kodlanır (ffmpeg `reverse` bütün kareleri bellekte tutar). Dışa aktarma ve tek kare PNG kopyayı kendisi hazırlar;
+  editör arka planda hazırlar (ilerleme + İptal); hazır değilken önizleme aynı kareyi asıl kaynaktan okur (doğru ama yavaş), ters klibin sesi sessizdir.
+- **Komutlar:**
+  - `freezeFrame {id, atMs, durationMs 100..10000}` → klibi `atMs`'te (klibin İÇİNDE) böler, araya o anda ekranda olan kareyi gösteren donmuş parça koyar; sağ parça ve aynı izde sağdaki her şey `durationMs` kadar sağa kayar
+    (hızlı klipte tamsayı yuvarlaması ±1 ms olabilir; komşuluk ve geçişler korunur). Klipteki "görünüm" efektleri (sona kadar süren, renk, vinyet, renk anahtarı…) donmuş parçaya da konur. `createdIds`: **[donmuş parça, sağ parça, (kopyalanan efektler)]**. Tek geri al.
+  - `applySpeedRamp {id, ramp, fromMs?, toMs?, ripple?=true}` → klibin `speed` anahtarlarını hazır rampayla DEĞİŞTİRİR (rampalar: `slowFast` Yavaşla → hızlan, `montage` Montaj, `hero` Kahraman, `flashForward` Flaş ileri, `slowStop` Yavaşça dur, `speedIn` Hızlanarak gir; `none` kaldırır).
+    Eğri klibin süresine oranla tanımlıdır; **yeni süre = kaynak süresi / ortalama hız** (hız eğrisinin altındaki alan = kaynakta kat edilen süre). `fromMs/toMs` (zaman çizgisinde) verilirse dışı sabit hızda kalır. `ripple`: sağdakiler süre farkı kadar kayar; `false` iken üst üste binerse `OVERLAP`.
+    Yalnız video klibi (ses klibinde reddedilir). **Rampalı klipte ses henüz çalınmaz** (uyarı döner).
+  - `setClip {id, reverse}` (video/ses klibi); `addClip {media, startMs, durationMs, freezeAtMs}` donmuş parçayı, `addClip {…, reverse:true}` ters klibi doğrudan kurar.
+  - `splitAt`: donmuş parçanın iki yarısı aynı kareyi gösterir; ters klipte sol parça kaynağın üst `[kesim, outMs)`, sağ parça alt `[inMs, kesim)` kısmını alır. Ters klipte `trimClip keepContentAnimation` baş kırpmayı `outMs`'ten hesaplar.
+- **describe / lint:** satırda `ters`, `donmuş kare @ kaynak 3.0 sn`; 5 sn'den uzun dondurmada `long_freeze` (BİLGİ). `frozen_frame` (donmuş görüntü) uyarısı bilerek dondurulmuş parçaları saymaz.
 
 ## G53: geçişler (`transitions`) — iki komşu klip arasındaki bağ
 Video izinin nesnesinde isteğe bağlı `"transitions"` dizisi (`items`'tan sonra; boşsa YAZILMAZ: geçişsiz proje bayt bayt aynı). Kimlik `tr_N` (sayaç `idCounters.tr`, yalnız geçiş oluşturulunca yazılır; kimlik yeniden kullanılmaz).

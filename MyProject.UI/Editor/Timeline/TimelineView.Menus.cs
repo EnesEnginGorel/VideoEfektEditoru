@@ -36,9 +36,17 @@ namespace MyProject.UI.Editor
             return menu;
         }
 
+        /// <summary>Şu an açık sağ tık menüsü (test gerçek tıklamayı ona gönderir; kapalıysa null).</summary>
+        public ContextMenuStrip OpenMenu { get; private set; }
+
         private void ShowMenu(ContextMenuStrip menu, Point at)
         {
-            menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
+            menu.Closed += (s, e) =>
+            {
+                if (OpenMenu == menu) OpenMenu = null;   // G68
+                BeginInvoke(new Action(menu.Dispose));
+            };
+            OpenMenu = menu;
             menu.Show(this, at);
         }
 
@@ -77,6 +85,9 @@ namespace MyProject.UI.Editor
             }
             m.Add(speed);
             if (videoClip) Item(m, "Sesi ayır", null, () => DetachAudio(id), !locked);
+            if (videoClip) Item(m, "Kareyi dondur", null, () => FreezeAtPlayhead(id), !locked);   // G68
+            // G68: temalı menüde onay sütunu yok: açık olan durum yazıda "✓" ile görünür
+            if (clip && it.Kind != ItemKind.ImageClip) Item(m, it.Clip.Reverse ? "Ters oynat ✓" : "Ters oynat", null, () => ToggleReverseSelection(id), !locked).Checked = it.Clip.Reverse;
             Item(m, "Sessize al / sesi aç", null, () => ToggleMuteSelection(), audible && !locked);
             Item(m, "Çoğalt", ShortcutMap.Duplicate, () => { if (_selected.Count > 1 && IsSelected(id)) DuplicateSelection(); else DuplicateItem(id); }, !locked);
             m.Add(new ToolStripSeparator());

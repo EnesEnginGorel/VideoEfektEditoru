@@ -94,8 +94,18 @@ namespace MyProject.Engine
         public long StartMs { get; set; }
         public long InMs { get; set; }
         public long OutMs { get; set; }
-        /// <summary>Yalnız görüntü klibinde dolu; video/ses klibinde null.</summary>
+        /// <summary>Yalnız görüntü klibinde (ve G68 donmuş parçada, G59 üretici klibinde) dolu; video/ses klibinde null.</summary>
         public long? DurationMs { get; set; }
+        /// <summary>
+        /// G68 DONMUŞ PARÇA: doluysa klip, video medyasının bu KAYNAK anındaki (ms) tek karesini <see cref="DurationMs"/> boyunca gösterir.
+        /// Görüntü klibi gibi davranır: in/out, hız ve ses yoktur. null = normal klip (eski projeler).
+        /// </summary>
+        public long? FreezeAtMs { get; set; }
+        /// <summary>
+        /// G68 TERS OYNATMA: kaynak [InMs, OutMs) aralığı sondan başa oynar (SourceMs = OutMs − ∫hız). Hız ve hız rampası aynen çalışır.
+        /// false belgeye yazılmaz. Görüntü/üretici/donmuş klipte anlamsızdır.
+        /// </summary>
+        public bool Reverse { get; set; }
         /// <summary>Oynatma hızı 0,1–10 (keyframe'li olabilir). 2 = iki kat hızlı.</summary>
         public double Speed { get; set; } = 1.0;
         public TransformData Transform { get; set; }

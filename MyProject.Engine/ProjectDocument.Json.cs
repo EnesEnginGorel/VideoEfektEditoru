@@ -185,12 +185,17 @@ namespace MyProject.Engine
         {
             if (c.Generator != null) return GeneratorClipJson(c);
             var o = new JObject { ["id"] = c.Id, ["media"] = c.Media, ["startMs"] = c.StartMs };
-            if (c.IsImage) o["durationMs"] = c.DurationMs.Value;
+            if (c.IsImage)
+            {
+                o["durationMs"] = c.DurationMs.Value;
+                if (c.FreezeAtMs.HasValue) o["freezeAtMs"] = c.FreezeAtMs.Value;   // G68: donmuş parça
+            }
             else
             {
                 o["inMs"] = c.InMs;
                 o["outMs"] = c.OutMs;
                 o["speed"] = Anim(c, "speed", c.Speed);
+                if (c.Reverse) o["reverse"] = true;   // G68: yalnız doluysa (eski projeler bayt bayt aynı)
             }
             if (c.Transform != null) o["transform"] = TransformJson(c, c.Transform);
             o["volume"] = Anim(c, "volume", c.Volume);
@@ -844,9 +849,40 @@ namespace MyProject.Engine
                 }
                 if (_errs.Count > before) return null;
 
+                JToken freezeToken = o["freezeAtMs"], reverseToken = o["reverse"];
+                bool frozen = freezeToken != null && freezeToken.Type != JTokenType.Null;   // G68
+                if (frozen && (isGenerator || media.Kind != MediaRef.VideoKind || trackKind != VideoKind))
+                    _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".freezeAtMs' yalnız video izindeki video medyalı klipte olur (donmuş kare).",
+                        "alanı silin ya da klibi video medyasıyla bir video izine koyun", path + ".freezeAtMs"));
+                if (reverseToken != null && reverseToken.Type != JTokenType.Null)
+                {
+                    if (reverseToken.Type != JTokenType.Boolean)
+                        _errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".reverse' true/false olmalı, verilen " + reverseToken.ToString(Formatting.None) + ".", "ters oynatma için true yazın ya da alanı silin", path + ".reverse"));
+                    else if ((bool)reverseToken)
+                    {
+                        if (frozen || isGenerator || media.Kind == MediaRef.ImageKind)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".reverse': donmuş parça, görüntü ve üretici klibi ters oynatılamaz (oynayan bir kaynağı yok).",
+                                "'reverse' alanını silin", path + ".reverse"));
+                        else c.Reverse = true;
+                    }
+                }
+
                 if (isGenerator || media.Kind == MediaRef.ImageKind)
                 {
                     if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, 1, out n)) c.DurationMs = n;
+                }
+                else if (frozen)
+                {
+                    // G68: donmuş parça: süre + kaynak anı; in/out/hız yok
+                    if (ReadLong(o, "durationMs", path + ".durationMs", _errs, true, 1, out n)) c.DurationMs = n;
+                    if (ReadLong(o, "freezeAtMs", path + ".freezeAtMs", _errs, true, 0, out n)) c.FreezeAtMs = n;
+                    if (media.Kind == MediaRef.VideoKind && c.FreezeAtMs.HasValue && c.FreezeAtMs.Value >= media.DurationMs)
+                        _errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + path + ".freezeAtMs' " + c.FreezeAtMs.Value + " medyanın dışında (medya " + media.DurationMs + " ms).",
+                            "0 ≤ freezeAtMs < " + media.DurationMs + " olmalı", path + ".freezeAtMs"));
+                    foreach (string unused in new[] { "inMs", "outMs", "speed" })
+                        if (o[unused] != null)
+                            _errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + "." + unused + "' donmuş parçada olmaz: tek kare " + (c.DurationMs ?? 0) + " ms gösterilir.",
+                                "'" + unused + "' alanını silin; süre için durationMs, kare için freezeAtMs", path + "." + unused));
                 }
                 else
                 {

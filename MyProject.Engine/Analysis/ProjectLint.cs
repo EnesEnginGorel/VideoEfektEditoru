@@ -107,6 +107,7 @@ namespace MyProject.Engine.Analysis
             if (analyses != null) CheckPulsesInSilence(doc, occ, analyses, findings);
             CheckColorKey(doc, findings);
             CheckGeneratorCover(doc, findings);   // G59
+            CheckLongFreeze(doc, findings);   // G68
             return findings.OrderBy(f => f.AtMs ?? long.MaxValue).ThenBy(f => f.Kind, StringComparer.Ordinal).ToList();
         }
 
@@ -321,6 +322,31 @@ namespace MyProject.Engine.Analysis
             return false;
         }
 
+        public const string LongFreeze = "long_freeze";
+        /// <summary>G68: bundan uzun donmuş parça "uzun dondurma" bilgisi verir (ms).</summary>
+        public const long LongFreezeMs = 5000;
+
+        // G68: kare dondurma kısa vurguda etkilidir; 5 saniyeden uzun donma "video takıldı" gibi görünür (bilgi)
+        private static void CheckLongFreeze(ProjectDocument doc, List<LintFinding> findings)
+        {
+            var found = new List<LintFinding>();
+            foreach (Track t in doc.Tracks)
+            {
+                if (t.Hidden) continue;
+                foreach (ClipItem c in t.Clips)
+                {
+                    if (!c.FreezeAtMs.HasValue || Timeline.ClipLengthMs(c) <= LongFreezeMs) continue;
+                    found.Add(new LintFinding
+                    {
+                        Kind = LongFreeze, Severity = LintFinding.Info, AtMs = c.StartMs,
+                        Message = "Uzun dondurma: " + c.Id + " " + Timeline.ClipLengthMs(c) + " ms boyunca aynı kareyi gösteriyor; " + LongFreezeMs + " ms'den uzun donma video takılmış gibi görünür. "
+                            + "Kısaltın (trimClip {\"id\":\"" + c.Id + "\",\"durationMs\":1500}) ya da üstüne hareket (yazı, efekt, kamera) koyun."
+                    });
+                }
+            }
+            AddCapped(findings, found, LongFreeze);
+        }
+
         public const string GeneratorHidesBelow = "GENERATOR_HIDES_BELOW";
 
         // G59: tuvali kaplayan, normal karışımlı, tam opak üretici en üstte ve altında video/foto varsa o görüntü hiç görünmez (bilgi).
@@ -517,7 +543,7 @@ namespace MyProject.Engine.Analysis
                 foreach (long[] f in frozen)
                 {
                     long end = Math.Min(f[1], durationMs - 1000);   // son 1 sn hariç (bilerek sabit bitiş)
-                    if (end - f[0] > FrozenMinMs)
+                    if (end - f[0] > FrozenMinMs && !InsideFreeze(doc, f[0], end))   // G68: bilerek dondurulmuş parça "takılma" sayılmaz
                         findings.Add(new LintFinding
                         {
                             Kind = "frozen_frame", Severity = LintFinding.Warning, AtMs = f[0],
@@ -556,6 +582,15 @@ namespace MyProject.Engine.Analysis
                 catch (UnauthorizedAccessException) { }
             }
             return findings;
+        }
+
+        // G68: [from, to) aralığının tamamı (uçlarda bir örnek payıyla) donmuş parçalarla kaplı mı
+        private static bool InsideFreeze(ProjectDocument doc, long from, long to)
+        {
+            foreach (Track t in doc.Tracks)
+                foreach (ClipItem c in t.Clips)
+                    if (c.FreezeAtMs.HasValue && from >= c.StartMs - 2 * FrozenSampleMs && to <= Timeline.ClipEndMs(c) + 2 * FrozenSampleMs) return true;
+            return false;
         }
 
         private static string FlatReason(FrameStats s)

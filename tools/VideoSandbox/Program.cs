@@ -89,6 +89,7 @@ namespace VideoSandbox
             Step("G32. Sahne kesmesi + GIF", StepG32ScenesGif);
             Step("G39. ffmpeg okuma hatası denetimi (bilerek-boz)", StepG39);
             Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
+            Step("G68. Ters çalışma kopyası (parça parça ters kodlama)", StepG68);
             total.Stop();
 
             Console.WriteLine();

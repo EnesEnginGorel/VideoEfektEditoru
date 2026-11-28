@@ -26,6 +26,8 @@ namespace MyProject.UI.Editor.Beats
         public const string CutText = "Sessiz yerleri kes…";
         public const string SafeAreaText = "Güvenli alanı göster";
         public const string FillText = "Klipleri tuvale doldur";
+        public const string TransitionsText = "Vuruşlarda geçiş…";   // G69
+        public const string HitText = "Darbe karesi (kafada)";       // G69
 
         private readonly Form _owner;
         private readonly Func<EditorSession> _session;
@@ -45,6 +47,10 @@ namespace MyProject.UI.Editor.Beats
         /// <summary>Test için: iletişim kutularını kullanıcı yerine yanıtlayan kancalar (null = gerçek iletişim).</summary>
         public Func<int, bool, bool, PlaceOnBeatsChoice> PlaceDialogOverride { get; set; }
         public Func<bool> ConfirmCutOverride { get; set; }
+        /// <summary>G69: test için geçiş iletişimini yanıtlayan kanca (null = gerçek iletişim).</summary>
+        public Func<TransitionsOnBeatsChoice> TransitionsDialogOverride { get; set; }
+        /// <summary>G69: oynatma kafasının anı (ms); EditorForm bağlar.</summary>
+        public Func<long> PlayheadMs { get; set; }
         public bool Busy { get { return _busy; } }
         public bool SafeAreaVisible { get { return _safeAreaItem != null && _safeAreaItem.Checked; } }
         public BeatGrid Grid { get; private set; }
@@ -78,8 +84,11 @@ namespace MyProject.UI.Editor.Beats
             AddItem(BeatsMenu, FindBeatsText, FindBeatsAsync);
             BeatsMenu.Items.Add(new ToolStripSeparator());
             AddItem(BeatsMenu, PlaceText, PlaceSelectedEffect);
+            AddItem(BeatsMenu, TransitionsText, TransitionsOnBeats);
             AddItem(BeatsMenu, AlignText, AlignSelected);
             AddItem(BeatsMenu, CutText, CutSilences);
+            BeatsMenu.Items.Add(new ToolStripSeparator());
+            AddItem(BeatsMenu, HitText, HitFrameAtPlayhead);
         }
 
         private void BuildPlatformMenu()
@@ -287,6 +296,68 @@ namespace MyProject.UI.Editor.Beats
             if (!ok) return;
             CommandResult r = s.Execute("cutSilences", new JObject { ["media"] = plan.Source.Media.Id });
             Report(r, "{0}");
+        }
+
+        // ---------------------------------------------------------------- G69: vuruşlarda geçiş, darbe karesi
+
+        public void TransitionsOnBeats()
+        {
+            EditorSession s = _session();
+            Refresh();
+            if (Grid == null) { _status("Henüz vuruş bilgisi yok: önce ♪ Vuruşlar → " + FindBeatsText + ".", true); return; }
+            long rFrom, rTo;
+            bool hasRange = SelectedClipRange(out rFrom, out rTo);
+            BeatGrid grid = Grid;
+            Func<int, bool, int> count = (every, useRange) =>
+            {
+                IEnumerable<ProjectBeat> chosen = BeatPlacement.Select(grid.Beats, new BeatPlacement.Filter { Every = every });
+                if (useRange && hasRange) chosen = chosen.Where(b => b.AtMs >= rFrom && b.AtMs <= rTo);
+                return chosen.Count();
+            };
+            var transitions = TransitionLibrary.Codes.Select(code => new KeyValuePair<string, string>(code, TransitionLibrary.Resolve(code).Meta.Name)).ToList();
+            TransitionsOnBeatsChoice choice = TransitionsDialogOverride != null ? TransitionsDialogOverride()
+                : BeatDialogs.AskTransitions(_owner, transitions, hasRange, count, BeatCutLimits.MaxCuts);
+            if (choice == null) return;
+
+            var args = new JObject { ["transition"] = choice.Transition, ["every"] = choice.Every };
+            if (choice.DurationMs > 0) args["durationMs"] = choice.DurationMs;
+            if (choice.SelectedRangeOnly && hasRange) { args["fromMs"] = rFrom; args["toMs"] = rTo; }
+            string track = SelectedVideoTrack();
+            if (track != null) args["track"] = track;
+            Report(s.Execute("placeTransitionsOnBeats", args), "{0} vuruşlara kondu");
+        }
+
+        /// <summary>Seçili ilk video klibinin izi (yoksa null: motor klipleri en uzun süre kaplayan video izini seçer).</summary>
+        private string SelectedVideoTrack()
+        {
+            EditorSession s = _session();
+            foreach (string id in _timeline.SelectedIds)
+            {
+                Track t;
+                if (s.Document.FindClip(id, out t) != null && t.Kind == ProjectDocument.VideoKind) return t.Id;
+            }
+            return null;
+        }
+
+        /// <summary>Oynatma kafasındaki anda darbe karesi: seçili video klibi o anı kapsıyorsa o, yoksa en üstteki video klibi (motor seçer).</summary>
+        public void HitFrameAtPlayhead()
+        {
+            if (PlayheadMs == null) return;
+            EditorSession s = _session();
+            long at = PlayheadMs();
+            var args = new JObject { ["atMs"] = at };
+            foreach (string id in _timeline.SelectedIds)
+            {
+                Track t;
+                ClipItem c = s.Document.FindClip(id, out t);
+                if (c != null && t.Kind == ProjectDocument.VideoKind && c.StartMs <= at && at < Timeline.ClipEndMs(c)) { args["clip"] = id; break; }
+            }
+            CommandResult r = s.Execute("hitFrame", args);
+            if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
+            // "yeni yazı izi açıldı" olağan bir bilgidir: durum satırı onun yüzünden kırmızı olmasın
+            var notes = r.Warnings.Where(w => !w.StartsWith("Yeni iz oluşturuldu", StringComparison.Ordinal)).ToList();
+            _status(s.History[s.History.Count - 1].Summary + " eklendi (yazıyı ve efektleri seçip değiştirebilirsiniz) — tek geri al adımı (Ctrl+Z)."
+                + (notes.Count > 0 ? " Uyarı: " + notes[0] : ""), notes.Count > 0);
         }
 
         public void SetPlatform(PlatformPreset preset)

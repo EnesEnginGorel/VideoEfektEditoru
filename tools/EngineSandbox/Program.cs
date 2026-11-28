@@ -80,6 +80,8 @@ namespace EngineSandbox
                 T_G63();
                 T_G59();
                 T_G63b();
+                T_G68();
+                T_G69();
             }
             catch (Exception ex)
             {

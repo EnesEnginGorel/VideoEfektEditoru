@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MyProject.Engine.Render;
 
 namespace MyProject.Engine.Audio
 {
@@ -111,6 +112,21 @@ namespace MyProject.Engine.Audio
             public bool Prefetch;        // yalnız önden açılacak: bu blokta okunmaz
             public string OpenError;
             public TransitionWindow XIn, XOut;   // G53: bu klip bir geçişin giren / çıkan klibiyse o geçişin penceresi (çapraz sönüm); yoksa null
+            public double ReverseOffsetMs;       // G68: ters klipte kopya içindeki başlangıç kayması
+        }
+
+        // G68: ters klibin kaynak hesabı blok başına yeniden yapılmasın (dosya bilgisi okunur): klip kimliği + kaynak imzasıyla önbellek
+        private readonly Dictionary<string, KeyValuePair<string, ReverseSource>> _reverse = new Dictionary<string, KeyValuePair<string, ReverseSource>>(StringComparer.Ordinal);
+
+        private ReverseSource ReverseFor(ProjectDocument doc, ClipItem c)
+        {
+            MediaRef m = doc.FindMedia(c.Media);
+            string signature = (m != null ? m.Path : null) + "|" + c.InMs + "|" + c.OutMs + "|" + doc.Fps;
+            KeyValuePair<string, ReverseSource> known;
+            if (_reverse.TryGetValue(c.Id, out known) && known.Key == signature) return known.Value;
+            ReverseSource s = ReverseSources.Describe(doc, c);
+            _reverse[c.Id] = new KeyValuePair<string, ReverseSource>(signature, s);
+            return s;
         }
 
         public AudioMixer(IAudioSource source)
@@ -190,7 +206,7 @@ namespace MyProject.Engine.Audio
                             if (w == null) continue;
                             if (w.To == c) xin = w; else xout = w;
                         }
-                    if (xin != null || xout != null)
+                    if ((xin != null || xout != null) && !c.Reverse)   // G68: ters klibin kopyasında kesmenin ötesi için pay yok
                     {
                         MediaRef xm = doc.FindMedia(c.Media);
                         if (xin != null)
@@ -216,11 +232,26 @@ namespace MyProject.Engine.Audio
                         continue;
                     }
                     if (trackGain <= 0.0) continue;                          // susmuş iz: kaynağı hiç okuma (ffmpeg başlatma)
+                    double reverseOffsetMs = 0.0;
+                    if (c.Reverse)
+                    {
+                        // G68 ters klip: ses de ters çalışma kopyasından (areverse'lü) okunur; kopya hazır değilse bu blokta sessiz
+                        ReverseSource rs = ReverseFor(doc, c);
+                        if (rs == null) continue;
+                        if (!rs.IsReady)
+                        {
+                            AddWarningOnce("reverse|" + c.Id, new EngineError(ErrorCodes.MediaDecodeWarning,
+                                "'" + c.Id + "': ters çalışma kopyası henüz hazır değil, ters klibin sesi şimdilik sessiz.", "hazırlık bitince ses kendiliğinden gelir; dışa aktarma kopyayı önceden hazırlar", c.Id + ".reverse"));
+                            continue;
+                        }
+                        reverseOffsetMs = TimeMap.MsOfFrame(rs.Request.Fps, rs.EndFrame) - c.OutMs;   // kopyanın 0. anı = kaynakta bu kare sonu
+                        media = rs.AsMedia();
+                    }
                     var e = new Entry
                     {
                         Track = t, TrackIndex = slot, Clip = c, Media = media, TrackGain = trackGain, XIn = xin, XOut = xout,
-                        From = Math.Max(startSample, cs), To = Math.Min(endSample, ce), Prefetch = prefetch,
-                        Signature = (media.Path ?? media.Id) + "|" + c.StartMs + "|" + c.InMs + "|" + c.OutMs + "|" + c.Speed.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                        From = Math.Max(startSample, cs), To = Math.Min(endSample, ce), Prefetch = prefetch, ReverseOffsetMs = reverseOffsetMs,
+                        Signature = (media.Path ?? media.Id) + "|" + c.StartMs + "|" + c.InMs + "|" + c.OutMs + "|" + c.Speed.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + (c.Reverse ? "|ters" : "")
                     };
                     _entries.Add(e);
                 }
@@ -485,6 +516,7 @@ namespace MyProject.Engine.Audio
             double localMs = e.From / (double)SamplesPerMs - c.StartMs;   // G53: giren klibin geçiş payında eksi olabilir (başın önünden okunur)
             double sourceMs = Math.Max(0.0, c.InMs + localMs * c.Speed);
             if (sourceMs > c.OutMs && e.XOut == null) sourceMs = c.OutMs;   // çıkan klibin geçiş payı OutMs'in ötesinden okunur
+            if (c.Reverse) sourceMs = Math.Max(0.0, e.ReverseOffsetMs + Math.Min(localMs * c.Speed, c.OutMs - c.InMs));   // G68: kopya düz akar
             string error;
             IAudioStream s = _source.Open(e.Media, sourceMs, c.Speed, out error);
             e.OpenError = error;

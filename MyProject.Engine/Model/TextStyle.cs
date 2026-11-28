@@ -36,6 +36,13 @@ namespace MyProject.Engine
         public double DyPx = 4;
     }
 
+    /// <summary>G69: konturun DIŞINDA ikinci bir halka (çizgi roman beyaz halesi).</summary>
+    public sealed class TextHaloSpec
+    {
+        public uint Rgb = 0xFFFFFF;
+        public double WidthPx = 6;
+    }
+
     public sealed class TextBoxSpec
     {
         public uint Rgb = 0x000000;
@@ -70,13 +77,13 @@ namespace MyProject.Engine
         public static readonly string[] Weights = { "regular", "bold" };
         public static readonly string[] Aligns = { "left", "center", "right" };
         public static readonly string[] Cases = { "none", "upper", "lower" };
-        public static readonly string[] InKinds = { "fade", "pop", "slideUp", "slideDown", "typewriter", "wordPop" };
+        public static readonly string[] InKinds = { "fade", "pop", "slideUp", "slideDown", "typewriter", "wordPop", "popShake" };
         public static readonly string[] OutKinds = { "fade", "pop", "slideUp", "slideDown", "typewriter" };
 
         public static readonly string[] Keys =
         {
             "font", "weight", "sizePx", "color", "stroke", "shadow", "box", "align", "maxWidth", "lineHeight",
-            "letterSpacingPx", "case", "in", "out", "highlight", "upcomingOpacity"
+            "letterSpacingPx", "case", "in", "out", "highlight", "upcomingOpacity", "halo", "tiltDeg"
         };
 
         public string Font = DefaultFont;
@@ -95,6 +102,10 @@ namespace MyProject.Engine
         public TextAnimSpec Out;
         public TextHighlightSpec Highlight;
         public double UpcomingOpacity = 1.0;
+        /// <summary>G69: dış hale (null = yok).</summary>
+        public TextHaloSpec Halo;
+        /// <summary>G69: stilin kendi eğimi, derece (artı = saat yönü); öğenin transform.rotationDeg değerine EKLENİR.</summary>
+        public double TiltDeg;
 
         private static readonly Regex ColorRegex = new Regex(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
 
@@ -147,6 +158,7 @@ namespace MyProject.Engine
             if (Num(style, "letterSpacingPx", path, errs, -20, 200, out d)) spec.LetterSpacingPx = d;
             if (Str(style, "case", path, errs, Cases, out s)) spec.Case = s;
             if (Num(style, "upcomingOpacity", path, errs, 0, 1, out d)) spec.UpcomingOpacity = d;
+            if (Num(style, "tiltDeg", path, errs, -45, 45, out d)) spec.TiltDeg = d;
 
             JObject o;
             if (Obj(style, "stroke", path, errs, new[] { "color", "widthPx" }, out o))
@@ -156,6 +168,14 @@ namespace MyProject.Engine
                 if (Color(o, "color", pp, errs, out rgb)) st.Rgb = rgb;
                 if (Num(o, "widthPx", pp, errs, 0, 100, out d)) st.WidthPx = d;
                 spec.Stroke = st;
+            }
+            if (Obj(style, "halo", path, errs, new[] { "color", "widthPx" }, out o))
+            {
+                var ha = new TextHaloSpec();
+                string pp = path + ".halo";
+                if (Color(o, "color", pp, errs, out rgb)) ha.Rgb = rgb;
+                if (Num(o, "widthPx", pp, errs, 0, 100, out d)) ha.WidthPx = d;
+                spec.Halo = ha;
             }
             if (Obj(style, "shadow", path, errs, new[] { "color", "opacity", "blurPx", "dxPx", "dyPx" }, out o))
             {
@@ -241,13 +261,14 @@ namespace MyProject.Engine
             return a;
         }
 
-        public static double DefaultMs(string kind) { return kind == "wordPop" ? 150 : kind == "typewriter" ? 600 : 300; }
+        public static double DefaultMs(string kind) { return kind == "wordPop" ? 150 : kind == "typewriter" ? 600 : kind == "popShake" ? 220 : 300; }
 
         public static string DefaultCurve(string kind, bool isIn)
         {
             switch (kind)
             {
                 case "pop":
+                case "popShake":
                 case "wordPop": return isIn ? "outBack" : "inBack";
                 case "slideUp":
                 case "slideDown": return isIn ? "outCubic" : "inCubic";
@@ -349,10 +370,15 @@ namespace MyProject.Engine
 
         public static IEnumerable<string> Names { get { return List.Select(p => p.Name); } }
 
+        /// <summary>G69: "Çizgi roman" stilinin adı; kısa takma adı "comic" (hitFrame'in varsayılanı).</summary>
+        public const string ComicName = "Çizgi roman";
+        public const string ComicAlias = "comic";
+
         /// <summary>Ad büyük/küçük harf duyarsız (kimlik karşılaştırması: Invariant).</summary>
         public static Preset Find(string name)
         {
             if (name == null) return null;
+            if (string.Equals(name, ComicAlias, StringComparison.OrdinalIgnoreCase)) name = ComicName;
             return List.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -402,6 +428,12 @@ namespace MyProject.Engine
                 Name = "Alt bant",
                 Description = "Sol hizalı alt bant: Inter kalın 44 px, yarı saydam kutu, aşağıdan kayarak gelir.",
                 Style = JObject.Parse("{\"font\":\"Inter\",\"weight\":\"bold\",\"sizePx\":44,\"align\":\"left\",\"maxWidth\":0.6,\"box\":{\"color\":\"#000000\",\"opacity\":0.55,\"paddingPx\":18,\"radiusPx\":8,\"perLine\":false},\"in\":{\"kind\":\"slideUp\",\"ms\":350},\"out\":{\"kind\":\"fade\",\"ms\":250}}")
+            });
+            l.Add(new Preset
+            {
+                Name = ComicName,
+                Description = "Çizgi roman: Anton 220, BÜYÜK HARF, sarı (#FFD400), 8 px siyah kontur + dışta beyaz hale, −8° eğik; zıplayarak gelir ve iki kare titrer (takma ad: comic).",
+                Style = JObject.Parse("{\"font\":\"Anton\",\"sizePx\":220,\"color\":\"#FFD400\",\"case\":\"upper\",\"stroke\":{\"color\":\"#000000\",\"widthPx\":8},\"halo\":{\"color\":\"#FFFFFF\",\"widthPx\":7},\"tiltDeg\":-8,\"in\":{\"kind\":\"popShake\",\"ms\":220},\"out\":{\"kind\":\"fade\",\"ms\":120}}")
             });
             return l;
         }

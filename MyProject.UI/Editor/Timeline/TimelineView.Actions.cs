@@ -92,14 +92,12 @@ namespace MyProject.UI.Editor
             long start = Timeline.NearestFreeStart(it.Track, it.End, it.Length, null);
             if (c.Generator != null) { AddGeneratorDuplicate(cmds, it, start, counters); return; }   // G59-b: kaynağı medya değil formül (TAM kopya)
             var add = new JObject { ["track"] = it.Track.Id, ["media"] = c.Media, ["startMs"] = start };
-            if (c.IsImage) add["durationMs"] = c.DurationMs.Value;
-            else { add["inMs"] = c.InMs; add["outMs"] = c.OutMs; }
-            cmds.Add(Cmd("addClip", add));
             counters["cl"]++;
             string newId = "cl_" + counters["cl"].ToString(CultureInfo.InvariantCulture);   // kimlik sayaçtan önceden bilinir (belirlenimli)
+            AppendClipSource(cmds, c, add, newId);   // G68: donmuş / ters / hız rampalı klip de aynen kurulur
 
             var set = new JObject { ["id"] = newId };
-            if (!c.IsImage && c.Speed != 1.0) set["speed"] = c.Speed;
+            if (!c.IsImage && c.Speed != 1.0 && !c.Animations.ContainsKey("speed")) set["speed"] = c.Speed;
             if (c.Volume != 1.0) set["volume"] = c.Volume;
             if (c.FadeInMs > 0) set["fadeInMs"] = c.FadeInMs;
             if (c.FadeOutMs > 0) set["fadeOutMs"] = c.FadeOutMs;
@@ -119,6 +117,32 @@ namespace MyProject.UI.Editor
                     tr["crop"] = new JObject { ["l"] = t.Crop.L, ["t"] = t.Crop.T, ["r"] = t.Crop.R, ["b"] = t.Crop.B };
                 if (tr.Count > 1) cmds.Add(Cmd("setTransform", tr));
             }
+        }
+
+        /// <summary>
+        /// G68: klip kopyasının kaynağını kuran komutlar (çoğaltma ve yapıştırma ortak). Donmuş parçada freezeAtMs, ters klipte reverse gider.
+        /// Hız anahtarlı klipte önce 1 ms'lik kaynak aralığıyla eklenir, hız anahtarları yazılır, SONRA gerçek aralık verilir: böylece arada
+        /// 1× hızla (rampadan uzun ya da kısa) görünüp komşuya binmez.
+        /// </summary>
+        private static void AppendClipSource(JArray cmds, ClipItem c, JObject add, string newId)
+        {
+            if (c.IsImage)
+            {
+                add["durationMs"] = c.DurationMs.Value;
+                if (c.FreezeAtMs.HasValue) add["freezeAtMs"] = c.FreezeAtMs.Value;
+                cmds.Add(Cmd("addClip", add));
+                return;
+            }
+            List<Keyframe> speed;
+            bool keyed = c.Animations.TryGetValue("speed", out speed) && speed.Count > 0;
+            add["inMs"] = c.InMs;
+            add["outMs"] = keyed ? c.InMs + 1 : c.OutMs;
+            if (c.Reverse) add["reverse"] = true;
+            cmds.Add(Cmd("addClip", add));
+            if (!keyed) return;
+            foreach (Keyframe k in speed)
+                cmds.Add(Cmd("setKeyframe", new JObject { ["id"] = newId, ["path"] = "speed", ["tMs"] = k.TMs, ["v"] = k.V, ["ease"] = k.Ease }));
+            cmds.Add(Cmd("trimClip", new JObject { ["id"] = newId, ["outMs"] = c.OutMs }));
         }
 
         private void AddTextCopy(JArray cmds, ItemInfo it)
@@ -371,6 +395,7 @@ namespace MyProject.UI.Editor
 
             MediaRef media = _session.Document.FindMedia(c.Media);
             long duration = media != null ? media.DurationMs : long.MaxValue;
+            if (c.Reverse) return ReverseResizeCommands(it, g, left, duration, out msg);   // G68
             if (!left)
             {
                 // son kırp: zaman çizgisindeki yeni süre kaynakta ne kadar yer kaplar (hız integrali)
@@ -391,6 +416,34 @@ namespace MyProject.UI.Editor
                 var move = Cmd("moveClip", new JObject { ["id"] = it.Id, ["startMs"] = g.Start });
                 if (g.Start < it.Start) { cmds.Add(move); cmds.Add(trim); } else { cmds.Add(trim); cmds.Add(move); }
                 msg = name + " başı kırpıldı (kaynak " + Sec(newIn) + "–" + Sec(c.OutMs) + " sn).";
+            }
+            return cmds;
+        }
+
+        /// <summary>
+        /// G68: ters klipte kenarlar aynadır — ekrandaki BAŞ kaynağın SONUdur. Sağ kenar inMs'i (kaynağın başını), sol kenar outMs'i değiştirir.
+        /// </summary>
+        private JArray ReverseResizeCommands(ItemInfo it, GhostItem g, bool left, long duration, out string msg)
+        {
+            ClipItem c = it.Clip;
+            var cmds = new JArray();
+            if (!left)
+            {
+                List<Keyframe> keys;
+                c.Animations.TryGetValue("speed", out keys);
+                long newIn = c.OutMs - (long)Math.Round(Animatable.Integrate(c.Speed, keys, g.Length));
+                newIn = Math.Max(0, Math.Min(c.OutMs - 1, newIn));
+                cmds.Add(Cmd("trimClip", new JObject { ["id"] = it.Id, ["inMs"] = newIn }));
+                msg = it.Id + " (ters) sonu kırpıldı (kaynak " + Sec(newIn) + "–" + Sec(c.OutMs) + " sn).";
+            }
+            else
+            {
+                long newOut = c.OutMs - (long)Math.Round((g.Start - it.Start) * c.Speed);
+                newOut = Math.Max(c.InMs + 1, Math.Min(duration, newOut));
+                var trim = Cmd("trimClip", new JObject { ["id"] = it.Id, ["outMs"] = newOut, ["keepContentAnimation"] = true });
+                var move = Cmd("moveClip", new JObject { ["id"] = it.Id, ["startMs"] = g.Start });
+                if (g.Start < it.Start) { cmds.Add(move); cmds.Add(trim); } else { cmds.Add(trim); cmds.Add(move); }
+                msg = it.Id + " (ters) başı kırpıldı (kaynak " + Sec(c.InMs) + "–" + Sec(newOut) + " sn).";
             }
             return cmds;
         }

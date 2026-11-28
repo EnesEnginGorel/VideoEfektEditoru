@@ -35,6 +35,22 @@ namespace MyProject.Engine
                 "Güvenli alan (metni/yüzü bunun İÇİNDE tutun; kaynak ve gerekçe docs/PROJE_BICIMI.md §7): reels/tiktok/shorts alt %20 + sağ %12 + üst %8 arayüzle örtülür; youtube her kenardan %5; square/portrait45 tüm tuval. Tek geri al adımı.",
                 S.Obj(IntentCommands.PlatformProps(), new[] { "preset" }, null),
                 IntentCommands.SetPlatform, null);
+
+            Add("hitFrame",
+                "NİYET KOMUTU (AMV \"darbe karesi\"): \"3,2 sn'de darbe karesi\" = {\"atMs\":3200}. O anda video freezeMs (400) boyunca DONAR (freezeFrame: sağdaki klipler o kadar sağa kayar), " +
+                "donan parçaya çizgi roman görünümü (look: posterize ya da halftone) + zoompunch + radialburst + flash konur ve üstüne \"POW!\" yazısı (style \"comic\" = Çizgi roman) gelir. " +
+                "clip verilmezse atMs'teki en üstteki video klibi. freeze:false = dondurmadan, efektler klibin o anına konur (zaman çizgisi kaymaz). text \"\" = yazısız. " +
+                "Tek geri al adımı; createdIds: [donmuş parça, sağ parça, …efektler, yazı].",
+                S.Obj(IntentCommands.HitProps(), new[] { "atMs" }, null),
+                IntentCommands.HitFrame, null);
+
+            Add("placeTransitionsOnBeats",
+                "NİYET KOMUTU: müziğin vuruşlarında video izindeki klipleri BÖLER ve kesimlere geçiş koyar: \"her 4 vuruşta kaydırma geçişi\" = {\"transition\":\"push\",\"every\":4}. " +
+                "every 1|2|4|8 (4 = ölçü başları, varsayılan). Vuruşlar analiz önbelleğinden okunur (yoksa hata: önce analiz). Vuruşa 100 ms'den yakın hazır bir kesme varsa bölmeden ona geçiş konur; " +
+                "geçişi olan kesmeye dokunulmaz. Süre verilmezse geçişin varsayılanı, kısa parçalarda parçanın %80'ine kısaltılır. En çok 200 kesim. " +
+                "Not: aynı klibin iki parçası arasında 'fade' gözle görünmez; push, whip, zoomin ya da dipwhite seçin. Tek geri al adımı; createdIds: yeni klip ve geçişler.",
+                S.Obj(IntentCommands.BeatCutProps(), new[] { "transition" }, null),
+                IntentCommands.PlaceTransitionsOnBeats, null);
         }
     }
 }

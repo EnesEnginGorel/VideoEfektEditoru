@@ -72,7 +72,7 @@ namespace EditorUiSandbox
             Check("Ctrl+Y yineledi", form.Session.Document.FindText(id).Text.StartsWith("Merhaba dünya"));
 
             // ---- Hazır stil kartı (gerçek tık) → applyTextStyle
-            Check("6 hazır stil kartı", ti.StyleCards.Count == 6);
+            Check("7 hazır stil kartı", ti.StyleCards.Count == 7);
             foreach (Control c in ti.StyleCards) c.CreateControl();
             ti.StyleCards[0].Refresh();
             long revStyle = form.Session.Revision;

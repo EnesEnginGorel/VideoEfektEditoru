@@ -128,6 +128,7 @@ namespace MyProject.Engine
             AddLayerCommands();   // G57-B
             AddIntentCommands();   // G46 niyet komutları
             AddModulatorCommands();   // G60 modülatör
+            AddClipTimeCommands();   // G68 klip zamanı (freezeFrame, hız rampası, ters oynatma)
             AddGeneratorCommands();   // G59 üretici (öteki komutlara üretici koruması takar; geçiş kancasından önce)
             AddTransitionCommands();  // G53 geçişler (EN SON: öteki komutlara geçiş tutarlılığı kancasını takar)
             Infos = Defs.Select(d => d.Info).ToList();
