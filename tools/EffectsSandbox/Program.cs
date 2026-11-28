@@ -79,6 +79,7 @@ namespace EffectsSandbox
             Step("G52. shaders.com taşıması: sc_ efekt + geçişler (lisans, güç 0, uçlar, görünürlük, belirlenimlilik, hız, temas sayfaları)", StepG52All);
             Step("G63-b. Renk anahtarı hızlandırması: görüntü bayt bayt aynı + 1080p hız", StepG63bAll);
             Step("G69. Radyal patlama (radialburst): dilimler, tohum, Güç 0–2, biçimler, hız", StepG69All);
+            Step("G70. Güç üst sınırı (intensityMax): biçim + her efektte Güç 1 ↔ 2 ölçümü", StepG70All);
             total.Stop();
 
             Console.WriteLine();

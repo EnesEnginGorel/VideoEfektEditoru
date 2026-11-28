@@ -493,6 +493,7 @@ namespace MyProject.Engine
                 ["clip"] = S.Str("Hangi video klibi (cl_N); verilmezse atMs'teki en üstteki video klibi."),
                 ["freezeMs"] = S.Int("Darbe karesinin süresi, ms (100–10000, varsayılan 400): donma, efektler ve yazı bu kadar sürer.", 100, 10000),
                 ["freeze"] = new JObject { ["type"] = "boolean", ["description"] = "true (varsayılan): kare donar, sağdaki klipler freezeMs kadar kayar. false: dondurmadan, efektler o ana konur." },
+                ["ripple"] = new JObject { ["type"] = "boolean", ["description"] = "freezeFrame'e geçer. true (varsayılan): sağdaki klipler kayar. false: donmuş parça klibin devamının üstüne yazar; müzik ve yazı izleri kaymaz." },
                 ["look"] = S.Enum("Donan karenin görünümü: posterize (renk bantları, varsayılan) ya da halftone (siyah-beyaz gazete noktaları).", "posterize", "halftone"),
                 ["text"] = S.Str("Üstteki yazı (varsayılan \"POW!\"); boş metin \"\" = yazı konmaz."),
                 ["style"] = S.Str("Yazı hazır stili (varsayılan \"comic\" = Çizgi roman; listTextStyles'taki adlar da olur).")
@@ -544,8 +545,11 @@ namespace MyProject.Engine
                 }
                 if (inside != at) c.Warnings.Add("Darbe anı klibin ucunda olduğu için dondurma " + at + " ms yerine " + inside + " ms'ye alındı.");
                 int n = c.Created.Count;
-                if (!Run(c, "freezeFrame", new JObject { ["id"] = clip.Id, ["atMs"] = inside, ["durationMs"] = len }, p)) return;
+                var freezeArgs = new JObject { ["id"] = clip.Id, ["atMs"] = inside, ["durationMs"] = len };
+                if (a["ripple"] != null) freezeArgs["ripple"] = a["ripple"].DeepClone();   // G71: yalnız argüman geçişi
+                if (!Run(c, "freezeFrame", freezeArgs, p)) return;
                 targetId = c.Created[n];   // sözleşme: createdIds = [donmuş parça, sağ parça, …]
+                len = c.Doc.FindClip(targetId).DurationMs.Value;   // G71: ripple:false'ta parça klibin sonunda kısalabilir; efektler ve yazı ona uyar
                 local = 0;
             }
 

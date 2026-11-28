@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Renkleri tersine çevirir (negatif film gibi); kısa sürerse negatif flaş etkisi verir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 33, "holdMs": 66, "decayMs": 150, "curve": "linear" }
 }*/
 // Negatif: her kanal 1 − değer olur. Siyah beyaza, kırmızı camgöbeğine döner.

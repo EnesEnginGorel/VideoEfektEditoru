@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Görüntü yan yana silindir cam çubukların arkasındaymış gibi her olukta bükülür; kenarlarda renk ayrışması ve ışık parlaması.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "Dikey çubuklar", "params": { "shape": 0, "angleDeg": 0, "frequency": 10 } },

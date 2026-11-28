@@ -6,6 +6,7 @@
   "category": "Üretici",
   "description": "Birbirine karışan sinüs dalgalarından doğan klasik plazma: akışkan, canlı renkler. Hazır renk paleti, renk tonu, dalga boyu ve hız seçilebilir.",
   "blend": "normal",
+  "intensityMax": 1,
   "styles": [
     { "name": "Retro gökkuşağı", "params": { "palette": 0, "scale": 320, "speed": 1 } },
     { "name": "Ağır lav", "params": { "palette": 1, "scale": 560, "speed": 0.4 } },

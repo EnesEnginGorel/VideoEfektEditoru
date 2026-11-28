@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Karenin altını parlak bir zemine çevirir: üstteki görüntü ayna gibi yansır, uzaklaştıkça bulanıklaşıp söner.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 400, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "Parlak sahne", "params": { "floorY": 0.7, "reach": 0.5, "blur": 3, "darken": 0.25 } },

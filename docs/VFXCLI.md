@@ -207,6 +207,7 @@ vfxcli contact-sheet proje.vfxproj --at 1500,2000,2400,2600,3500 --out kare.png
 - `freezeFrame` sonrası `createdIds` = `[donmuş parça, sağ parça]`; tek klipli projede sağ parça `cl_2`, donmuş parça `cl_3` olur (yukarıdaki ikinci komut sağ parçayı ters oynatır).
 - Hız rampası: `{"command":"applySpeedRamp","args":{"id":"cl_1","ramp":"slowFast"}}` (`slowFast`, `montage`, `hero`, `flashForward`, `slowStop`, `speedIn`, `none`; isteğe bağlı `fromMs`, `toMs`, `ripple`). Rampalı klipte ses çalınmaz.
 - Ters klipte `frame`, `contact-sheet` ve `render` ters çalışma kopyasını gerekirse önce hazırlar (medyanın yanında `*.rev_*.mp4`; ikinci kez beklenmez). Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G68".
+- **G71:** `freezeFrame` ve `hitFrame` isteğe bağlı `"ripple":false` alır: donmuş parça klibin devamının üstüne yazar, proje uzamaz, müzik/yazı kaymaz. Ör. `{"command":"hitFrame","args":{"atMs":3200,"ripple":false}}`. Ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G71".
 
 ## G45: videoyu "duymak" — analiz katmanı (vuruş, sessizlik, ses yüksekliği, lint, moments)
 Biçimler, algoritmalar ve sınırlar: [ANALIZ.md](ANALIZ.md). Hepsi aynı `analysis.json` önbelleğini kullanır (çalışma kopyasının yanında; ikinci çağrı ≤ 200 ms).
@@ -277,3 +278,7 @@ vfxcli frame proje.vfxproj --at 1500 --out kare.png ; vfxcli lint proje.vfxproj 
 - Hata: klip yok → `NOT_FOUND` + "bunu mu demek istediniz: cl_1"; medya dosyası yok → `NOT_FOUND`; çıkış kodu 1.
 - `lint`: `COLORKEY_ON_TRACK` (efekt izinde: tuval saydam olur), `COLORKEY_MIX` (Karışım % < 100 etkisiz), `COLORKEY_NOTHING_BELOW` (altında görüntü yok; bilgi).
 - `untilEnd:true`: anahtar klip sonuna kadar sürer (60 sn sınırı yok); klip uzatılır ya da kırpılırsa kendiliğinden uyar.
+
+## G70: "Güç" üst sınırı (`intensityMax`)
+- `vfxcli catalog` ve `vfxcli describe-effect` çıktısında efektin Güç sınırı 4'ten küçükse `intensityMax` alanı vardır (ör. `mono`, `tunnel` = 1; `rain` = 1.25; `radialburst` = 2). Alan yoksa sınır 4'tür.
+- `addEffect` / `setItem` ile sınırın üstünde Güç vermek hata DEĞİLDİR: komut uygulanır, sonuçta `warnings` içinde `INTENSITY_SATURATED: …` döner (görüntü sınırdaki ile aynıdır). Daha güçlü etki için efektin parametrelerini artırın.

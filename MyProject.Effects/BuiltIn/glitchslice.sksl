@@ -5,6 +5,7 @@
   "category": "Darbe",
   "description": "Kareyi ince yatay dilimlere böler; bazı dilimler sağa ya da sola fırlar ve kırmızı-mavi kanallar ayrılır. Kısa bir darbe olarak bozuk sinyal hissi verir.",
   "blend": "normal",
+  "intensityMax": 1.25,
   "envelope": { "attackMs": 33, "holdMs": 120, "decayMs": 220, "curve": "exp" },
   "styles": [
     { "name": "İnce şerit", "params": { "sliceHeight": 6, "maxShift": 70, "probability": 0.35, "split": 8 } },

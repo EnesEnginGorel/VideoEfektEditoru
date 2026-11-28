@@ -24,6 +24,15 @@ namespace MyProject.Effects
     {
         public const int SupportedSchemaVersion = 1;
 
+        /// <summary>"Güç" (uIntensity) için motorun kabul ettiği en büyük değer: üst bilgide "intensityMax" yoksa budur.</summary>
+        public const double DefaultIntensityMax = 4.0;
+        /// <summary>
+        /// G70: üst bilgideki "intensityMax": bu efektte Güç'ün görüntüyü hâlâ değiştirdiği en büyük değer (1..4). Çoğu "renk" efekti
+        /// karışım oranını clamp(uEnv · uIntensity, 0, 1) ile hesaplar: oran 1 (= %100 efekt) olunca daha fazlası yoktur → 1.
+        /// Arayüz "Güç" kaydırıcısını bu sınıra kadar açar; komutlar daha büyük değeri yine kabul eder (yalnız uyarır).
+        /// </summary>
+        public double IntensityMax { get; set; } = DefaultIntensityMax;
+
         public EffectMeta Meta { get; set; }
         /// <summary>Dosyanın tamamı (üst bilgi dahil) — derlenen metin budur, hata satırları dosya satırlarıdır.</summary>
         public string Sksl { get; set; }
@@ -83,6 +92,9 @@ namespace MyProject.Effects
                 if (result.Errors.Count == 0) sksl = DeclareGeneratorInput(sksl, m.Index + m.Length, passes);
             }
 
+            double intensityMax = headerObject != null && meta != null && meta.Kind != EffectMeta.TransitionKind
+                ? ParseIntensityMax(headerObject["intensityMax"], result.Errors) : DefaultIntensityMax;   // G70 (geçişte Güç yoktur)
+
             // G57-A: handles ve styles parametrelere başvurur, bu yüzden parametrelerden sonra denetlenir
             List<EffectHandle> handles = new List<EffectHandle>();
             List<EffectStyle> styles = new List<EffectStyle>();
@@ -94,9 +106,23 @@ namespace MyProject.Effects
 
             if (result.Errors.Count == 0)
             {
-                result.Descriptor = new EffectDescriptor { Meta = meta, Sksl = sksl, Params = parameters, Handles = handles, Styles = styles, Passes = passes };
+                result.Descriptor = new EffectDescriptor { Meta = meta, Sksl = sksl, Params = parameters, Handles = handles, Styles = styles, Passes = passes, IntensityMax = intensityMax };
             }
             return result;
+        }
+
+        // G70: "intensityMax" isteğe bağlıdır. En az 1 (varsayılan Güç 1 her efektte geçerli kalsın), en çok 4 (komutların kabul ettiği üst sınır).
+        private static double ParseIntensityMax(JToken t, List<string> errors)
+        {
+            if (t == null || t.Type == JTokenType.Null) return DefaultIntensityMax;
+            if (t.Type == JTokenType.Integer || t.Type == JTokenType.Float)
+            {
+                double v = t.Value<double>();
+                if (v >= 1.0 && v <= DefaultIntensityMax) return v;
+            }
+            errors.Add("Üst bilgi: 'intensityMax' = " + t.ToString(Formatting.None) + " geçersiz; 1..4 aralığında bir sayı olmalı (ör. \"intensityMax\": 1). " +
+                       "Güç'ün bu değerden sonrası görüntüyü değiştirmiyorsa yazın; emin değilseniz satırı silin (varsayılan 4).");
+            return DefaultIntensityMax;
         }
 
         /// <summary>Üst bilginin bittiği satır (1 tabanlı); üst bilgi yoksa 0. @pass satırları bundan sonra aranır.</summary>
@@ -663,6 +689,7 @@ namespace MyProject.Effects
                 o.Remove("envelope");
                 o["kind"] = EffectMeta.GeneratorKind;
             }
+            if (IntensityMax != DefaultIntensityMax) o["intensityMax"] = IntensityMax == Math.Floor(IntensityMax) ? (JToken)(long)IntensityMax : IntensityMax;   // G70: yalnız 4'ten farklıysa (eski dökümler değişmez)
             if (Meta.Source != null) o["source"] = Meta.Source;
             if (Meta.License != null) o["license"] = Meta.License;
 

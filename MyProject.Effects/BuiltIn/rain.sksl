@@ -5,6 +5,7 @@
   "category": "Doğa",
   "description": "Karenin üstüne eğik düşen yağmur çizgileri ekler: bir kısmı yakında kalın ve parlak, çoğu uzakta ince ve sönük; kasvetli ve romantik sahneler için.",
   "blend": "screen",
+  "intensityMax": 1.25,
   "envelope": { "attackMs": 400, "holdMs": 5000, "decayMs": 500, "curve": "smooth" },
   "styles": [
     { "name": "Çiseleme", "params": { "count": 60, "speed": 1.2, "slant": 0.12, "dropLen": 60, "thickness": 1.2, "density": 0.5, "brightness": 0.7 } },

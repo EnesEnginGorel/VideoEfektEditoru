@@ -7,6 +7,7 @@ using System.Text;
 using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.UI.Controls;
+using MyProject.UI.Editor;
 using MyProject.UI.Theme;
 using Newtonsoft.Json.Linq;
 
@@ -25,6 +26,19 @@ namespace MyProject.UI.Presets
         public string ParamName { get; private set; }
         public double Minimum { get; private set; }
         public double Maximum { get; private set; }
+    }
+
+    /// <summary>G70: bir parametre satırındaki ◀ ◆ ▶'den birine basıldı. Direction: -1 önceki anahtar, 0 ◆ (ekle/sil), 1 sonraki.</summary>
+    public sealed class ParamKeyEventArgs : EventArgs
+    {
+        public ParamKeyEventArgs(string paramName, int direction)
+        {
+            ParamName = paramName;
+            Direction = direction;
+        }
+
+        public string ParamName { get; private set; }
+        public int Direction { get; private set; }
     }
 
     /// <summary>
@@ -119,6 +133,16 @@ namespace MyProject.UI.Presets
         private bool _fitToContent;
         private bool _envelopeShown;     // Bind edildi mi (Control.Visible üst gizliyken false döner; yükseklik hesabı kendi bayrağını kullanır)
         private bool _sweepButtons;
+        private bool _showKeyframes;
+
+        /// <summary>G70: bir sayı satırında ◀ ◆ ▶ düğmesine basıldı (ShowKeyframes açıkken). Panel belgeyi bilmez: komutu kullanan yer gönderir.</summary>
+        public event EventHandler<ParamKeyEventArgs> KeyRequested;
+
+        /// <summary>G70: bir sayı satırında sürükleme / yazma / tuş başladı; ValueCommitted'e kadarki değişiklikler tek geri al adımıdır.</summary>
+        public event EventHandler ValueStarted;
+
+        /// <summary>G70: bir sayı satırında sürükleme / yazma / tuşla değişiklik tamamlandı.</summary>
+        public event EventHandler ValueCommitted;
 
         /// <summary>Kullanıcı herhangi bir değeri değiştirince (kaydırıcı sürüklerken de) tetiklenir.</summary>
         public event EventHandler ValuesChanged;
@@ -153,6 +177,68 @@ namespace MyProject.UI.Presets
             _strip.StyleRequested += (s, e) => { var h = StyleRequested; if (h != null) h(this, e); };
             _strip.DiceRequested += (s, e) => { var h = DiceRequested; if (h != null) h(this, e); };
             _strip.SizeChanged += (s, e) => { if (_envelopeShown) UpdateContentSize(); };
+        }
+
+        // ---------------------------------------------------------------- G70: sayı satırlarında keyframe (yalnız editör)
+
+        /// <summary>
+        /// true: her SAYI parametresi satırında ◆ (anahtar varsa altında ◀ durum ▶) görünür. Varsayılan false: preset düzenleyicide
+        /// belge/zaman yoktur, panel eskisi gibi kurulur. Bind'dan önce ayarlanmalı.
+        /// </summary>
+        public bool ShowKeyframes
+        {
+            get { return _showKeyframes; }
+            set
+            {
+                if (_showKeyframes == value) return;
+                _showKeyframes = value;
+                _signature = string.Empty;   // sonraki Bind satırları yeniden kursun
+            }
+        }
+
+        private KeyframeRow KeyRowOf(string paramName)
+        {
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Row as KeyframeRow;
+            return null;
+        }
+
+        /// <summary>Satırdaki ◆ düğmesi (ShowKeyframes kapalıysa ya da parametre yoksa null).</summary>
+        public EditStripButton GetKeyButton(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.KeyButton; }
+        /// <summary>Satırdaki ◀ düğmesi (yalnız alan anahtarlıyken görünür).</summary>
+        public EditStripButton GetPrevKeyButton(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.PrevButton; }
+        public EditStripButton GetNextKeyButton(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.NextButton; }
+        /// <summary>Satırın ikinci satır yazısı ("Anahtarlı: 2 anahtar"); anahtarsızsa boş, satır yoksa null.</summary>
+        public string GetKeyStatus(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.StatusText; }
+
+        /// <summary>Satırın keyframe gösterimini günceller; satır yüksekliği değişirse içerik yeniden ölçülür.</summary>
+        public void SetKeyState(string paramName, KeyframeState state)
+        {
+            KeyframeRow row = KeyRowOf(paramName);
+            if (row == null || !row.SetState(state)) return;
+            if (_collapsed.Contains(row)) _heights[row] = row.NaturalHeight;
+            if (_envelopeShown) UpdateContentSize();
+        }
+
+        /// <summary>
+        /// Satırların değerini SESSİZCE yazar (ValuesChanged tetiklenmez): oynatma kafası oynayınca anahtarlı parametre o andaki değeri
+        /// gösterir. Kullanıcının o an sürüklediği / yazdığı satıra dokunulmaz.
+        /// </summary>
+        public void ShowValue(string paramName, double value)
+        {
+            bool was = _binding;
+            _binding = true;
+            try
+            {
+                foreach (var r in _floatRows)
+                    if (r.Param.Name == paramName && !r.Scrub.IsDragging && !r.Scrub.IsEditing) r.Scrub.Value = value;
+                foreach (var r in _choiceRows)
+                {
+                    if (r.Param.Name != paramName) continue;
+                    int idx = ChoiceIndexOf(r.Param, value);
+                    if (r.Tabs != null) r.Tabs.SelectedIndex = idx; else r.Combo.SelectedIndex = idx;
+                }
+            }
+            finally { _binding = was; }
         }
 
         // ---------------------------------------------------------------- G57-A: seçim, gelişmiş grup, hızlı stil, zar
@@ -573,6 +659,7 @@ namespace MyProject.UI.Presets
         private string SignatureOf(EffectDescriptor d)
         {
             var sb = new StringBuilder(_sweepButtons ? "sweep;" : "plain;");
+            if (_showKeyframes) sb.Append("keys;");
             foreach (var p in d.Params)
                 sb.Append(p.Name).Append('|').Append(p.Type).Append('|').Append(p.Label).Append('|').Append(p.Unit).Append('|')
                   .Append(p.Min.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.Max.ToString("R", CultureInfo.InvariantCulture)).Append('|')
@@ -724,12 +811,29 @@ namespace MyProject.UI.Presets
                 };
             }
 
-            var row = new ScrubLine(scrub, sweep);
+            Control row;
+            if (_showKeyframes)
+            {
+                var keyRow = new KeyframeRow(scrub, sweep, _tips);
+                keyRow.PrevButton.Click += (s, e) => OnKeyRequested(p.Name, -1);
+                keyRow.KeyButton.Click += (s, e) => OnKeyRequested(p.Name, 0);
+                keyRow.NextButton.Click += (s, e) => OnKeyRequested(p.Name, 1);
+                row = keyRow;
+            }
+            else row = new ScrubLine(scrub, sweep);
             scrub.ValueChanged += (s, e) => OnValuesChanged();
-            scrub.InteractionStarted += (s, e) => OnUserInteraction();
+            scrub.InteractionStarted += (s, e) => { OnUserInteraction(); var h = ValueStarted; if (h != null) h(this, EventArgs.Empty); };
+            scrub.ValueCommitted += (s, e) => { var h = ValueCommitted; if (h != null) h(this, EventArgs.Empty); };
 
             _floatRows.Add(new FloatRow { Param = p, Scrub = scrub, Sweep = sweep, Row = row });
             return row;
+        }
+
+        private void OnKeyRequested(string paramName, int direction)
+        {
+            OnUserInteraction();
+            var handler = KeyRequested;
+            if (handler != null) handler(this, new ParamKeyEventArgs(paramName, direction));
         }
 
         private ParamRow MakeColorRow(EffectParam p, string hex)

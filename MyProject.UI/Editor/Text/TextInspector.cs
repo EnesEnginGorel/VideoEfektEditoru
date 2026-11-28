@@ -13,13 +13,16 @@ namespace MyProject.UI.Editor
 {
     /// <summary>
     /// Yazı denetçisi (G44): seçili yazı öğesinin metni, konumu, hazır stilleri ve biçimi. ItemInspector'ın (efekt) yerine EditorForm gösterir.
-    /// İŞ MANTIĞI YOK: her değişiklik bir EditorSession komutu (setText / setTransform / setTextStyle / applyTextStyle / splitWords / importSrt).
+    /// İŞ MANTIĞI YOK: her değişiklik bir EditorSession komutu (setText / setTransform / setKeyframe / setTextStyle / applyTextStyle / splitWords / importSrt).
+    ///
+    /// G71: konum, boyut ve döndürme satırlarında ◀ ◆ ▶ vardır ve LayerInspector ile aynı yazma kuralını (PropertyEdit) kullanır; satırlar oynatma
+    /// çizgisindeki değeri gösterir. "Gelişmiş" kartı (başta kapalı) stilin kalan alanlarını taşır (Bkz. TextInspector.Advanced.cs, Keys.cs).
     ///
     /// GERİ BESLEME DÖNGÜSÜ (ItemInspector ile aynı): kendi komutumuz Session.Changed'i tetikler; denetçi komut çalışırken (_executing) değişimi YOK sayar,
     /// yoksa sürüklenen kaydırıcı elimizden kayar. Geri al/yinele ya da başka yoldan değişince değerler belgeden yeniden okunur.
     /// Metin kutusu: yazdıkça değil, 300 ms durulunca TEK komut (setText); komut zaten art arda yazımı tek geri al adımında birleştirir.
     /// </summary>
-    public class TextInspector : UserControl
+    public partial class TextInspector : UserControl
     {
         private const int TextDebounceMs = 300;
 
@@ -101,7 +104,8 @@ namespace MyProject.UI.Editor
             _strip.Dock = DockStyle.Top;
             var secText = NewSection("Metin",
                 new ParamRow(string.Empty, null, null, 0, _text),
-                new ParamPanel.ScrubLine(_x, null), new ParamPanel.ScrubLine(_y, null), new ParamPanel.ScrubLine(_scaleBox, null));
+                // G71: ◀ ◆ ▶ satırları (değer çarpanı: ekrandaki % = belgedeki 0–1)
+                AddKeyRow("transform.x", _x, 100), AddKeyRow("transform.y", _y, 100), AddKeyRow("transform.scale", _scaleBox, 1), AddKeyRow("transform.rotationDeg", _rotation, 1));
             var secStyles = NewSection("Hazır stiller", _strip);
             var secFont = NewSection("Biçim",
                 new ParamRow("Yazı tipi", "Projeyle gelen yazı tipleri; her bilgisayarda aynı görünür.", _font, 0, null),
@@ -141,9 +145,11 @@ namespace MyProject.UI.Editor
                 new ParamPanel.ScrubLine(_upcoming, null),
                 new ButtonRow(_srt));
 
+            Section secAdvanced = BuildAdvanced();   // G71: "Gelişmiş" (başta kapalı)
+
             _scroll.Dock = DockStyle.Fill;
             _scroll.AutoScroll = true;
-            foreach (Section s in new[] { secWords, secAnim, secFx, secFont, secStyles, secText }) _scroll.Controls.Add(s.Host);   // son eklenen en üstte
+            foreach (Section s in new[] { secWords, secAdvanced, secAnim, secFx, secFont, secStyles, secText }) _scroll.Controls.Add(s.Host);   // son eklenen en üstte
 
             _content.Dock = DockStyle.Fill;
             _content.Controls.Add(_scroll);
@@ -194,10 +200,14 @@ namespace MyProject.UI.Editor
             _text.PlaceholderText = "Yazıyı buraya yazın";
             _text.MaxLength = 2000;
 
-            Slider(_x, "Yatay konum", "Yazı bloğunun merkezinin yeri: 0 = sol kenar, 100 = sağ kenar.", 0, 100, 1, 0, "%", 50);
-            Slider(_y, "Dikey konum", "Yazı bloğunun merkezinin yeri: 0 = üst kenar, 100 = alt kenar.", 0, 100, 1, 0, "%", 85);
-            Slider(_scaleBox, "Boyut çarpanı", "Bütün bloğu büyütür/küçültür (1 = olduğu gibi).", 0.1, 5, 0.05, 2, "x", 1);
-            Slider(_size, "Yazı boyutu", "Yazı yüksekliği (1080p referanslı piksel; tuvale göre ölçeklenir).", 8, 400, 2, 0, "px", 64);
+            // G71: konum/boyut aralıkları katman denetçisiyle aynı (anahtarlı yazı tuvalin dışından girebilir); sürükleme yine yakın aralıkta gezer
+            Slider(_x, "Yatay konum", "Yazı bloğunun merkezinin yeri: 0 = sol kenar, 100 = sağ kenar. Eksi ya da 100'den büyük = tuvalin dışı.", -200, 300, 1, 1, "%", 50);
+            Slider(_y, "Dikey konum", "Yazı bloğunun merkezinin yeri: 0 = üst kenar, 100 = alt kenar.", -200, 300, 1, 1, "%", 85);
+            Slider(_scaleBox, "Boyut çarpanı", "Bütün bloğu büyütür/küçültür (1 = olduğu gibi).", 0.01, 20, 0.05, 2, "x", 1);
+            _scaleBox.SoftMaximum = 5;
+            Slider(_rotation, "Döndürme (°)", "Bütün bloğu merkezi etrafında döndürür (artı = saat yönü).", -3600, 3600, 1, 1, "", 0);
+            Slider(_size, "Yazı boyutu", "Yazı yüksekliği (1080p referanslı piksel; tuvale göre ölçeklenir; 4–1000).", 4, 1000, 2, 0, "px", 64);
+            _size.SoftMaximum = 400;
             Slider(_strokeWidth, "Kontur kalınlığı", "Yazının dışına taşan kontur kalınlığı (px).", 0, 40, 0.5, 1, "px", 4);
             Slider(_shadowBlur, "Gölge yumuşaklığı", "Gölgenin bulanıklığı (px).", 0, 80, 1, 0, "px", 8);
             Slider(_boxOpacity, "Kutu koyuluğu", "Arka kutunun opaklığı.", 0, 100, 5, 0, "%", 70);
@@ -245,11 +255,10 @@ namespace MyProject.UI.Editor
             _textTimer.Tick += (s, e) => FlushText();
             _text.InnerTextBox.Leave += (s, e) => FlushText();
 
-            _x.ValueChanged += (s, e) => SendTransform("x", _x.Value / 100.0);
-            _y.ValueChanged += (s, e) => SendTransform("y", _y.Value / 100.0);
-            _scaleBox.ValueChanged += (s, e) => SendTransform("scale", _scaleBox.Value);
+            WireKeyRows();     // G71: konum/boyut/döndürme + ◆
+            WireAdvanced();    // G71: "Gelişmiş" kartı
 
-            _strip.StyleRequested += (s, e) => Run("applyTextStyle", new JObject { ["id"] = _itemId, ["style"] = e.StyleName }, true);
+            _strip.StyleRequested += (s, e) => { _comicItem = null; Run("applyTextStyle", new JObject { ["id"] = _itemId, ["style"] = e.StyleName }, true); };
 
             _font.SelectedIndexChanged += (s, e) => { if (!_loading && _font.SelectedIndex >= 0) SendStyle(new JObject { ["font"] = FontNames[_font.SelectedIndex] }); };
             _weight.SelectedIndexChanged += (s, e) => { if (!_loading) SendStyle(new JObject { ["weight"] = _weight.SelectedIndex == 0 ? "regular" : "bold" }); };
@@ -261,13 +270,13 @@ namespace MyProject.UI.Editor
             _strokeOn.CheckedChanged += (s, e) => { if (!_loading) SendStyle(new JObject { ["stroke"] = _strokeOn.Checked ? new JObject { ["widthPx"] = _strokeWidth.Value, ["color"] = _strokeColor.Hex } : (JToken)JValue.CreateNull() }); };
             _strokeWidth.ValueChanged += (s, e) => SendStyle(new JObject { ["stroke"] = new JObject { ["widthPx"] = _strokeWidth.Value } });
             _strokeColor.ColorChanged += (s, e) => SendStyle(new JObject { ["stroke"] = new JObject { ["color"] = _strokeColor.Hex } });
-            _shadowOn.CheckedChanged += (s, e) => { if (!_loading) SendStyle(new JObject { ["shadow"] = _shadowOn.Checked ? new JObject { ["blurPx"] = _shadowBlur.Value } : (JToken)JValue.CreateNull() }); };
+            _shadowOn.CheckedChanged += (s, e) => { if (!_loading) { SendStyle(new JObject { ["shadow"] = _shadowOn.Checked ? new JObject { ["blurPx"] = _shadowBlur.Value } : (JToken)JValue.CreateNull() }); ReloadAdvanced(); } };
             _shadowBlur.ValueChanged += (s, e) => SendStyle(new JObject { ["shadow"] = new JObject { ["blurPx"] = _shadowBlur.Value } });
-            _boxOn.CheckedChanged += (s, e) => { if (!_loading) SendStyle(new JObject { ["box"] = _boxOn.Checked ? new JObject { ["opacity"] = _boxOpacity.Value / 100.0 } : (JToken)JValue.CreateNull() }); };
+            _boxOn.CheckedChanged += (s, e) => { if (!_loading) { SendStyle(new JObject { ["box"] = _boxOn.Checked ? new JObject { ["opacity"] = _boxOpacity.Value / 100.0 } : (JToken)JValue.CreateNull() }); ReloadAdvanced(); } };
             _boxOpacity.ValueChanged += (s, e) => SendStyle(new JObject { ["box"] = new JObject { ["opacity"] = _boxOpacity.Value / 100.0 } });
 
-            _inKind.SelectedIndexChanged += (s, e) => { if (!_loading) SendAnim("in", _inKind.SelectedIndex, _inMs.Value); };
-            _outKind.SelectedIndexChanged += (s, e) => { if (!_loading) SendAnim("out", _outKind.SelectedIndex, _outMs.Value); };
+            _inKind.SelectedIndexChanged += (s, e) => { if (!_loading) { SendAnim("in", _inKind.SelectedIndex, _inMs.Value); ReloadAdvanced(); } };
+            _outKind.SelectedIndexChanged += (s, e) => { if (!_loading) { SendAnim("out", _outKind.SelectedIndex, _outMs.Value); ReloadAdvanced(); } };
             _inMs.ValueChanged += (s, e) => { if (_inKind.SelectedIndex > 0) SendAnim("in", _inKind.SelectedIndex, _inMs.Value); };
             _outMs.ValueChanged += (s, e) => { if (_outKind.SelectedIndex > 0) SendAnim("out", _outKind.SelectedIndex, _outMs.Value); };
 
@@ -276,12 +285,6 @@ namespace MyProject.UI.Editor
             _hlColor.ColorChanged += (s, e) => SendStyle(new JObject { ["highlight"] = new JObject { ["color"] = _hlColor.Hex } });
             _hlScale.ValueChanged += (s, e) => SendStyle(new JObject { ["highlight"] = new JObject { ["scale"] = _hlScale.Value } });
             _upcoming.ValueChanged += (s, e) => SendStyle(new JObject { ["upcomingOpacity"] = _upcoming.Value / 100.0 });
-        }
-
-        private void SendTransform(string field, double value)
-        {
-            if (_loading || _itemId == null) return;
-            Run("setTransform", new JObject { ["id"] = _itemId, [field] = value });
         }
 
         private void SendStyle(JObject patch)
@@ -393,6 +396,7 @@ namespace MyProject.UI.Editor
             _textTimer.Stop();
             RefreshFromDocument();
             _strip.LoadThumbs();
+            if (_itemId != null) _playTimer.Start(); else _playTimer.Stop();   // G71: anahtarlı değerler oynatma çizgisini izler
         }
 
         /// <summary>Belge başka yoldan değişti (geri al, zaman çizgisinde taşıma…): komutumuz değilse değerler yeniden okunur.</summary>
@@ -423,9 +427,8 @@ namespace MyProject.UI.Editor
             {
                 string shown = (item.Text ?? "").Replace("\n", "\r\n");
                 if (_text.Text != shown && !(_textDirty && _text.InnerTextBox.Focused)) _text.Text = shown;
-                _x.Value = item.Transform.X * 100.0;
-                _y.Value = item.Transform.Y * 100.0;
-                _scaleBox.Value = item.Transform.Scale;
+                LoadKeyValues(item);   // G71: konum/boyut/döndürme oynatma çizgisindeki değer
+                LoadAdvanced(item, st);
                 int fi = Array.IndexOf(FontNames, st.Font);
                 _font.SelectedIndex = fi < 0 ? 0 : fi;
                 _weight.SelectedIndex = st.Bold ? 1 : 0;
@@ -452,6 +455,7 @@ namespace MyProject.UI.Editor
                 _wordsInfo.Text = words > 0 ? words + " kelime zamanlı. Karaoke için 'Kelime vurgusu' stilini seçin." : "Kelime zamanı yok: önce 'Kelimelere böl'.";
             }
             finally { _loading = false; }
+            RefreshKeyStates();
             LayoutCards();
         }
 
@@ -469,6 +473,7 @@ namespace MyProject.UI.Editor
                 int content = 0;
                 foreach (Control c in s.Rows)
                 {
+                    if (_off.Contains(c)) continue;   // G71: gizli satır (ör. çizgi roman ayarları) yer tutmaz
                     if (ReferenceEquals(c, _strip)) content += _strip.HeightForWidth(Math.Max(0, width - s.Card.Padding.Horizontal));
                     else content += c.Height;
                 }
@@ -488,7 +493,12 @@ namespace MyProject.UI.Editor
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { _textTimer.Stop(); _textTimer.Dispose(); _tips.Dispose(); }
+            if (disposing)
+            {
+                _textTimer.Stop(); _textTimer.Dispose(); _tips.Dispose();
+                _playTimer.Stop(); _playTimer.Dispose();
+                if (_keyMenu != null) _keyMenu.Dispose();
+            }
             base.Dispose(disposing);
         }
 

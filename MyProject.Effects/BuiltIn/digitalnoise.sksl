@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüde rastgele kare bloklar her karede rengârenk parazitle dolar; bozuk dijital yayın ve veri hatası görünümü.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 30, "holdMs": 200, "decayMs": 300, "curve": "exp" }
 }*/
 // Dijital parazit: görüntü 'blockSize' boyunda karelere bölünür, her kare her karede bir zar atar (hash: blok + kare no + tohum).

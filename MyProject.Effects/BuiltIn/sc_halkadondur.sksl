@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Merkezden dışa eş halkaların her biri görüntüyü farklı miktarda döndürür; kasa kilidi ya da optik yanılsama etkisi.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 2500, "decayMs": 400, "curve": "smooth" },
   "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
   "styles": [

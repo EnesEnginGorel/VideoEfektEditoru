@@ -32,7 +32,7 @@ uniform shader image;
 uniform float2 uResolution;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float strength;  // @label "Güç" @min 0 @max 1 @default 0.85 @dice 0.5 1 @desc "Tepe anında merkezin beyaza yaklaşma oranı (0,5 = yarı yarıya, 1 = tam)."
+uniform float strength;  // @label "Beyazlama oranı" @min 0 @max 1 @default 0.85 @dice 0.5 1 @desc "Tepe anında merkezin beyaza yaklaşma oranı (0,5 = yarı yarıya, 1 = tam)."
 uniform half3 color;     // @color @label "Renk" @default #FFF2C0 @desc "Flaşın ana tonu; ışığın orta/kenar kısmı bu renktedir, çekirdek beyaza, uzak kenarlar koyu tona gider."
 uniform float shape;     // @choice "Tam ekran|Işınsal|Yatay şerit" @label "Şekil" @default 0 @dice 0 2 @desc "Tam ekran: merkezden kenara yumuşak ışık. Işınsal: merkeze toplanmış, ışınlı patlama. Yatay şerit: merkez hizasında ince yatay ışık."
 uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @dice 0.2 0.8 @desc "Işığın merkezinin yatay konumu (0 sol, 1 sağ)."

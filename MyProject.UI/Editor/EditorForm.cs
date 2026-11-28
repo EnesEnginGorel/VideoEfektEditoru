@@ -213,6 +213,13 @@ namespace MyProject.UI.Editor
             };
             _effectList.SelectedItemChanged += (s, e) => { if (!_syncingSelection) _timeline.SelectById(_effectList.SelectedItemId); };
             _timeline.DropRequested += (s, e) => PlaceFromLibrary(e.Data, e.AtMs, e.Lane);
+            // G70 "Seçili klibe ekle": liste seçili klibi bilir; eklenen / "ayarla" denen klip efekti denetçide açılır
+            _effectList.SelectedClipId = () => { IReadOnlyList<string> ids = _timeline.SelectedIds; return ids.Count == 1 ? ids[0] : null; };
+            _effectList.ClipEffectRequested += (id, openTab) => { FocusClipEffect(id); if (openTab) _tabs.SelectedIndex = 0; _inspector.ScrollToTop(); };
+            _timeline.SelectedItemChanged += (s, e) => _effectList.RefreshClipSection();
+            // G70: "Liste" sekmesi açıkken gizli sayfanın denetimleri Visible = false döner; sekmeye dönünce görünürlükler yeniden kurulur
+            // (yoksa eski denetçi öndeki denetim olarak kalır ve yenisini örter)
+            _tabs.SelectedIndexChanged += (s, e) => { if (_tabs.SelectedIndex == 0) UpdateInspectorKind(); };
             _timeline.FilesDropped += async (s, e) => await OnTimelineFilesDroppedAsync(e);
             _addMediaButton.Click += async (s, e) => await PickAndAddMediaAsync();
             _textInspector.Attach(Session, ShowStatus);
@@ -819,7 +826,7 @@ namespace MyProject.UI.Editor
             bool camera = _gizmo.CameraMode;
             string textId = !camera && single != null && Session.Document.FindText(single) != null ? single : null;
             ClipItem clip = !camera && single != null ? Session.Document.FindClip(single) : null;
-            string layerId = camera ? CameraData.Id : (clip != null && clip.Transform != null ? single : null);
+            string layerId = camera ? CameraData.Id : (clip != null ? single : null);   // G71: yalnız-ses klibi de katman denetçisinde
             // G63: klip efekti odağı (Arka planı kaldır → renk anahtarı ayarı): seçili klip aynı kaldıkça ItemInspector o efekti gösterir
             // G59: odak klibin üretici öğesi de olabilir
             if (_clipEffectFocus != null && (camera || clip == null || !(clip.Generator != null && clip.Generator.Id == _clipEffectFocus || clip.Effects != null && clip.Effects.Any(x => x.Id == _clipEffectFocus)))) _clipEffectFocus = null;
@@ -1005,7 +1012,7 @@ namespace MyProject.UI.Editor
         /// Kütüphane öğesini belgeye koyar (çift tık: oynatma kafasına; bırakma: bırakılan ana/satıra). Hepsi tek EditorSession komutu:
         /// efekt/preset → addEffect, paket → placePack (hepsi ya da hiçbiri → tek Geri Al).
         /// </summary>
-        private void PlaceFromLibrary(TimelineDropData data, long atMs, int? lane)
+        private void PlaceFromLibrary(TimelineDropData data, long atMs, int? lane, bool offerClip = true)
         {
             if (data == null) return;
             if (!HasPreviewContent) { ShowStatus("Önce bir video açın.", true); return; }   // G59: üretici projesine de efekt konabilir
@@ -1046,6 +1053,9 @@ namespace MyProject.UI.Editor
                 default:
                     return;
             }
+
+            // G70: seçili klibin süresine bırakılan efekt / preset: "Seçili klibe ekle" / "Efekt izine ekle" menüsü
+            if (offerClip && lane.HasValue && command == "addEffect" && _effectList.OfferClipDrop(args, data.Title, atMs, () => PlaceFromLibrary(data, atMs, lane, false))) return;
 
             // Bırakılan satır zincirde varsa öğe o sıraya girer (yoksa sona)
             if (lane.HasValue && lane.Value < Session.Document.EffectsTrack.Items.Count) args["index"] = lane.Value;

@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Parlaklığı sıcaklık renklerine çevirir: karanlık yerler mavi-mor, orta yerler kırmızı, parlak yerler sarı ve beyaz olur; termal kamera ya da yırtıcı görüşü gibi.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Termal kamera", "params": { "palette": 0, "contrast": 1.2, "shift": 0 } },

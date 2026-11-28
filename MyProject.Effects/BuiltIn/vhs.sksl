@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Eski video kaset görüntüsü: satırlar hafifçe yana titrer, renkler kenarlara taşar, gren ve alt kenarda bozuk bir bant belirir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "Eski kaset", "params": { "jitter": 5, "bleed": 7, "noise": 0.15 } },

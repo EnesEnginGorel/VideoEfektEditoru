@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüyü eski tüplü televizyonda gösterir: kenarlar bombeli bükülür, yatay tarama çizgileri ve RGB nokta maskesi belirir, köşeler kararır.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 2000, "decayMs": 400, "curve": "smooth" }
 }*/
 // CRT: 1) Bükme: merkezden uzaklığın karesiyle (r²) büyüyen bir çarpanla okunacak nokta dışarı itilir;

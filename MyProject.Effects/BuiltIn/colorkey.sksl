@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Seçilen zemin rengini (yeşil perde, siyah, beyaz…) saydam yapar; altındaki katman görünür. Yalnız KLİBE eklenir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 0, "holdMs": 60000, "decayMs": 0, "curve": "linear" }
 }*/
 // RENK ANAHTARI (chroma/luma key): zemin rengine yakın pikselleri saydam yapar, nesneyi bırakır.

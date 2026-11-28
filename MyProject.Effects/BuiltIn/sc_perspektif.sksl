@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Görüntü düz bir levhaymış gibi üç boyutta sağa-sola ve yukarı-aşağı döner; video içinde ekran ya da kart hissi.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 500, "holdMs": 2500, "decayMs": 500, "curve": "smooth" },
   "styles": [
     { "name": "Sola bakan", "params": { "pan": 30, "tilt": 0, "zoom": 1 } },

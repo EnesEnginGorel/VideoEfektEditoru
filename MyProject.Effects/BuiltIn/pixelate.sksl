@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Görüntüyü büyük kare bloklara indirger; sansür ve retro oyun görünümü verir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 66, "holdMs": 300, "decayMs": 250, "curve": "smooth" }
 }*/
 // Pikselleştirme: her pikselin konumu blok boyuna bölünüp aşağı yuvarlanır (floor), sonra blok boyuyla geri çarpılır.

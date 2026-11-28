@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Karenin dört köşesini istediğiniz noktalara çeker (gerçek perspektifle): videoyu bir tabelaya, ekrana ya da duvara oturtmak için.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "handles": [
     { "kind": "point", "x": "tlx", "y": "tly", "label": "Sol üst" },

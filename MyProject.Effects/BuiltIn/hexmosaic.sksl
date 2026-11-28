@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Kareyi petek gibi altıgen hücrelere böler ve her hücreyi tek bir renge boyar; hücreler arasında ince çizgi bırakılabilir. Arı peteği, cam mozaik ve oyun haritası görünümü.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Petek", "params": { "cell": 44, "gap": 2, "variation": 0.1, "lineColor": "#1A1306" } },

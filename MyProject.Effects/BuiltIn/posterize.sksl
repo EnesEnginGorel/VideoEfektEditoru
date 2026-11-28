@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Her renk kanalını birkaç sabit basamağa indirir; yumuşak geçişler düz renk bantlarına döner, afiş baskısı gibi görünür.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 100, "holdMs": 1000, "decayMs": 300, "curve": "smooth" }
 }*/
 // Posterleştirme: 0..1 kanal değeri n eşit dilime bölünür, floor() ile dilimin numarası (0..n−1) alınır,

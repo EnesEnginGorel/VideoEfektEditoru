@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Kareyi bir tünelin duvarlarına sarar: görüntü merkezden dışa doğru akar, ortası karanlıkta kaybolur; hız ve hipnoz anları için.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "handles": [
     { "kind": "point", "x": "cx", "y": "cy", "label": "Tünel ucu" }

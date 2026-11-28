@@ -31,6 +31,17 @@ namespace MyProject.UI.Editor.Beats
         public int DurationMs { get; set; }
     }
 
+    /// <summary>G71: "Darbe karesi…" penceresinin seçimi.</summary>
+    public sealed class HitFrameChoice
+    {
+        /// <summary>Donma süresi, ms (hitFrame freezeMs).</summary>
+        public int FreezeMs { get; set; }
+        /// <summary>Donan karenin görünümü (hitFrame look kodu).</summary>
+        public string Look { get; set; }
+        /// <summary>true: donmuş parça klibin devamının üstüne yazar (ripple:false) → video uzamaz, müzik/yazı kaymaz.</summary>
+        public bool KeepTiming { get; set; }
+    }
+
     /// <summary>
     /// Küçük iletişim kutuları (temalı; renk/yazı/boşluk yalnız UiTheme'den; iş mantığı yok: seçimi toplar, sayıyı çağıranın verdiği işlevden gösterir).
     /// </summary>
@@ -176,6 +187,58 @@ namespace MyProject.UI.Editor.Beats
                     SelectedRangeOnly = range.SelectedIndex == 1,
                     DurationMs = ms <= 0 ? 0 : Math.Max(TransitionRules.MinDurationMs, ms)
                 };
+            }
+        }
+
+        /// <summary>
+        /// G71: darbe karesi ayarları: donma süresi, görünüm ve "Müziği kaydırma" (varsayılan işaretli). looks = (kod, görünen ad). İptal → null.
+        /// </summary>
+        public static HitFrameChoice AskHitFrame(IWin32Window owner, IList<KeyValuePair<string, string>> looks, int minMs, int maxMs, int defaultMs)
+        {
+            using (Form dlg = NewDialog(owner, "Darbe karesi"))
+            {
+                var title = new Label { Text = "Oynatma çizgisindeki kare donar; üstüne yakınlaşma, ışın, flaş ve \"POW!\" yazısı gelir (tek geri al adımı).", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var msLabel = new Label { Text = "Donma süresi (ms)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var ms = new NumberBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Minimum = minMs, Maximum = maxMs, Increment = 50, Value = defaultMs, AccessibleName = "Donma süresi" };
+                var lookLabel = new Label { Text = "Görünüm", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var look = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Görünüm" };
+                foreach (KeyValuePair<string, string> l in looks) look.Items.Add(l.Value);
+                look.SelectedIndex = 0;
+                var keep = new ToggleSwitch { Text = "Müziği kaydırma", Checked = true, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Müziği kaydırma" };
+                var keepHint = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft, ForeColor = UiTheme.MutedText, AccessibleName = "Kaydırma açıklaması" };
+                var ok = new RoundButton { Text = "Uygula", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Darbe karesini uygula" };
+                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
+                cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
+                Action refresh = () => keepHint.Text = keep.Checked
+                    ? "Video uzamaz: donmuş kare, klibin devamının üstüne yazılır. Müzik ve yazılar yerinde kalır."
+                    : "Video donma süresi kadar uzar: sağdaki klipler kayar (müziğe göre ayar kayabilir).";
+                keep.CheckedChanged += (s, e) => refresh();
+
+                var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
+                bar.Controls.Add(ok);
+                bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
+                bar.Controls.Add(cancel);
+                dlg.ClientSize = new Size(UiTheme.SidePanelWidth * 2, UiTheme.ControlHeight * 11 + UiTheme.Space2 * 2 + UiTheme.Space4 * 4);
+                dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
+                dlg.Controls.Add(bar);
+                // Dock=Top: son eklenen en üstte durur
+                dlg.Controls.Add(keepHint);
+                dlg.Controls.Add(keep);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(look);
+                dlg.Controls.Add(lookLabel);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(ms);
+                dlg.Controls.Add(msLabel);
+                dlg.Controls.Add(title);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                UiTheme.Apply(dlg);
+                keepHint.ForeColor = UiTheme.MutedText;
+                refresh();
+                if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
+                return new HitFrameChoice { FreezeMs = (int)ms.Value, Look = looks[Math.Max(0, look.SelectedIndex)].Key, KeepTiming = keep.Checked };
             }
         }
 

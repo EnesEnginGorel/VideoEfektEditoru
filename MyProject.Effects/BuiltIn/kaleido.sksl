@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Kareyi merkezden pasta dilimlerine böler ve her dilimi bir önceki diliminin aynası yapar; döndükçe sonsuz simetrik desenler çıkar.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "handles": [
     { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" },

@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Görüntünün parlaklığını seçilen kosinüs paletiyle yeniden boyar (gradyan haritası); renkler zamanla paletin içinde kayar.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" },
   "source": "ShaderToy arşivi: s174_palettes.txt (\"Palettes\", Inigo Quilez) — arşiv dosyası: C:\\VFX_Referans\\shadertoy\\ham\\s174_palettes.txt",
   "license": "MIT",

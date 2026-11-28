@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Görüntüyü risograf baskısı gibi iki mürekkep rengiyle yeniden basar: kâğıt üzerinde pembe ve mavi katman, hafif kayık hizalama ve kâğıt greni.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Pembe-mavi klasik", "params": { "misreg": 5, "grain": 0.35, "inkA": "#FF5FA2", "inkB": "#1E6FD6", "paper": "#F3EEE0" } },

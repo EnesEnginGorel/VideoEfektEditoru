@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Parlaklığı, kontrastı ve renk doygunluğunu ayarlar; zarf süresince yumuşakça devreye girer ve çıkar.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" },
   "styles": [
     { "name": "Canlı", "params": { "brightness": 0.05, "contrast": 1.2, "saturation": 1.5 } },

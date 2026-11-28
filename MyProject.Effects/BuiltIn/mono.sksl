@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Görüntüyü siyah-beyaza çevirir; sepya artırılırsa eski fotoğraf gibi sıcak bir tona boyar.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 3000, "decayMs": 200, "curve": "smooth" }
 }*/
 // Siyah-beyaz: her pikselin "algısal parlaklığı" (luma) bulunur; renk gider, yalnız aydınlık kalır.

@@ -17,6 +17,18 @@ namespace MyProject.Engine
     {
         private static readonly Regex ColorRegex = new Regex(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
 
+        /// <summary>G70: addEffect/setItem sonucundaki uyarının kodu (uyarı metni bununla başlar). Hata DEĞİLDİR: komut uygulanır.</summary>
+        internal const string IntensitySaturatedWarning = "INTENSITY_SATURATED";
+        private const string IntensityMaxHelp = " Birçok efekt daha erken doyar (listEffects → intensityMax, ör. 1): üstü görüntüyü değiştirmez ve " + IntensitySaturatedWarning + " uyarısı verir; daha güçlü etki için parametreleri artırın.";
+
+        // G70: "Güç" efektin üst sınırının üstündeyse söyle (komut reddedilmez: eski vfxcli/MCP çağrıları kırılmasın).
+        private static void WarnSaturated(CommandContext c, EffectDescriptor desc, string code, double intensity)
+        {
+            if (desc == null || intensity <= desc.IntensityMax) return;
+            c.Warnings.Add(IntensitySaturatedWarning + ": '" + desc.Meta.Name + "' (" + code + ") efektinde Güç en çok " + Suggest.Num(desc.IntensityMax) +
+                " (%" + Suggest.Num(Math.Round(desc.IntensityMax * 100)) + "); verilen " + Suggest.Num(intensity) + " bundan fazlasını göstermez. Daha güçlü etki için parametreleri artırın.");
+        }
+
         // ---------------------------------------------------------------- Şemalar
 
         internal const string CurveHelp = "Eğri adı: klasik linear, smooth, exp, bounce, step; Penner in/out/inOut + sine, quad, cubic, quart, quint, expo, circ, back, elastic, bounce " +
@@ -46,7 +58,7 @@ namespace MyProject.Engine
         {
             p["params"] = S.FreeObj("Parametre adı → değer (sayı ya da \"#RRGGBB\"). Efektin tanımındaki adlar ve aralıklar geçerlidir; verilmeyenler varsayılan olur.");
             p["envelope"] = EnvelopeSchema();
-            p["intensity"] = S.Num("Genel şiddet çarpanı, 0..4 (varsayılan 1).", 0, 4);
+            p["intensity"] = S.Num("Genel şiddet çarpanı, 0..4 (varsayılan 1)." + IntensityMaxHelp, 0, 4);
             p["mix"] = S.Num("Orijinalle karışım, 0..1 (1 = tam efekt).", 0, 1);
             p["seed"] = S.Int("Rastgelelik tohumu, 1..16777215 (verilmezse üretilir ve belgeye yazılır).", 1, 16777215);
             p["label"] = S.Str("İsteğe bağlı kısa ad.");
@@ -96,7 +108,7 @@ namespace MyProject.Engine
             };
             p["envelope"] = EnvelopeSchema();
             AddDurationFields(p);
-            p["intensity"] = S.Num("Genel şiddet çarpanı, 0..4.", 0, 4);
+            p["intensity"] = S.Num("Genel şiddet çarpanı, 0..4." + IntensityMaxHelp, 0, 4);
             p["mix"] = S.Num("Orijinalle karışım, 0..1.", 0, 1);
             p["seed"] = S.Int("Rastgelelik tohumu, 1..16777215.", 1, 16777215);
             p["blend"] = S.Enum("Karışım modu: efektin sonucunun altındaki görüntüyle birleşme biçimi (" + string.Join(", ", BlendModes.Names) + "). \"default\" = efektin kendi (üst bilgideki) modu.", BlendModes.Names.Concat(new[] { "default" }).ToArray());
@@ -204,6 +216,7 @@ namespace MyProject.Engine
             item.Id = c.Doc.NextId("fx");
             chain.Insert(index, item);
             c.Created.Add(item.Id);
+            if (a["intensity"] != null) WarnSaturated(c, c.Effects.Resolve(item.Effect), item.Effect, item.Intensity);   // G70
         }
 
         /// <summary>Efekt öğesini, klibi, yazıyı ya da grubu siler. Grup silinince İÇİNDEKİ öğeler de silinir (yalnız grubu çözmek için ungroup).</summary>
@@ -287,6 +300,8 @@ namespace MyProject.Engine
             {
                 if (!TimelineCommands.NotAnimated(c, item, "intensity", p + ".intensity")) return;
                 item.Intensity = CommandContext.Double(a, "intensity");
+                // G70: üretici öğesinin tanımı üretici kitaplığından gelir
+                WarnSaturated(c, c.Doc.FindGeneratorClip(item.Id) != null ? GeneratorLibrary.Resolve(c.Effects, item.Effect) : c.Effects.Resolve(item.Effect), item.Effect, item.Intensity);
             }
             if (a["mix"] != null)
             {

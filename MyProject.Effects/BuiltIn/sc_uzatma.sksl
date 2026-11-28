@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Seçilen noktadan bir yöne doğru görüntüyü çizgi çizgi uzatır; hız, ışınlanma ve geçiş anları için.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" },
   "handles": [
     { "kind": "point", "x": "cx", "y": "cy", "label": "Başlangıç" },
@@ -26,7 +27,7 @@ uniform shader image;
 uniform float2 uResolution;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float strength;    // @label "Güç" @min 0 @max 1 @default 1 @dice 0.2 1 @desc "Uzatmanın miktarı; 0 = yok."
+uniform float strength;    // @label "Uzatma miktarı" @min 0 @max 1 @default 1 @dice 0.2 1 @desc "Uzatmanın miktarı; 0 = yok."
 uniform float angleDeg;    // @label "Yön (°)" @min 0 @max 360 @default 0 @desc "Uzatma yönü; 0 sağa, 90 aşağı, 180 sola, 270 yukarı."
 uniform float falloff;     // @label "Geçiş uzunluğu" @min 0 @max 1 @default 0 @desc "0: sınırdan hemen sonra çizgiler; büyüdükçe yavaşça uzamaya başlar."
 uniform float cx;          // @label "Başlangıç X" @min 0 @max 1 @default 0.5 @group advanced @desc "Sınır noktasının yatay yeri."

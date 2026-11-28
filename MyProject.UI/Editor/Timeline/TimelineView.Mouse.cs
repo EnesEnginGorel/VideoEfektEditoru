@@ -197,6 +197,7 @@ namespace MyProject.UI.Editor
             _lastMouse = p;
 
             if (e.Button == MouseButtons.Middle) { BeginPan(p); return; }   // orta tuş: her yöne kaydır
+            if (e.Button == MouseButtons.Right && DiamondAt(p) != null) return;   // G71: elmasa sağ tık seçimi değiştirmez; menü fare bırakılınca açılır
             if (p.X >= ContentLeft && p.Y >= HeaderHeight && (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) && TransitionMouseDown(e)) return;   // G53: geçiş rozeti / kenar tutamağı
             if (e.Button == MouseButtons.Right)
             {
@@ -719,6 +720,8 @@ namespace MyProject.UI.Editor
 
             if (e.Button == MouseButtons.Right)
             {
+                DiamondRef onDiamond = DiamondAt(e.Location);   // G71: elmasın kendi menüsü (eğri)
+                if (onDiamond != null) { ShowDiamondMenu(onDiamond, e.Location); return; }
                 if (e.Location.X < ContentLeft && e.Location.Y >= HeaderHeight) { ShowHeaderMenu(e.Location); return; }
                 ItemInfo rid = ItemAt(e.Location);
                 if (rid != null) ShowItemMenu(rid.Id, e.Location);
@@ -777,7 +780,8 @@ namespace MyProject.UI.Editor
 
                 case DragMode.Diamond:
                     if (!started) { ClickDiamond(pressed); return; }
-                    CommitDiamondMove(diamondDelta);
+                    if (Shift) CommitDiamondPathMove(diamondDelta, e.Location);   // G71: Shift = yalnız tek alan (Alt = yakalama kapalı, anlamı değişmez)
+                    else CommitDiamondMove(diamondDelta);
                     return;
 
                 case DragMode.HeaderPress:
@@ -829,6 +833,206 @@ namespace MyProject.UI.Editor
             }
             SetSelection(hits);
             Invalidate();
+        }
+
+        // ---------------------------------------------------------------- G71: elmas eğrisi ve tek alan taşıma
+
+        public const string CurveMenuText = "Eğri";
+        public const string CurveGalleryText = "Galeriden seç…";
+
+        /// <summary>Açık eğri galerisi (elmas menüsünden; yoksa null).</summary>
+        public MyProject.UI.Controls.EasingPopup OpenCurvePopup { get; private set; }
+
+        /// <summary>Elmasa sağ tık menüsü (test de madde listesini okur; gösterilmez). Elmas = o andaki bütün alanların anahtarı.</summary>
+        public ContextMenuStrip BuildDiamondMenu(string ownerId, long tMs)
+        {
+            ContextMenuStrip menu = NewMenu();
+            IAnimatable owner = _session != null ? _session.Document.FindAnimatable(ownerId) : null;
+            var keys = owner == null ? new List<KeyValuePair<string, Keyframe>>() : KeysAt(owner, tMs);
+            if (keys.Count == 0) return menu;
+            // Başlık satırı: hangi an, hangi alanlar (tıklanmaz)
+            menu.Items.Add(new ToolStripMenuItem("Anahtar " + (tMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn · " + string.Join(", ", keys.Select(k => PathLabel(k.Key)))) { Enabled = false });
+            // Bütün alanlar aynı eğrideyse o eğri ✓ ile işaretlenir
+            string current = keys.All(k => k.Value.Ease == keys[0].Value.Ease) ? keys[0].Value.Ease : null;
+            var curve = new ToolStripMenuItem(CurveMenuText + (current != null ? " (" + current + ")" : ""));
+            curve.ToolTipText = "Bu anahtardan SONRAKİ anahtara kadar değerin nasıl ilerleyeceği. Değerler değişmez.";
+            // listCurves kataloğu: klasikler doğrudan, her aile (sine, quad, cubic…) kendi alt menüsünde
+            var families = new Dictionary<string, ToolStripMenuItem>(StringComparer.Ordinal);
+            foreach (EasingInfo info in Easing.Catalog)
+            {
+                ToolStripItemCollection target = curve.DropDownItems;
+                if (info.Family != "classic")
+                {
+                    ToolStripMenuItem family;
+                    if (!families.TryGetValue(info.Family, out family))
+                    {
+                        if (families.Count == 0) curve.DropDownItems.Add(new ToolStripSeparator());
+                        family = new ToolStripMenuItem(info.Family);
+                        families[info.Family] = family;
+                        curve.DropDownItems.Add(family);
+                    }
+                    target = family.DropDownItems;
+                }
+                string name = info.Name;
+                ToolStripMenuItem item = Item(target, name == current ? name + " ✓" : name, null, () => SetDiamondEase(ownerId, tMs, name));
+                item.Tag = name;
+                item.ToolTipText = info.Description;
+            }
+            curve.DropDownItems.Add(new ToolStripSeparator());
+            Item(curve.DropDownItems, CurveGalleryText, null, () => ShowDiamondGallery(ownerId, tMs, current ?? keys[0].Value.Ease));
+            menu.Items.Add(curve);
+            return menu;
+        }
+
+        private void ShowDiamondMenu(DiamondRef d, Point at)
+        {
+            if (!_selectedDiamonds.Contains(d)) { _selectedDiamonds.Clear(); _selectedDiamonds.Add(d); Invalidate(); }
+            ShowMenu(BuildDiamondMenu(d.OwnerId, d.TMs), at);
+        }
+
+        private void ShowDiamondGallery(string ownerId, long tMs, string current)
+        {
+            MyProject.UI.Controls.EasingPopup popup = MyProject.UI.Controls.EasingPopup.Open(this, current, (s, e) => { if (e.Final) SetDiamondEase(ownerId, tMs, e.Name); });
+            OpenCurvePopup = popup;
+            popup.FormClosed += (s, e) => { if (OpenCurvePopup == popup) OpenCurvePopup = null; };
+        }
+
+        private static List<KeyValuePair<string, Keyframe>> KeysAt(IAnimatable owner, long tMs)
+        {
+            var list = new List<KeyValuePair<string, Keyframe>>();
+            foreach (KeyValuePair<string, List<Keyframe>> kv in owner.Animations.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                Keyframe k = kv.Value.FirstOrDefault(x => x.TMs == tMs);
+                if (k != null) list.Add(new KeyValuePair<string, Keyframe>(kv.Key, k));
+            }
+            return list;
+        }
+
+        /// <summary>Elmasın eğrisini değiştirir: o andaki her alan için setKeyframe (AYNI değer, yeni eğri). Tek geri al adımı.</summary>
+        public bool SetDiamondEase(string ownerId, long tMs, string ease)
+        {
+            IAnimatable owner = _session != null ? _session.Document.FindAnimatable(ownerId) : null;
+            if (owner == null) return false;
+            var cmds = new JArray();
+            foreach (KeyValuePair<string, Keyframe> kv in KeysAt(owner, tMs))
+                cmds.Add(Cmd("setKeyframe", new JObject { ["id"] = ownerId, ["path"] = kv.Key, ["tMs"] = tMs, ["v"] = kv.Value.V, ["ease"] = ease }));
+            if (cmds.Count == 0) return false;
+            return SendBatch(cmds, "Anahtarın eğrisi: " + ease + " (sonraki anahtara kadar).");
+        }
+
+        /// <summary>
+        /// G71: Shift + sürükle. Zaman çizgisinde bir elmas o andaki BÜTÜN alanlardır; Shift ile yalnız biri taşınır. Elmasta tek alan varsa doğrudan,
+        /// birden çok alan varsa bırakılan yerde "yalnız hangisi?" menüsü açılır (menü kapatılırsa hiçbir şey olmaz).
+        /// </summary>
+        private void CommitDiamondPathMove(long deltaMs, Point at)
+        {
+            if (deltaMs == 0) { Invalidate(); return; }
+            var diamonds = _selectedDiamonds.ToList();
+            var paths = new List<string>();
+            foreach (DiamondRef d in diamonds)
+            {
+                IAnimatable o = _session.Document.FindAnimatable(d.OwnerId);
+                if (o != null) paths.AddRange(KeysAt(o, d.TMs).Select(k => k.Key));
+            }
+            paths = paths.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+            Invalidate();
+            if (paths.Count == 0) return;
+            if (paths.Count == 1) { MoveDiamondPath(diamonds, paths[0], deltaMs); return; }
+            ShowAfterAlt(() => ShowPathMenu(diamonds, paths, deltaMs, at));
+        }
+
+        private void ShowPathMenu(List<DiamondRef> diamonds, List<string> paths, long deltaMs, Point at)
+        {
+            ContextMenuStrip menu = NewMenu();
+            menu.Items.Add(new ToolStripMenuItem("Yalnız hangi alan taşınsın?") { Enabled = false });
+            foreach (string path in paths)
+            {
+                string p = path;
+                Item(menu.Items, PathLabel(p) + "  (" + p + ")", null, () => MoveDiamondPath(diamonds, p, deltaMs)).Tag = p;
+            }
+            ShowMenu(menu, at);
+        }
+
+        private System.Windows.Forms.Timer _altWait;
+
+        /// <summary>
+        /// Menü hemen açılır. Tek istisna Alt+Shift (yakalama kapalı + tek alan): açık menü Alt bırakılınca kapanır (Windows menü davranışı),
+        /// bu yüzden Alt hâlâ basılıysa menü, tuş bırakıldıktan SONRA açılır.
+        /// </summary>
+        private void ShowAfterAlt(Action show)
+        {
+            if (_altWait != null) { _altWait.Dispose(); _altWait = null; }
+            if (!Alt) { show(); return; }
+            Report("Hangi alanın taşınacağını seçmek için Alt tuşunu bırakın.", false);
+            var timer = new System.Windows.Forms.Timer { Interval = 30 };
+            _altWait = timer;
+            timer.Tick += (s, e) =>
+            {
+                if (Alt) return;
+                timer.Dispose();
+                if (_altWait == timer) _altWait = null;
+                if (!IsDisposed) BeginInvoke(show);
+            };
+            timer.Start();
+        }
+
+        /// <summary>Alt bırakılınca pencerenin sistem menüsü devreye girmesin (Alt+Shift sonrası açılacak alan menüsünü kapatırdı).</summary>
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Menu) e.Handled = true;
+            base.OnKeyUp(e);
+        }
+
+        private void MoveDiamondPath(List<DiamondRef> diamonds, string path, long deltaMs)
+        {
+            var ordered = deltaMs > 0 ? diamonds.OrderByDescending(d => d.TMs).ToList() : diamonds.OrderBy(d => d.TMs).ToList();
+            var cmds = new JArray();
+            var moved = new List<DiamondRef>();
+            foreach (DiamondRef d in ordered)
+            {
+                IAnimatable o = _session.Document.FindAnimatable(d.OwnerId);
+                if (o == null || KeysAt(o, d.TMs).All(k => k.Key != path)) continue;
+                cmds.Add(Cmd("moveKeyframe", new JObject { ["id"] = d.OwnerId, ["path"] = path, ["fromMs"] = d.TMs, ["toMs"] = d.TMs + deltaMs }));
+                moved.Add(new DiamondRef { OwnerId = d.OwnerId, TMs = d.TMs + deltaMs });
+            }
+            if (cmds.Count == 0) return;
+            if (!SendBatch(cmds, "Yalnız " + PathLabel(path) + " anahtarı " + (deltaMs > 0 ? "+" : "") + (deltaMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn kaydırıldı.")) return;
+            _selectedDiamonds.Clear();
+            _selectedDiamonds.AddRange(moved);
+            Invalidate();
+        }
+
+        /// <summary>Alan yolunun okunur adı (menülerde); bilinmeyen yol olduğu gibi.</summary>
+        private static string PathLabel(string path)
+        {
+            switch (path)
+            {
+                case "transform.x": return "Konum X";
+                case "transform.y": return "Konum Y";
+                case "transform.scale": return "Ölçek";
+                case "transform.rotationDeg": return "Dönme";
+                case "transform.opacity": return "Opaklık";
+                case "transform.crop.l": return "Kırp sol";
+                case "transform.crop.t": return "Kırp üst";
+                case "transform.crop.r": return "Kırp sağ";
+                case "transform.crop.b": return "Kırp alt";
+                case "mask.x": return "Maske X";
+                case "mask.y": return "Maske Y";
+                case "mask.w": return "Maske genişlik";
+                case "mask.h": return "Maske yükseklik";
+                case "mask.feather": return "Maske yumuşaklığı";
+                case "volume": return "Ses";
+                case "speed": return "Hız";
+                case "intensity": return "Güç";
+                case "mix": return "Görünürlük";
+                case "x": return "Kamera X";
+                case "y": return "Kamera Y";
+                case "zoom": return "Yakınlaştırma";
+                case "rotationDeg": return "Kamera dönmesi";
+                case "shake.amp": return "Sarsıntı genliği";
+                case "shake.freq": return "Sarsıntı sıklığı";
+                default: return path.StartsWith("params.", StringComparison.Ordinal) ? path.Substring(7) : path;
+            }
         }
 
         private void ClickDiamond(DiamondRef d)

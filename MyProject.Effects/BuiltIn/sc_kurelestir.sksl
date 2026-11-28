@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Görüntünün ortasını cam bir küreye sarar: küre içinde görüntü bombeleşir, kenarında ışık parlar, dışı karartılır.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 400, "holdMs": 2500, "decayMs": 500, "curve": "smooth" },
   "handles": [
     { "kind": "point", "x": "cx", "y": "cy", "label": "Küre merkezi" },

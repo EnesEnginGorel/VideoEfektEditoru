@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Eski analog film renkleri: 10 baskı görünümü, parlak yerlerin çevresinde kızıl ışık taşması (halasyon) ve projektör titremesi.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Yumuşak portre", "params": { "stock": 0, "halation": 0.35, "weave": 0 } },

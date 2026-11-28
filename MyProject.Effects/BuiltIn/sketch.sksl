@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüyü kâğıt üzerine kara kalemle çizilmiş gibi gösterir: yalnız nesnelerin kenarları koyu çizgi olarak kalır.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
 }*/
 // Kara kalem (Sobel): pikselin 3x3 komşularının parlaklığından yatay (gx) ve dikey (gy) değişim hesaplanır.

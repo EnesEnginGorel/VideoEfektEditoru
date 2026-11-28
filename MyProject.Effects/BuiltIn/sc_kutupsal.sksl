@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Görüntüyü merkez etrafında daireye sarar (küçük gezegen / halka dünyası) ya da daireyi düz şeride açar.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 500, "holdMs": 2500, "decayMs": 500, "curve": "smooth" },
   "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
   "styles": [

@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Görüntü pütürlü bir kâğıda basılmış gibi görünür: lif ve tane dokusu, hafif parlaklık dalgalanması ve ince kaymalar.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "İnce kâğıt", "params": { "roughness": 0.3, "grainScale": 1.4, "displacement": 0.15 } },

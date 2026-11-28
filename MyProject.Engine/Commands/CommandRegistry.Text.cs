@@ -16,7 +16,9 @@ namespace MyProject.Engine
                 "stroke {color, widthPx 0..100}, shadow {color, opacity 0..1, blurPx 0..200, dxPx, dyPx}, box {color, opacity, paddingPx 0..200, radiusPx 0..200, perLine}, " +
                 "align (left|center|right), maxWidth (0.05..1, tuval genişliğine oran; aşınca satır kayar), lineHeight (0.5..3), letterSpacingPx (-20..200), case (none|upper|lower; Türkçe kurala göre), " +
                 "in/out {kind fade|pop|slideUp|slideDown|typewriter (+ giriş için wordPop), ms 0..10000, curve (listCurves)}, " +
-                "highlight {color, scale 0.5..3, box} (etkin kelime), upcomingOpacity (0..1, gelecek kelimeler). Tek geri al adımı; kaydırıcı sürüklemesi birleşir.",
+                "highlight {color, scale 0.5..3, box} (etkin kelime), upcomingOpacity (0..1, gelecek kelimeler). " +
+                "Çizgi roman alanları: halo {color, widthPx 0..100} (konturun dışında ikinci halka), tiltDeg (-45..45, stilin eğimi), in.kind \"popShake\" (pop + iki kare titreme; yalnız giriş). " +
+                "Tek geri al adımı; kaydırıcı sürüklemesi birleşir.",
                 S.Obj(new JObject
                 {
                     ["id"] = S.Str("Yazı kimliği, ör. \"tx_1\"."),

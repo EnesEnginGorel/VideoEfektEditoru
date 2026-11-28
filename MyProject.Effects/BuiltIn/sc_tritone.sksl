@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Görüntüyü üç renkle yeniden boyar: gölgeler birinci, orta tonlar ikinci, ışıklar üçüncü renge döner; afiş ve klip havası.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Asit", "params": { "colorA": "#CE1BEA", "colorB": "#2FFF00", "colorC": "#FFFF00" } },

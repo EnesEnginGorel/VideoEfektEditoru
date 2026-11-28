@@ -6,6 +6,7 @@
   "category": "Üretici",
   "description": "İki renkli tekrar eden desen: şerit, dama, nokta ızgarası, ızgara, altıgen, zikzak, tuğla ya da güneş ışınları. Döndürülebilir, kaydırılabilir; motion grafik arka planı ve doku için.",
   "blend": "normal",
+  "intensityMax": 1,
   "styles": [
     { "name": "Retro şerit", "params": { "kind": 0, "colorA": "#F4E285", "colorB": "#E4572E", "scale": 90, "angleDeg": 45, "speed": 60 } },
     { "name": "Nokta dokusu", "params": { "kind": 2, "colorA": "#101820", "colorB": "#F2AA4C", "scale": 60, "thickness": 0.45 } },

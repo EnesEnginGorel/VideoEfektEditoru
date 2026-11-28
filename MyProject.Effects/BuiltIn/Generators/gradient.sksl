@@ -6,6 +6,7 @@
   "category": "Üretici",
   "description": "İki ile dört renk arasında yumuşak geçiş: doğrusal, ışınsal (merkezden dışa), konik (merkezin çevresinde dönen) ya da elmas biçimli. Arka plan, renk katmanı ve ışık dokusu için.",
   "blend": "normal",
+  "intensityMax": 1,
   "handles": [
     { "kind": "point", "x": "centerX", "y": "centerY", "label": "Merkez" }
   ],

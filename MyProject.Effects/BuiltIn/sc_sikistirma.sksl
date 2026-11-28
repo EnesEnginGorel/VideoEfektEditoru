@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Aşırı sıkıştırılmış JPEG ya da kötü internet videosu görünümü: kare bloklar, bantlaşan renkler ve renk sızması.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 80, "holdMs": 1500, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Kötü bağlantı", "params": { "quality": 8, "blockSize": 16 } },

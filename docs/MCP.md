@@ -150,6 +150,7 @@ Ters klipte ilk `render_frame`/`render` ters kopyayı hazırladığı için birk
 Yeni araç yok: `apply_commands` ile iki niyet komutu daha (ayrıntı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G69").
 - "Her 4 vuruşta kaydırma geçişi" (önce `analyze`): `[{"command":"placeTransitionsOnBeats","args":{"transition":"push","every":4}}]`
 - "3,2 sn'de darbe karesi": `[{"command":"hitFrame","args":{"atMs":3200}}]` (isteğe bağlı `text`, `look`, `freezeMs`, `freeze`).
+- **G71:** "müziği kaydırmadan darbe karesi": `[{"command":"hitFrame","args":{"atMs":3200,"ripple":false}}]`. `freezeFrame` de `ripple:false` alır: donmuş parça klibin devamının üstüne yazar, proje süresi değişmez.
 
 ## G63: arka planı kaldır (renk anahtarı) — `key_color` (toplam 18 araç)
 "Yeşil perdeyi kaldır, arkasına şu videoyu koy" gibi isteklerde: önce `key_color {"project":"…","clip":"cl_2"}` (zemin rengi + güven), sonra `apply_commands` ile TEK Batch:
@@ -162,3 +163,6 @@ Yeni araç yok (araç sayısı 18). `list_effects` aracına isteğe bağlı `gen
 "9:16 videosuz tanıtım yap" isteği: `new_project {"project":"…","empty":true,"aspect":"9:16","durationMs":5000}` → `apply_commands`:
 `[{"command":"addGenerator","args":{"generator":"gradient","durationMs":5000}},{"command":"addGenerator","args":{"generator":"lensflare","durationMs":5000}},{"command":"addText","args":{"text":"Merhaba","startMs":0,"durationMs":5000}}]`
 → `contact_sheet` ile gözle kontrol. Ayarlar üretici öğesinin `fx_N` kimliğiyle (`setParam`, `setKeyframe`, `setModulator`). Ayrıntı: [VFXCLI.md](VFXCLI.md) "G59", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G59".
+
+## G70: "Güç" üst sınırı (`intensityMax`)
+Yeni araç yok. `list_effects` çıktısında Güç'ün 4'ten önce doyduğu efektlerde `intensityMax` alanı vardır (alan yoksa 4). `apply_commands` ile bunun üstünde `intensity` verilirse komut yine uygulanır ve yanıtın `warnings` dizisinde `INTENSITY_SATURATED: …` döner: Güç'ü artırmak yerine efektin parametrelerini artırın.

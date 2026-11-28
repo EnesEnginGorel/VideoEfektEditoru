@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Görüntüyü okul tahtasına tebeşirle çizilmiş gibi gösterir: kenarlar tebeşir çizgisi, koyu yerler çapraz tarama, her yerde toz.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "Yeşil tahta", "params": { "boardColor": "#14352A", "chalkColor": "#ECEADB", "shading": 0.35 } },

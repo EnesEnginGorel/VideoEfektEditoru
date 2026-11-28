@@ -34,6 +34,8 @@ namespace MyProject.UI.Editor
         private bool _cameraMode;
         private GizmoMode _mode = GizmoMode.Transform;
         private bool _autoKey;
+        private string _maskTarget;       // G70: "Maskeyi tuvalde düzenle" açıkken tutamakları gösterilen EFEKT
+        private string _maskSelection;    // G70: o anda zaman çizgisinde seçili olan öğe (seçim değişirse düzenleme kapanır)
 
         /// <summary>Tutamakların çizimi/durumu değişti: önizleme yeniden çizilsin.</summary>
         public event EventHandler Changed;
@@ -57,14 +59,50 @@ namespace MyProject.UI.Editor
         public bool CameraMode
         {
             get { return _cameraMode; }
-            set { if (_cameraMode == value) return; _cameraMode = value; EndDrag(); RaiseState(); }
+            set { if (_cameraMode == value) return; _cameraMode = value; if (value) _maskTarget = null; EndDrag(); RaiseState(); }
         }
 
         /// <summary>Transform / Crop (Kırp) / Mask (Maskeyi tuvalde düzenle). Seçim değişince Transform'a döner.</summary>
         public GizmoMode Mode
         {
             get { return _mode; }
-            set { if (_mode == value) return; _mode = value; EndDrag(); RaiseState(); }
+            set
+            {
+                if (_mode == value) return;
+                _mode = value;
+                if (value != GizmoMode.Mask) _maskTarget = null;   // G70: Esc / Kırp (C) efekt maskesi düzenlemesini de kapatır
+                EndDrag();
+                RaiseState();
+            }
+        }
+
+        /// <summary>
+        /// G70: tuvalde maskesi düzenlenen efekt (yoksa null). Efekt bir KLİBE bağlıysa zaman çizgisinde seçili olan klibin kendisidir;
+        /// bu yüzden tutamak hedefi seçimden ayrı tutulur.
+        /// </summary>
+        public string MaskTargetId { get { return _maskTarget; } }
+
+        /// <summary>G70: "Maskeyi tuvalde düzenle" (efekt denetçisi): tutamaklar bu efektin maskesine bağlanır.</summary>
+        public void EditMask(string effectId)
+        {
+            if (effectId == null) return;
+            EndDrag();
+            _cameraMode = false;
+            _maskTarget = effectId;
+            _maskSelection = _selectedId();
+            _mode = GizmoMode.Mask;
+            _signature = "";   // hedef değişti: Tick bunu "başka öğe seçildi" saymasın
+            RaiseState();
+        }
+
+        /// <summary>G70: efekt maskesi düzenlemesini kapatır (açık değilse bir şey yapmaz).</summary>
+        public void EndMaskEdit()
+        {
+            if (_maskTarget == null) return;
+            _maskTarget = null;
+            _signature = "";
+            Mode = GizmoMode.Transform;
+            RaiseState();
         }
 
         /// <summary>Otomatik keyframe: sürükleme anahtarı olmayan alanlara da anahtar yazar.</summary>
@@ -75,7 +113,7 @@ namespace MyProject.UI.Editor
         }
 
         /// <summary>Etkin hedef: kamera kipinde "camera", değilse zaman çizgisindeki tek seçili öğe.</summary>
-        public string TargetId { get { return _cameraMode ? CameraData.Id : _selectedId(); } }
+        public string TargetId { get { return _cameraMode ? CameraData.Id : (_maskTarget ?? _selectedId()); } }
 
         public bool IsDragging { get { return _drag != null; } }
 
@@ -97,13 +135,23 @@ namespace MyProject.UI.Editor
         {
             if (_session == null) return null;
             string id = TargetId;
-            return id == null ? null : GizmoGeometry.For(MakeContext(canvasPerViewPx), id);
+            if (id == null) return null;
+            GizmoSet set = GizmoGeometry.For(MakeContext(canvasPerViewPx), id);
+            if (set != null && id == _maskTarget)   // G70: maske kipinde efektin kendi tutamakları (nokta/yarıçap) araya girmesin
+                set.Handles.RemoveAll(h => h.Kind != HandleKind.MaskMove && h.Kind != HandleKind.MaskCorner && h.Kind != HandleKind.MaskFeather);
+            return set;
         }
 
         /// <summary>Düğme/zaman değişimlerini yoklar (EditorForm zamanlayıcısı): çizimi etkileyen bir şey değiştiyse Changed.</summary>
         public void Tick()
         {
             if (_session == null) return;
+            if (_maskTarget != null)
+            {
+                // G70: başka öğe seçildi, efekt ya da maskesi gitti (silme, geri al): düzenleme kapanır
+                EffectItem fx = _session.Document.FindItem(_maskTarget);
+                if (_selectedId() != _maskSelection || fx == null || fx.Mask == null) EndMaskEdit();
+            }
             string sig = _session.Revision + "|" + _playheadMs() + "|" + TargetId + "|" + _mode + "|" + _isPlaying() + "|" + _cameraMode;
             if (sig == _signature) return;
             if (_signature != "" && _selectionOf(_signature) != TargetId && _mode != GizmoMode.Transform && !_cameraMode)
@@ -140,6 +188,7 @@ namespace MyProject.UI.Editor
                 if (hit != null) { BeginDrag(set, hit, canvasPoint, scale); return true; }
             }
             if (_cameraMode) return false;
+            if (_maskTarget != null) return true;   // G70: maske düzenlenirken boşa tıklamak seçimi / klibi oynatmaz
             // 2) tıkla = seç: en üst katman; Alt+tık = bir alttaki
             GizmoContext ctx = MakeContext(scale);
             List<string> hits = GizmoGeometry.PickAll(ctx, canvasPoint);
@@ -220,7 +269,7 @@ namespace MyProject.UI.Editor
         /// </summary>
         public bool Nudge(Keys keyData)
         {
-            if (_session == null || _isPlaying() || _cameraMode) return false;
+            if (_session == null || _isPlaying() || _cameraMode || _maskTarget != null) return false;
             Keys code = keyData & Keys.KeyCode;
             Keys mods = keyData & Keys.Modifiers;
             if (mods != Keys.None && mods != Keys.Shift) return false;

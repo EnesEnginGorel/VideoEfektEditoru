@@ -5,6 +5,7 @@
   "category": "Darbe",
   "description": "Merkezden dışa fırlayan ışın dilimleri: çizgi, dolu dilim ya da nokta (halftone). Vuruş ve darbe karelerinde çizgi roman patlaması verir; Güç 1'in üstünde çizgiler uzar ve kalınlaşır.",
   "blend": "normal",
+  "intensityMax": 2,
   "envelope": { "attackMs": 60, "holdMs": 200, "decayMs": 240, "curve": "linear" },
   "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
   "styles": [

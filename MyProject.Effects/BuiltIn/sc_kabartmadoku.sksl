@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Görüntüyü mermer taşa kazınmış ya da yün kumaşa dokunmuş gibi gösterir: doku kabartısı ışığı ve konumu büker.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Mermer", "params": { "kind": 0, "scale": 1, "depth": 0.7, "contrast": 0 } },

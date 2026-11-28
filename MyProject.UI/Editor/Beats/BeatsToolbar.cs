@@ -28,6 +28,7 @@ namespace MyProject.UI.Editor.Beats
         public const string FillText = "Klipleri tuvale doldur";
         public const string TransitionsText = "Vuruşlarda geçiş…";   // G69
         public const string HitText = "Darbe karesi (kafada)";       // G69
+        public const string HitSettingsText = "Darbe karesi…";       // G71: ayarlı (süre, görünüm, müziği kaydırma)
 
         private readonly Form _owner;
         private readonly Func<EditorSession> _session;
@@ -49,6 +50,8 @@ namespace MyProject.UI.Editor.Beats
         public Func<bool> ConfirmCutOverride { get; set; }
         /// <summary>G69: test için geçiş iletişimini yanıtlayan kanca (null = gerçek iletişim).</summary>
         public Func<TransitionsOnBeatsChoice> TransitionsDialogOverride { get; set; }
+        /// <summary>G71: test için "Darbe karesi…" penceresini yanıtlayan kanca (null = gerçek pencere).</summary>
+        public Func<HitFrameChoice> HitDialogOverride { get; set; }
         /// <summary>G69: oynatma kafasının anı (ms); EditorForm bağlar.</summary>
         public Func<long> PlayheadMs { get; set; }
         public bool Busy { get { return _busy; } }
@@ -89,6 +92,7 @@ namespace MyProject.UI.Editor.Beats
             AddItem(BeatsMenu, CutText, CutSilences);
             BeatsMenu.Items.Add(new ToolStripSeparator());
             AddItem(BeatsMenu, HitText, HitFrameAtPlayhead);
+            AddItem(BeatsMenu, HitSettingsText, HitFrameWithSettings);
         }
 
         private void BuildPlatformMenu()
@@ -342,10 +346,40 @@ namespace MyProject.UI.Editor.Beats
         /// <summary>Oynatma kafasındaki anda darbe karesi: seçili video klibi o anı kapsıyorsa o, yoksa en üstteki video klibi (motor seçer).</summary>
         public void HitFrameAtPlayhead()
         {
+            RunHitFrame(null);
+        }
+
+        /// <summary>G71: "Darbe karesi…": süre, görünüm ve "Müziği kaydırma" sorulur, sonra aynı komut bu ayarlarla gönderilir.</summary>
+        public void HitFrameWithSettings()
+        {
+            if (PlayheadMs == null) return;
+            // Görünüm seçenekleri komutun şemasından gelir (motorda yeni görünüm eklenirse pencere de gösterir)
+            JObject props = (JObject)CommandRegistry.All.First(c => c.Name == "hitFrame").ArgsSchema["properties"];
+            var looks = ((JArray)props["look"]["enum"]).Select(t => (string)t)
+                .Select(code => new KeyValuePair<string, string>(code, LookName(code))).ToList();
+            HitFrameChoice choice = HitDialogOverride != null ? HitDialogOverride()
+                : BeatDialogs.AskHitFrame(_owner, looks, (int)props["freezeMs"]["minimum"], (int)props["freezeMs"]["maximum"], 400);
+            if (choice == null) return;
+            RunHitFrame(choice);
+        }
+
+        private static string LookName(string code)
+        {
+            return code == "posterize" ? "Renk bantları" : code == "halftone" ? "Gazete noktaları" : code;
+        }
+
+        private void RunHitFrame(HitFrameChoice choice)
+        {
             if (PlayheadMs == null) return;
             EditorSession s = _session();
             long at = PlayheadMs();
             var args = new JObject { ["atMs"] = at };
+            if (choice != null)
+            {
+                args["freezeMs"] = choice.FreezeMs;
+                args["look"] = choice.Look;
+                if (choice.KeepTiming) args["ripple"] = false;
+            }
             foreach (string id in _timeline.SelectedIds)
             {
                 Track t;

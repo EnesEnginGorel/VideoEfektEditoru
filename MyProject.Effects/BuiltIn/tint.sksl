@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Görüntüyü sıcak (turuncu) ya da soğuk (mavi) yapar, isteğe bağlı yeşil/mor ton ekler; beyaz dengesi ayarı gibi.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
 }*/
 // Sıcaklık: kırmızı kanal (1+k) ile büyür, mavi (1−k) ile küçülür → k > 0 gün batımı gibi sıcak, k < 0 ay ışığı gibi soğuk.

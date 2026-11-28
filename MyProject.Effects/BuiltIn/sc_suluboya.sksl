@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Ayrıntılar boya lekeleri halinde düzleşir, kenarlar korunur; kâğıt dokusu ve hafif akıntı ile sulu boya resmi.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 400, "holdMs": 3000, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "İnce fırça", "params": { "radius": 6, "bleed": 0.6, "paper": 0.3 } },

@@ -25,7 +25,7 @@
 uniform shader image;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float intensity;   // @label "Güç" @min 0 @max 100 @default 50 @dice 30 80 @desc "En uzak taraftaki bulanıklık; 0 = net kare."
+uniform float intensity;   // @label "Bulanıklık miktarı" @min 0 @max 100 @default 50 @dice 30 80 @desc "En uzak taraftaki bulanıklık; 0 = net kare."
 half4 main(float2 p) {
     if (intensity * uEnv * uIntensity <= 0.0) return half4(0.0, 0.0, 0.0, 1.0);
     return image.eval(p);

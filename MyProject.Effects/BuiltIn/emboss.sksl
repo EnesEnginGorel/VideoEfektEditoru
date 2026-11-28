@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüyü gri bir yüzeye kabartılmış gibi gösterir: kenarların bir yanı aydınlanır, öbür yanı gölgede kalır.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
 }*/
 // Kabartma: ışık yönündeki komşunun parlaklığından karşı yöndeki komşununki çıkarılır (yönlü fark).
@@ -15,7 +16,7 @@ uniform float2 uResolution;
 uniform float uScale;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float strength;   // @label "Güç" @min 0 @max 6 @default 2 @desc "Kabartmanın derinliği; büyük değer kenarları daha sert gösterir."
+uniform float strength;   // @label "Kabartma derinliği" @min 0 @max 6 @default 2 @desc "Kabartmanın derinliği; büyük değer kenarları daha sert gösterir."
 uniform float angle;      // @label "Işık Açısı (°)" @min 0 @max 360 @default 135 @desc "Işığın geldiği yön; 0 sağ, 90 yukarı, 180 sol."
 
 // komşu pikselin parlaklığı; koordinat kare içine kıstırılır

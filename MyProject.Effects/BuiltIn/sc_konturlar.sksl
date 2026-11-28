@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Parlaklığı bir arazi haritasının yükselti eğrileri gibi çizgilere çevirir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Harita", "params": { "levels": 8, "colorMode": 1, "lineColor": "#3A2A12", "bgColor": "#F1E6C8" } },

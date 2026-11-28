@@ -59,6 +59,7 @@ half4 main(float2 p) {
 | `description` | evet | Bir cümle: gözle ne olur, ne zaman kullanılır |
 | `blend` | evet | `normal`, `add`, `screen`, `multiply` — efektin çıktısı kareye nasıl konur (aşağıda "Karışım modu") |
 | `envelope` | evet | Varsayılan zarf: `attackMs`, `holdMs`, `decayMs` (tamsayı ms), `curve` (sönüm eğrisi); isteğe bağlı `attackCurve`, `holdPulse` (aşağıda "Zarf eğrileri") |
+| `intensityMax` | hayır | (G70) "Güç"ün (`uIntensity`) görüntüyü hâlâ değiştirdiği en büyük değer, 1–4 (yoksa 4). Karışım oranını `clamp(uEnv * uIntensity, 0.0, 1.0)` ile hesaplayan efektte `1` yazın: arayüz kaydırıcıyı orada bitirir, komutlar daha büyüğünü `INTENSITY_SATURATED` uyarısıyla kabul eder |
 | `source`, `license` | dış kaynaktan alındıysa | Ör. `"https://..."`, `"MIT"` |
 
 - JSON içinde `*/` geçemez (yorumu kapatır).

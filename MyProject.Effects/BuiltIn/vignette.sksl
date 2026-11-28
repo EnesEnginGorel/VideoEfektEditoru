@@ -18,7 +18,7 @@ uniform shader image;
 uniform float2 uResolution;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float strength;   // @label "Güç" @min 0 @max 2 @default 0.8 @dice 0.4 1.2 @desc "Köşelerin ne kadar kararacağı; 1 ve üstü köşeyi tamamen siyah yapar."
+uniform float strength;   // @label "Koyuluk" @min 0 @max 2 @default 0.8 @dice 0.4 1.2 @desc "Köşelerin ne kadar kararacağı; 1 ve üstü köşeyi tamamen siyah yapar."
 uniform float radius;     // @label "Yarıçap" @min 0.2 @max 1.5 @default 0.75 @group advanced @dice 0.5 1.0 @desc "Kararmanın bittiği uzaklık; küçüldükçe karanlık merkeze yaklaşır."
 uniform float softness;   // @label "Yumuşaklık" @min 0.05 @max 1 @default 0.45 @group advanced @dice 0.25 0.7 @desc "Aydınlıktan karanlığa geçişin genişliği."
 

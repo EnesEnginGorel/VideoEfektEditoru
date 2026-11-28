@@ -66,10 +66,22 @@ namespace MyProject.Engine
                 return;
             }
 
+            // G71: ripple:false → donmuş parça sağa İTMEZ, klibin devamının ÜSTÜNE yazar (klip aynı yerde biter; müzik ve yazı izleri kaymaz).
+            // Üstüne yazılacak yer klibin kalan süresi kadardır: daha uzun istenirse parça klibin sonunda biter.
+            bool ripple = a["ripple"] == null || (bool)a["ripple"];
+            if (!ripple && end - at < FreezeMinMs)
+            {
+                c.Err(ErrorCodes.OutOfRange, "ripple:false iken donmuş parça klibin devamının üstüne yazar; '" + id + "' klibinde " + at + " ms'den sonra yalnız " + (end - at) + " ms kalıyor (en az " + FreezeMinMs + " gerekir).",
+                    "atMs'yi en çok " + (end - FreezeMinMs) + " verin ya da ripple:true bırakın (sağdakiler kayar)", p + ".atMs");
+                return;
+            }
+
             // Donacak kare: kullanıcının oynatma kafasında gördüğü kare (hız ve ters oynatma hesaba katılır)
             long frame = ReverseSources.ShownSourceFrame(c.Doc, clip, fps, at);
             long freezeAt = (long)Math.Round(TimeMap.MsOfFrame(fps, frame), MidpointRounding.AwayFromZero);
             freezeAt = Math.Max(0, Math.Min(media.DurationMs - 1, freezeAt));
+
+            if (!ripple) duration = Math.Min(duration, end - at);   // görünüm efektlerinin kopyası da kısalan süreye göre kurulur
 
             // Kesim anında etkin olan "görünüm" efektleri (renk, vinyet, renk anahtarı, sona kadar süren efektler) donmuş karede de kalmalı
             long local = at - start;
@@ -106,6 +118,16 @@ namespace MyProject.Engine
                 c.Created.Add(e.Id);
             }
 
+            if (!ripple)
+            {
+                OverwriteWithFrozen(c, track, left, right, frozen, end, Math.Max(1, (long)Math.Ceiling(1000.0 * fps.Den / fps.Num)), before, p);
+                if (c.Errors.Count > 0) return;
+                c.HistorySummary = id + " " + Seconds(at) + " sn'de " + Seconds(frozen.DurationMs.Value) + " sn dondur (kaydırmadan)";
+                if (frozen.DurationMs.Value < CommandContext.Long(a, "durationMs") - 1)
+                    c.Warnings.Add("Donmuş parça " + CommandContext.Long(a, "durationMs") + " ms yerine " + frozen.DurationMs.Value + " ms oldu: ripple:false iken klibin sonunu aşamaz.");
+                return;
+            }
+
             // Dalgalı kaydırma: sağ parça donmuş parçanın arkasına; aynı izde eskiden klibin sonrasında olan her şey aynı miktarda sağa
             right.StartMs = frozen.StartMs + duration;
             long delta = Timeline.ClipEndMs(right) - end;   // hız 1'de tam durationMs; hızlı klipte tamsayı yuvarlaması ±1 ms olabilir (komşuluk korunur)
@@ -122,6 +144,48 @@ namespace MyProject.Engine
                 if (tr.FromClip == left.Id) tr.FromClip = right.Id;
 
             c.HistorySummary = id + " " + Seconds(at) + " sn'de " + Seconds(duration) + " sn dondur";
+        }
+
+        /// <summary>
+        /// G71 ripple:false: donmuş parça sağ parçanın başının ÜSTÜNE yazılır. Sağ parça bir kez daha bölünür, donmuş parçanın altında kalan
+        /// orta dilim atılır; kuyruk eski bitiş anında biter. Zaman çizgisinde başka hiçbir şey yerinden oynamaz.
+        /// Gözle: "sol | ❄ donmuş | kuyruk" — toplam genişlik dondurmadan önceki klibin genişliğine eşittir.
+        /// </summary>
+        private static void OverwriteWithFrozen(CommandContext c, Track track, ClipItem left, ClipItem right, ClipItem frozen, long end, long frameMs, int createdBefore, string p)
+        {
+            long cutEnd = frozen.StartMs + frozen.DurationMs.Value;
+            ClipItem tail = null;
+            ClipItem covered = right;
+            if (end - cutEnd >= frameMs && cutEnd > right.StartMs && cutEnd < Timeline.ClipEndMs(right))
+            {
+                int splitFrom = c.Created.Count;
+                TimelineCommands.SplitAt(c, new JObject { ["id"] = right.Id, ["atMs"] = cutEnd }, p);
+                if (c.Errors.Count > 0) return;
+                tail = c.Doc.FindClip(c.Created[splitFrom]);
+                // Hızlı/yavaş klipte tamsayı yuvarlaması ±1 ms oynatabilir: kuyruk tam eski bitişte bitsin, fark donmuş parçaya gitsin
+                long wanted = end - Timeline.ClipLengthMs(tail);
+                tail.StartMs = Math.Max(frozen.StartMs + 1, wanted);
+                frozen.DurationMs = tail.StartMs - frozen.StartMs;
+            }
+            else frozen.DurationMs = end - frozen.StartMs;   // kuyruk bir kareden kısa kalacaktı: donmuş parça klibin sonuna dek sürer
+
+            // Donmuş parça yerine girer (kombodaysa kombonun üyesi olur: dilim atılınca kombo dağılmasın diye ÖNCE eklenir)
+            track.Clips.Insert(track.Clips.IndexOf(left) + 1, frozen);
+            ItemGroup g = c.Doc.GroupOf(left.Id);
+            if (g != null) g.Items.Insert(g.Items.IndexOf(left.Id) + 1, frozen.Id);
+
+            // Altta kalan dilim (ve efektleri) atılır
+            track.Clips.Remove(covered);
+            var gone = new List<string> { covered.Id };
+            gone.AddRange((covered.Effects ?? new List<EffectItem>()).Select(e => e.Id));
+            foreach (string id in gone) c.Doc.RemoveFromGroups(id);
+            c.Created.RemoveAll(id => gone.Contains(id));
+            // createdIds sözleşmesi: [donmuş parça, (varsa) kuyruk, …efektler]
+            if (tail != null && c.Created.Remove(tail.Id)) c.Created.Insert(createdBefore + 1, tail.Id);
+            // Bu klipten SONRAKİ kesmeye konmuş geçiş artık en sondaki parçaya aittir
+            ClipItem last = tail ?? frozen;
+            foreach (TransitionItem tr in track.Transitions)
+                if (tr.FromClip == left.Id || tr.FromClip == covered.Id) tr.FromClip = last.Id;
         }
 
         /// <summary>

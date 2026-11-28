@@ -5,6 +5,7 @@
   "category": "Işık",
   "description": "Kadrajın üstünden aşağı sönen, yatayda renk renk kayan yumuşak bir gökkuşağı ışığı bindirir; prizma/lens parıltısı havası verir.",
   "blend": "screen",
+  "intensityMax": 1.5,
   "envelope": { "attackMs": 300, "holdMs": 1200, "decayMs": 800, "curve": "smooth" },
   "source": "ShaderToy arşivi: s241_smooth_hsv.txt (\"Smooth HSV\", Inigo Quilez) — arşiv dosyası: C:\\VFX_Referans\\shadertoy\\ham\\s241_smooth_hsv.txt",
   "license": "MIT",
@@ -22,7 +23,7 @@ uniform float uTime;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float speed;      // @label "Kayma (devir/sn)" @min 0 @max 1 @default 0.1 @desc "Renk şeridinin yatayda saniyede kaç tur kaydığı; 0 = duran gökkuşağı."
-uniform float strength;   // @label "Güç" @min 0 @max 1.5 @default 0.7 @desc "Işığın tepe parlaklığı; 1'in üstü üst kenarı daha çok doyurur."
+uniform float strength;   // @label "Işık parlaklığı" @min 0 @max 1.5 @default 0.7 @desc "Işığın tepe parlaklığı; 1'in üstü üst kenarı daha çok doyurur."
 uniform float falloff;    // @label "Sönüm" @min 0.5 @max 4 @default 1.5 @desc "Işığın aşağı doğru ne kadar hızlı söndüğü; büyük değerde yalnız üst kenar parlar."
 
 // ShaderToy'dan (Inigo Quilez, MIT): ton h, doygunluk s, parlaklık v (hepsi 0–1) → rgb.

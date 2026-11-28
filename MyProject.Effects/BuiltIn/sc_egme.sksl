@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Karenin iki ucu kavisli bir ekran gibi size doğru (ya da arkaya) bükülür; gerçek perspektifle.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 2500, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "Kavisli ekran", "params": { "strength": 0.5, "falloff": 0, "angleDeg": 0 } },

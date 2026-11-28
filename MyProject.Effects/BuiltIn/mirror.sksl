@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Görüntünün bir yarısı aynadaymış gibi öbür yarıya yansır; simetrik, kaleydoskop benzeri kareler için.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 0, "holdMs": 1000, "decayMs": 0, "curve": "linear" }
 }*/
 // Ayna: dikey eksende p.x = |p.x − c| + c. Eksenin solundaki piksel, eksenden aynı uzaklıktaki sağdaki pikselin rengini alır;

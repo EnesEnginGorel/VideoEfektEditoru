@@ -5,6 +5,7 @@
   "category": "Darbe",
   "description": "Görüntü saniyede belirli sayıda yanıp söner; parti ışığı ve ritmik vuruş anları için.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 0, "holdMs": 1000, "decayMs": 0, "curve": "linear" }
 }*/
 // Stroboskop v2 (G41 ışık modeli): fract(t·hz) her tur 0'dan 1'e tırmanan testere dişidir; turun ilk yarısında ışık "açık".
@@ -16,7 +17,7 @@ uniform float uTime;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float rate;       // @label "Hız (Hz)" @min 1 @max 30 @default 8 @desc "Saniyedeki yanıp sönme sayısı."
-uniform float strength;   // @label "Güç" @min 0 @max 1 @default 0.6 @desc "Açık anında görüntüye eklenen ışık miktarı."
+uniform float strength;   // @label "Işık miktarı" @min 0 @max 1 @default 0.6 @desc "Açık anında görüntüye eklenen ışık miktarı."
 uniform half3 color;      // @color @label "Renk" @default #FFFFFF @desc "Işığın ana tonu; beyaz nötrdür, sıcak renkler ışığa turuncu-sarı sıcaklık verir."
 
 half4 main(float2 p) {

@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Banknot portresi gibi bakır baskı: görüntü, koyu yerlerde kalınlaşan ve biçimin üstünden tırmanan çizgilerle yeniden çizilir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Sarmal merkezi" } ],
   "styles": [

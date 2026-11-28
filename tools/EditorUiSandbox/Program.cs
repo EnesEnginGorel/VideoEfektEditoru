@@ -73,6 +73,8 @@ namespace EditorUiSandbox
             if (args.Length > 0 && args[0] == ClickProbeArg) return RunClickProbeChild(args);
             if (args.Length > 0 && args[0] == G59ChildArg) return RunG59Child(args);   // G59: kilitli ekranda tık testleri özel masaüstünde
             if (args.Length > 0 && args[0] == G68ChildArg) return RunG68Child(args);   // G68: aynı yöntem
+            if (args.Length > 0 && (args[0] == G71Arg || args[0] == G71ChildArg)) return RunG71Entry(args);   // G71: aynı yöntem ("--g71" = yalnız G71)
+            if (args.Length > 1 && args[0] == G70ChildArg) return RunG70Child(args);   // G70: aynı yöntem ("--g70-child --only" = yalnız G70)
             Console.OutputEncoding = new UTF8Encoding(false);
             // Önizleme sesi testte hoparlörden çalmasın: gerçek zamanlı tüketen sahte çıkış (G35)
             PreviewPlayer.DefaultAudioOutput = NewFakeOutput;
@@ -205,6 +207,8 @@ namespace EditorUiSandbox
                     RunG52Tests(landscape);   // G52: geçiş kartları (ızgara, tek ad) + shaders.com geçişi ekleme
                     RunG69Tests(landscape);   // G69: darbe karesi, vuruşlarda geçiş, Çizgi roman
                     RunG68Tests(landscape);   // G68: klip zamanı (hız rampası, kare dondurma, ters oynatma)
+                    RunG71Tests(landscape);   // G71: klip / yazı / kamera denetçisi eşliği
+                    RunG70Tests(landscape);   // G70: efekt denetçisi eşliği
                 }
             }
             catch (Exception ex)

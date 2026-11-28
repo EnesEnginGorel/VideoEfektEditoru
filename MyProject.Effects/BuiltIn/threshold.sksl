@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Görüntüyü yalnız siyah ve beyaza ayırır: eşikten açık yerler beyaz, koyu yerler siyah olur; fotokopi ve gölge oyunu görünümü.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 50, "holdMs": 1000, "decayMs": 300, "curve": "linear" }
 }*/
 // Eşik: pikselin parlaklığı (luma) eşik değeriyle karşılaştırılır; büyük ya da eşitse beyaz, küçükse siyah.

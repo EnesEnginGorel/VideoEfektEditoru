@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüyü dev bir LED panelinde gösterir: her hücrede tek renkli yuvarlak (ya da kare, RGB şeritli) bir LED yanar, aralar simsiyah kalır.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Stadyum panosu", "params": { "cell": 28, "shape": 0, "fill": 0.4, "boost": 1.6 } },

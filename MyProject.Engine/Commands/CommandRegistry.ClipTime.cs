@@ -33,12 +33,15 @@ namespace MyProject.Engine
 
             Add("freezeFrame",
                 "KARE DONDURMA: video klibini atMs'te böler, araya o anda ekranda olan kareyi durationMs boyunca gösteren DONMUŞ parça koyar (sesi yok); sağ parça ve aynı izde " +
-                "sağdaki her şey durationMs kadar sağa kayar. Klipteki renk/görünüm efektleri donmuş parçaya da konur. createdIds: [donmuş parça, sağ parça]. Tek geri al adımı.",
+                "sağdaki her şey durationMs kadar sağa kayar. Klipteki renk/görünüm efektleri donmuş parçaya da konur. createdIds: [donmuş parça, sağ parça]. Tek geri al adımı. " +
+                "ripple:false = KAYDIRMADAN: donmuş parça klibin devamının üstüne yazar (klip aynı anda biter; müzik/yazı izi kaymaz); klibin kalan süresinden uzunsa klibin sonunda biter (uyarı), " +
+                "altta bir kareden az kalırsa sağ parça olmaz.",
                 S.Obj(new JObject
                 {
                     ["id"] = S.Str("Video klibi kimliği, ör. \"cl_1\"."),
                     ["atMs"] = S.Int("Dondurulacak an, zaman çizgisinde ms (klibin içinde).", 1),
-                    ["durationMs"] = S.Int("Donmuş karenin süresi, ms (100–10000; sık kullanım 500–1500).", ClipTimeCommands.FreezeMinMs, ClipTimeCommands.FreezeMaxMs)
+                    ["durationMs"] = S.Int("Donmuş karenin süresi, ms (100–10000; sık kullanım 500–1500).", ClipTimeCommands.FreezeMinMs, ClipTimeCommands.FreezeMaxMs),
+                    ["ripple"] = BoolSchema("true (varsayılan): sağdaki her şey donma süresi kadar kayar. false: donmuş parça klibin devamının üstüne yazar, hiçbir şey kaymaz.")
                 }, new[] { "id", "atMs", "durationMs" }, null),
                 ClipTimeCommands.FreezeFrame, null);
 

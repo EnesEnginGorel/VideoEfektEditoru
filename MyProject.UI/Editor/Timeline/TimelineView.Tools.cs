@@ -96,10 +96,16 @@ namespace MyProject.UI.Editor
 
         private static readonly string[] VisualPaths = { "transform.x", "transform.y", "transform.scale", "transform.rotationDeg", "transform.opacity" };
 
-        /// <summary>Seçili öğede ◆'in ekleyeceği yollar: görüntü/yazı → dönüşüm yolları; ses klibi → volume; efekt → intensity.</summary>
+        /// <summary>
+        /// Seçili öğede ◆'in ekleyeceği yollar: görüntü/yazı → dönüşüm yolları; ses klibi → volume; efekt → intensity + mix + ZATEN anahtarı olan
+        /// params.* yolları (G70: anahtarsız parametre K ile eklenmez; onun ◆'i efekt denetçisindeki satırındadır).
+        /// </summary>
         private static string[] KeyframePathsOf(ItemInfo it)
         {
-            if (it.Effect != null) return new[] { "intensity" };
+            if (it.Effect != null)
+                return new[] { "intensity", "mix" }
+                    .Concat(it.Anim.Animations.Where(k => k.Key.StartsWith("params.", StringComparison.Ordinal) && k.Value.Count > 0).Select(k => k.Key).OrderBy(k => k, StringComparer.Ordinal))
+                    .ToArray();
             if (it.Kind == ItemKind.AudioClip) return new[] { "volume" };
             return VisualPaths;
         }

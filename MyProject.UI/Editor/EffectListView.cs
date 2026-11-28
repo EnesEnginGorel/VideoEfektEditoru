@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using MyProject.Effects;
 using MyProject.Engine;
 using MyProject.UI.Controls;
+using MyProject.UI.Theme;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
@@ -107,6 +108,8 @@ namespace MyProject.UI.Editor
             bottom.Controls.Add(_up, 1, 0);
             bottom.Controls.Add(_down, 2, 0);
 
+            BuildClipPanel();   // G70
+
             // Fill denetim önce eklenir (Dock sırası)
             Controls.Add(_list);
             Controls.Add(bottom);
@@ -119,6 +122,7 @@ namespace MyProject.UI.Editor
                 ForeColor = UiTheme.MutedText,
                 TextAlign = System.Drawing.ContentAlignment.MiddleLeft
             });
+            Controls.Add(_clipPanel);   // G70: yalnız klip seçiliyken görünür; efekt seçicinin hemen altında
             Controls.Add(top);
             Padding = new Padding(UiTheme.SmallGap);
 
@@ -129,6 +133,210 @@ namespace MyProject.UI.Editor
             _up.Click += (s, e) => MoveSelected(-1);
             _down.Click += (s, e) => MoveSelected(1);
             _list.DoubleClick += (s, e) => SeekToSelected();
+        }
+
+        // ---------------------------------------------------------------- G70: seçili klibe efekt
+
+        public const string AddToClipText = "Seçili klibe ekle";
+        public const string AddPresetToClipText = "Preseti seçili klibe ekle";
+        public const string AddToTrackText = "Efekt izine ekle (altındaki her şeye)";
+
+        private readonly Panel _clipPanel = new Panel();
+        private readonly RoundButton _addToClip = new RoundButton { Text = AddToClipText, Kind = ButtonKind.Secondary };
+        private readonly RoundButton _presetToClip = new RoundButton { Text = AddPresetToClipText, Kind = ButtonKind.Secondary };
+        private readonly Label _clipCaption = new Label();
+        private readonly Panel _clipRows = new Panel();
+        private readonly List<RoundButton> _clipOpenButtons = new List<RoundButton>();
+        private readonly List<RoundButton> _clipDeleteButtons = new List<RoundButton>();
+        private string _clipSignature = "";
+        private bool _clipPanelShown;
+        private ContextMenuStrip _clipDropMenu;
+
+        /// <summary>Zaman çizgisinde tek başına seçili öğenin kimliği (EditorForm verir). Görsel bir klipse "Seçili klibe ekle" yolları açılır.</summary>
+        public Func<string> SelectedClipId;
+
+        /// <summary>Bir klip efekti denetçide açılsın: (efekt kimliği, Parametreler sekmesine de geçilsin mi). EditorForm karşılar.</summary>
+        public event Action<string, bool> ClipEffectRequested;
+
+        public RoundButton AddToClipButton { get { return _addToClip; } }
+        public RoundButton PresetToClipButton { get { return _presetToClip; } }
+        /// <summary>Klip bölümü görünüyor mu (görsel bir klip seçiliyken).</summary>
+        public bool ClipSectionShown { get { return _clipPanelShown; } }
+        public string ClipCaption { get { return _clipPanelShown ? _clipCaption.Text : null; } }
+        /// <summary>Seçili klibin efekt satırlarındaki "… — ayarla" düğmeleri (zincir sırasıyla).</summary>
+        public IList<RoundButton> ClipEffectButtons { get { return _clipOpenButtons.ToArray(); } }
+        public IList<RoundButton> ClipEffectDeleteButtons { get { return _clipDeleteButtons.ToArray(); } }
+        /// <summary>Açık "bırakma" menüsü (kapalıysa null) — test için.</summary>
+        public ContextMenuStrip ClipDropMenu { get { return _clipDropMenu; } }
+
+        private void BuildClipPanel()
+        {
+            _clipPanel.Dock = DockStyle.Top;
+            _clipPanel.Visible = false;
+            foreach (RoundButton b in new[] { _addToClip, _presetToClip }) { b.Dock = DockStyle.Top; b.Height = UiTheme.ControlHeight; }
+            _clipCaption.Dock = DockStyle.Top;
+            _clipCaption.Height = UiTheme.ControlHeight;
+            _clipCaption.TextAlign = ContentAlignment.MiddleLeft;
+            _clipCaption.ForeColor = UiTheme.MutedText;
+            _clipCaption.AutoEllipsis = true;
+            _clipRows.Dock = DockStyle.Top;
+            // Dock = Top: görsel sıranın tersiyle ekle
+            _clipPanel.Controls.Add(_clipRows);
+            _clipPanel.Controls.Add(_clipCaption);
+            _clipPanel.Controls.Add(Spacer());
+            _clipPanel.Controls.Add(_presetToClip);
+            _clipPanel.Controls.Add(Spacer());
+            _clipPanel.Controls.Add(_addToClip);
+            _costTip.SetToolTip(_addToClip, "Seçilen efekt yalnız seçili klibe uygulanır (klip taşınınca efekt de taşınır). Efekt izindeki efektler ise altındaki her şeye uygulanır.");
+            _addToClip.Click += (s, e) => AddSelectedToClip();
+            _presetToClip.Click += (s, e) => ApplyPresetToClip();
+        }
+
+        private static Panel Spacer() { return new Panel { Dock = DockStyle.Top, Height = UiTheme.Space1 }; }
+
+        private ClipItem TargetClip()
+        {
+            if (_session == null || SelectedClipId == null) return null;
+            string id = SelectedClipId();
+            ClipItem clip = id == null ? null : _session.Document.FindClip(id);
+            return clip != null && clip.Transform != null && clip.Effects != null ? clip : null;
+        }
+
+        /// <summary>Seçim ya da belge değişti: klip bölümünü (düğmeler + seçili klibin efektleri) yeniden kurar.</summary>
+        public void RefreshClipSection()
+        {
+            ClipItem clip = TargetClip();
+            _clipPanelShown = clip != null;
+            if (clip == null)
+            {
+                _clipPanel.Visible = false;
+                _clipSignature = "";
+                return;
+            }
+            _addToClip.Text = AddToClipText + " (" + clip.Id + ")";
+            _presetToClip.Visible = _library != null;
+            _clipCaption.Text = clip.Effects.Count == 0 ? clip.Id + " klibinde henüz efekt yok." : clip.Id + " klibinin efektleri:";
+
+            string signature = clip.Id;
+            foreach (EffectItem e in clip.Effects) signature += "|" + e.Id + ":" + e.Effect + ":" + e.Label;
+            if (signature != _clipSignature)
+            {
+                _clipSignature = signature;
+                RebuildClipRows(clip);
+            }
+            int buttons = (_library != null ? 2 : 1) * (UiTheme.ControlHeight + UiTheme.Space1);
+            _clipPanel.Height = buttons + (_library != null ? 0 : UiTheme.Space1) + _clipCaption.Height + _clipRows.Height + UiTheme.Space2;
+            _clipPanel.Visible = true;
+        }
+
+        private void RebuildClipRows(ClipItem clip)
+        {
+            var old = new List<Control>();
+            foreach (Control c in _clipRows.Controls) old.Add(c);
+            _clipRows.Controls.Clear();
+            _clipOpenButtons.Clear();
+            _clipDeleteButtons.Clear();
+            var rows = new List<Control>();
+            foreach (EffectItem item in clip.Effects)
+            {
+                string id = item.Id;
+                EffectDescriptor d = _effects.Resolve(item.Effect);
+                string name = !string.IsNullOrEmpty(item.Label) ? item.Label : d != null ? d.Meta.Name : item.Effect;
+                var open = new RoundButton { Text = name + " · " + id + " — ayarla", Kind = ButtonKind.Secondary, Dock = DockStyle.Fill, AccessibleName = id + " efektini ayarla" };
+                var delete = new RoundButton { Text = "Sil", Kind = ButtonKind.Secondary, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth / 2 + UiTheme.Space3, AccessibleName = id + " efektini sil" };
+                open.Click += (s, e) => RaiseClipEffect(id, true);
+                // Silme bu satırı yok eder: komut tıklama bittikten sonra çalışsın
+                delete.Click += (s, e) => Later(() => Run("removeItem", new JObject { ["id"] = id }, id + " silindi."));
+                var row = new Panel { Dock = DockStyle.Top, Height = UiTheme.ControlHeight + UiTheme.Space1, Padding = new Padding(0, 0, 0, UiTheme.Space1) };
+                row.Controls.Add(open);
+                row.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space1 });
+                row.Controls.Add(delete);
+                rows.Add(row);
+                _clipOpenButtons.Add(open);
+                _clipDeleteButtons.Add(delete);
+            }
+            for (int i = rows.Count - 1; i >= 0; i--) _clipRows.Controls.Add(rows[i]);
+            _clipRows.Height = rows.Count * (UiTheme.ControlHeight + UiTheme.Space1);
+            if (old.Count > 0) Later(() => { foreach (Control c in old) c.Dispose(); });
+        }
+
+        private void Later(Action action)
+        {
+            if (IsHandleCreated) BeginInvoke(action); else action();
+        }
+
+        private void RaiseClipEffect(string effectId, bool openTab)
+        {
+            var h = ClipEffectRequested;
+            if (h != null) h(effectId, openTab);
+        }
+
+        /// <summary>Klip efektinde startMs klibin başına göredir: an klibin içindeyse oradan, değilse klibin başından başlar.</summary>
+        private static long ClipLocalStart(ClipItem clip, long atMs)
+        {
+            return atMs > clip.StartMs && atMs < MyProject.Engine.Timeline.ClipEndMs(clip) ? atMs - clip.StartMs : 0;
+        }
+
+        private void AddSelectedToClip()
+        {
+            var choice = _picker.SelectedItem as Choice;
+            if (choice == null) { Report("Önce listeden bir efekt seçin.", true); return; }
+            ClipItem clip = TargetClip();
+            if (clip == null) { Report("Önce zaman çizgisinde bir video / foto klibi seçin.", true); return; }
+            AddToClip(new JObject { ["effect"] = choice.Code }, clip, ClipLocalStart(clip, _playheadMs()), choice.Code);
+        }
+
+        private void ApplyPresetToClip()
+        {
+            var preset = _presetPicker.SelectedItem as PresetChoice;
+            if (preset == null) { Report("Önce listeden bir preset seçin.", true); return; }
+            ClipItem clip = TargetClip();
+            if (clip == null) { Report("Önce zaman çizgisinde bir video / foto klibi seçin.", true); return; }
+            AddToClip(PresetArgs(preset, 0), clip, ClipLocalStart(clip, _playheadMs()), preset.Name);
+        }
+
+        private void AddToClip(JObject args, ClipItem clip, long localStartMs, string title)
+        {
+            string clipId = clip.Id;
+            args["clip"] = clipId;
+            args["startMs"] = localStartMs;
+            args.Remove("index");
+            args.Remove("track");
+            CommandResult result = _session.Execute("addEffect", args);
+            if (!result.Ok) { Report(ErrorText(result), true); return; }
+            Report("'" + title + "' " + clipId + " klibine eklendi (klibin " + Seconds(localStartMs) + " sn'sinden). Ayarları Parametreler sekmesinde.", false);
+            if (result.CreatedIds.Count > 0) RaiseClipEffect(result.CreatedIds[0], false);
+        }
+
+        /// <summary>
+        /// Kütüphaneden zaman çizgisine bırakılan efekt / preset, SEÇİLİ klibin süresine denk geldiyse iki seçenekli menü açar
+        /// ("Seçili klibe ekle" / "Efekt izine ekle") ve true döner; değilse false (bırakma eskisi gibi efekt izine gider).
+        /// </summary>
+        /// <param name="addEffectArgs">Efekt izine gidecek addEffect argümanları (efekt, parametre, zarf…).</param>
+        /// <param name="addToTrack">"Efekt izine ekle" seçilirse çağrılır.</param>
+        public bool OfferClipDrop(JObject addEffectArgs, string title, long atMs, Action addToTrack)
+        {
+            ClipItem clip = TargetClip();
+            if (clip == null || addEffectArgs == null || atMs < clip.StartMs || atMs >= MyProject.Engine.Timeline.ClipEndMs(clip)) return false;
+            if (_clipDropMenu != null) _clipDropMenu.Close();
+            var menu = new ContextMenuStrip();
+            ThemeToolStripRenderer.Style(menu);
+            var args = (JObject)addEffectArgs.DeepClone();
+            string clipId = clip.Id;
+            menu.Items.Add(AddToClipText + " (" + clipId + ")", null, (s, e) =>
+            {
+                ClipItem now = _session.Document.FindClip(clipId);
+                if (now != null) AddToClip(args, now, ClipLocalStart(now, atMs), title);
+            });
+            menu.Items.Add(AddToTrackText, null, (s, e) => addToTrack());
+            menu.Closed += (s, e) =>
+            {
+                if (_clipDropMenu == menu) _clipDropMenu = null;
+                Later(() => menu.Dispose());
+            };
+            _clipDropMenu = menu;
+            menu.Show(Cursor.Position);
+            return true;
         }
 
         // ---------------------------------------------------------------- G64: maliyet rozeti
@@ -314,6 +522,7 @@ namespace MyProject.UI.Editor
             {
                 _refreshing = false;
             }
+            RefreshClipSection();   // G70
             UpdateSelection();
         }
 

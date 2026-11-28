@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüyü eski bir film makarası gibi gösterir: sepya renk, dikey çizikler, kıpırdayan toz lekeleri, titreyen parlaklık ve kararan köşeler.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Sessiz film", "params": { "sepia": 0.9, "scratches": 0.6, "dust": 0.5, "flicker": 0.5, "vignette": 0.6 } },

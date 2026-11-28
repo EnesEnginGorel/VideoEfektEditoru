@@ -5,6 +5,7 @@
   "category": "Bozulma",
   "description": "Yatay bir odak bandı dışında kareyi bulanıklaştırır ve renkleri canlandırır; gerçek sahne küçük bir maket gibi görünür.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Maket şehir", "params": { "focus": 0.55, "band": 0.1, "blur": 22, "boost": 0.5 } },

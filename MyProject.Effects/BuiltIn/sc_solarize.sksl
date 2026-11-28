@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Eşikten parlak yerlerin rengi tersine döner, koyu yerler aynen kalır: karanlık oda baskısı ve psikedelik klip görünümü.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1500, "decayMs": 400, "curve": "smooth" },
   "styles": [
     { "name": "Klasik", "params": { "threshold": 0.5, "softness": 0.02 } },
@@ -22,7 +23,7 @@ uniform shader image;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float threshold;  // @label "Eşik" @min 0 @max 1 @default 0.5 @dice 0.25 0.75 @desc "Bu parlaklığın üstündeki yerler tersine döner."
-uniform float strength;   // @label "Güç" @min 0 @max 1 @default 1 @desc "Solarize edilmiş görüntünün özgün kareye karışım oranı."
+uniform float strength;   // @label "Karışım oranı" @min 0 @max 1 @default 1 @desc "Solarize edilmiş görüntünün özgün kareye karışım oranı."
 uniform float softness;   // @label "Yumuşaklık" @min 0 @max 0.5 @default 0.02 @group advanced @dice 0 0.2 @desc "Eşik çevresindeki geçişin genişliği; 0 sert sınır."
 
 half4 main(float2 p) {

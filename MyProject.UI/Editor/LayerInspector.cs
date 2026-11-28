@@ -21,6 +21,8 @@ namespace MyProject.UI.Editor
     /// alanda anahtar varsa kafadaki anahtar güncellenir; yoksa ve yolda başka anahtar varsa kafaya yeni anahtar eklenir; hiç anahtar yoksa
     /// (Otomatik keyframe kapalıyken) düz değer değişir. Her sayı satırında ◀ ◆ ▶: önceki/sonraki anahtara git ve kafadaki anahtarı ekle/sil.
     /// Yazıda yalnız EKSİK bölümler görünür (TextInspector konum/ölçeği zaten gösterir): opaklık, karışım modu, Animasyon.
+    /// G71: yalnız-ses klibinde iki kart (Ses: düzey ◆ + yumuşak giriş/çıkış · Hız); Kamera kartında sarsıntı satırları;
+    /// Animasyon kartında eğri galerisi ve Ken Burns miktarı/yönü; ◆ düğmesine sağ tık = o alanın tüm anahtarlarını sil.
     /// </summary>
     public class LayerInspector : UserControl
     {
@@ -32,8 +34,11 @@ namespace MyProject.UI.Editor
 
         private static readonly string[] PresetLabels = { "Belir", "Kay ←", "Kay →", "Kay ↑", "Kay ↓", "Yakınlaş", "Uzaklaş", "Dön", "Zıpla" };
         private static readonly string[] PresetNames = { "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "zoomIn", "zoomOut", "spin", "bounce" };
-        private static readonly string[] EaseLabels = { "Yavaşlayarak", "Hızlanarak", "Doğrusal", "Yumuşak", "Taşıp otur", "Seke" };
-        private static readonly string[] EaseNames = { "outCubic", "inCubic", "linear", "smooth", "outBack", "outBounce" };
+        // G71: animasyon eğrisi listesi listCurves kataloğunun kendisi (motor yeni eğri eklerse burada da çıkar)
+        private static readonly string[] EaseNames = Easing.Names.ToArray();
+        private const string DefaultAnimEase = "outCubic";
+        private const double DefaultKenBurnsAmount = 1.15;   // motorun varsayılanı: bu değerde 'amount' gönderilmez (çıktı eskisiyle aynı)
+        public const string ClearKeysText = "Bu alanın tüm anahtarlarını sil";
 
         private readonly Label _emptyLabel = new Label();
         private readonly Panel _content = new Panel();
@@ -44,6 +49,7 @@ namespace MyProject.UI.Editor
         private readonly List<Row> _rows = new List<Row>();
         private readonly List<Section> _sections = new List<Section>();
         private readonly HashSet<Control> _off = new HashSet<Control>();   // kendi görünürlük bayrağımız (Control.Visible üst gizliyken false döner)
+        private readonly Dictionary<Control, int> _fullHeights = new Dictionary<Control, int>();   // G71: gizlenen satırların asıl yüksekliği
         private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic, _modulation, _background;
         private readonly ModulationSection _modSection = new ModulationSection();   // G60: ölçek/döndürme/opaklık/konum için "Bağla ▾"
 
@@ -78,6 +84,18 @@ namespace MyProject.UI.Editor
         private readonly ScrubSlider _animMs = new ScrubSlider();
         private readonly RoundComboBox _animEase = new RoundComboBox();
         private readonly RoundButton _kenBurns = new RoundButton { Text = "Ken Burns uygula", Kind = ButtonKind.Secondary };
+        private readonly CurveButton _animCurve = new CurveButton { Curve = DefaultAnimEase, Caption = "Animasyon eğrisi" };
+        private string _animCurveName = DefaultAnimEase;   // galeriden "Özel Bezier" seçilince listede karşılığı olmaz: ad burada tutulur
+        private readonly ScrubSlider _kenAmount = new ScrubSlider();
+        private readonly SegmentedTabs _kenDirection = new SegmentedTabs();
+        private Control _kenAmountLine, _kenDirectionLine;
+        // G71: yalnız-ses klibi kartları
+        private Section _audioSound, _audioSpeed;
+        private readonly ScrubSlider _audioFadeIn = new ScrubSlider();
+        private readonly ScrubSlider _audioFadeOut = new ScrubSlider();
+        // G71: kamera sarsıntı tohumu (keyframe'lenemez)
+        private readonly NumberBox _shakeSeed = new NumberBox();
+        private ContextMenuStrip _keyMenu;
         private readonly RoundButton _cameraReset = new RoundButton { Text = "Kamerayı sıfırla", Kind = ButtonKind.Secondary };
         // G63: arka plan kaldırma (renk anahtarı). Düğme olayı EditorForm'a gider (tahmin arka planda, komut orada); burada iş mantığı yok.
         private readonly RoundButton _removeBg = new RoundButton { Text = RemoveBackgroundText, Kind = ButtonKind.Secondary };
@@ -105,7 +123,7 @@ namespace MyProject.UI.Editor
         private int _gestureCounter;
         private long _lastMs = long.MinValue;
 
-        private enum Kind { None, Clip, Image, Text, Camera, Generator }
+        private enum Kind { None, Clip, Image, Text, Camera, Generator, Audio }
 
         public LayerInspector()
         {
@@ -136,6 +154,7 @@ namespace MyProject.UI.Editor
             BuildBackground();   // G63: "Arka plan" kartı en üstte (düğme kaydırmadan görünsün)
             BuildBasic();
             BuildSpeed();
+            BuildAudio();        // G71: yalnız-ses klibi
             BuildMask();
             BuildTextBasic();
             BuildAnimation();
@@ -176,6 +195,24 @@ namespace MyProject.UI.Editor
         public ScrubSlider AnimMsBox { get { return _animMs; } }
         public RoundComboBox AnimEaseBox { get { return _animEase; } }
         public RoundButton CameraResetButton { get { return _cameraReset; } }
+        /// <summary>G71: eğri galerisi düğmesi (AnimEaseBox'ın görünen yüzü).</summary>
+        public CurveButton AnimCurveButton { get { return _animCurve; } }
+        /// <summary>G71: açık eğri galerisi (yoksa null).</summary>
+        public EasingPopup OpenCurvePopup { get; private set; }
+        /// <summary>G71: Ken Burns yakınlaşma çarpanı (1–2).</summary>
+        public ScrubSlider KenBurnsAmountBox { get { return _kenAmount; } }
+        /// <summary>G71: Ken Burns yönü sekmesi (0 = içe, 1 = dışa).</summary>
+        public SegmentedTabs KenBurnsDirectionTabs { get { return _kenDirection; } }
+        /// <summary>G71: ses klibi kartındaki "Yumuşak giriş (ms)".</summary>
+        public ScrubSlider AudioFadeInBox { get { return _audioFadeIn; } }
+        /// <summary>G71: ses klibi kartındaki "Yumuşak çıkış (ms)".</summary>
+        public ScrubSlider AudioFadeOutBox { get { return _audioFadeOut; } }
+        /// <summary>G71: kamera sarsıntı tohumu kutusu.</summary>
+        public NumberBox ShakeSeedBox { get { return _shakeSeed; } }
+        /// <summary>G71: açık ◆ sağ tık menüsü (kapalıysa null).</summary>
+        public ContextMenuStrip OpenKeyMenu { get; private set; }
+        /// <summary>G71: yalnız-ses klibi mi gösteriliyor.</summary>
+        public bool IsAudioMode { get { return _kind == Kind.Audio; } }
         /// <summary>G63: "Arka planı kaldır" düğmesi (klibe colorkey zaten eklenmişse "Arka plan kaldırıldı — ayarla").</summary>
         public RoundButton RemoveBackgroundButton { get { return _removeBg; } }
         /// <summary>G63: "Arka plan" kartındaki bilgi/uyarı satırı (görünmüyorsa null).</summary>
@@ -398,6 +435,30 @@ namespace MyProject.UI.Editor
             Seal(_speed);
         }
 
+        /// <summary>
+        /// G71: yalnız-ses klibi (müzik, konuşma): "Ses" kartı (düzey ◆, yumuşak giriş/çıkış) ve "Hız" kartı. Dönüşüm, maske, animasyon yoktur.
+        /// Hız satırında ◀ ◆ ▶ yalnız klipte hız anahtarı varsa görünür: motor hızı değişen klipte sesi çalmaz, tek tıkla müzik susmasın.
+        /// </summary>
+        private void BuildAudio()
+        {
+            _audioSound = NewSection("Ses");
+            AddRow(_audioSound, "volume", "Düzey", "100 % = orijinal ses; 0 = sessiz. ◆ ile iki ana farklı düzey koyarsanız ses aradaki sürede yavaşça değişir.", 100, 0, 400, 5, 0, "%", 100);
+            SoundFade(_audioFadeIn, "Yumuşak giriş (ms)", "Sesin başta sıfırdan yükselme süresi.");
+            SoundFade(_audioFadeOut, "Yumuşak çıkış (ms)", "Sesin sonda sıfıra inme süresi.");
+            _audioSound.Items.Add(new ParamPanel.ScrubLine(_audioFadeIn, null));
+            _audioSound.Items.Add(new ParamPanel.ScrubLine(_audioFadeOut, null));
+            Seal(_audioSound);
+
+            _audioSpeed = NewSection("Hız");
+            AddRow(_audioSpeed, "speed", "Hız", "1 = normal, 2 = iki kat hızlı (0,1–10). Klibin süresi hıza göre uzar ya da kısalır.", 1, 0.1, 10, 0.1, 2, "×", 1);
+            Seal(_audioSpeed);
+        }
+
+        private static void SoundFade(ScrubSlider s, string label, string description)
+        {
+            s.Label = label; s.Description = description; s.Minimum = 0; s.Maximum = 60000; s.SoftMaximum = 5000; s.IsInteger = true; s.Step = 50;
+        }
+
         /// <summary>G68: hız rampası (hazır "yavaşla–hızlan" eğrileri), ters oynatma ve kare dondurma satırları.</summary>
         private void BuildClipTime()
         {
@@ -608,16 +669,27 @@ namespace MyProject.UI.Editor
             _outPreset.AccessibleName = "Çıkış animasyonu";
             _animMs.Label = "Süre"; _animMs.Description = "Giriş / çıkış animasyonunun süresi (ms)."; _animMs.Minimum = 50; _animMs.Maximum = 10000; _animMs.SoftMaximum = 3000;
             _animMs.IsInteger = true; _animMs.Step = 50; _animMs.Unit = "ms"; _animMs.DefaultValue = 500; _animMs.Value = 500;
-            foreach (string l in EaseLabels) _animEase.Items.Add(l);
-            _animEase.SelectedIndex = 0;
-            _animEase.AccessibleName = "Animasyon eğrisi";
+            // G71: seçenekler eğri kataloğunun tamamı; ekranda galeri düğmesi durur, liste (AnimEaseBox) onunla eş tutulan veri yüzüdür
+            foreach (string n in EaseNames) _animEase.Items.Add(n);
+            _animEase.SelectedIndex = Math.Max(0, Array.IndexOf(EaseNames, DefaultAnimEase));
+            _animEase.AccessibleName = "Animasyon eğrisi listesi";
             AddLabeled(_anim, "Giriş", "Klibin başında oynar.", _inPreset, 0);
             _anim.Items.Add(new FlowRow(_inApply));
             AddLabeled(_anim, "Çıkış", "Klibin sonuna doğru oynar.", _outPreset, 0);
             _anim.Items.Add(new FlowRow(_outApply));
             _anim.Items.Add(new ParamPanel.ScrubLine(_animMs, null));
-            AddLabeled(_anim, "Eğri", "Hareketin hızlanma biçimi.", _animEase, 0);
-            _tips.SetToolTip(_kenBurns, "Tüm klip boyunca yavaşça yakınlaşır ve hafifçe kayar (foto için). Sıradan keyframe üretir; sonra elle düzenlenebilir.");
+            AddLabeled(_anim, "Eğri", "Hareketin hızlanma biçimi. Tıklayınca bütün eğriler resimleriyle açılır.", _animCurve, 0);
+            _kenAmount.Label = "Miktar"; _kenAmount.Description = "Ken Burns: ne kadar yakınlaşılacağı (1 = hiç, 1,15 = hafif, 2 = iki kat).";
+            _kenAmount.Minimum = 1.0; _kenAmount.Maximum = 2.0; _kenAmount.Step = 0.05; _kenAmount.Decimals = 2; _kenAmount.Unit = "×";
+            _kenAmount.DefaultValue = DefaultKenBurnsAmount; _kenAmount.Value = DefaultKenBurnsAmount;
+            _kenAmountLine = new ParamPanel.ScrubLine(_kenAmount, null);
+            _anim.Items.Add(_kenAmountLine);
+            _kenDirection.Items.Add("İçe");
+            _kenDirection.Items.Add("Dışa");
+            _kenDirection.SelectedIndex = 0;
+            _kenDirection.AccessibleName = "Ken Burns yönü";
+            _kenDirectionLine = AddLabeled(_anim, "Yön", "İçe: giderek yakınlaşır. Dışa: yakından başlar, uzaklaşır.", _kenDirection, 0);
+            _tips.SetToolTip(_kenBurns, "Tüm klip boyunca yavaşça yakınlaşır (ya da uzaklaşır) ve hafifçe kayar (foto için). Sıradan keyframe üretir; sonra elle düzenlenebilir.");
             _anim.Items.Add(new FlowRow(_kenBurns));
             Seal(_anim);
         }
@@ -629,6 +701,13 @@ namespace MyProject.UI.Editor
             AddRow(_cameraSection, "y", "Kamera Y", "Bakılan noktanın dikey yeri (%).", 100, -200, 300, 1, 1, "%", 50);
             AddRow(_cameraSection, "zoom", "Yakınlaştırma", "100 % = olduğu gibi.", 100, 10, 2000, 5, 0, "%", 100);
             AddRow(_cameraSection, "rotationDeg", "Kamera dönmesi", "Saat yönünde derece.", 1, -3600, 3600, 1, 1, "°", 0);
+            // G71: sarsıntı (deprem/darbe titremesi). Genlik 0 iken görüntü hiç sarsılmaz.
+            AddRow(_cameraSection, "shake.amp", "Sarsıntı genliği", "Görüntünün ne kadar uzağa titreyeceği (tuvalin kısa kenarına oran, %). 0 = sarsıntı yok. Kenar açılmasın diye görüntü hafifçe yakınlaşır.",
+                100, 0, 100, 0.5, 1, "%", 0).Scrub.SoftMaximum = 20;
+            AddRow(_cameraSection, "shake.freq", "Sarsıntı sıklığı (Hz)", "Saniyede kaç kez yön değiştireceği: düşük = yalpalama, yüksek = titreme (0–60).",
+                1, 0, 60, 0.5, 1, "Hz", 8).Scrub.SoftMaximum = 30;
+            _shakeSeed.Minimum = 0; _shakeSeed.Maximum = 16777215; _shakeSeed.Increment = 1; _shakeSeed.AccessibleName = "Sarsıntı tohumu";
+            AddLabeled(_cameraSection, "Sarsıntı tohumu", "Titremenin deseni: aynı tohum hep aynı hareketi verir, başka sayı başka hareket.", _shakeSeed, UiTheme.ButtonWidth + UiTheme.Space5);
             _cameraSection.Items.Add(new FlowRow(_cameraReset));
             Seal(_cameraSection);
         }
@@ -665,9 +744,21 @@ namespace MyProject.UI.Editor
                 row.Scrub.ValueCommitted += (s, e) => { _gesture = null; };
                 row.Scrub.ValueChanged += (s, e) => { if (!_loading) SendValue(row); };
                 row.Key.Click += (s, e) => ToggleKey(row);
+                row.Key.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) ShowKeyMenu(row); };   // G71
                 row.Prev.Click += (s, e) => GoToKey(row, false);
                 row.Next.Click += (s, e) => GoToKey(row, true);
             }
+            // G71: ses klibi sönmeleri (her sürükleme / yazma tek geri al adımı)
+            WireAudioFade(_audioFadeIn, "fadeInMs");
+            WireAudioFade(_audioFadeOut, "fadeOutMs");
+            _shakeSeed.ValueChanged += (s, e) => { if (!_loading) SendShakeSeed(); };
+            _animEase.SelectedIndexChanged += (s, e) =>
+            {
+                if (_animEase.SelectedIndex < 0) return;
+                _animCurveName = EaseNames[_animEase.SelectedIndex];
+                _animCurve.Curve = _animCurveName;
+            };
+            _animCurve.Click += (s, e) => ShowCurveGallery();
             _blend.SelectedIndexChanged += (s, e) => { if (!_loading && _blend.SelectedIndex >= 0) SendBlend(BlendModes.Names[_blend.SelectedIndex]); };
             _flipH.CheckedChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["flipH"] = _flipH.Checked }); };
             _flipV.CheckedChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["flipV"] = _flipV.Checked }); };
@@ -681,7 +772,7 @@ namespace MyProject.UI.Editor
             _maskInvert.CheckedChanged += (s, e) => { if (!_loading) SendMaskInvert(); };
             _inApply.Click += (s, e) => ApplyPreset("in", _inPreset.SelectedIndex);
             _outApply.Click += (s, e) => ApplyPreset("out", _outPreset.SelectedIndex);
-            _kenBurns.Click += (s, e) => RunSimple("applyAnimation", new JObject { ["id"] = _id, ["preset"] = "kenBurns" });
+            _kenBurns.Click += (s, e) => ApplyKenBurns();
             _ramp.Click += (s, e) => ShowRampMenu();   // G68
             _rampRemove.Click += (s, e) => ApplyRamp(SpeedRamps.None);
             _reverse.CheckedChanged += (s, e) => { if (!_loading) SendReverse(); };
@@ -694,7 +785,94 @@ namespace MyProject.UI.Editor
                 var h = GeneratorSettingsRequested;
                 if (h != null && clip != null && clip.Generator != null) h(clip.Generator.Id);
             };
-            _cameraReset.Click += (s, e) => RunSimple("setCamera", new JObject { ["x"] = 0.5, ["y"] = 0.5, ["zoom"] = 1.0, ["rotationDeg"] = 0.0 });
+            _cameraReset.Click += (s, e) => ResetCamera();
+        }
+
+        private void ResetCamera()
+        {
+            if (_session == null) return;
+            var args = new JObject { ["x"] = 0.5, ["y"] = 0.5, ["zoom"] = 1.0, ["rotationDeg"] = 0.0 };
+            // G71: sarsıntı açıksa o da kapanır (anahtarlıysa motor reddederdi: ona dokunulmaz)
+            CameraData cam = _session.Document.Camera;
+            if (cam.Shake.Amp != 0 && !PropertyEdit.HasKeys(_session.Document, CameraData.Id, "shake.amp")) args["shake"] = new JObject { ["amp"] = 0.0 };
+            RunSimple("setCamera", args);
+        }
+
+        // ---------------------------------------------------------------- G71: ses sönmesi, sarsıntı tohumu, eğri galerisi, Ken Burns, ◆ menüsü
+
+        private void WireAudioFade(ScrubSlider s, string field)
+        {
+            s.InteractionStarted += (o, e) => { _gesture = NewGesture(); };
+            s.ValueCommitted += (o, e) => { _gesture = null; };
+            s.ValueChanged += (o, e) =>
+            {
+                if (_loading || _id == null) return;
+                RunGesture(new JArray { Command("setClip", new JObject { ["id"] = _id, [field] = (long)s.Value }) });
+            };
+        }
+
+        private void SendShakeSeed()
+        {
+            _gesture = null;   // her tohum değişikliği kendi geri al adımı
+            RunGesture(new JArray { Command("setCamera", new JObject { ["shake"] = new JObject { ["seed"] = (long)_shakeSeed.Value } }) });
+        }
+
+        private static JObject Command(string name, JObject args)
+        {
+            return new JObject { ["command"] = name, ["args"] = args };
+        }
+
+        private void ShowCurveGallery()
+        {
+            EasingPopup popup = EasingPopup.Open(_animCurve, _animCurveName, (s, e) => SetAnimCurve(e.Name));
+            OpenCurvePopup = popup;
+            popup.FormClosed += (s, e) => { if (OpenCurvePopup == popup) OpenCurvePopup = null; };
+        }
+
+        /// <summary>Girişe/çıkışa uygulanacak eğriyi seçer (galeri ve liste aynı değeri gösterir). Belgeyi değiştirmez.</summary>
+        private void SetAnimCurve(string name)
+        {
+            int i = Array.IndexOf(EaseNames, name);
+            if (i >= 0) _animEase.SelectedIndex = i;
+            _animCurveName = name;
+            _animCurve.Curve = name;
+        }
+
+        private void ApplyKenBurns()
+        {
+            var args = new JObject { ["id"] = _id, ["preset"] = "kenBurns" };
+            if (Math.Abs(_kenAmount.Value - DefaultKenBurnsAmount) > 1e-9) args["amount"] = _kenAmount.Value;
+            if (_kenDirection.SelectedIndex == 1) args["direction"] = "out";
+            RunSimple("applyAnimation", args);
+        }
+
+        /// <summary>G71: bir satırın ◆ sağ tık menüsü (test de madde listesini okur). Alanda anahtar yoksa madde pasiftir.</summary>
+        public ContextMenuStrip BuildKeyMenu(string path)
+        {
+            var menu = new ContextMenuStrip();
+            ThemeToolStripRenderer.Style(menu);
+            IAnimatable o = _session == null ? null : Owner;
+            List<Keyframe> keys = null;
+            int count = o != null && o.Animations.TryGetValue(path, out keys) ? keys.Count : 0;
+            var item = new ToolStripMenuItem(ClearKeysText + (count > 0 ? " (" + count + ")" : "")) { Enabled = count > 0 };
+            string id = _id;
+            item.Click += (s, e) => { if (_id == id) RunSimple("clearKeyframes", new JObject { ["id"] = id, ["path"] = path }); };
+            menu.Items.Add(item);
+            return menu;
+        }
+
+        private void ShowKeyMenu(Row row)
+        {
+            if (_id == null) return;
+            ContextMenuStrip menu = BuildKeyMenu(row.Path);
+            _keyMenu = menu;
+            OpenKeyMenu = menu;
+            menu.Closed += (s, e) =>
+            {
+                if (OpenKeyMenu == menu) OpenKeyMenu = null;
+                BeginInvokeSafe(menu.Dispose);
+            };
+            menu.Show(row.Key, new Point(0, row.Key.Height));
         }
 
         private string NewGesture()
@@ -720,7 +898,11 @@ namespace MyProject.UI.Editor
         {
             if (_id == null) return;
             double v = row.Scrub.Value / row.Scale;
-            JArray cmds = PropertyEdit.Build(_session.Document, _effects, _id, row.Path, v, _playhead(), _gizmo != null && _gizmo.AutoKeyframe);
+            bool autoKey = _gizmo != null && _gizmo.AutoKeyframe;
+            JArray cmds = PropertyEdit.Build(_session.Document, _effects, _id, row.Path, v, _playhead(), autoKey);
+            // G71: sarsıntının düz (anahtarsız) değeri setCamera'da iç içe "shake" nesnesidir (PropertyEdit yalnız x/y/zoom/dönme için düz yazar)
+            if (row.Path.StartsWith("shake.", StringComparison.Ordinal) && !autoKey && !PropertyEdit.HasKeys(_session.Document, _id, row.Path))
+                cmds = new JArray { Command("setCamera", new JObject { ["shake"] = new JObject { [row.Path.Substring("shake.".Length)] = v } }) };
             RunGesture(cmds);
         }
 
@@ -832,7 +1014,7 @@ namespace MyProject.UI.Editor
             var args = new JObject
             {
                 ["id"] = _id, ["preset"] = PresetNames[index], ["kind"] = kind, ["durationMs"] = (long)_animMs.Value,
-                ["ease"] = EaseNames[Math.Max(0, _animEase.SelectedIndex)]
+                ["ease"] = _animCurveName
             };
             RunSimple("applyAnimation", args);
         }
@@ -885,8 +1067,30 @@ namespace MyProject.UI.Editor
 
         private void SetOn(Control c, bool on)
         {
+            // G71: ebeveyn gizliyken "Visible = false" WinForms'ta etkisizdir (satır sonradan görünür, yüksekliği sayılmadığı için alttakiler kesilirdi):
+            // gizlenen satırın yüksekliği de sıfırlanır
+            Collapse(c, !on);
             c.Visible = on;
             if (on) _off.Remove(c); else _off.Add(c);
+        }
+
+        private void Collapse(Control c, bool collapsed)
+        {
+            int full;
+            if (collapsed)
+            {
+                if (c.Height > 0) _fullHeights[c] = c.Height;
+                c.Height = 0;
+            }
+            else if (c.Height == 0 && _fullHeights.TryGetValue(c, out full)) c.Height = full;
+        }
+
+        /// <summary>G71: yalnız yükseklikle gizlenen satır (Visible'a dokunulmaz: dizilme sırası korunur).</summary>
+        private void SetRowShown(Control c, bool shown)
+        {
+            Collapse(c, !shown);
+            c.Enabled = shown;
+            if (shown) _off.Remove(c); else _off.Add(c);
         }
 
         private void ShowEmpty()
@@ -921,6 +1125,12 @@ namespace MyProject.UI.Editor
                     string what = clip.FreezeAtMs.HasValue ? "Donmuş kare" : clip.IsImage ? "Foto" : clip.Reverse ? "Klip (ters)" : "Klip";   // G68
                     title = _id + " · " + what + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
                 }
+                else if (clip != null)
+                {
+                    MediaRef media = doc.FindMedia(clip.Media);
+                    kind = Kind.Audio;   // G71: dönüşümü olmayan klip = yalnız ses
+                    title = _id + " · Ses klibi" + (clip.Reverse ? " (ters)" : "") + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
+                }
                 else if (text != null) { kind = Kind.Text; title = _id + " · Yazı: katman ayarları"; }
             }
             if (kind == Kind.None) { ShowEmpty(); return; }
@@ -938,13 +1148,20 @@ namespace MyProject.UI.Editor
             _basic.Shown = clipLike;
             _speed.Shown = kind == Kind.Clip;
             _mask.Shown = clipLike;
-            _anim.Shown = kind != Kind.Camera;
+            _audioSound.Shown = kind == Kind.Audio;
+            _audioSpeed.Shown = kind == Kind.Audio;
+            _anim.Shown = kind != Kind.Camera && kind != Kind.Audio;
             _cameraSection.Shown = kind == Kind.Camera;
             _textBasic.Shown = kind == Kind.Text;
-            _modulation.Shown = true;
-            _modSection.Attach(_session, _effects, _playhead, _report);
-            if (_modSection.OwnerId == _id) _modSection.Reload(); else _modSection.Bind(_id);
+            _modulation.Shown = kind != Kind.Audio;   // ses düzeyi ve hız motorda modüle edilemez
+            if (_modulation.Shown)
+            {
+                _modSection.Attach(_session, _effects, _playhead, _report);
+                if (_modSection.OwnerId == _id) _modSection.Reload(); else _modSection.Bind(_id);
+            }
             foreach (Section s in _sections) s.Host.Visible = s.Shown;
+            SetRowShown(_kenAmountLine, clipLike);
+            SetRowShown(_kenDirectionLine, clipLike);
 
             // satır görünürlüğü
             foreach (Row r in _rows)
@@ -987,12 +1204,26 @@ namespace MyProject.UI.Editor
                     double v = Animatable.ValueAt(owner, r.Path, local) * r.Scale;
                     if (Math.Abs(r.Scrub.Value - v) > 1e-9) r.Scrub.Value = v;
                 }
+                // G71: sarsıntı tohumu ve ses klibinin sönmeleri
+                CameraData cam = owner as CameraData;
+                if (cam != null) _shakeSeed.Value = cam.Shake.Seed;
+                ClipItem sound = owner as ClipItem;
+                if (sound != null && _kind == Kind.Audio)
+                {
+                    long length = MyProject.Engine.Timeline.ClipLengthMs(sound);   // sönme klipten uzun olamaz
+                    LoadFade(_audioFadeIn, sound.FadeInMs, length);
+                    LoadFade(_audioFadeOut, sound.FadeOutMs, length);
+                    List<Keyframe> speedKeys;
+                    bool speedKeyed = sound.Animations.TryGetValue("speed", out speedKeys) && speedKeys.Count > 0;
+                    Row speed = _rows.First(r => r.Section == _audioSpeed);
+                    speed.Line.ShowButtons = speedKeyed;
+                }
                 ClipItem clip = owner as ClipItem;
                 TextItem text = owner as TextItem;
                 string blend = clip != null ? clip.Blend : text != null ? text.Blend : BlendModes.Normal;
                 int bi = Array.IndexOf(BlendModes.Names, blend ?? BlendModes.Normal);
                 _blend.SelectedIndex = bi < 0 ? 0 : bi;
-                if (clip != null)
+                if (clip != null && clip.Transform != null)
                 {
                     _flipH.Checked = clip.Transform.FlipH;
                     _flipV.Checked = clip.Transform.FlipV;
@@ -1008,6 +1239,15 @@ namespace MyProject.UI.Editor
             UpdateAnimButtons();
             SyncModeButtons();
             UpdateBackgroundCard();
+        }
+
+        private static void LoadFade(ScrubSlider s, long value, long clipLength)
+        {
+            if (s.IsDragging || s.IsEditing) return;
+            double max = Math.Max(value, Math.Min(60000, clipLength));
+            s.Maximum = max;
+            s.SoftMaximum = Math.Min(5000, max);
+            s.Value = value;
         }
 
         /// <summary>
@@ -1091,7 +1331,9 @@ namespace MyProject.UI.Editor
                 int h = (s.Card.Collapsed ? s.Card.HeaderHeight + UiTheme.Space1 : s.Card.Padding.Vertical + content) + s.Host.Padding.Vertical;
                 if (s.Host.Height != h) s.Host.Height = h;
                 total += h;
+                DockOrder.Keep(s.Card, s.Items);   // D9: ilk kez gösterilen gizli satır (ör. maske satırları) sırayı bozmasın
             }
+            DockOrder.Keep(_scroll, _sections.ConvertAll(s => (Control)s.Host));   // aynı kusur kartlarda: ses klibinde "Hız" "Ses"in üstüne çıkıyordu
             _scroll.AutoScrollMinSize = new Size(0, total);
         }
 
@@ -1103,17 +1345,37 @@ namespace MyProject.UI.Editor
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tips.Dispose();
+            if (disposing)
+            {
+                _tips.Dispose();
+                _animEase.Dispose();   // G71: ekranda değil, kendimiz bırakırız
+                if (_keyMenu != null) _keyMenu.Dispose();
+            }
             base.Dispose(disposing);
         }
 
         // ---------------------------------------------------------------- Yardımcı kontroller
 
         /// <summary>Kaydırma alanı + sağda ◀ ◆ ▶ düğmeleri.</summary>
-        private sealed class KeyLine : Control, IThemeContainer
+        internal sealed class KeyLine : Control, IThemeContainer
         {
             private readonly ScrubSlider _scrub;
             private readonly EditStripButton[] _buttons;
+            private bool _showButtons = true;
+
+            /// <summary>G71: false iken düğmeler gizlenir ve kaydırma alanı satırın tamamını kaplar.</summary>
+            public bool ShowButtons
+            {
+                get { return _showButtons; }
+                set
+                {
+                    if (_showButtons == value) return;
+                    _showButtons = value;
+                    foreach (EditStripButton b in _buttons) b.Visible = value;
+                    PerformLayout();
+                    Invalidate();
+                }
+            }
 
             public KeyLine(ScrubSlider scrub, params EditStripButton[] buttons)
             {
@@ -1133,7 +1395,7 @@ namespace MyProject.UI.Editor
             {
                 base.OnLayout(levent);
                 int side = _buttons.Length * (GlyphButtonWidth + 1);
-                _scrub.SetBounds(0, 0, Math.Max(0, Width - side - UiTheme.Space1), UiTheme.ScrubHeight);
+                _scrub.SetBounds(0, 0, Math.Max(0, _showButtons ? Width - side - UiTheme.Space1 : Width), UiTheme.ScrubHeight);
                 int x = Width - side;
                 foreach (EditStripButton b in _buttons) { b.Location = new Point(x, (UiTheme.ScrubHeight - b.Height) / 2); x += GlyphButtonWidth + 1; }
             }

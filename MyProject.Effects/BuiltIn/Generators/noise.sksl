@@ -6,6 +6,7 @@
   "category": "Üretici",
   "description": "Yumuşak rastgelelikten doğan dokular: bulut (fraktal), mermer damarları ya da hücre (Voronoi/Worley) deseni; iki renk, ölçek, oktav, akış hızı ve tohum seçilebilir.",
   "blend": "normal",
+  "intensityMax": 1,
   "styles": [
     { "name": "Gökyüzü bulutu", "params": { "kind": 0, "colorA": "#4A90D9", "colorB": "#FFFFFF", "scale": 420, "octaves": 4, "contrast": 1.5 } },
     { "name": "Duman", "params": { "kind": 0, "colorA": "#050505", "colorB": "#B8B8B8", "scale": 360, "octaves": 3, "speed": 0.8 } },

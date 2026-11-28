@@ -5,6 +5,7 @@
   "category": "Renk",
   "description": "Görüntüyü yalnız iki renkle boyar: koyular birinci renge, açıklar ikinci renge döner; afiş ve klip havası verir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
 }*/
 // İki ton: önce her pikselin parlaklığı (luma, 0..1) bulunur; renk bilgisi atılır.

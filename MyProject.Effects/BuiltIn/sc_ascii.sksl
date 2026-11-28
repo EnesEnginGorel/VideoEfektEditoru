@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Görüntüyü harf ve işaretlerden oluşan bir bilgisayar sanatı olarak çizer: parlak yerlerde dolu, koyu yerlerde seyrek işaretler.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 3000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Renkli klasik", "params": { "cellSize": 30, "set": 0, "tintMode": 0 } },

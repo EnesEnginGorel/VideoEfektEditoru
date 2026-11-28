@@ -15,8 +15,28 @@
 - D9 eşleme tablosu hazır: _PLANLAMA\MOTOR_ARAYUZ_ESLEME.md — 147 yetenek: 97 VAR, 13 KISMEN, 35 YOK, 2 "?"; 22 maddelik D9 aday listesi (en önemli: efekt satırında ◆ yok, efektte untilEnd/süre yok,
   ses klibinde denetçi boş, efekt maskesi yok, yazıda setWord/satır aralığı/gölge yok).
 - Ekran 10:19'da KİLİTLENMİŞ bulundu (ekran açık tutucu çalışıyordu; neden bilinmiyor). **BM strict 10:19:** 13 GEÇTİ; EditorUi 15 KALDI = kilitli ekran gerçek-fare kontrolleri (D7 kilitli koşusuyla aynı liste). D8 commit'i auto-mod sınıflandırıcısınca REDDEDİLDİ (öğrenci uyurken) → her şey `git add -A` ile stage'de; öğrenci "commit et" deyince tek commit.
-- **AÇIK:** EditorUiSandbox kilitsiz koşusu (G68 + G69 arayüz tıkları dahil). G68-b/G69-b listesi görev dosyalarında.
-- **SONRAKİ:** öğrenci gelince: ekranı aç → EditorUiSandbox tek başına (kilitsiz) → D9 (MOTOR_ARAYUZ_ESLEME aday listesi + Bulgu 1–4 + G68-b/G69-b).
+- Ö: "commit et" → **f7807da** = D8. Ö: "evet, koş" → **EditorUiSandbox kilitsiz + strict (11:50): TÜM KONTROLLER GEÇTİ (1460)**, G68 + G69 gerçek fare tıkları dahil. D8 tam doğrulandı.
+  G68-b/G69-b listesi görev dosyalarında.
+- Ö: "Three.js eklenebilir mi, GLSL'den mantıklı" → BM: Three.js GLSL'in alternatifi değil (3D sahne kütüphanesi, kendi efektleri GLSL); gömmek belirlenimliliği ve CPU render yolunu bozar.
+  Ö: yapay zekâ Three.js animasyonları hızla gelişiyor → BM önerisi: dış kaynak yap (kare kare render → şeffaf video/PNG dizisi → katman). Ö: "D11'e ekle" →
+  **C67**: D11'e "şeffaf video / PNG dizisi içe aktarma" (MediaImporter yuv420p'ye çevirip alfayı atıyor, :230; gerçek dosyayla doğrulanacak); "Web animasyon katmanı" rafta.
+  3D katman döndürme (SKMatrix44) önerildi, öğrenci karar vermedi.
+- Ö: "editörü insan değil yapay zekâ kullanacak, neler yapılabilir araştır" → BM web taraması + **YAPAY_ZEKA_YONU.md** (Y1–Y8, öneri Y1+Y2 önce).
+  Ö: "yaz, sonra bakarız, acele yok" → YOL_HARITASI'na "Sonra konuşulacak fikirler" satırı. Ö: proje İngilizce olabilir mi? → BM ölçümü (yerelleştirme altyapısı yok, ~4.400 Türkçe dize + 95 efekt üstbilgisi + 30 bin kelime belge) →
+  **C68**, teslim sonrası, tasarım dalgalarından sonra. Baştan hiç planlanmamıştı (BM planlama eksiği: CLAUDE.md "metinler Türkçe" dedi, dize tablosu kurulmadı).
+- Ö: "Devam, D9'u başlat" → **Dalga D9** (_DALGA_D9_ORTAK.txt): **G70** efekt denetçisi eşliği (liste 1,2,3,4,6,12 + Bulgu 1–3) ‖ **G71** klip/yazı/kamera eşliği
+  (liste 5,7,8,9,11,15,16,17 + G69-b). Worker'lar Sonnet 5.5 / medium (get_session ile doğrulandı), 10:46'da başladı.
+  **BM kararı (Bulgu 1, Güç):** efekt üst bilgisine `intensityMax` (ölçümle: intensity 1 ve 2 render'ı bayt bayt aynıysa 1); kaydırıcı ona göre + ipucu; motor hata değil
+  `INTENSITY_SATURATED` uyarısı. Shader'ları ">1 aşırı sürme" için değiştirmek altın kareleri bozardı → öğrenci isterse sonra.
+  D9-2'ye kalan: liste 10, 13, 14, 18–22, G68-b ters klip eşlemesi, D7 backlog, C26 tutamakları.
+- İki worker kullanım sınırına takıldı (G71 neredeyse bitmiş: 120/120 G71 UI testi; G70 yarım). Ö: "ikisi 650k/750k bağlam, pahalı, durdur, başka oturumdan devam et" →
+  ikisi durduruldu; G70 kalanı yeni oturum **g70c** (Sonnet 5.5/medium, görev dosyası + rapor taslağı + git diff'ten devam). Ö: "niye o kadar doldu" → BM ölçümü (transkript):
+  ~210 araç çağrısı/worker; araç içeriğinin %52–55'i bütün-dosya Read (1000–1900 satırlık UI dosyaları; EditorForm.cs 5 kez — kısmen BM'nin "ortak dosyayı düzenlemeden hemen önce yeniden oku" kuralı),
+  %15 Bash cat/grep, %20 worker'ın kendi yazdığı kod; sandbox/derleme çıktısı ~%1, PNG %2–5 (suçlu değil). Kalan yarı görünmeyen düşünme + sistem metni.
+  **Ders (sonraki dalgalardan itibaren):** görev başına 2–3 madde / oturum; büyük dosyada Grep + offset/limit; ortak dosyada yalnız ilgili bölgeyi yeniden oku.
+- G70 ✅, G71 ✅ (+G71-b, d9-rötuş: maske/ses kartı sırası, 11 efektte "Güç" etiketi). Derleme 0 hata; EffectsSandbox, EngineSandbox, EditorUi --g71 (150) ve G43 dahil EditorUi 1683 GEÇTİ (worker koşuları; 1683 rötuştan önce). Ekran kilitli → BM strict koşulamadı.
+  Ö: "commit at, strict koşusunu sonra yaparız ben deyince" → D9 commit'i **strict'siz** atıldı.
+- **SONRAKİ:** öğrenci deyince BM strict tam check.ps1 (kilitsiz, tek başına; D9 doğrulaması) → D9-2.
 
 ---
 

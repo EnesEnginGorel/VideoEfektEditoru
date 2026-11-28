@@ -6,6 +6,7 @@
   "category": "Üretici",
   "description": "Dört renk lekesi tuval üstünde yavaşça dolaşır ve birbirine yumuşakça karışır (mesh gradyan): canlı, sakin arka planlar için.",
   "blend": "normal",
+  "intensityMax": 1,
   "styles": [
     { "name": "Aurora pastel", "params": { "color1": "#A18CD1", "color2": "#FBC2EB", "color3": "#8FD3F4", "color4": "#84FAB0", "softness": 0.6 } },
     { "name": "Gece neonu", "params": { "color1": "#0F0C29", "color2": "#FF0080", "color3": "#302B63", "color4": "#00DBDE", "softness": 0.35 } },

@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Görüntüyü gazete baskısı gibi beyaz kâğıt üzerinde siyah noktalarla çizer; koyu yerlerde noktalar büyür, açık yerlerde küçülür.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
 }*/
 // Yarım ton: ekran 'angle' kadar döndürülmüş kare hücrelere bölünür (baskıdaki gibi 45° ızgara).

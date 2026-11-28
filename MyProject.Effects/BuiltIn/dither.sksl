@@ -5,6 +5,7 @@
   "category": "Doku",
   "description": "Renkleri birkaç basamağa indirir ama geçişleri düzenli bir nokta deseniyle taklit eder; eski oyun konsolu ve GIF görünümü.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 200, "holdMs": 1000, "decayMs": 400, "curve": "smooth" }
 }*/
 // Bayer dither: her (büyük) piksele 4x4'lük bir desenden 0..15 arası bir eşik sırası düşer; komşu eşikler birbirinden olabildiğince uzaktır.

@@ -5,6 +5,7 @@
   "category": "Stil",
   "description": "Görüntüdeki nesne kenarlarını bulup çizgi olarak çizer; zemin koyulaştırılırsa neon çizgi, zemin korunursa çizgi film konturu görünümü verir.",
   "blend": "normal",
+  "intensityMax": 1,
   "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
   "styles": [
     { "name": "Neon kenar", "params": { "gain": 5, "bgDim": 0.1, "colorMix": 0.25, "lineColor": "#4DF0FF" } },

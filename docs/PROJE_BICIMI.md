@@ -359,6 +359,14 @@ Keyframe'in "otomatik" hâli: keyframe'de değeri siz zamana dizersiniz, modüla
   - `splitAt`: donmuş parçanın iki yarısı aynı kareyi gösterir; ters klipte sol parça kaynağın üst `[kesim, outMs)`, sağ parça alt `[inMs, kesim)` kısmını alır. Ters klipte `trimClip keepContentAnimation` baş kırpmayı `outMs`'ten hesaplar.
 - **describe / lint:** satırda `ters`, `donmuş kare @ kaynak 3.0 sn`; 5 sn'den uzun dondurmada `long_freeze` (BİLGİ). `frozen_frame` (donmuş görüntü) uyarısı bilerek dondurulmuş parçaları saymaz.
 
+## G71: kaydırmadan kare dondurma — `ripple` (§7'ye ek)
+
+Yeni belge alanı yok; iki komuta isteğe bağlı `ripple` argümanı (varsayılan `true` = G68/G69 davranışı aynen).
+
+- `freezeFrame {…, ripple:false}` → donmuş parça sağa İTMEZ, klibin devamının **üstüne yazar**: klip `atMs`'te bölünür, donmuş parçanın altında kalan dilim atılır, kuyruk eski bitiş anında biter. Proje süresi değişmez; müzik, yazı ve sağdaki klipler yerinde kalır; kuyruktaki görüntü ve ses eskisiyle aynı anda aynı kaynağı gösterir.
+  Klibin `atMs`'den sonra kalan süresi istenen `durationMs`'den kısaysa donmuş parça klibin sonunda biter (uyarı döner), kuyruk oluşmaz; kalan süre 100 ms'den azsa `OUT_OF_RANGE`. `createdIds`: **[donmuş parça, (varsa) kuyruk, (kopyalanan/bölünen efektler)]**.
+- `hitFrame {…, ripple:false}` → argüman `freezeFrame`'e geçer; efektler ve yazı donmuş parçanın gerçek süresine uyar.
+
 ## G53: geçişler (`transitions`) — iki komşu klip arasındaki bağ
 Video izinin nesnesinde isteğe bağlı `"transitions"` dizisi (`items`'tan sonra; boşsa YAZILMAZ: geçişsiz proje bayt bayt aynı). Kimlik `tr_N` (sayaç `idCounters.tr`, yalnız geçiş oluşturulunca yazılır; kimlik yeniden kullanılmaz).
 ```json
