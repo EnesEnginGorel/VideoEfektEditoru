@@ -164,5 +164,8 @@ Yeni araç yok (araç sayısı 18). `list_effects` aracına isteğe bağlı `gen
 `[{"command":"addGenerator","args":{"generator":"gradient","durationMs":5000}},{"command":"addGenerator","args":{"generator":"lensflare","durationMs":5000}},{"command":"addText","args":{"text":"Merhaba","startMs":0,"durationMs":5000}}]`
 → `contact_sheet` ile gözle kontrol. Ayarlar üretici öğesinin `fx_N` kimliğiyle (`setParam`, `setKeyframe`, `setModulator`). Ayrıntı: [VFXCLI.md](VFXCLI.md) "G59", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G59".
 
+## G72: işarete ad ver (`setMarker`)
+Yeni araç yok: `apply_commands` ile `setMarker {"id":"mk_1","label":"Nakarat"}` (şema `list_commands` çıktısındadır). `label: ""` adı kaldırır. Bölüm adı koymak için `[{"command":"addMarker","args":{"atMs":8000,"label":"Nakarat"}}]` de olur.
+
 ## G70: "Güç" üst sınırı (`intensityMax`)
 Yeni araç yok. `list_effects` çıktısında Güç'ün 4'ten önce doyduğu efektlerde `intensityMax` alanı vardır (alan yoksa 4). `apply_commands` ile bunun üstünde `intensity` verilirse komut yine uygulanır ve yanıtın `warnings` dizisinde `INTENSITY_SATURATED: …` döner: Güç'ü artırmak yerine efektin parametrelerini artırın.

@@ -115,6 +115,8 @@ namespace MyProject.Engine
                     return Join(Str(args, "text") != null ? "\"" + Cut(Str(args, "text"), 20) + "\"" : null, at != null ? at + " sn'de" : null);
                 case "addMarker":
                     return at != null ? at + " sn'de" : null;
+                case "setMarker":   // G72: "mk_1 "Giriş""; boş ad = adı kaldırma
+                    return Join(id, string.IsNullOrEmpty(Str(args, "label")) ? "adsız" : "\"" + Cut(Str(args, "label"), 20) + "\"");
                 case "placePack":
                     return Join(Str(args, "label"), at != null ? at + " sn'de" : null);
                 case "applyStyle":

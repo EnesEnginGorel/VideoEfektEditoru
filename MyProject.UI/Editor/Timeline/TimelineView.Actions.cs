@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 using MyProject.Engine;
+using MyProject.UI.Editor.Beats;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
@@ -32,6 +33,27 @@ namespace MyProject.UI.Editor
         public bool AddMarkerAtPlayhead()
         {
             return Send("addMarker", new JObject { ["atMs"] = PlayheadNow }, "İşaret eklendi.");
+        }
+
+        /// <summary>G72: test için "İşaret adı" kutusunu kullanıcı yerine yanıtlayan kanca (null = gerçek kutu; null yanıt = Vazgeç).</summary>
+        public Func<Marker, MarkerNameChoice> MarkerDialogOverride { get; set; }
+
+        /// <summary>
+        /// G72: işarete çift tık → ad kutusu. Kaydet → setMarker (boş = adı kaldır), "İşareti sil" → removeMarker; ikisi de TEK geri al adımı.
+        /// Vazgeç ya da ad değişmediyse komut gönderilmez. Dönen değer: belge değişti mi.
+        /// </summary>
+        public bool EditMarker(string id)
+        {
+            Marker m = _session == null ? null : _session.Document.FindMarker(id);
+            if (m == null) return false;
+            string old = m.Label ?? string.Empty;
+            string where = id + " · " + (m.AtMs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " sn";
+            MarkerNameChoice choice = MarkerDialogOverride != null ? MarkerDialogOverride(m) : BeatDialogs.AskMarkerName(FindForm(), where, old);
+            if (choice == null) return false;
+            if (choice.Delete) return Send("removeMarker", new JObject { ["id"] = id }, "İşaret silindi.");
+            string label = (choice.Label ?? string.Empty).Trim();
+            if (label == old) return false;
+            return Send("setMarker", new JObject { ["id"] = id, ["label"] = label }, label.Length == 0 ? "İşaretin adı kaldırıldı." : "İşaretin adı: " + label);
         }
 
         /// <summary>

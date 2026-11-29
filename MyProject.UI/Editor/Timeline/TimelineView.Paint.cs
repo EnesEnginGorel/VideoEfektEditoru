@@ -821,12 +821,59 @@ namespace MyProject.UI.Editor
                         new Point(x, UiTheme.RowHeight + UiTheme.Gap + 1)
                     });
                 }
-                string label = string.IsNullOrEmpty(m.Label) ? m.Id : m.Label;
-                TextRenderer.DrawText(g, label, UiTheme.BodyFont, new Rectangle(x + UiTheme.Gap + 2, UiTheme.RowHeight, UiTheme.ButtonWidth, UiTheme.RowHeight),
-                    UiTheme.TimelineMarker, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
+            foreach (MarkerLabelInfo label in MarkerLabels())
+                TextRenderer.DrawText(g, label.Text, UiTheme.BodyFont, label.Bounds, UiTheme.TimelineMarker, MarkerLabelFlags | TextFormatFlags.PreserveGraphicsClipping);
             g.ResetClip();
             using (var pen = new Pen(UiTheme.TimelineGrid)) g.DrawLine(pen, 0, HeaderHeight - 1, cw, HeaderHeight - 1);
+        }
+
+        // ---------------------------------------------------------------- İşaret adları (G72)
+
+        private const TextFormatFlags MarkerLabelFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix
+            | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+
+        /// <summary>Cetvelde yazılan bir işaret adı: hangi işaret, yazılan metin ve kapladığı yer.</summary>
+        public sealed class MarkerLabelInfo
+        {
+            public string Id { get; internal set; }
+            /// <summary>İşaretin adı (adsızsa kimliği); sığmıyorsa çizimde sonu "…" olur.</summary>
+            public string Text { get; internal set; }
+            public Rectangle Bounds { get; internal set; }
+            public bool Shortened { get; internal set; }
+        }
+
+        /// <summary>
+        /// Görünen işaret adlarının yeri. Gözle: her ad kendi bayrağının sağına yazılır ve bir SONRAKİ işaretin çizgisinde biter; yer daralırsa sonu "…"
+        /// ile kısalır, bir iki harf bile sığmıyorsa hiç yazılmaz (bayrak yine görünür). Böylece adlar ne birbirinin ne de bayrakların üstüne biner.
+        /// Aynı noktadaki işaretlerden yalnız biri (varsa adlı olan) yazılır.
+        /// </summary>
+        public IList<MarkerLabelInfo> MarkerLabels()
+        {
+            var result = new List<MarkerLabelInfo>();
+            if (_session == null) return result;
+            int cw = CanvasWidth, maxWidth = UiTheme.ButtonWidth + UiTheme.ButtonWidth / 2;
+            var measure = new Size(int.MaxValue, UiTheme.RowHeight);
+            int minWidth = TextRenderer.MeasureText("W…", UiTheme.BodyFont, measure, MarkerLabelFlags).Width;
+            List<Marker> sorted = _session.Document.Markers.OrderBy(m => XAtMs(m.AtMs)).ThenBy(m => string.IsNullOrEmpty(m.Label) ? 0 : 1).ToList();
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                Marker m = sorted[i];
+                int left = XAtMs(m.AtMs) + UiTheme.Gap + 2;
+                int right = Math.Min(cw, left + maxWidth);
+                if (i + 1 < sorted.Count) right = Math.Min(right, XAtMs(sorted[i + 1].AtMs) - UiTheme.SmallGap);
+                if (right <= ContentLeft || left >= cw) continue;
+                string text = string.IsNullOrEmpty(m.Label) ? m.Id : m.Label;
+                int need = TextRenderer.MeasureText(text, UiTheme.BodyFont, measure, MarkerLabelFlags).Width;
+                int room = right - left;
+                if (need > room && room < minWidth) continue;
+                result.Add(new MarkerLabelInfo
+                {
+                    Id = m.Id, Text = text, Shortened = need > room,
+                    Bounds = new Rectangle(left, UiTheme.RowHeight, Math.Min(need, room), UiTheme.RowHeight)
+                });
+            }
+            return result;
         }
 
         private void DrawPlayhead(Graphics g, int cw, int bottom)

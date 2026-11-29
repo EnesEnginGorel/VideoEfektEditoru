@@ -396,3 +396,12 @@ Video izindeki klibin kaynağı medya yerine **formül** olabilir. Klip nesnesin
 - **Komutlar:** `addGenerator {generator, startMs?=0, durationMs?=5000, track?, params?, blend?, seed?}` → `createdIds` `[cl_N, fx_N]`; `setGenerator {clip, generator}` (aynı adlı uyumlu parametreler ve keyframe'leri korunur; kimlik/tohum aynı kalır).
   `splitAt` sağ parçaya üreticinin derin kopyasını yeni `fx_N` ile verir.
 - Videosuz projeye sonradan ana video eklenirse (`setMedia`) video, opak arka plan üreticisinin üstüne / ışık katmanlarının altına yeni izle yerleşir.
+
+## G72: işaret adı — `setMarker` (§7'ye ek)
+
+Yeni belge alanı yok: `markers[].label` (metin ya da `null`) zaten vardı.
+
+- `setMarker {id, label}` → işaretin adını verir ya da değiştirir. `label: ""` (ya da yalnız boşluk) adı kaldırır (`"label": null`, adsız eklenen işaretle aynı). Baştaki/sondaki boşluklar atılır. İşaretin anı değişmez.
+- Ad zaten aynıysa belge değişmez ve geri al adımı eklenmez. Bilinmeyen kimlik → `NOT_FOUND` + geçerli işaret kimlikleri / "bunu mu demek istediniz". Tek geri al adımı.
+- `addMarker {atMs, label?}` aynen çalışır.
+- Editörde: işarete (bayrağına ya da adına) çift tık → ad kutusu ("İşareti sil" düğmesi de oradadır).

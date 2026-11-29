@@ -241,7 +241,13 @@ namespace EditorUiSandbox
             Execute(form, "moveClip", JObject.Parse("{\"id\":\"cl_1\",\"startMs\":380}"));
             form.Timeline.SelectById("cl_1");
             Application.DoEvents();
-            if (real) G46Menu(beats.BeatsButton, beats.BeatsMenu, "Seçili klipleri vuruşa hizala"); else beats.AlignSelected();
+            if (real)
+            {
+                // G72: hizalama önce küçük bir pencere açar (kenar + en çok kaydırma); varsayılanlarla "Hizala"
+                G46DialogClicker("Vuruşa hizala", dlg => { var ok = (RoundButton)G64Find(dlg, "Vuruşa hizala"); G64Click(ok, ok.Width / 2, ok.Height / 2); });
+                G46Menu(beats.BeatsButton, beats.BeatsMenu, "Seçili klipleri vuruşa hizala");
+            }
+            else { beats.AlignDialogOverride = () => new MyProject.UI.Editor.Beats.AlignChoice(); beats.AlignSelected(); beats.AlignDialogOverride = null; }
             long start = s.Document.FindClip("cl_1").StartMs;
             Check("seçili klip en yakın vuruşa oturdu (380 → ~300)", Math.Abs(start - 300) <= 40, start.ToString());
             s.Undo();

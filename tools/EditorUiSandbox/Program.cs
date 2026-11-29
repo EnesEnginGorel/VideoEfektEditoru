@@ -209,6 +209,7 @@ namespace EditorUiSandbox
                     RunG68Tests(landscape);   // G68: klip zamanı (hız rampası, kare dondurma, ters oynatma)
                     RunG71Tests(landscape);   // G71: klip / yazı / kamera denetçisi eşliği
                     RunG70Tests(landscape);   // G70: efekt denetçisi eşliği
+                    RunG72Tests(landscape);   // G72: vuruş / sessizlik / platform ayarları, işaret adı
                 }
             }
             catch (Exception ex)

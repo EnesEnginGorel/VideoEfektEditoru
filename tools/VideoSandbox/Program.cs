@@ -90,6 +90,7 @@ namespace VideoSandbox
             Step("G39. ffmpeg okuma hatası denetimi (bilerek-boz)", StepG39);
             Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
             Step("G68. Ters çalışma kopyası (parça parça ters kodlama)", StepG68);
+            Step("G73. Sentetik müzik + vuruş bulma puanı", StepG73);
             total.Stop();
 
             Console.WriteLine();

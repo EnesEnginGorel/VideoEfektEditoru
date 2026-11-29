@@ -279,6 +279,14 @@ vfxcli frame proje.vfxproj --at 1500 --out kare.png ; vfxcli lint proje.vfxproj 
 - `lint`: `COLORKEY_ON_TRACK` (efekt izinde: tuval saydam olur), `COLORKEY_MIX` (Karışım % < 100 etkisiz), `COLORKEY_NOTHING_BELOW` (altında görüntü yok; bilgi).
 - `untilEnd:true`: anahtar klip sonuna kadar sürer (60 sn sınırı yok); klip uzatılır ya da kırpılırsa kendiliğinden uyar.
 
+## G72: işarete ad ver (`setMarker`, `apply` ile)
+Yeni alt komut yok; `commands` çıktısında şemasıyla görünür (biçim: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G72").
+```
+# komut.json: [{"command":"addMarker","as":"m","args":{"atMs":2000}},{"command":"setMarker","args":{"id":"$m","label":"Nakarat"}}]
+vfxcli apply proje.vfxproj komut.json
+```
+`label: ""` adı kaldırır; bilinmeyen kimlikte hata mevcut işaretleri listeler.
+
 ## G70: "Güç" üst sınırı (`intensityMax`)
 - `vfxcli catalog` ve `vfxcli describe-effect` çıktısında efektin Güç sınırı 4'ten küçükse `intensityMax` alanı vardır (ör. `mono`, `tunnel` = 1; `rain` = 1.25; `radialburst` = 2). Alan yoksa sınır 4'tür.
 - `addEffect` / `setItem` ile sınırın üstünde Güç vermek hata DEĞİLDİR: komut uygulanır, sonuçta `warnings` içinde `INTENSITY_SATURATED: …` döner (görüntü sınırdaki ile aynıdır). Daha güçlü etki için efektin parametrelerini artırın.

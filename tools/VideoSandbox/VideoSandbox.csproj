@@ -10,4 +10,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\MyProject.Video\MyProject.Video.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- G73: tohumlu sentetik müzik üretici (vuruş bulmanın "doğru cevaplı" test parçaları) -->
+    <Compile Include="..\Shared\SynthMusic.cs" Link="SynthMusic.cs" />
+  </ItemGroup>
 </Project>

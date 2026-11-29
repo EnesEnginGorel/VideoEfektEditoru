@@ -36,7 +36,7 @@ ikinci çağrı ≤ 200 ms). Kaynak değişirse ya da dosya bozuksa yeniden hesa
 ```json
 {
   "schemaVersion": 1,
-  "analyzerVersion": 2,
+  "analyzerVersion": 3,
   "source": { "sizeBytes": 3060959, "modifiedUnixMs": 1790000000000, "durationMs": 30016 },
   "warnings": [],
   "audio": {
@@ -77,6 +77,16 @@ Bütün kaydırmalar (300–1000 ms = 200–60 BPM) denenir; en yüksek olan vur
 Sonra **faz + hafif tempo araması**: ızgaranın (başlangıç + k·aralık) onsetlere en çok oturduğu başlangıç ve aralık bulunur; her ızgara noktası ±60 ms içindeki onsete yapıştırılır ve yapışanlara doğru çizgi uydurulur (BPM ince ayarı; sabit tempoda hata ≪ 0,1 BPM).
 `confidence` = onsetlerin gücünün ne kadarının ızgaraya oturduğu (rastgele bir ızgaranın tutturacağının üstü) ile öz-ilinti tepesinin geometrik ortalaması: düzenli tıkta ≈ 1, gürültüde ≈ 0.
 
+**Neden yarı / iki kat / "1,5 kat" tempo?** Öz-ilinti yalnız "bu kaydırmada tepecikler ne kadar üst üste biniyor" diye sorar. Vuruş aralığının iki katı da tekrar eder (yarı tempo);
+vuruş arasına giren yüksek sesler (senkoplu 808 bas) ise 1,5 vuruşluk "noktalı" kalıbı gerçek vuruştan güçlü gösterebilir.
+
+**Senkop düzeltmesi (G73, sürüm 3):** en yüksek puanlı ızgaranın noktalarının %85'inden azında onset varsa (ızgara seyrek), öteki öz-ilinti tepeleri (yarım/çift tempo hariç) denenir:
+puanı en iyinin en az %60'ı, doluluğu ≥ %90 ve onset gücünü en az 10 puan daha çok açıklayan adayların en yüksek puanlısı seçilir. Dolu ızgaralı parçalarda davranış değişmez.
+
+**Tempo değişimi (G73, sürüm 3):** parçanın (≥ 16 sn) ilk 10 sn'si ile son 10 sn'si %4'ten çok farklı tempo verirse (yarım/çift tempo sayılmaz), onsetlerin en çok açıklandığı sınır anı aranır
+(solu ilk, sağı son ızgara). Her yan en az 8 sn olmalı, güveni ≥ 0,3 olmalı ve iki ızgara birlikte tek ızgaradan onset gücünün en az %15'ini daha açıklamalı; o zaman her bölüme kendi ızgarası kurulur
+(her yan yeniden bakılır, en çok 3 düzey). `bpm` en uzun bölümün temposu, `confidence` süreyle ağırlıklı ortalama olur ve `warnings`'e "Tempo parça içinde değişiyor (…)" satırı yazılır.
+
 ### Vuruş şiddeti (C41-M4) ve accent
 `strength = 0,45·onset + 0,25·spektral kontrast + 0,20·RMS + 0,10·bas enerjisi` — her bileşen, vuruşların arasındaki en büyük değere bölünerek 0–1'e normalize edilir (ağırlıklar sabit).
 Onset = flux, kontrast = 6 frekans grubunda tepe/çukur oranı, RMS = pencerenin ses şiddeti, bas = 23–140 Hz. **Accent** = en güçlü %10 vuruş ("drop" adayı); ortancanın en az 0,15 üstünde olmayan vuruş accent olmaz (düz tık izinde accent beklenmez).
@@ -92,6 +102,11 @@ ffmpeg `ebur128=peak=true` (EBU R128): entegre LUFS (kapılı tüm parça), LRA 
 ### Ses düzeyi zarfları (G60 `audio.levels`) — modülatörün "level" kaynağı
 Aynı FFT penceresinden (2048 örnek, 10,7 ms adım) dört bant genliği çıkar: **full** (tüm sesin RMS'i), **bass** (≤ 150 Hz, FFT kutuları 1–6), **mid** (150 Hz–2 kHz), **high** (2 kHz üstü, 16 kHz'e kadar). Pencere merkezleri arasında doğrusal ara değerle **10 ms'lik ızgaraya** alınır, sonra her bant **kendi parçasının %95'lik dilimine** bölünüp 0–1'e (bayt: 0–255) kıstırılır: en gürültülü %5 tavana yapışır, tek bir ani tepe bütün zarfı bastırmaz.
 Gözle: bas bandı davul/bas gitar yükselince, tiz bandı hi-hat/cızırtı yükselince dolar; 60 Hz'lik saf sinüs yalnız bass'ı, 5 kHz'lik yalnız high'ı doldurur. `analyzerVersion` 1 → 2: eski analysis.json önbelleği geçersiz sayılır ve bir sonraki `analyze`'da kendiliğinden yenilenir (render sırasında hesaplanmaz).
+
+### Vuruş bulmanın puanı (G73) — "doğru cevabı bilinen" sentetik müzik
+Gerçek parçada vuruşların gerçek anını kimse bilmez. `tools\Shared\SynthMusic.cs` tohumdan, bayt bayt tekrarlanabilir 8 parça üretir (house, sessiz giriş + drop, tempo değişimi, swing,
+bas baskın, boom-bap + vokal benzeri, davulsuz piyano, gürültülü) ve her vuruşun anını verir. `VideoSandbox` (Program.G73.cs) bulunan vuruşları ±20 ms ile bire bir eşler ve
+F ölçüsünü hesaplar (2·isabet / (doğru + bulunan); 1 = kusursuz). Parçalar dinlemek için `%TEMP%\G73_music`'e yazılır.
 
 ## 3. Lint (C46) — `ProjectLint`
 Bulgu: `{kind, severity: "error"|"warning"|"info", atMs, message}`; `message` Türkçe: ne yanlış + nasıl düzelir. `ok` = hiç `error` yok. Tür başına en çok 20 bulgu (fazlası "…ve N daha" bilgisi).
@@ -123,10 +138,13 @@ En önemli N an: en güçlü accent vuruşlar, en büyük sahne kesmeleri, en y�
 `{atMs, reasons[]}` listesi; `--sheet` / `sheet:true` ile aynı anlar contact sheet (tek PNG) olur.
 
 ## 5. Sınırlar (dürüst liste)
-- **Gerçek müzikte:** testler sentetik seslerle (tık izi, davul+hi-hat+bas, gürültü) yapıldı; canlı kayıt, rubato (esneyen tempo), yavaş girişli yaylı/ambiyans müzikte vuruşlar yanlış olabilir.
+- **Gerçek müzikte:** testler sentetik seslerle yapıldı (tık izi + G73'ün 8 üretilmiş parçası, aşağıda); canlı kayıt, rubato (esneyen tempo), yavaş girişli yaylı/ambiyans müzikte vuruşlar yanlış olabilir.
   `confidence` bunun için var: < 0,3 ise `vfxcli beats --place` durur (`LOW_CONFIDENCE`; `--min-confidence 0` ile zorlanır).
-- Tempo **tek sayıdır** (tüm parça için): tempo değişen parçada ızgara kaymaya başlar; ±2 vuruş içinde onset bulunmayan bölgelerin vuruşları atılır.
+- `bpm` **tek sayıdır**. Ani tempo değişimi bölüm bölüm ızgarayla yakalanır (yukarıda), ama: 8 sn'den kısa bölüm, başı ve sonu aynı tempoda olan A-B-A parçası,
+  %4'ten küçük ya da tam yarım/çift tempo değişimi ve yavaş yavaş hızlanan (kademesiz) tempo bölünmez; o durumda ızgara kayabilir. ±2 vuruş içinde onset bulunmayan bölgelerin vuruşları atılır
+  (bu yüzden son vuruştan ya da sessiz bölümün sınırından sonra/önce 1–2 fazladan vuruş görülebilir).
 - Yarım/çift tempo (60 ↔ 120 ↔ 240) karışabilir; 60–200 BPM aralığı ve 120 önceliği bunu azaltır, tamamen çözmez.
+- Davulsuz ve seyrek müzikte (her 1,7 sn'de bir piyano akoru) vuruş bulunamaz: sonuç boş, güven 0 ve uyarı verilir.
 - Downbeat: yalnız 4/4 varsayımı (3/4 valste yanlış faz seçilir).
 - `silence`, kısık konuşma/ambiyansı sessizlik sayabilir (eşiği `--threshold-db` ile ayarlayın).
 - Ses yüksekliği ve sessizlik **kaynak sesi** içindir (efektler sesi değiştirmez ama ses karıştırıcı/ses düzeyi ayarı bunu etkiler): çıktı sesi için render'lı `lint` bakar.

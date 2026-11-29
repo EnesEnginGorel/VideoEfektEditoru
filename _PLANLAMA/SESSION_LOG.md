@@ -36,7 +36,13 @@
   **Ders (sonraki dalgalardan itibaren):** görev başına 2–3 madde / oturum; büyük dosyada Grep + offset/limit; ortak dosyada yalnız ilgili bölgeyi yeniden oku.
 - G70 ✅, G71 ✅ (+G71-b, d9-rötuş: maske/ses kartı sırası, 11 efektte "Güç" etiketi). Derleme 0 hata; EffectsSandbox, EngineSandbox, EditorUi --g71 (150) ve G43 dahil EditorUi 1683 GEÇTİ (worker koşuları; 1683 rötuştan önce). Ekran kilitli → BM strict koşulamadı.
   Ö: "commit at, strict koşusunu sonra yaparız ben deyince" → D9 commit'i **strict'siz** atıldı.
-- **SONRAKİ:** öğrenci deyince BM strict tam check.ps1 (kilitsiz, tek başına; D9 doğrulaması) → D9-2.
+- Ö (2026-11-29): tasarımı (D10) D12'den sonraya al → onaylandı. Müzik: BM YouTube'dan indirmez (telif + YouTube kuralları + sunumda lisans); öğrenci "kodla üret" önerdi → **sentetik müzik üretici** (tohumlu, doğru vuruş listeli senaryolar) **D9-2'ye** alındı (öğrenci: "erkene al"). Gerçek müzik: öğrenciden yalnız 1 lisansı temiz parça (phonk/EDM, sessiz giriş + drop; Pixabay / YouTube Ses Kitaplığı) → `testdata\muzik\`, git dışı (.gitignore BM ekleyecek), Sağlamlaştırma + demo.
+  Yeni sıra: D9-2 → D11 → D12 → D10 → ortak kullanım oturumu → Sağlamlaştırma → Teslim (hoca yakın tarih verirse D10 öne). YOL_HARITASI güncellendi.
+- Ö: "İlerle" → **BM strict D9 (22:50–23:06, %TEMP%m_check_strict_d9.txt):** 13 program GEÇTİ (EditorUi 448 sn, Effects 441, Render 854 kontrol, Engine 1641); tek KALDI LibrarySandbox G47 sekme geçişi 131 ms (kapı 100) → tek başına iki kez 75 / 70 ms GEÇTİ = bilinen kırılgan hız testi (D7 backlog). **Ekran koşu sırasında yine KİLİTLENDİ** → EditorUi gerçek-fare tıkları BİLGİ ile atlandı (PrintWindow); D9 gerçek fare doğrulaması hâlâ açık (öğrenci başındayken kilitsiz tek EditorUi koşusu).
+- D9-2 parti 1 promptları: `_DALGA_D9-2_ORTAK.txt` (bağlam kuralı dahil), **G72** vuruş/sessizlik/platform ayarları + işaret adı (setMarker), **G73** sentetik müzik üretici + vuruş puanı (ÖNCE/SONRA tablosu).
+- G72 + G73 bitti (Sonnet/medium, get_session doğrulandı). **G73 ✅:** 8 sentetik senaryo + bire bir ±20 ms puan; bas baskın F 0,40 → 0,99, tempo değişimi ilk yarı 0,24 → 1,00 (BeatTracker: dolu ızgara tercihi + tempo bölme, analiz Version 3; G60 sürüm satırı BM izniyle). **G72 ✅ koşullu:** vuruş/hizalama/sessizlik ayarları, platform Sığdır, setMarker + çift tıkla ad; gerçek fare koşmadı (kilitli). BM: derleme 0, Video/Engine 1658/Timeline 82 GEÇTİ. Parti 2 küçükleri G72 incelemesinde.
+  Ö: "commit et, koşuyu sonra yaparız" → D9-2 parti 1 commit'i gerçek fare koşusu olmadan atıldı.
+- **SONRAKİ:** öğrenci başındayken kilitsiz EditorUi tam koşusu (D9 + G72 gerçek fare) → parti 2 (madde 10/19, 13 + C26 + AddPlain shake.*, 21/22 + G68-b, D7 backlog + kırılgan testler).
 
 ---
 

@@ -106,6 +106,15 @@ namespace MyProject.UI.Editor
             return null;
         }
 
+        /// <summary>G72: noktanın altında yazılı duran işaret adı (çift tık için); yoksa null.</summary>
+        private Marker MarkerLabelAt(Point p)
+        {
+            if (_session == null || p.X < ContentLeft) return null;
+            foreach (MarkerLabelInfo label in MarkerLabels())
+                if (label.Bounds.Contains(p)) return _session.Document.FindMarker(label.Id);
+            return null;
+        }
+
         private void CancelDrag()
         {
             _mode = DragMode.None;
@@ -208,11 +217,11 @@ namespace MyProject.UI.Editor
             }
             if (e.Button != MouseButtons.Left) return;
 
-            // işaret bayrağına çift tık → sil (onaysız; Geri Al var)
-            Marker marker = MarkerAt(p);
+            // G72: işaret bayrağına ya da adına çift tık → ad kutusu (silme düğmesi de kutuda)
+            Marker marker = MarkerAt(p) ?? (e.Clicks >= 2 ? MarkerLabelAt(p) : null);
             if (marker != null)
             {
-                if (e.Clicks >= 2) Send("removeMarker", new JObject { ["id"] = marker.Id }, "İşaret silindi.");
+                if (e.Clicks >= 2) { Capture = false; EditMarker(marker.Id); }   // modal kutudan önce fare yakalaması bırakılır
                 else SeekTo(MsAtX(p.X));
                 return;
             }

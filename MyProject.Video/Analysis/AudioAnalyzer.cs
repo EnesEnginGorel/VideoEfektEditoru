@@ -26,7 +26,7 @@ namespace MyProject.Video.Analysis
         public const double WeightOnset = 0.45, WeightContrast = 0.25, WeightRms = 0.20, WeightBass = 0.10;
 
         /// <summary>Analiz sürümü; algoritma değişince artırılır (önbellekteki analysis.json bununla eşleşmezse yeniden hesaplanır).</summary>
-        public const int Version = 2;   // 2: G60 — analysis.json'a 10 ms adımlı ses düzeyi zarfları (levels) eklendi
+        public const int Version = 3;   // 2: G60 — 10 ms adımlı ses düzeyi zarfları (levels); 3: G73 — senkopta dolu ızgara, tempo değişiminde bölüm bölüm ızgara
 
         public static AudioAnalysisResult Analyze(string path, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken))
         {
@@ -96,6 +96,7 @@ namespace MyProject.Video.Analysis
                 result.Warnings.Add("Düşük güven (" + tempo.Confidence.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
                     + "): bu sesin düzenli bir vuruşu yok ya da belirsiz (konuşma, ambiyans, serbest tempo). BPM " + tempo.Bpm.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
                     + " ve vuruşlar tahmindir; her vuruşa efekt koymadan önce onsets listesine ya da kulakla bakın.");
+            if (tempo.Note != null) result.Warnings.Add(tempo.Note);   // G73: tempo değişimi bilgisi
             if (tempo.BeatTimesMs.Count == 0) return;
             BuildBeats(fx, tempo.BeatTimesMs, result.Beats);
         }

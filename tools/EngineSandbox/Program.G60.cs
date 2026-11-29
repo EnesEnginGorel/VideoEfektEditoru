@@ -259,7 +259,7 @@ namespace EngineSandbox
             MediaAnalysis an = AnalysisCache.TryLoad(wav);
             Check("G60 analiz yazıldı ve ses düzeyi zarfı içeriyor (levels: 10 ms adım, ~2000 örnek)", an != null && an.Levels != null && an.Levels.StepMs == 10 && Math.Abs(an.Levels.Count - 2001) <= 3, an == null ? "analiz yok" : an.Levels == null ? "levels yok" : "count " + an.Levels.Count);
             Check("G60 120 BPM: ~38 vuruş bulundu", an.Beats.Count >= 35 && an.Beats.Count <= 40, an.Beats.Count.ToString());
-            Check("G60 analyzerVersion 2 (eski önbellek kendiliğinden yenilenir)", an.AnalyzerVersion == 2 && MediaAnalysis.TryParse(an.ToJson().Replace("\"analyzerVersion\": 2", "\"analyzerVersion\": 1")) == null);
+            Check("G60 eski sürüm önbelleği geçersiz", an.AnalyzerVersion == MyProject.Video.Analysis.AudioAnalyzer.Version && MediaAnalysis.TryParse(an.ToJson().Replace("\"analyzerVersion\": " + MyProject.Video.Analysis.AudioAnalyzer.Version, "\"analyzerVersion\": 2")) == null);
 
             G60Set(s, fxId, "params.amplitude", "beat", 18, new JObject { ["decayMs"] = 180, ["curve"] = "outQuad" });
             ProjectDocument doc = s.Document;

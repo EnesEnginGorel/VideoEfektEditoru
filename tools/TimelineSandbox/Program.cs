@@ -376,8 +376,11 @@ namespace TimelineSandbox
                 Check("M → işaret oynatma kafasında (1500)", m != null && m.AtMs == 1500);
                 if (m != null)
                 {
+                    // G72: çift tık artık ad kutusunu açar; silme kutudaki "İşareti sil" düğmesidir (kutu burada kancayla yanıtlanır)
+                    string asked = null;
+                    w.Timeline.MarkerDialogOverride = mk => { asked = mk.Id; return new MyProject.UI.Editor.Beats.MarkerNameChoice { Delete = true }; };
                     w.Timeline.Down(w.Timeline.XAtMs(1500), w.Timeline.HeaderHeight - 8, 2);
-                    Check("işarete çift tık → silindi", w.Session.Document.Markers.Count == 0);
+                    Check("işarete çift tık → ad kutusu → 'İşareti sil' → silindi", asked == m.Id && w.Session.Document.Markers.Count == 0);
                 }
             }
         }

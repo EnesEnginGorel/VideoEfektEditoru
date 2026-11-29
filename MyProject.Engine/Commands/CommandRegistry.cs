@@ -118,6 +118,15 @@ namespace MyProject.Engine
                 }, new[] { "atMs" }, null),
                 EffectCommands.AddMarker, null);
 
+            Add("setMarker",
+                "İşaretin adını verir ya da değiştirir (G72). Boş metin (\"\") adı kaldırır. İşaretin anı değişmez. Ad zaten aynıysa belge değişmez (geri al adımı eklenmez).",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("İşaret kimliği, ör. \"mk_1\"."),
+                    ["label"] = S.Str("Yeni kısa ad; \"\" = adı kaldır. Baştaki ve sondaki boşluklar atılır.")
+                }, new[] { "id", "label" }, null),
+                SetMarker, null);
+
             Add("removeMarker",
                 "İşareti siler.",
                 S.Obj(new JObject { ["id"] = S.Str("İşaret kimliği, ör. \"mk_1\".") }, new[] { "id" }, null),
@@ -132,6 +141,23 @@ namespace MyProject.Engine
             AddGeneratorCommands();   // G59 üretici (öteki komutlara üretici koruması takar; geçiş kancasından önce)
             AddTransitionCommands();  // G53 geçişler (EN SON: öteki komutlara geçiş tutarlılığı kancasını takar)
             Infos = Defs.Select(d => d.Info).ToList();
+        }
+
+        // G72: işaret adı. Boş ad = null (JSON'da "label": null; adsız eklenen işaretle aynı biçim).
+        private static void SetMarker(CommandContext c, JObject a, string p)
+        {
+            string id = (string)a["id"];
+            Marker m = c.Doc.FindMarker(id);
+            if (m == null)
+            {
+                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli işaret bulunamadı." + (c.Doc.Markers.Count == 0 ? " Projede hiç işaret yok; önce addMarker ile ekleyin." : ""),
+                    Suggest.Hint(id, c.Doc.Markers.Select(x => x.Id), "mevcut işaretler"), p + ".id");
+                return;
+            }
+            string label = ((string)a["label"] ?? "").Trim();
+            if (label.Length == 0) label = null;
+            if (m.Label == label) { c.NoChange = true; return; }   // aynı ad: geçmişe boş adım eklenmez
+            m.Label = label;
         }
 
         private static void Add(string name, string description, JObject schema, Action<CommandContext, JObject, string> apply, Func<JObject, string> key)

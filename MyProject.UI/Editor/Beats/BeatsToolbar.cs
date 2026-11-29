@@ -25,7 +25,11 @@ namespace MyProject.UI.Editor.Beats
         public const string AlignText = "Seçili klipleri vuruşa hizala";
         public const string CutText = "Sessiz yerleri kes…";
         public const string SafeAreaText = "Güvenli alanı göster";
-        public const string FillText = "Klipleri tuvale doldur";
+        // G72: platform seçince klipler tuvale nasıl otursun (setPlatform fit = none | fill | fit); biri seçilidir
+        public const string FitHeaderText = "Platform seçince klipler:";
+        public const string KeepText = "Dokunma";
+        public const string FillText = "Doldur (taşan kırpılır)";
+        public const string FitText = "Sığdır (kenarda boşluk)";
         public const string TransitionsText = "Vuruşlarda geçiş…";   // G69
         public const string HitText = "Darbe karesi (kafada)";       // G69
         public const string HitSettingsText = "Darbe karesi…";       // G71: ayarlı (süre, görünüm, müziği kaydırma)
@@ -39,7 +43,9 @@ namespace MyProject.UI.Editor.Beats
         private readonly BeatGridCache _cache = new BeatGridCache();
         private CancellationTokenSource _cts;
         private bool _busy;
-        private ToolStripMenuItem _safeAreaItem, _fillItem;
+        private ToolStripMenuItem _safeAreaItem;
+        private readonly Dictionary<string, ToolStripMenuItem> _fitItems = new Dictionary<string, ToolStripMenuItem>(StringComparer.Ordinal);
+        private string _fit = "none";
 
         public RoundButton BeatsButton { get; private set; }
         public RoundButton PlatformButton { get; private set; }
@@ -47,7 +53,12 @@ namespace MyProject.UI.Editor.Beats
         public ContextMenuStrip PlatformMenu { get; private set; }
         /// <summary>Test için: iletişim kutularını kullanıcı yerine yanıtlayan kancalar (null = gerçek iletişim).</summary>
         public Func<int, bool, bool, PlaceOnBeatsChoice> PlaceDialogOverride { get; set; }
+        /// <summary>Test için: true → varsayılan ayarlarla keser, false → vazgeçer (null = gerçek pencere).</summary>
         public Func<bool> ConfirmCutOverride { get; set; }
+        /// <summary>G72: test için "Vuruşa hizala" penceresini yanıtlayan kanca (null = gerçek pencere).</summary>
+        public Func<AlignChoice> AlignDialogOverride { get; set; }
+        /// <summary>G72: Platform ▾ menüsünde seçili oturtma biçimi: "none", "fill" ya da "fit".</summary>
+        public string FitMode { get { return _fit; } }
         /// <summary>G69: test için geçiş iletişimini yanıtlayan kanca (null = gerçek iletişim).</summary>
         public Func<TransitionsOnBeatsChoice> TransitionsDialogOverride { get; set; }
         /// <summary>G71: test için "Darbe karesi…" penceresini yanıtlayan kanca (null = gerçek pencere).</summary>
@@ -73,6 +84,7 @@ namespace MyProject.UI.Editor.Beats
             PlatformMenu = new ContextMenuStrip();
             ThemeToolStripRenderer.Style(BeatsMenu);
             ThemeToolStripRenderer.Style(PlatformMenu);
+            PlatformMenu.ShowCheckMargin = true;   // G72: temalı menü kenar sütununu kapatır; seçili oturtma ve güvenli alan işareti görünsün
             BuildBeatsMenu();
             BuildPlatformMenu();
             BeatsButton.Click += (s, e) => BeatsMenu.Show(BeatsButton, new System.Drawing.Point(0, BeatsButton.Height));
@@ -103,11 +115,28 @@ namespace MyProject.UI.Editor.Beats
                 AddItem(PlatformMenu, preset.Title + " (" + preset.Aspect + ")", () => SetPlatform(preset));
             }
             PlatformMenu.Items.Add(new ToolStripSeparator());
-            _fillItem = new ToolStripMenuItem(FillText) { CheckOnClick = true, ToolTipText = "Açıkken platform seçince klipler tuvali dolduracak şekilde oturtulur (taşan kısım kesilir)" };
+            PlatformMenu.Items.Add(new ToolStripMenuItem(FitHeaderText) { Enabled = false });
+            AddFitItem("none", KeepText, "Platform seçince yalnız tuval değişir; kliplerin ölçeği ve yeri aynı kalır");
+            AddFitItem("fill", FillText, "Klipler tuvali tamamen kaplayacak kadar büyütülür; taşan kenarlar görünmez");
+            AddFitItem("fit", FitText, "Klibin tamamı görünecek şekilde sığdırılır; oranı farklıysa kenarlarda boşluk kalır");
+            PlatformMenu.Items.Add(new ToolStripSeparator());
             _safeAreaItem = new ToolStripMenuItem(SafeAreaText) { CheckOnClick = true, ToolTipText = "Önizlemede arayüzün örteceği bölgeleri karartır ve güvenli alanı kesik çizgiyle gösterir (dışa aktarmaya girmez)" };
             _safeAreaItem.CheckedChanged += (s, e) => { Refresh(); if (_safeAreaItem.Checked && _session().Document.Platform == null) _status("Güvenli alan için önce bir platform seçin (Reels, TikTok, Shorts, YouTube…).", true); };
-            PlatformMenu.Items.Add(_fillItem);
             PlatformMenu.Items.Add(_safeAreaItem);
+        }
+
+        /// <summary>Üç oturtma seçeneğinden biri: seçilince yalnız o işaretli kalır (radyo davranışı); komut platform seçilince gider.</summary>
+        private void AddFitItem(string mode, string text, string tip)
+        {
+            var item = new ToolStripMenuItem(text) { Checked = mode == _fit, ToolTipText = tip };
+            item.Click += (s, e) =>
+            {
+                _fit = mode;
+                foreach (KeyValuePair<string, ToolStripMenuItem> other in _fitItems) other.Value.Checked = other.Key == mode;
+                _status("Platform seçince klipler: " + text + ". Uygulamak için Platform ▾ menüsünden platformu seçin.", false);
+            };
+            _fitItems[mode] = item;
+            PlatformMenu.Items.Add(item);
         }
 
         private static void AddItem(ContextMenuStrip menu, string text, Action run)
@@ -239,19 +268,22 @@ namespace MyProject.UI.Editor.Beats
             long rFrom, rTo;
             bool hasRange = SelectedClipRange(out rFrom, out rTo);
             BeatGrid grid = Grid;
-            Func<int, bool, bool, int> count = (every, strong, useRange) =>
+            // Sayı, komutun kullandığı aynı vuruş süzgecinden gelir (ofset ve şiddet hangi vuruşların seçildiğini değiştirmez)
+            Func<PlaceOnBeatsChoice, int> count = c =>
             {
-                var filter = new BeatPlacement.Filter { Every = every, MinStrength = strong ? PlaceOnBeatsChoice.StrongThreshold : 0 };
+                var filter = new BeatPlacement.Filter { Every = c.Every, MinStrength = c.StrongOnly ? PlaceOnBeatsChoice.StrongThreshold : 0, AccentsOnly = c.AccentsOnly };
                 IEnumerable<ProjectBeat> chosen = BeatPlacement.Select(grid.Beats, filter);
-                if (useRange && hasRange) chosen = chosen.Where(b => b.AtMs >= rFrom && b.AtMs <= rTo);
+                if (c.SelectedRangeOnly && hasRange) chosen = chosen.Where(b => b.AtMs >= rFrom && b.AtMs <= rTo);
                 return chosen.Count();
             };
             PlaceOnBeatsChoice choice = PlaceDialogOverride != null ? PlaceDialogOverride(2, false, false)
                 : BeatDialogs.AskPlace(_owner, fx.Effect, hasRange, count, IntentLimits.MaxPlaced);
             if (choice == null) return;
 
-            var args = new JObject { ["preset"] = PresetOf(fx), ["every"] = choice.Every };
+            var args = new JObject { ["preset"] = PresetOf(fx), ["every"] = choice.Every, ["offsetMs"] = choice.OffsetMs };
             if (choice.StrongOnly) args["minStrength"] = PlaceOnBeatsChoice.StrongThreshold;
+            if (choice.AccentsOnly) args["accentsOnly"] = true;
+            if (choice.IntensityByStrength) args["intensityByStrength"] = true;
             if (choice.SelectedRangeOnly && hasRange) { args["fromMs"] = rFrom; args["toMs"] = rTo; }
             CommandResult r = s.Execute("placeOnBeats", args);
             Report(r, "{0} vuruşlara kondu");
@@ -277,29 +309,95 @@ namespace MyProject.UI.Editor.Beats
             if (ids.Count == 0) { _status("Hizalamak için zaman çizgisinde klip, yazı ya da efekt seçin.", true); return; }
             Refresh();
             if (Grid == null) { _status("Henüz vuruş bilgisi yok: önce ♪ Vuruşlar → " + FindBeatsText + ".", true); return; }
-            CommandResult r = s.Execute("alignToBeats", new JObject { ["ids"] = new JArray(ids), ["edge"] = "start" });
+            AlignChoice choice = AlignDialogOverride != null ? AlignDialogOverride() : BeatDialogs.AskAlign(_owner, ids.Count);
+            if (choice == null) return;
+            CommandResult r = s.Execute("alignToBeats", new JObject { ["ids"] = new JArray(ids), ["edge"] = choice.Edge, ["maxShiftMs"] = choice.MaxShiftMs });
             Report(r, "{0}");
         }
 
         public void CutSilences()
         {
             EditorSession s = _session();
-            EngineError error;
-            SilenceCutPlanner.PlanResult plan = SilenceCutPlanner.Plan(s.Document, AnalysisAccess.Cached(s.Document), null, null,
-                MyProject.Video.Analysis.SilenceDetector.DefaultThresholdDb, MyProject.Video.Analysis.SilenceDetector.DefaultMinMs, 120, CancellationToken.None, out error);
-            if (plan == null)
+            ProjectDocument doc = s.Snapshot();   // önizleme arka planda hesaplanabilir: canlı belge okunmaz
+            List<AnalyzedMedia> analyses = AnalysisAccess.Cached(doc);
+            var plans = new Dictionary<string, CutPlan>(StringComparer.Ordinal);   // aynı ayar ikinci kez ffmpeg'e gitmesin
+
+            // Plan = cutSilences komutunun kullandığı planlayıcı (dryRun'ın karşılığı); burada hesap yok
+            Func<CutChoice, CancellationToken, CutPlan> compute = (c, ct) =>
             {
-                _status(error.Message + (string.IsNullOrEmpty(error.Hint) ? "" : " (" + error.Hint + ")"), true);
-                return;
+                EngineError error;
+                SilenceCutPlanner.PlanResult plan = SilenceCutPlanner.Plan(doc, analyses, null, null, c.ThresholdDb, c.MinMs, c.PaddingMs, ct, out error);
+                return new CutPlan { Plan = plan, Error = error };
+            };
+            var defaults = new CutChoice();
+            CutPlan first = compute(defaults, CancellationToken.None);   // varsayılan ayarlar analiz önbelleğinden: hızlı
+            if (first.Plan == null) { _status(ErrorLine(first.Error), true); return; }
+            plans[KeyOf(defaults)] = first;
+
+            CutChoice choice;
+            if (ConfirmCutOverride != null)
+            {
+                if (first.Plan.Cuts.Count == 0) { _status("Kesilecek sessiz yer yok (−35 dB altında en az 0,4 sn süren sessizlik bulunamadı).", false); return; }
+                choice = ConfirmCutOverride() ? defaults : null;
             }
-            if (plan.Cuts.Count == 0) { _status("Kesilecek sessiz yer yok (−35 dB altında en az 0,4 sn süren sessizlik bulunamadı).", false); return; }
-            var lines = plan.Cuts.Take(12).Select(c => "  " + FormatMs(c.StartMs) + " – " + FormatMs(c.EndMs) + "  (" + FormatMs(c.LengthMs) + ")").ToList();
-            if (plan.Cuts.Count > 12) lines.Add("  … ve " + (plan.Cuts.Count - 12) + " aralık daha");
-            string summary = plan.Cuts.Count + " sessiz aralık kesilecek, toplam " + FormatMs(plan.TotalCutMs) + " kısalır. Konuşmanın başı/sonu yutulmasın diye her ucunda 0,12 sn pay kalır; boşluk kapanır (sonraki klipler sola kayar). Tek adımda geri alınır.";
-            bool ok = ConfirmCutOverride != null ? ConfirmCutOverride() : BeatDialogs.ConfirmCut(_owner, lines, summary);
-            if (!ok) return;
-            CommandResult r = s.Execute("cutSilences", new JObject { ["media"] = plan.Source.Media.Id });
+            else
+            {
+                choice = BeatDialogs.AskCut(_owner, Describe(first, defaults), async (c, ct) =>
+                {
+                    CutPlan found;
+                    if (!plans.TryGetValue(KeyOf(c), out found))
+                    {
+                        found = await Task.Run(() => compute(c, ct), ct);   // farklı eşik/süre ffmpeg ile taranır: arayüz donmasın
+                        plans[KeyOf(c)] = found;
+                    }
+                    return Describe(found, c);
+                });
+            }
+            if (choice == null) return;
+
+            var args = new JObject
+            {
+                ["media"] = plans[KeyOf(choice)].Plan.Source.Media.Id,
+                ["thresholdDb"] = choice.ThresholdDb, ["minMs"] = choice.MinMs, ["paddingMs"] = choice.PaddingMs, ["ripple"] = choice.Ripple
+            };
+            CommandResult r = s.Execute("cutSilences", args);
             Report(r, "{0}");
+        }
+
+        private sealed class CutPlan
+        {
+            public SilenceCutPlanner.PlanResult Plan;
+            public EngineError Error;
+        }
+
+        /// <summary>Planı değiştiren ayarlar (ripple planı değiştirmez, yalnız kesimin nasıl uygulandığını).</summary>
+        private static string KeyOf(CutChoice c)
+        {
+            return c.ThresholdDb.ToString(CultureInfo.InvariantCulture) + "|" + c.MinMs.ToString(CultureInfo.InvariantCulture) + "|" + c.PaddingMs.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string ErrorLine(EngineError error)
+        {
+            return error.Message + (string.IsNullOrEmpty(error.Hint) ? "" : " (" + error.Hint + ")");
+        }
+
+        /// <summary>Planı pencerede gösterilecek yazıya çevirir.</summary>
+        private static CutPreview Describe(CutPlan p, CutChoice c)
+        {
+            SilenceCutPlanner.PlanResult plan = p.Plan;
+            if (plan == null) return new CutPreview { Summary = ErrorLine(p.Error) };
+            if (plan.Cuts.Count == 0)
+                return new CutPreview
+                {
+                    Summary = "Bu ayarlarla kesilecek sessiz yer yok (eşik " + c.ThresholdDb + " dB, en az " + FormatMs(c.MinMs) + "). Eşiği büyütün ya da süreyi kısaltın.",
+                    Lines = plan.Warnings.ToList()
+                };
+            var lines = plan.Cuts.Take(12).Select(x => "  " + FormatMs(x.StartMs) + " – " + FormatMs(x.EndMs) + "  (" + FormatMs(x.LengthMs) + ")").ToList();
+            if (plan.Cuts.Count > 12) lines.Add("  … ve " + (plan.Cuts.Count - 12) + " aralık daha");
+            string summary = plan.Cuts.Count + " sessiz aralık kesilecek, toplam " + FormatMs(plan.TotalCutMs) + (c.Ripple ? " kısalır" : " atılır")
+                + ". Her ucunda " + FormatMs(c.PaddingMs) + " pay kalır; "
+                + (c.Ripple ? "boşluk kapanır (sonraki klipler sola kayar)" : "yerinde boşluk kalır (sonraki klipler kaymaz)") + ". Tek adımda geri alınır.";
+            return new CutPreview { Summary = summary, Lines = lines, CanCut = true };
         }
 
         // ---------------------------------------------------------------- G69: vuruşlarda geçiş, darbe karesi
@@ -397,8 +495,7 @@ namespace MyProject.UI.Editor.Beats
         public void SetPlatform(PlatformPreset preset)
         {
             EditorSession s = _session();
-            var args = new JObject { ["preset"] = preset.Name };
-            if (_fillItem.Checked) args["fit"] = "fill";
+            var args = new JObject { ["preset"] = preset.Name, ["fit"] = _fit };
             CommandResult r = s.Execute("setPlatform", args);
             if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
             _status(preset.Title + ": tuval " + s.Document.Canvas.Width + "×" + s.Document.Canvas.Height + (r.Warnings.Count > 0 ? ". Uyarı: " + r.Warnings[0] : "")

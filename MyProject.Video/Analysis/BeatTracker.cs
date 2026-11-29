@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace MyProject.Video.Analysis
 {
@@ -11,6 +12,10 @@ namespace MyProject.Video.Analysis
         public double Confidence { get; set; }
         public List<long> BeatTimesMs { get; } = new List<long>();
         public string Warning { get; set; }
+        /// <summary>G73: sonuç geçerli ama bilinmesi gereken bir şey var (tempo parça içinde değişiyor).</summary>
+        public string Note { get; set; }
+        /// <summary>Izgaranın başlangıcı: k'ıncı ızgara noktası = PhaseMs + k·PeriodMs (parçalara bölerken kullanılır).</summary>
+        internal double PhaseMs { get; set; }
     }
 
     /// <summary>
@@ -20,13 +25,32 @@ namespace MyProject.Video.Analysis
     ///     tepecikler yeniden üst üste biner ve çarpım büyür. En yüksek kaydırma = vuruş aralığı (60–200 BPM arası, 120'ye hafif öncelikli).
     ///  3) Faz + hafif tempo araması: ızgaranın (başlangıç + k·aralık) onsetlere en çok oturduğu başlangıç ve aralık seçilir.
     ///  4) Her ızgara noktası yakındaki onsete yapıştırılır; yapışanlara doğru çizgi uydurulur (tempo ince ayarı).
+    ///  G73: (2)'de seçilen ızgaranın çok noktası boşa düşüyorsa her noktasında ses olan öteki aday denenir (senkoplu ritim);
+    ///  parçanın başı ile sonu farklı tempodaysa parça bölünür ve her bölüme kendi ızgarası kurulur (tempo değişimi).
     /// </summary>
     public static class BeatTracker
     {
         public const double MinBpm = 60, MaxBpm = 200, PreferredBpm = 120;
         private const double GaussSigmaMs = 8;
 
+        // G73: senkop düzeltmesi — en yüksek öz-ilintili ızgaranın doluluğu bunun altındaysa, doluluğu yüksek ve onsetleri daha çok açıklayan aday kazanır
+        private const double SparseCoverage = 0.85, FullCoverage = 0.90, MinScoreRatio = 0.6, MinShareGain = 0.10;
+        // G73: tempo değişimi — bölüm en az 8 sn; baş/son 10 sn'lik yoklama; bölmek onset gücünün en az %15'ini daha açıklamalı
+        private const long MinSegmentMs = 8000, ProbeMs = 10000;
+        private const double MinTempoChange = 0.04, MinSplitGain = 0.15;
+        private const int MaxSplitDepth = 3;
+
         public static TempoResult Estimate(IList<OnsetInfo> onsets, long durationMs)
+        {
+            TempoResult whole = EstimateSingle(onsets, durationMs);
+            if (whole.BeatTimesMs.Count == 0) return whole;
+            var parts = new List<Segment>();
+            SplitByTempo(onsets, new Segment { FromMs = 0, ToMs = durationMs, Fit = whole }, durationMs, 0, parts);
+            return parts.Count < 2 ? whole : Merge(parts);
+        }
+
+        /// <summary>Verilen onsetlerin TAMAMINA tek tempolu tek ızgara kurar.</summary>
+        private static TempoResult EstimateSingle(IList<OnsetInfo> onsets, long durationMs)
         {
             var result = new TempoResult();
             if (onsets == null || onsets.Count < 4 || durationMs < 2000)
@@ -76,14 +100,17 @@ namespace MyProject.Video.Analysis
                 acf[lag] = sum / energy;
             }
 
+            int count = onsets.Count;
+            var ot = new double[count];
+            var os = new double[count];
+            for (int i = 0; i < count; i++) { ot[i] = onsets[i].AtMs; os[i] = onsets[i].Strength; }
+
             int best = -1;
             double bestScore = double.MinValue;
             int lagLo = (int)(60000.0 / MaxBpm), lagHi = Math.Min(maxLag - 1, (int)(60000.0 / MinBpm));
             for (int lag = lagLo; lag <= lagHi; lag++)
             {
-                double bpm = 60000.0 / lag;
-                double octaves = Math.Log(bpm / PreferredBpm, 2.0) / 0.6;
-                double score = acf[lag] * (1.0 + 0.12 * Math.Exp(-0.5 * octaves * octaves));   // 120 BPM civarına hafif öncelik: yarım/çift tempo karışmasın
+                double score = LagScore(acf, lag);
                 if (score > bestScore) { bestScore = score; best = lag; }
             }
             if (best < 0 || acf[best] <= 0)
@@ -91,6 +118,7 @@ namespace MyProject.Video.Analysis
                 result.Warning = "Tempo bulunamadı: vuruş sinyalinde tekrar yok (öz-ilinti sıfır).";
                 return result;
             }
+            best = PreferFilledGrid(acf, lagLo, lagHi, best, ot, os);
             // Parabolle ms altı ince ayar
             double period0 = best;
             double a0 = acf[best - 1], a1 = acf[best], a2 = acf[best + 1];
@@ -99,10 +127,6 @@ namespace MyProject.Video.Analysis
             double acfPeak = Math.Max(0, Math.Min(1, a1));
 
             // ---- 3) Izgara: başlangıç (faz) + aralık araması
-            int count = onsets.Count;
-            var ot = new double[count];
-            var os = new double[count];
-            for (int i = 0; i < count; i++) { ot[i] = onsets[i].AtMs; os[i] = onsets[i].Strength; }
             double bestT = period0, bestPhase = 0, bestGrid = -1;
             for (int j = -20; j <= 20; j++)
             {
@@ -165,10 +189,219 @@ namespace MyProject.Video.Analysis
             }
 
             result.PeriodMs = period;
+            result.PhaseMs = phase0;
             result.Bpm = Math.Round(60000.0 / period, 1);
             result.Confidence = Math.Round(Math.Max(0, Math.Min(1, conf)), 3);
             return result;
         }
+
+        // ------------------------------------------------------------------ G73: aday tempo seçimi
+
+        /// <summary>Öz-ilinti puanı + 120 BPM civarına hafif öncelik (yarım/çift tempo karışmasın).</summary>
+        private static double LagScore(double[] acf, int lag)
+        {
+            double octaves = Math.Log(60000.0 / lag / PreferredBpm, 2.0) / 0.6;
+            return acf[lag] * (1.0 + 0.12 * Math.Exp(-0.5 * octaves * octaves));
+        }
+
+        /// <summary>
+        /// Senkoplu ritimde (vuruş arasına giren yüksek bas) öz-ilinti "noktalı" aralığı (1,5 vuruş) seçebilir: o kalıp gerçekten tekrar eder ama
+        /// ızgarasının noktalarının bir bölümü BOŞA düşer. Gerçek tempoda hemen her noktada ses vardır. Seçilen ızgara seyrekse, öteki tepe
+        /// adaylarından (yarım/çift tempo hariç) noktaları dolu ve onset gücünü belirgin daha çok açıklayan en yüksek puanlısı alınır.
+        /// </summary>
+        private static int PreferFilledGrid(double[] acf, int lagLo, int lagHi, int best, double[] t, double[] s)
+        {
+            double coverage, share;
+            MeasureGrid(t, s, best, out coverage, out share);
+            if (coverage >= SparseCoverage) return best;
+            double minScore = MinScoreRatio * LagScore(acf, best), chosenScore = double.MinValue;
+            int chosen = best;
+            for (int lag = lagLo; lag <= lagHi; lag++)
+            {
+                if (acf[lag] <= 0 || acf[lag] < acf[lag - 1] || acf[lag] <= acf[lag + 1]) continue;   // yalnız öz-ilinti tepeleri
+                double score = LagScore(acf, lag);
+                if (score < minScore || score <= chosenScore || IsOctave(lag / (double)best)) continue;
+                double c, sh;
+                MeasureGrid(t, s, lag, out c, out sh);
+                if (c >= FullCoverage && sh >= share + MinShareGain) { chosen = lag; chosenScore = score; }
+            }
+            return chosen;
+        }
+
+        /// <summary>
+        /// En iyi fazdaki ızgara için: doluluk = ilk ile son onset arasındaki ızgara noktalarının kaçında onset var; pay = onset gücünün
+        /// ne kadarı ızgaraya (±25 ms) oturuyor.
+        /// </summary>
+        private static void MeasureGrid(double[] t, double[] s, double period, out double coverage, out double share)
+        {
+            double bestPhase = 0, bestScore = -1;
+            for (double phase = 0; phase < period; phase += 4.0)
+            {
+                double score = GridScore(t, s, period, phase, 30.0);
+                if (score > bestScore + 1e-12) { bestScore = score; bestPhase = phase; }
+            }
+            double tol = Math.Min(60.0, 0.15 * period);
+            double first = t[0], last = t[t.Length - 1];
+            int total = 0, hit = 0, j = 0;
+            for (double g = bestPhase + Math.Ceiling((first - tol - bestPhase) / period) * period; g <= last + tol; g += period)
+            {
+                total++;
+                while (j < t.Length && t[j] < g - tol) j++;
+                if (j < t.Length && t[j] <= g + tol) hit++;
+            }
+            coverage = total == 0 ? 0 : hit / (double)total;
+            double sum = 0, near = 0;
+            for (int i = 0; i < t.Length; i++)
+            {
+                sum += s[i];
+                if (Math.Abs(Fold(t[i] - bestPhase, period)) <= 25.0) near += s[i];
+            }
+            share = sum > 0 ? near / sum : 0;
+        }
+
+        /// <summary>İki aralık yarım/çift tempo ilişkisinde mi (±%4)?</summary>
+        private static bool IsOctave(double ratio)
+        {
+            return Math.Abs(ratio / 2.0 - 1) <= MinTempoChange || Math.Abs(ratio * 2.0 - 1) <= MinTempoChange;
+        }
+
+        // ------------------------------------------------------------------ G73: tempo değişimi (parça parça ızgara)
+
+        private sealed class Segment
+        {
+            public long FromMs, ToMs;
+            public TempoResult Fit;   // zamanlar parçanın başından (mutlak) ölçülür
+        }
+
+        /// <summary>
+        /// Bölümün ilk 10 sn'si ile son 10 sn'si farklı tempo veriyorsa sınırı ara: her onset için "ilk ızgaraya mı, son ızgaraya mı oturuyor"
+        /// bakılır ve solu ilk, sağı son ızgarayla en çok onset gücü açıklayan an seçilir. İki yan kendi ızgarasıyla tek ızgaradan belirgin
+        /// daha çok şey açıklıyorsa bölünür (sonra her yan aynı yolla yeniden bakılır). Başı ve sonu aynı tempoda olan A-B-A parçası bölünmez.
+        /// </summary>
+        private static void SplitByTempo(IList<OnsetInfo> onsets, Segment whole, long durationMs, int depth, List<Segment> output)
+        {
+            Segment left, right;
+            if (depth < MaxSplitDepth && TrySplit(onsets, whole, durationMs, out left, out right))
+            {
+                SplitByTempo(onsets, left, durationMs, depth + 1, output);
+                SplitByTempo(onsets, right, durationMs, depth + 1, output);
+            }
+            else output.Add(whole);
+        }
+
+        private static bool TrySplit(IList<OnsetInfo> onsets, Segment whole, long durationMs, out Segment left, out Segment right)
+        {
+            left = right = null;
+            long from = whole.FromMs, to = whole.ToMs;
+            if (to - from < 2 * MinSegmentMs) return false;
+            TempoResult head = FitRange(onsets, from, Math.Min(to, from + ProbeMs), durationMs).Fit;
+            TempoResult tail = FitRange(onsets, Math.Max(from, to - ProbeMs), to, durationMs).Fit;
+            if (!IsTempoChange(head, tail)) return false;
+
+            var inside = new List<OnsetInfo>();
+            foreach (OnsetInfo o in onsets) if (o.AtMs >= from && o.AtMs < to) inside.Add(o);
+            double total = 0, tailRest = 0;
+            foreach (OnsetInfo o in inside) { total += o.Strength; tailRest += Explained(o, tail); }
+            double headSum = 0, bestSum = -1;
+            long cut = -1;
+            foreach (OnsetInfo o in inside)
+            {
+                if (o.AtMs - from >= MinSegmentMs && to - o.AtMs >= MinSegmentMs && headSum + tailRest > bestSum + 1e-12)
+                {
+                    bestSum = headSum + tailRest;
+                    cut = o.AtMs;
+                }
+                headSum += Explained(o, head);
+                tailRest -= Explained(o, tail);
+            }
+            if (cut < 0 || total <= 0) return false;
+
+            Segment a = FitRange(onsets, from, cut, durationMs), b = FitRange(onsets, cut, to, durationMs);
+            if (!IsTempoChange(a.Fit, b.Fit)) return false;
+            if (a.Fit.Confidence < AudioAnalyzer.LowConfidence || b.Fit.Confidence < AudioAnalyzer.LowConfidence) return false;
+            double split = 0, single = 0;
+            foreach (OnsetInfo o in inside)
+            {
+                split += Explained(o, o.AtMs < cut ? a.Fit : b.Fit);
+                single += Explained(o, whole.Fit);
+            }
+            if ((split - single) / total < MinSplitGain) return false;
+            left = a;
+            right = b;
+            return true;
+        }
+
+        /// <summary>İki ızgara da bulundu mu ve tempoları gerçekten farklı mı (%4'ten çok, yarım/çift tempo değil)?</summary>
+        private static bool IsTempoChange(TempoResult a, TempoResult b)
+        {
+            if (a.BeatTimesMs.Count == 0 || b.BeatTimesMs.Count == 0) return false;
+            double ratio = b.PeriodMs / a.PeriodMs;
+            return Math.Abs(ratio - 1) > MinTempoChange && !IsOctave(ratio);
+        }
+
+        /// <summary>Onset ızgaraya (±25 ms) oturuyorsa gücü, yoksa 0.</summary>
+        private static double Explained(OnsetInfo o, TempoResult grid)
+        {
+            return Math.Abs(Fold(o.AtMs - grid.PhaseMs, grid.PeriodMs)) <= 25.0 ? o.Strength : 0;
+        }
+
+        /// <summary>
+        /// [fromMs, toMs) aralığındaki onsetlere ızgara kur. Hesap, aralığın 100 ms öncesi sıfır kabul edilerek yapılır (ilk vuruş sınırda
+        /// kaybolmasın), sonuç yeniden parça zamanına kaydırılır. Parçanın içindeki bir sınırı aşan (30 ms'den yakın) vuruşlar atılır.
+        /// </summary>
+        private static Segment FitRange(IList<OnsetInfo> onsets, long fromMs, long toMs, long durationMs)
+        {
+            long origin = Math.Max(0, fromMs - 100);
+            var shifted = new List<OnsetInfo>();
+            foreach (OnsetInfo o in onsets)
+                if (o.AtMs >= fromMs && (o.AtMs < toMs || toMs >= durationMs)) shifted.Add(new OnsetInfo { AtMs = o.AtMs - origin, Strength = o.Strength });
+            TempoResult local = EstimateSingle(shifted, toMs - origin);
+            var fit = new TempoResult
+            {
+                Bpm = local.Bpm, PeriodMs = local.PeriodMs, Confidence = local.Confidence, Warning = local.Warning, PhaseMs = local.PhaseMs + origin
+            };
+            foreach (long beat in local.BeatTimesMs)
+            {
+                long at = beat + origin;
+                if (fromMs > 0 && at < fromMs - 30) continue;
+                if (toMs < durationMs && at >= toMs - 30) continue;
+                fit.BeatTimesMs.Add(at);
+            }
+            return new Segment { FromMs = fromMs, ToMs = toMs, Fit = fit };
+        }
+
+        /// <summary>Bölümleri tek sonuca birleştirir: vuruşlar art arda; bpm = en uzun bölümünki; güven = süreyle ağırlıklı ortalama.</summary>
+        private static TempoResult Merge(List<Segment> parts)
+        {
+            Segment longest = parts[0];
+            double weighted = 0, time = 0;
+            foreach (Segment p in parts)
+            {
+                if (p.ToMs - p.FromMs > longest.ToMs - longest.FromMs) longest = p;
+                weighted += p.Fit.Confidence * (p.ToMs - p.FromMs);
+                time += p.ToMs - p.FromMs;
+            }
+            var result = new TempoResult
+            {
+                Bpm = longest.Fit.Bpm, PeriodMs = longest.Fit.PeriodMs, PhaseMs = longest.Fit.PhaseMs, Confidence = Math.Round(weighted / time, 3)
+            };
+            var descriptions = new List<string>();
+            foreach (Segment p in parts)
+            {
+                foreach (long at in p.Fit.BeatTimesMs)
+                {
+                    // sınırda iki ızgaranın aynı vuruşu iki kez yazmasın: öncekine yarım vuruştan yakın olan atlanır
+                    int n = result.BeatTimesMs.Count;
+                    if (n > 0 && at - result.BeatTimesMs[n - 1] < 0.5 * p.Fit.PeriodMs) continue;
+                    result.BeatTimesMs.Add(at);
+                }
+                descriptions.Add(Seconds(p.FromMs) + "–" + Seconds(p.ToMs) + " sn: " + p.Fit.Bpm.ToString("0.0", CultureInfo.InvariantCulture) + " BPM");
+            }
+            result.Note = "Tempo parça içinde değişiyor (" + string.Join("; ", descriptions) + "). 'bpm' alanı en uzun bölümün temposudur; vuruş listesi her bölüm için ayrı hesaplandı.";
+            return result;
+        }
+
+        private static string Seconds(long ms) { return (ms / 1000.0).ToString("0.0", CultureInfo.InvariantCulture); }
 
         /// <summary>Izgaranın onsetlere oturma puanı: her onsetin gücü × (ızgara noktasına yakınlığı; üçgen çekirdek).</summary>
         private static double GridScore(double[] t, double[] s, double period, double phase, double width)

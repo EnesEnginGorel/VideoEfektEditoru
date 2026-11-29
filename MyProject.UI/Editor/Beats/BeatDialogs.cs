@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.UI.Controls;
+using MyProject.Video.Analysis;
+using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor.Beats
 {
@@ -16,8 +21,48 @@ namespace MyProject.UI.Editor.Beats
         public bool StrongOnly { get; set; }
         /// <summary>true: yalnız seçili kliplerin kapladığı aralık; false: tüm proje.</summary>
         public bool SelectedRangeOnly { get; set; }
+        /// <summary>G72: efekt vuruş anından bu kadar ms sonra başlar; negatif = önce (placeOnBeats offsetMs).</summary>
+        public int OffsetMs { get; set; } = DefaultOffsetMs;
+        /// <summary>G72: true: yalnız vurgulu vuruşlar (accentsOnly).</summary>
+        public bool AccentsOnly { get; set; }
+        /// <summary>G72: true: güçlü vuruşa daha şiddetli efekt (intensityByStrength).</summary>
+        public bool IntensityByStrength { get; set; }
 
         public const double StrongThreshold = 0.6;
+        /// <summary>Motorun placeOnBeats varsayılanıyla aynı (-40): efektin tepesi vuruşa denk gelsin.</summary>
+        public const int DefaultOffsetMs = -40;
+    }
+
+    /// <summary>G72: "Vuruşa hizala" penceresinin seçimi (alignToBeats).</summary>
+    public sealed class AlignChoice
+    {
+        /// <summary>"start" = öğenin başı, "end" = sonu vuruşa oturur.</summary>
+        public string Edge { get; set; } = "start";
+        public int MaxShiftMs { get; set; } = DefaultMaxShiftMs;
+
+        /// <summary>Motorun varsayılanıyla aynı.</summary>
+        public const int DefaultMaxShiftMs = 150;
+    }
+
+    /// <summary>G72: "Sessiz yerleri kes" ayarları (cutSilences); varsayılanlar motorunkiyle aynı.</summary>
+    public sealed class CutChoice
+    {
+        public int ThresholdDb { get; set; } = (int)SilenceDetector.DefaultThresholdDb;
+        public int MinMs { get; set; } = (int)SilenceDetector.DefaultMinMs;
+        public int PaddingMs { get; set; } = DefaultPaddingMs;
+        /// <summary>true: kesilen boşluk kapanır, sonraki klipler sola kayar.</summary>
+        public bool Ripple { get; set; } = true;
+
+        public const int DefaultPaddingMs = 120;
+    }
+
+    /// <summary>G72: "Sessiz yerleri kes" penceresinde gösterilen özet (çağıran, motorun planlayıcısından kurar).</summary>
+    public sealed class CutPreview
+    {
+        public string Summary { get; set; }
+        public IList<string> Lines { get; set; } = new List<string>();
+        /// <summary>false: kesilecek bir şey yok ya da plan kurulamadı → "Kes" kapalı.</summary>
+        public bool CanCut { get; set; }
     }
 
     /// <summary>G69: "Vuruşlarda geçiş…" iletişiminin seçimi.</summary>
@@ -42,16 +87,25 @@ namespace MyProject.UI.Editor.Beats
         public bool KeepTiming { get; set; }
     }
 
+    /// <summary>G72: "İşaret adı" penceresinin seçimi.</summary>
+    public sealed class MarkerNameChoice
+    {
+        /// <summary>true: işaret silinsin (removeMarker); <see cref="Label"/> yok sayılır.</summary>
+        public bool Delete { get; set; }
+        /// <summary>Yeni ad; boş = adı kaldır.</summary>
+        public string Label { get; set; }
+    }
+
     /// <summary>
     /// Küçük iletişim kutuları (temalı; renk/yazı/boşluk yalnız UiTheme'den; iş mantığı yok: seçimi toplar, sayıyı çağıranın verdiği işlevden gösterir).
     /// </summary>
     public static class BeatDialogs
     {
         /// <summary>
-        /// "Her kaç vuruşa" + "yalnız güçlüler" + aralık. countFor(every, strongOnly, selectedRangeOnly) kaç efekt konacağını döner (canlı özet); 400'ü aşarsa Koy kapanır.
-        /// İptal → null.
+        /// "Her kaç vuruşa" + "yalnız güçlüler / vurgulular" + ofset + güce göre şiddet + aralık. countFor(seçim) kaç efekt konacağını döner
+        /// (canlı özet); 400'ü aşarsa Koy kapanır. İptal → null.
         /// </summary>
-        public static PlaceOnBeatsChoice AskPlace(IWin32Window owner, string effectName, bool canUseRange, Func<int, bool, bool, int> countFor, int maxCount)
+        public static PlaceOnBeatsChoice AskPlace(IWin32Window owner, string effectName, bool canUseRange, Func<PlaceOnBeatsChoice, int> countFor, int maxCount)
         {
             using (Form dlg = NewDialog(owner, "Her vuruşa efekt koy"))
             {
@@ -62,50 +116,114 @@ namespace MyProject.UI.Editor.Beats
                 every.Items.Add("Her 4. (ölçü başı)");
                 every.SelectedIndex = 1;
                 var strong = new ToggleSwitch { Text = "Yalnız güçlü vuruşlar (güç ≥ 0,6)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Yalnız güçlüler" };
+                var accents = new ToggleSwitch { Text = "Yalnız vurgulu vuruşlar", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Yalnız vurgulu vuruşlar" };
+                ScrubSlider offset = ArgSlider("placeOnBeats", "offsetMs", "Ofset (ms)", PlaceOnBeatsChoice.DefaultOffsetMs, 10,
+                    "Negatif: efekt vuruştan önce başlar (tepesi sese denk gelsin). Pozitif: sonra.");
+                var byStrength = new ToggleSwitch { Text = "Şiddet vuruş gücüne göre", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Şiddet vuruş gücüne göre" };
                 var range = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Aralık", Enabled = canUseRange };
                 range.Items.Add("Tüm proje");
                 range.Items.Add("Seçili klipler");
                 range.SelectedIndex = 0;
-                var summary = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var summary = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "Yerleştirme özeti" };
                 var ok = new RoundButton { Text = "Koy", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Vuruşlara koy" };
                 var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
 
-                Func<int> everyValue = () => every.SelectedIndex == 0 ? 1 : every.SelectedIndex == 1 ? 2 : 4;
+                Func<PlaceOnBeatsChoice> read = () => new PlaceOnBeatsChoice
+                {
+                    Every = every.SelectedIndex == 0 ? 1 : every.SelectedIndex == 1 ? 2 : 4,
+                    StrongOnly = strong.Checked,
+                    AccentsOnly = accents.Checked,
+                    OffsetMs = (int)offset.Value,
+                    IntensityByStrength = byStrength.Checked,
+                    SelectedRangeOnly = range.SelectedIndex == 1
+                };
                 Action refresh = () =>
                 {
-                    int n = countFor(everyValue(), strong.Checked, range.SelectedIndex == 1);
+                    PlaceOnBeatsChoice c = read();
+                    int n = countFor(c);
                     bool tooMany = n > maxCount;
-                    summary.Text = n == 0 ? "Bu seçimde vuruş yok." : "≈ " + n + " efekt konacak" + (tooMany ? " — en çok " + maxCount + "; 'Her 2.' ya da 'Her 4.' deneyin." : ".");
+                    string when = c.OffsetMs == 0 ? "tam vuruşta başlar" : "vuruştan " + Math.Abs(c.OffsetMs) + (c.OffsetMs < 0 ? " ms önce" : " ms sonra") + " başlar";
+                    summary.Text = n == 0 ? "Bu seçimde vuruş yok." : "≈ " + n + " efekt konacak" + (tooMany ? " — en çok " + maxCount + "; 'Her 2.' ya da 'Her 4.' deneyin." : "; her biri " + when + ".");
                     summary.ForeColor = n == 0 || tooMany ? UiTheme.Danger : UiTheme.MutedText;
                     ok.Enabled = n > 0 && !tooMany;
                 };
                 every.SelectedIndexChanged += (s, e) => refresh();
                 range.SelectedIndexChanged += (s, e) => refresh();
                 strong.CheckedChanged += (s, e) => refresh();
+                accents.CheckedChanged += (s, e) => refresh();
+                byStrength.CheckedChanged += (s, e) => refresh();
+                offset.ValueChanged += (s, e) => refresh();
 
                 var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
                 bar.Controls.Add(ok);
                 bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
                 bar.Controls.Add(cancel);
-                dlg.ClientSize = new Size(UiTheme.SidePanelWidth * 2, UiTheme.ControlHeight * 8 + UiTheme.Space4 * 4);
                 dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
                 dlg.Controls.Add(bar);
+                // Dock=Top: son eklenen en üstte durur
                 dlg.Controls.Add(summary);
                 dlg.Controls.Add(Gap());
                 dlg.Controls.Add(range);
                 dlg.Controls.Add(Gap());
+                dlg.Controls.Add(byStrength);
+                dlg.Controls.Add(offset);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(accents);
                 dlg.Controls.Add(strong);
                 dlg.Controls.Add(Gap());
                 dlg.Controls.Add(every);
                 dlg.Controls.Add(title);
+                FitHeight(dlg, UiTheme.SidePanelWidth * 2);
                 dlg.AcceptButton = ok;
                 dlg.CancelButton = cancel;
                 UiTheme.Apply(dlg);
                 refresh();
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
-                return new PlaceOnBeatsChoice { Every = everyValue(), StrongOnly = strong.Checked, SelectedRangeOnly = range.SelectedIndex == 1 };
+                return read();
+            }
+        }
+
+        /// <summary>G72: vuruşa hizalama ayarları: hangi kenar + en çok kaydırma. İptal → null.</summary>
+        public static AlignChoice AskAlign(IWin32Window owner, int itemCount)
+        {
+            using (Form dlg = NewDialog(owner, "Vuruşa hizala"))
+            {
+                var title = new Label { Text = "Seçili " + itemCount + " öğe en yakın vuruşa kaydırılır; uzunlukları değişmez (tek geri al adımı).", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var edgeLabel = new Label { Text = "Kenar", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var edge = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Kenar" };
+                edge.Items.Add("Başlangıç");
+                edge.Items.Add("Bitiş");
+                edge.SelectedIndex = 0;
+                ScrubSlider shift = ArgSlider("alignToBeats", "maxShiftMs", "En çok kaydırma (ms)", AlignChoice.DefaultMaxShiftMs, 10,
+                    "En yakın vuruş bundan uzaksa öğe yerinde kalır.");
+                shift.SoftMaximum = 1000;
+                var hint = new Label { Text = "En yakın vuruş bundan uzaksa öğe yerinde kalır.", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var ok = new RoundButton { Text = "Hizala", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Vuruşa hizala" };
+                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
+                cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
+                var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
+                bar.Controls.Add(ok);
+                bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
+                bar.Controls.Add(cancel);
+                dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
+                dlg.Controls.Add(bar);
+                // Dock=Top: son eklenen en üstte durur
+                dlg.Controls.Add(hint);
+                dlg.Controls.Add(shift);
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(edge);
+                dlg.Controls.Add(edgeLabel);
+                dlg.Controls.Add(title);
+                FitHeight(dlg, UiTheme.SidePanelWidth * 2);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                UiTheme.Apply(dlg);
+                hint.ForeColor = UiTheme.MutedText;
+                if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
+                return new AlignChoice { Edge = edge.SelectedIndex == 1 ? "end" : "start", MaxShiftMs = (int)shift.Value };
             }
         }
 
@@ -242,37 +360,147 @@ namespace MyProject.UI.Editor.Beats
             }
         }
 
-        /// <summary>"Sessiz yerleri kes" onayı: dryRun listesi gösterilir; Kes → true. Enter varsayılan olarak KESMEZ (silme işlemi).</summary>
-        public static bool ConfirmCut(IWin32Window owner, IList<string> lines, string summary)
+        /// <summary>
+        /// "Sessiz yerleri kes" onayı + ayarları (G72): eşik, en kısa sessizlik, pay, ripple. first = varsayılan ayarların özeti; bir ayar
+        /// değişince (kaydırıcı bırakılınca / Enter) preview yeniden çağrılır, sonuç gelene kadar "Kes" kapalıdır (eski ayarla kesilmesin).
+        /// Kes → o anki ayarlar; Vazgeç → null. Enter varsayılan olarak KESMEZ (silme işlemi).
+        /// </summary>
+        public static CutChoice AskCut(IWin32Window owner, CutPreview first, Func<CutChoice, CancellationToken, Task<CutPreview>> preview)
         {
             using (Form dlg = NewDialog(owner, "Sessiz yerleri kes"))
             {
-                var head = new Label { Text = summary, Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
-                var list = new Label
-                {
-                    Text = string.Join("\n", lines), Dock = DockStyle.Fill, TextAlign = ContentAlignment.TopLeft, AutoSize = false,
-                    ForeColor = UiTheme.MutedText, AccessibleName = "Kesilecek aralıklar"
-                };
+                var defaults = new CutChoice();
+                var head = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft, AccessibleName = "Kesim özeti" };
+                ScrubSlider threshold = ArgSlider("cutSilences", "thresholdDb", "Eşik (dB)", defaults.ThresholdDb, 1,
+                    "Bu düzeyin altı sessiz sayılır. Büyütürseniz (ör. -25) daha çok yer sessiz çıkar.");
+                ScrubSlider minMs = ArgSlider("cutSilences", "minMs", "En kısa sessizlik (ms)", defaults.MinMs, 50,
+                    "Bundan kısa duraklar (nefes arası) kesilmez.");
+                minMs.SoftMaximum = 3000;
+                ScrubSlider padding = ArgSlider("cutSilences", "paddingMs", "Pay (ms)", defaults.PaddingMs, 10,
+                    "Sessizliğin iki ucunda bırakılan süre: konuşmanın başı ve sonu yutulmasın.");
+                var ripple = new ToggleSwitch { Text = "Arkadakileri kaydır (ripple)", Checked = defaults.Ripple, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Arkadakileri kaydır" };
+                var list = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.TopLeft, AutoSize = false, AccessibleName = "Kesilecek aralıklar" };
                 var cut = new RoundButton { Text = "Kes", Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Sessizlikleri kes" };
                 var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 cut.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
+
+                Func<CutChoice> read = () => new CutChoice
+                {
+                    ThresholdDb = (int)threshold.Value, MinMs = (int)minMs.Value, PaddingMs = (int)padding.Value, Ripple = ripple.Checked
+                };
+                Action<CutPreview> show = p =>
+                {
+                    head.Text = p.Summary;
+                    head.ForeColor = p.CanCut ? UiTheme.Text : UiTheme.Danger;
+                    list.Text = string.Join("\n", p.Lines);
+                    cut.Enabled = p.CanCut;
+                };
+                var closing = new CancellationTokenSource();   // pencere kapanınca süren ffmpeg taraması da durur
+                int version = 0;
+                Action refresh = async () =>
+                {
+                    int mine = ++version;
+                    cut.Enabled = false;
+                    head.ForeColor = UiTheme.MutedText;
+                    head.Text = "Sessiz yerler yeniden aranıyor…";
+                    CutPreview p;
+                    try { p = await preview(read(), closing.Token); }
+                    catch (OperationCanceledException) { return; }
+                    catch (Exception ex) { p = new CutPreview { Summary = "Önizleme hesaplanamadı: " + ex.Message }; }
+                    if (mine != version || dlg.IsDisposed || closing.IsCancellationRequested) return;   // eski ayarın geç gelen sonucu atılır
+                    show(p);
+                };
+                threshold.ValueCommitted += (s, e) => refresh();
+                minMs.ValueCommitted += (s, e) => refresh();
+                padding.ValueCommitted += (s, e) => refresh();
+                ripple.CheckedChanged += (s, e) => refresh();
+
                 var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
                 bar.Controls.Add(cut);
                 bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
                 bar.Controls.Add(cancel);
-                dlg.ClientSize = new Size(UiTheme.SidePanelWidth * 2, UiTheme.ControlHeight * 10 + UiTheme.Space4 * 3);
-                dlg.Controls.Add(list);
+                dlg.Controls.Add(list);   // Fill: önce eklenir, kalan yeri alır
                 dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
                 dlg.Controls.Add(bar);
+                // Dock=Top: son eklenen en üstte durur
+                dlg.Controls.Add(Gap());
+                dlg.Controls.Add(ripple);
+                dlg.Controls.Add(padding);
+                dlg.Controls.Add(minMs);
+                dlg.Controls.Add(threshold);
+                dlg.Controls.Add(Gap());
                 dlg.Controls.Add(head);
+                FitHeight(dlg, UiTheme.SidePanelWidth * 2);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, dlg.ClientSize.Height + UiTheme.ControlHeight * 7);   // aralık listesi: 13 satır
                 dlg.CancelButton = cancel;
                 UiTheme.Apply(dlg);
-                return dlg.ShowDialog(owner) == DialogResult.OK;
+                list.ForeColor = UiTheme.MutedText;
+                show(first);
+                DialogResult result = dlg.ShowDialog(owner);
+                closing.Cancel();
+                return result == DialogResult.OK ? read() : null;
+            }
+        }
+
+        /// <summary>G72: işarete ad verme kutusu. Enter = Kaydet, Esc = Vazgeç; "İşareti sil" de burada (eskiden çift tık silerdi). İptal → null.</summary>
+        public static MarkerNameChoice AskMarkerName(IWin32Window owner, string where, string initial)
+        {
+            using (Form dlg = NewDialog(owner, "İşaret adı"))
+            {
+                var title = new Label { Text = "İşaretin adı (boş bırakırsanız ad kaldırılır)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var box = new RoundInputBox { Dock = DockStyle.Top, Text = initial ?? string.Empty, MaxLength = 60, PlaceholderText = "ör. Nakarat", AccessibleName = "İşaretin adı" };
+                var hint = new Label { Text = where, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var ok = new RoundButton { Text = "Kaydet", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "İşaret adını kaydet" };
+                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var delete = new RoundButton { Text = "İşareti sil", Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Left, AccessibleName = "İşareti sil" };
+                bool remove = false;
+                ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
+                cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
+                delete.Click += (s, e) => { remove = true; dlg.DialogResult = DialogResult.OK; };
+                var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
+                bar.Controls.Add(ok);
+                bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
+                bar.Controls.Add(cancel);
+                bar.Controls.Add(delete);
+                dlg.ClientSize = new Size(UiTheme.SidePanelWidth + UiTheme.SidePanelWidth / 2, UiTheme.ControlHeight * 4 + UiTheme.Space4 * 3);
+                dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
+                dlg.Controls.Add(bar);
+                // Dock=Top: son eklenen en üstte durur
+                dlg.Controls.Add(hint);
+                dlg.Controls.Add(box);
+                dlg.Controls.Add(title);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                UiTheme.Apply(dlg);
+                hint.ForeColor = UiTheme.MutedText;
+                dlg.Shown += (s, e) => { box.Focus(); box.SelectAll(); };   // hemen yazmaya başlanır, eski ad seçili
+                if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
+                return new MarkerNameChoice { Delete = remove, Label = box.Text };
             }
         }
 
         private static Panel Gap() { return new Panel { Dock = DockStyle.Top, Height = UiTheme.Space2 }; }
+
+        /// <summary>Sayı kaydırıcısı; alt ve üst sınır komutun KENDİ şemasından okunur (motor sınırı değişirse pencere de uyar).</summary>
+        private static ScrubSlider ArgSlider(string command, string argument, string label, int value, int step, string description)
+        {
+            JToken schema = CommandRegistry.All.First(c => c.Name == command).ArgsSchema["properties"][argument];
+            return new ScrubSlider
+            {
+                Label = label, Description = description, Dock = DockStyle.Top, Height = UiTheme.ScrubHeight, IsInteger = true, Step = step,
+                Minimum = (double)schema["minimum"], Maximum = (double)schema["maximum"], Value = value, DefaultValue = value
+            };
+        }
+
+        /// <summary>İletişimin yüksekliği = yan yana değil üst üste duran (Top/Bottom) parçaların toplamı + kenar boşluğu.</summary>
+        private static void FitHeight(Form dlg, int width)
+        {
+            int height = dlg.Padding.Vertical;
+            foreach (Control c in dlg.Controls)
+                if (c.Dock == DockStyle.Top || c.Dock == DockStyle.Bottom) height += c.Height;
+            dlg.ClientSize = new Size(width, height);
+        }
 
         private static Form NewDialog(IWin32Window owner, string title)
         {
