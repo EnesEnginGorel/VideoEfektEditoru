@@ -15,7 +15,19 @@
   Makine: Roblox açık (tek çekirdeğin %18'i), Steam/Epic boşta; hız sonuçları etkilenmedi.
 - `_PLANLAMA\TANITIM_METNI.md`: kısa (insana) + uzun (LLM'e yapıştırılır) tanıtım. Sayılar: 94 efekt, 25 geçiş, 8 üretici, 58 komut, 14 sandbox.
   Bulgu: README hâlâ "44 yerleşik efekt" → teslim dalgasında (G56) güncellenecek.
-- **SONRAKİ:** D9-2 parti 2 (eşleme madde 10, 13, 19, 21, 22 + C26 tutamak + G68-b + PropertyEdit.AddPlain shake.* + G72 küçükleri + D7 backlog + G47 sekme testi kırılganlığı) — öğrenci "devam" deyince.
+- Commit 19ec243 (oturum notları). Ö: başka LLM'in ticari önerileri ("niş araç", edit topluluğu, yapay zekâ editörü) → BM değerlendirdi.
+  Ö: "para kazanmamak israf; hoca da teşvik ediyor; telefon uygulaması, reklam, İngilizce zorunlu; okul sürümünü ayırırız; Sonnet'lerle araştır" →
+  5 Sonnet araştırması (A mobil teknoloji, B pazar/gelir, C lisans/hukuk/vergi, D yapay zekâ özellikleri, E kod taşınabilirliği) → `_PLANLAMA\TICARI\`.
+  **BM özeti `TICARI\00_OZET_ONERI.md`:**
+  - Telefon = müziğe senkron otomatik edit (reklam + tek seferlik reklamsız). "ıı" kesme masaüstüne daha uygun, Türkçesi zor ve reklama uymaz.
+  - Teknoloji: React Native + Skia ile C# .NET 8 + SkiaSharp arasında Android deneyiyle (gaussblur + LinearBlend + 1080p dışa aktarma) karar verilecek.
+  - Ayrım: klasör kopyası değil; `okul-teslim` etiketi + yeni özel depo (klon).
+  - Teslime kadarki dalgalar iki tarafa da yarasın: medya arayüzleri, sessizlik/LUFS saf C#, göreli yollar, İngilizce (C68 öne), sentetik müzik verisi.
+  - Kırmızı bayraklar: GPL ffmpeg paketleme, CrisperWhisper/PodcastFillers ticari kullanıma kapalı, Silero lisansı, 20/B için SMMM.
+- Ö: ürün vizyonu (edit kitlesi, otomatik + özgürlük, müzik çok önemli, kodla telifsiz müzik, SFX, efektleri mobil için ayıklama) → 00_OZET_ONERI §6b.
+  Ö: "okul hakları sorusu yersiz; hoca 'öğrendiniz, gerçeğe dökün' dedi, proje benim; bir daha sorma" → madde kaldırıldı.
+  Efekt galerisi (mobil ayıklama) YARIN. vfxcli'yi başka LLM'e deneme için verme metni yazıldı (TICARI\VFXCLI_LLM_PROMPTU.md).
+- **SONRAKİ:** efekt galerisi (94 efekt + 25 geçiş, önizleme + ms + evet/geliştir/hayır) → öğrenci ayıklar; §7 kararları (talep testi / deney telefonu / dalga sırası). Sonra D9-2 parti 2 ya da yeniden sıralanmış dalga.
 
 ---
 
