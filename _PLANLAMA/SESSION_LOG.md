@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-06 · BM · Oturum 21 — D9 + D9-2/1 strict (kilitsiz) + tanıtım metni
+- Ö: "strict koş, ekran kilitlenmesin ama siyah olsun; yol haritası, sıradaki dalga; projeyi tanıtan metin ver".
+- Ekran tutucu (`_PLANLAMA\deneme_kodu\ekran_acik.ps1 -Dakika 50`): parlaklık 0 (eski 11, %TEMP%\bm_brightness_eski.txt; bitince geri) + SetThreadExecutionState
+  + **boşta > 40 sn ise 0 piksellik SendInput fare dürtmesi** (GetLastInputInfo 9078 → 219 ms ölçüldü; imleç oynamaz). Koşu boyunca LogonUI 0 kez → **kilit sorunu çözüldü**
+  (eski tutucu yalnız ExecutionState idi; o, boşta-kilidi engellemiyor). PS 5.1 tuzağı: `0x80000003` Int32 olarak ayrışır → `[Convert]::ToUInt32("80000003",16)`.
+- **BM strict (01:19–01:44, 1465 sn, %TEMP%\bm_check_strict_d92.txt):** 13/14 GEÇTİ; **EditorUiSandbox gerçek fareyle GEÇTİ (481 sn)** → D9 + G72 gerçek fare doğrulaması kapandı
+  (yalnız G44 yazı stili bölümünde 1 BİLGİ "gerçek fare yolu yok", pencere örtüşmesi). Tek KALDI LibrarySandbox G47 sekme 118 ms → tek başına iki kez 100 / 80 ms GEÇTİ (bilinen kırılgan test).
+  Makine: Roblox açık (tek çekirdeğin %18'i), Steam/Epic boşta; hız sonuçları etkilenmedi.
+- `_PLANLAMA\TANITIM_METNI.md`: kısa (insana) + uzun (LLM'e yapıştırılır) tanıtım. Sayılar: 94 efekt, 25 geçiş, 8 üretici, 58 komut, 14 sandbox.
+  Bulgu: README hâlâ "44 yerleşik efekt" → teslim dalgasında (G56) güncellenecek.
+- **SONRAKİ:** D9-2 parti 2 (eşleme madde 10, 13, 19, 21, 22 + C26 tutamak + G68-b + PropertyEdit.AddPlain shake.* + G72 küçükleri + D7 backlog + G47 sekme testi kırılganlığı) — öğrenci "devam" deyince.
+
+---
+
 ## 2026-11-28 · BM · Oturum 20 — Dalga D8 (G68 ‖ G69) + D9 eşleme tablosu
 - Ö (03:35): "11:00'de haftalık sınır sıfırlanıyor, sormadan ilerle; 07:20'ye alarm; ekran kilitlenmesin ama siyah olsun". BM: parlaklık 0 (eski 60, %TEMP%m_brightness_eski.txt),
   ekran açık tutucu (SetThreadExecutionState, 11:20'ye kadar arka planda), keep-awake; alarmlar 07:21 ve 10:47 (CronCreate). Ö (09:20): "devam, 11'e kadar bitir".
