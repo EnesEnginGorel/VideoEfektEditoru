@@ -55,6 +55,8 @@ namespace MyProject.Engine.Render
         private LinearBlend _linearBlend;   // G57-B: klip/yazı add/screen karışımı (ömür boyu; kare başına yalnız Build çıktısı bırakılır)
         private ProjectDocument _doc;
         private FrameRate _fps;
+        /// <summary>Video kliplerinin kare okuyucu altyapısı (T1). null = MediaBackends.Default (ffmpeg). Prepare'den önce verilir.</summary>
+        public IMediaBackend Media { get; set; }
         private int _w, _h;
         private SKColor _background = SKColors.Black;
         private bool _isPrepared;
@@ -592,7 +594,7 @@ namespace MyProject.Engine.Render
                 int rw = (int)Math.Max(2, Math.Min(Math.Round(fitW), media.Width));
                 int rh = (int)Math.Max(2, Math.Min(Math.Round(fitH), media.Height));
                 VideoClipSource source;
-                if (!_sources.TryGetValue(clip.Id, out source)) { source = new VideoClipSource(_fps); _sources[clip.Id] = source; }
+                if (!_sources.TryGetValue(clip.Id, out source)) { source = new VideoClipSource(_fps, Media); _sources[clip.Id] = source; }
                 string readPath = media.Path;
                 long readDurationMs = media.DurationMs, k;
                 bool seeksAnyFrame = clip.FreezeAtMs.HasValue;

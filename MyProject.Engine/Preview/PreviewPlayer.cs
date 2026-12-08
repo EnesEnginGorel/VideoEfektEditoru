@@ -114,7 +114,8 @@ namespace MyProject.Engine
         private bool _hasMedia;
         private string _mediaPath;
         private FrameRate _fps;
-        private FrameReader _reader;
+        private IFrameSource _reader;
+        private readonly IMediaBackend _media;
         private long _readerNext;           // okuyucunun vereceği sıradaki kare
         private byte[][] _slots;
         private long[] _slotFrame;
@@ -147,9 +148,16 @@ namespace MyProject.Engine
         /// ve orada kullanılır/bırakılır; GPU kurulamazsa ya da bir karede başarısız olursa o oturumun geri kalanı CPU'da sürer (çökme yok).
         /// </summary>
         public PreviewPlayer(IEffectSource effects, Func<IAudioOutput> audioOutput, RenderBackend backend)
+            : this(effects, audioOutput, backend, null)
+        {
+        }
+
+        /// <param name="media">Kare okuyucu altyapısı; null = MediaBackends.Default (ffmpeg).</param>
+        public PreviewPlayer(IEffectSource effects, Func<IAudioOutput> audioOutput, RenderBackend backend, IMediaBackend media)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            _media = media ?? MediaBackends.Default;
             _backend = backend;
             if (backend == RenderBackend.Cpu) _cpuInfo = "CPU";
             else _cpuInfo = "CPU (GPU bağlamı kuruluyor…)";
@@ -350,7 +358,7 @@ namespace MyProject.Engine
             if (!_thread.Join(1000))
             {
                 // Okuma takılmış olabilir: ffmpeg'i öldürmek kilidi çözer
-                FrameReader r = _reader;
+                IFrameSource r = _reader;
                 if (r != null) { try { r.Dispose(); } catch (Exception) { } }
                 _thread.Join(1000);
             }
@@ -377,7 +385,7 @@ namespace MyProject.Engine
                 _gpu = GpuDevice.TryCreate(_backend, out gpuReason);
                 _cpuInfo = _backend == RenderBackend.Cpu ? "CPU" : "CPU (" + gpuReason + ")";
                 _renderer = new Renderer(_effects, _gpu);
-                _compositor = new Compositor(_effects, _gpu);
+                _compositor = new Compositor(_effects, _gpu) { Media = _media };
                 while (true)
                 {
                     Action cmd = null;
@@ -892,7 +900,7 @@ namespace MyProject.Engine
             try
             {
                 // Çalışma kopyası "bt709" etiketli: ffprobe çalıştırmadan başlar
-                _reader = new FrameReader(_mediaPath, _width, _height, _fps, TimeMap.MsOfFrame(_fps, frame) / 1000.0, "bt709");
+                _reader = _media.OpenReader(_mediaPath,_width, _height, _fps, TimeMap.MsOfFrame(_fps, frame) / 1000.0, "bt709");
             }
             catch (Exception ex)
             {
@@ -924,7 +932,7 @@ namespace MyProject.Engine
 
         private void CloseReader()
         {
-            FrameReader r = _reader;
+            IFrameSource r = _reader;
             _reader = null;
             if (r != null) { try { r.Dispose(); } catch (Exception) { } }
         }

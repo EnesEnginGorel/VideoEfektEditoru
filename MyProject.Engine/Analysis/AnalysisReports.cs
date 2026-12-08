@@ -36,8 +36,9 @@ namespace MyProject.Engine.Analysis
         /// Girdiyi açar ve analizleri alır (önbellekli). cacheOnly: yalnız önbellekteki analizler (ffmpeg yok; lint için).
         /// Video dosyası verilirse önce çalışma kopyasına çevrilir (MediaImporter, önbellekli) ve analiz onun yanına yazılır.
         /// </summary>
-        public static AnalysisInput Open(string path, bool force, bool cacheOnly, Action<string> status, CancellationToken ct)
+        public static AnalysisInput Open(string path, bool force, bool cacheOnly, Action<string> status, CancellationToken ct, IMediaBackend mediaBackend = null)
         {
+            IMediaBackend backend = mediaBackend ?? MediaBackends.Default;
             if (string.IsNullOrWhiteSpace(path)) throw new AnalysisInputException(new EngineError(ErrorCodes.MissingArg, "Girdi yolu boş.", "bir .vfxproj ya da video/ses dosyası verin", "input"));
             if (!File.Exists(path))
                 throw new AnalysisInputException(new EngineError(ErrorCodes.NotFound, "Dosya bulunamadı: " + path, "yolu kontrol edin", "input"));
@@ -65,14 +66,14 @@ namespace MyProject.Engine.Analysis
                     try
                     {
                         if (status != null) status("video çalışma kopyasına çevriliyor (önbellekli)…");
-                        ImportResult imp = MediaImporter.Import(full, null, ct);
+                        ImportResult imp = backend.Importer.Import(full, null, ct);
                         media.Path = imp.WorkingCopyPath;
                         foreach (string w in imp.Warnings) input.Warnings.Add(w);
                     }
                     catch (Exception ex) when (ex is InvalidDataException || ex is InvalidOperationException)
                     {
                         throw new AnalysisInputException(new EngineError(ErrorCodes.MediaDecodeFailed, "Video içe aktarılamadı: " + ex.Message,
-                            "ses dosyasıysa uzantısı " + string.Join(", ", AudioExtensions) + " olmalı; bozuk dosyada: " + MediaImporter.SourceHint, "input"));
+                            "ses dosyasıysa uzantısı " + string.Join(", ", AudioExtensions) + " olmalı; bozuk dosyada: " + backend.Importer.SourceHint, "input"));
                     }
                 }
             }

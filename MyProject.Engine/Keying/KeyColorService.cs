@@ -52,7 +52,7 @@ namespace MyProject.Engine.Keying
     {
         private const int MaxReadWidth = 960;
 
-        public static KeyColorResult EstimateForClip(ProjectDocument doc, string clipId, long atMs)
+        public static KeyColorResult EstimateForClip(ProjectDocument doc, string clipId, long atMs, IMediaBackend mediaBackend = null)
         {
             var result = new KeyColorResult();
             if (doc == null) throw new ArgumentNullException("doc");
@@ -83,7 +83,7 @@ namespace MyProject.Engine.Keying
             result.UsedAtMs = at;
 
             if (media.Kind == MediaRef.ImageKind) EstimateImage(media, result);
-            else EstimateVideo(doc, clip, media, at, result);
+            else EstimateVideo(doc, clip, media, at, result, mediaBackend);
             return result;
         }
 
@@ -166,7 +166,7 @@ namespace MyProject.Engine.Keying
             }
         }
 
-        private static void EstimateVideo(ProjectDocument doc, ClipItem clip, MediaRef media, long at, KeyColorResult result)
+        private static void EstimateVideo(ProjectDocument doc, ClipItem clip, MediaRef media, long at, KeyColorResult result, IMediaBackend mediaBackend)
         {
             FrameRate fps;
             if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
@@ -185,7 +185,7 @@ namespace MyProject.Engine.Keying
             long k = TimeMap.FrameAtMs(fps, (long)Math.Round(Timeline.SourceMs(clip, at)));
             long lastFrame = Math.Max(0, TimeMap.FrameAtMs(fps, media.DurationMs) - 1);
             if (k > lastFrame) k = lastFrame;   // tek seferlik okuma: kaynağın son karesinden ötesi yok (sıralı oynatmadaki "son kare donar" burada gerekmez)
-            using (var source = new VideoClipSource(fps))
+            using (var source = new VideoClipSource(fps, mediaBackend))
             {
                 source.Configure(media.Path, rw, rh);
                 bool ok = source.Advance(k, media.DurationMs);

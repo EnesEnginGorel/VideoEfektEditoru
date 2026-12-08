@@ -93,11 +93,30 @@ Onset = flux, kontrast = 6 frekans grubunda tepe/çukur oranı, RMS = pencerenin
 **Downbeat** (ölçü başı): 4/4 varsayılır; 4 olası fazdan şiddet toplamı en büyük olan.
 
 ### Sessizlik
-ffmpeg `silencedetect` (eşik −35 dB ≈ tepe genliğin %1,8'i, en kısa 400 ms; `--threshold-db`, `--min-ms` ile değişir). Başka ayarla sorulursa yeniden taranır, önbelleğe yazılmaz. Dosya sessizlikle bitiyorsa son aralık dosya sonuna kadar kapatılır.
+**Saf C#** (G75, `PcmSilence.cs`; ffmpeg yalnız sesi çözüp ham PCM verir). Kural ffmpeg `silencedetect` ile aynı: **bütün kanallarda |örnek| eşiğin altında** olan KESİNTİSİZ bir dizi en az `minMs` sürerse sessizlik; ilk gürültülü örnekte biter. Eşik dBFS: genlik = 10^(dB/20) (−35 dB ≈ tam ölçeğin %1,8'i, varsayılan en kısa 400 ms; `--threshold-db`, `--min-ms` ile değişir). Her 6 dB genliği yarıya indirir.
+Kulağa: **−35 dB** konuşma arası nefes/oda sesini sessizlik sayar, kısık konuşmayı saymaz; **−50 dB** yalnız neredeyse sıfır boşlukları; **−25 dB** sessiz müzik bölümlerini de sayar. Başka ayarla sorulursa yeniden taranır, önbelleğe yazılmaz. Dosya sessizlikle bitiyorsa son aralık dosya sonuna (verilen süre ipucuna, yoksa okunan sesin süresine) kadar kapatılır.
+Ses 100 ms'lik parçalarla işlenir; bellek dosya uzunluğuna bağlı değildir. Eski ffmpeg yolu `FfmpegSilenceReference` adıyla yalnız test/karşılaştırma için durur.
 **Yalnız öneri listesidir; hiçbir kesme uygulanmaz** (o kullanıcı onayı gerektirir).
 
 ### Ses yüksekliği
-ffmpeg `ebur128=peak=true` (EBU R128): entegre LUFS (kapılı tüm parça), LRA (ses yüksekliği aralığı, LU), gerçek tepe dBTP. Sosyal medya hedefi entegre **−14 LUFS (±2)**, gerçek tepe **≤ −1 dBTP**.
+**Saf C#** (G75, `EbuR128.cs`): EBU R128 / ITU-R BS.1770-4. Entegre LUFS (kapılı tüm parça), LRA (ses yüksekliği aralığı, LU), gerçek tepe dBTP, 1 sn adımlı anlık seri. Sosyal medya hedefi entegre **−14 LUFS (±2)**, gerçek tepe **≤ −1 dBTP**.
+- **K-ağırlıklama**: kulak basları az, 2–4 kHz'i çok duyar. Önce yüksek raf süzgeci (2 kHz üstü ≈ +4 dB), sonra 38 Hz yüksek geçiren (derin bas kesilir); katsayılar örnek hızından hesaplanır (çift doğrusal dönüşüm, `tan(π·f0/fs)`). Sonra 400 ms bloklarda `LUFS = −0,691 + 10·log10(Σ kanal ağırlığı · ortalama(örnek²))`. Pembe gürültü (bas ağırlıklı) gibi sinyallerde ağırlıklamasız ölçüm yaklaşık 0,3 LU kayar; sandbox bunu bilerek-boz ile kanıtlar.
+- **Kapılama**: entegre değerde −70 LUFS altı bloklar (mutlak kapı) ve kalanların ortalamasının 10 LU altı (göreli kapı) atılır — sessiz boşluklar ve uğultu ortalamayı aşağı çekmesin, "konuşulan kısım ne kadar yüksek" ölçülsün. LRA'da 3 sn'lik pencereler, göreli kapı −20 LU, kalanların %95 − %10 dilimi farkı.
+- **Gerçek tepe**: 4× aşırı örnekleme (polifaz, pencereli sinc FIR); örnekler arası tepe DA çıkışında kırpılma yapabilir.
+- **Anlık seri**: `atMs = k·1000` noktası, k·1 sn'den sonraki ilk 100 ms adımında biten 400 ms penceredir (ffmpeg ebur128 satır zamanı `0,0999792…` biçiminde bir örnek eksik yazıldığından eski ayrıştırıcı hep bu hizayı verdi; aynen korundu). 10 sn'lik dosya → 9 nokta.
+- **Kanallar**: AudioReader sesi hep 48 kHz stereo verir; stereo: sol + sağ ağırlık 1,0. Mono kaynak ffmpeg'de −3 dB ile iki kanala yayılır (LUFS aynı kalır); gerçek tepe için kaynağın kanal sayısı ffprobe ile okunur ve mono'da +3,01 dB düzeltilir. 5.1 kaynak stereoya indirilmiş ölçülür (ffmpeg'in 5.1 ağırlıklarından küçük fark çıkabilir). Ses 16 bit tamsayıya çevrildiğinden 0 dBFS üstü taşmalar (AAC kod çözme) kırpılır: bu durumda gerçek tepe ffmpeg'inkinden ~1 dB düşük çıkabilir.
+
+Saf C# − ffmpeg farkı (VideoSandbox G75, 9 dosya: sinüs, pembe gürültü, konuşma, tek kanal, sessiz biten, SynthMusic ×2, mp4, mono):
+
+| Ölçü | En kötü fark | Tolerans |
+|---|---|---|
+| Entegre LUFS | 0,0 LU | ±0,3 |
+| LRA | 0,4 LU (sessizlikle biten dosya; 3 sn pencere kapı sınırı) | ±1,0 |
+| Gerçek tepe | 0,1 dB | ±0,5 |
+| Anlık seri (9–39 nokta) | 0,0 LU, nokta sayısı aynı | ±0,5 |
+| Sessizlik uçları (6 ayar × 9 dosya) | 0 ms, aralık sayısı aynı | ±25 ms |
+
+`AudioAnalyzer.Version` 3 → 4 (önbellekteki eski ffmpeg değerleri yenilenir). Eski ffmpeg yolları `FfmpegLoudnessReference` / `FfmpegSilenceReference` adıyla yalnız test için durur.
 
 ### Ses düzeyi zarfları (G60 `audio.levels`) — modülatörün "level" kaynağı
 Aynı FFT penceresinden (2048 örnek, 10,7 ms adım) dört bant genliği çıkar: **full** (tüm sesin RMS'i), **bass** (≤ 150 Hz, FFT kutuları 1–6), **mid** (150 Hz–2 kHz), **high** (2 kHz üstü, 16 kHz'e kadar). Pencere merkezleri arasında doğrusal ara değerle **10 ms'lik ızgaraya** alınır, sonra her bant **kendi parçasının %95'lik dilimine** bölünüp 0–1'e (bayt: 0–255) kıstırılır: en gürültülü %5 tavana yapışır, tek bir ani tepe bütün zarfı bastırmaz.

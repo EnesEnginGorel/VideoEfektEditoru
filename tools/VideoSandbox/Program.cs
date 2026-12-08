@@ -91,6 +91,7 @@ namespace VideoSandbox
             Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
             Step("G68. Ters çalışma kopyası (parça parça ters kodlama)", StepG68);
             Step("G73. Sentetik müzik + vuruş bulma puanı", StepG73);
+            Step("G75. Saf C# sessizlik + LUFS (ffmpeg referansıyla)", StepG75);
             total.Stop();
 
             Console.WriteLine();

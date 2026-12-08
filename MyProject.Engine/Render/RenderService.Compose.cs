@@ -126,7 +126,7 @@ namespace MyProject.Engine.Render
             return errors.Where(e => e.Code == ErrorCodes.NotFound || e.Code == ErrorCodes.InvalidValue && e.Path == "fps");
         }
 
-        private static RenderFrameResult RenderComposedFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight, Action<byte[], int, int> frameSink)
+        private static RenderFrameResult RenderComposedFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight, Action<byte[], int, int> frameSink, IMediaBackend media)
         {
             var result = new RenderFrameResult();
             long duration = Timeline.ProjectDurationMs(doc);
@@ -153,7 +153,7 @@ namespace MyProject.Engine.Render
             // G68: ters kliplerin çalışma kopyası önce hazırlanır (tek kare de dışa aktarma ile bayt bayt aynı olsun)
             if (!ReverseSources.EnsureAll(doc, null, CancellationToken.None, result.Errors)) return result;
 
-            using (var comp = new Compositor(effects))
+            using (var comp = new Compositor(effects) { Media = media })
             {
                 RenderPrepareResult prep = comp.Prepare(doc, size.Width, size.Height);
                 result.PrepareErrors.AddRange(prep.Errors);
@@ -193,7 +193,7 @@ namespace MyProject.Engine.Render
                 if (!ReverseSources.EnsureAll(doc, progress == null ? null : new ScaledProgress(progress, 0.0, 0.3), ct, result.Errors)) return result;
                 if (progress != null) progress = new ScaledProgress(progress, 0.3, 0.7);
             }
-            using (var comp = new Compositor(effects, opt.Backend))
+            using (var comp = new Compositor(effects, opt.Backend) { Media = opt.Media })
             {
                 result.BackendInfo = comp.BackendInfo;
                 FrameSize size = CanvasSize(doc, opt.MaxHeight);
@@ -225,7 +225,7 @@ namespace MyProject.Engine.Render
 
                 var encode = new EncodeOptions { Crf = opt.Crf, Limiter = opt.Limiter, ForceAudioReencode = opt.ForceAudioReencode };
                 using (var audioTemp = new TempFileGuard(wav))
-                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, wav, encode))
+                using (var writer = (opt.Media ?? MediaBackends.Default).OpenWriter(opt.OutputPath, size.Width, size.Height, fps, wav, encode))
                 {
                     double lastReported = -1;
                     long lastReportTicks = -1;

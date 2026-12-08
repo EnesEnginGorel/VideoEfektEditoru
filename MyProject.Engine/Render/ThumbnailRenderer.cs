@@ -100,10 +100,18 @@ namespace MyProject.Engine.Render
         private int _sourceReads;
         private long _lastSourceReadMs;
 
-        public ThumbnailRenderer(IEffectSource effects)
+        private readonly IMediaBackend _media;
+
+        public ThumbnailRenderer(IEffectSource effects) : this(effects, null)
+        {
+        }
+
+        /// <param name="media">Kare okuyucu altyapısı; null = MediaBackends.Default (ffmpeg).</param>
+        public ThumbnailRenderer(IEffectSource effects, IMediaBackend media)
         {
             if (effects == null) throw new ArgumentNullException("effects");
             _effects = effects;
+            _media = media ?? MediaBackends.Default;
             _thread = new Thread(Run) { IsBackground = true, Name = "ThumbnailRender" };
             _thread.Start();
         }
@@ -312,7 +320,7 @@ namespace MyProject.Engine.Render
             doc.Tracks.Add(track);
             doc.ResolveUntilEnd();   // üretici zarfını klip süresine eşitler
 
-            if (_generators == null) _generators = new Compositor(_effects);
+            if (_generators == null) _generators = new Compositor(_effects) { Media = _media };
             RenderPrepareResult prep = _generators.Prepare(doc, w, h);
             if (!prep.Ok) return Fail(req, OneLine(prep.Errors[0]));
             var frames = new List<byte[]>();
@@ -407,7 +415,7 @@ namespace MyProject.Engine.Render
                 int bytes = readW * readH * 4;
                 if (_readBuffer == null || _readBuffer.Length < bytes) _readBuffer = new byte[bytes];
                 // Çalışma kopyası her zaman "bt709" etiketlidir (MediaImporter): ffprobe'a gerek yok
-                using (var reader = new FrameReader(src.VideoPath, readW, readH, src.Fps, src.AtMs / 1000.0, "bt709"))
+                using (var reader = _media.OpenReader(src.VideoPath,readW, readH, src.Fps, src.AtMs / 1000.0, "bt709"))
                 {
                     if (!reader.ReadFrame(_readBuffer))
                     {

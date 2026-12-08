@@ -26,7 +26,7 @@ namespace MyProject.Video.Analysis
         public const double WeightOnset = 0.45, WeightContrast = 0.25, WeightRms = 0.20, WeightBass = 0.10;
 
         /// <summary>Analiz sürümü; algoritma değişince artırılır (önbellekteki analysis.json bununla eşleşmezse yeniden hesaplanır).</summary>
-        public const int Version = 3;   // 2: G60 — 10 ms adımlı ses düzeyi zarfları (levels); 3: G73 — senkopta dolu ızgara, tempo değişiminde bölüm bölüm ızgara
+        public const int Version = 4;   // 2: G60 — 10 ms adımlı ses düzeyi zarfları (levels); 3: G73 — senkopta dolu ızgara, tempo değişiminde bölüm bölüm ızgara; 4: G75 — saf C# sessizlik/LUFS
 
         public static AudioAnalysisResult Analyze(string path, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken))
         {

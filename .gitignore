@@ -13,3 +13,6 @@ SentEmails/
 *.mp4
 *.mov
 *.mkv
+
+# BM efekt galerisi önizlemeleri (üretilir, depoya girmez)
+_PLANLAMA/TICARI/galeri/media/

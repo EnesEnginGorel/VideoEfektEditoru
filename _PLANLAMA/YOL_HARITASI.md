@@ -5,7 +5,40 @@
 > Durumlar: ⬜ yazılmadı · 📝 prompt hazır · 🔨 worker'da · 🔎 incelemede · ✅ onaylandı · 🔁 düzeltme
 > Son güncelleme: 2026-11-29 (Oturum 20). Aşağıdaki "GÜNCEL" bölümü geçerlidir; M1/M2/M3 tabloları tarihçedir.
 
-## GÜNCEL YOL HARİTASI (2026-11-29)
+## GÜNCEL YOL HARİTASI (2026-12-08) — mobil + bilgisayar (ticari yön; öneri, öğrenci onayı bekliyor)
+
+**Hedef:** (1) okul teslimi = bugünkü Windows editörü; (2) para kazanan **Android video editörü**: telefona uygun normal (elle) editör, edit kitlesine özgü efekt ve araçlarla; reklam, İngilizce. **Otomatik mod sonradan eklenir** (öğrenci 2026-12-08: yapması zor, güzel olması daha zor); (3) teslimden sonra Windows sürümü =
+**"Atölye"**: efekt ve stil üretilip telefona paylaşılır; ileride ücretli masaüstü araç (sessizlik ve "ıı" kesici).
+Belgeler: `TICARI\00_OZET_ONERI.md` (araştırma + vizyon), `TICARI\DIS_LLM_GERIBILDIRIM_DEGERLENDIRME.md`, `TICARI\galeri\` (efekt ayıklama).
+
+**Ana kural:** Yeni "edit" özellikleri ÖNCE C# motorunda + vfxcli'de yapılır. Burada hızlı denenir, belirlenimli testi olur, yapay zekâ ile kullanılabilir.
+Telefon sürümü bunları ya aynen alır (C# seçilirse) ya da **referans uygulama + altın test verisi** olarak kullanır (React Native/TypeScript seçilirse).
+Bu yüzden teknoloji deneyi (M0) erkene alındı: hangi kodun telefona aynen geçeceğini o söyler.
+
+| Sıra | İz | Dalga | İçerik |
+|---|---|---|---|
+| 1 | Ortak | **T1 bitir** | G74 medya soyutlaması + G75 saf C# sessizlik/LUFS (yarıda) → BM inceleme + strict + commit |
+| 2 | Mobil | **M0 · Karar** | (0) **telefon ekran taslakları** (zaman çizgisi dikey ekranda nasıl olur: CapCut/Alight Motion/VN incelemesi + bizim kağıt taslağımız). (a) Öğrenci galeride efektleri işaretler (Evet / Geliştir / Hayır) → mobil efekt listesi. (b) **Android deneyi:** React Native + Skia ile Kotlin + AGSL karşılaştırılır; ölçü: gaussblur + LinearBlend + 1080p dışa aktarma, ms/kare. Öğrencinin telefonu gerekir. (c) Talep testi: vfxcli ile 5–10 vuruşa senkron edit demosu → TikTok/Shorts. Sonuç: yığın + niş kesinleşir |
+| 3 | PC | **D9-2 parti 2 (ince)** | Dış LLM hatası: efekt sınırı ana medya değil proje süresi (EffectCommands.cs:749). C26 tutamak, G68-b, check-effect geçiş hatası, kırılgan testler. Eşleme tablosundan yalnız kullanımı engelleyenler |
+| 4 | Ortak | **T2 · Elle edit yardımcıları** | Elle edit yapanı hızlandıran yarı otomatik araçlar (otomatik mod değil): vuruş işaretleri + vuruşa yapışma (var, telefona taşınacak), müziğin yapısı (giriş, drop, bölümler) işaret olarak, "seçili kesmeleri vuruşa hizala", hazır **kombolar** (efekt + geçiş + hız rampası + ses tek dokunuşta: velocity / anime / futbol), **kodla SFX v1** (whoosh, darbe, riser, bas düşüşü, glitch) + kitaplık |
+| 4b | Ortak | **K1 · Çekirdek efekt kalitesi** (öğrenci 2026-12-08) | Edit kitlesinin en çok kullandığı 10–15 efekt "mükemmel" olacak (ör. shake, zoom punch, flash, RGB split, yön/zoom bulanıklığı geçişleri, whip, glow, darbe karesi, hız rampası). Önce araştırma: `TICARI\F_edit_cekirdek_efektler.md` (kullanım sıralaması, iyi sürümün sayısal tanımı, bizimkilerin eksikleri). Sonra her biri için A/B: referans ölçümü + bizim render, kabul ölçütü sayıyla, öğrenci gözüyle onay. Galeride "Geliştir" işaretlenenler de bu dalgaya |
+| 5 | Ortak | **T3 · İngilizce** | C68: dize tablosu + hata kodlarıyla yerelleştirme; arayüz ve çekirdek mesajları; efekt üst bilgileri `name_en`/`desc_en` |
+| 6 | Ortak | **T4 · Edit görünümü** | Parçacık üreticisi (derinlikli bokeh küreleri), `lightsweep` geçişi, `streak` (anamorfik çizgi, "yalnız küçük kaynaklar"), `rimlight`, glow için boyut süzgeci, harf harf yazı animasyonu (bulanıktan nete, harf aralığı açılması), serif ve sinematik fontlar (OFL), LUT + eğriler |
+| 7 | Ortak | **T5 · Kodla müzik v1** | G73 sentetik müziğinden ürün kalitesine: phonk/drift + trap/EDM; CC0 ses örnekleri + kodla dizme; vuruş ve drop kesin bilinir → kusursuz senkron. Öğrenci dinleyip onaylar |
+| 8 | PC | **Okul kapanışı** | D10 tasarım (ince), ortak kullanım oturumu, sağlamlaştırma, **Teslim** (hoca deyince) → `okul-teslim` etiketi → ticari depo açılır (klon, giriş/SQL çıkar) |
+| 9 | Mobil | **M1 · Android ilk sürüm (elle editör)** | Dikey ekrana uygun zaman çizgisi (dokunmatik: sürükle, kırp, böl, yakınlaştır), çok katman, mobil listedeki efektler + geçişler (galeriden), keyframe, yazı, müzik + vuruş işaretleri + yapışma, kombolar, SFX, hız rampası/dondurma, önizleme, 1080p dışa aktarma; filigran + ödüllü reklam, tek seferlik "reklamsız" satın alma; gizlilik/UMP/Data Safety; Play kapalı test (12 kişi × 14 gün) → yayın |
+| 10 | Mobil | **M2** | **Proje/kombo linki paylaşımı** (viral döngü), maske, 2.5B kamera (iz Z + kamera z/fov) + parallax, karakteri ayırma (lisansı temiz model), çevrimdışı hareketli altyazı, kodla müzik kitaplığı, iOS |
+| 10b | Mobil | **M3 · Otomatik mod** | Klipler + müzik → hazır edit (`cutToBeats` + stil kuralları + en iyi an seçimi). Önce PC motorunda denenir, güzel olursa telefona girer; olmazsa yarı otomatik araçlarla kalınır |
+| 11 | PC | **Atölye + masaüstü ürün** | Windows'ta efekt/stil yaratma (ileride düğüm editörü) → telefona paylaşma; ücretli masaüstü araç: sessizlik + "ıı" kesici (önce İngilizce; Türkçe için kendi küçük modelimiz) |
+
+**Eski plandan değişenler:**
+- D11 ve D12 tek tek değil, edit kitlesine yarayan parçalarıyla T4'e girdi. Şekil katmanı, kalan ~40 doku üreticisi ve dikey bulanık dolgu sonraya kaldı.
+- Şeffaf video içe aktarma T4'ün yanında küçük iş olarak kalır.
+- Rafta olanlar aynen rafta.
+
+---
+
+## ESKİ YOL HARİTASI (2026-11-29; 2026-12-08'de yukarıdakiyle değişti)
 
 **Zaman:** Teslim Aralık'tı; hoca biraz daha uzattı (yeni tarih öğrencide). Acele yok. Yeni özelliklerin yanında düzeltme ve tasarım dalgaları da var.
 **Bitti (D1–D9, son commit 061c11c; D9 strict tam koşusu öğrenci deyince):** vfxcli/MCP, çok geçişli efektler, analiz, Geçmiş/komut kutusu/Önce-Sonra, modülatör, niyet komutları,

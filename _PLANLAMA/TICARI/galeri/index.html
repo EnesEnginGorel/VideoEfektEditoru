@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Efekt galerisi — mobil ayıklama</title>
+<style>
+  :root { --bg:#14161a; --surface:#1d2026; --raised:#262a32; --text:#e8eaee; --muted:#9aa1ad; --accent:#7c9cff;
+          --yes:#3fbf7f; --dev:#e0b341; --no:#e0626a; --r:8px; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); padding:14px 20px 10px; border-bottom:1px solid var(--raised); }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:10px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input[type=search], select { background:var(--surface); color:var(--text); border:1px solid var(--raised); border-radius:var(--r); padding:7px 10px; font:inherit; }
+  input[type=search] { width:220px; }
+  button { background:var(--surface); color:var(--text); border:1px solid var(--raised); border-radius:var(--r); padding:7px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--muted); }
+  button.primary { background:var(--accent); color:#0d1020; border-color:var(--accent); font-weight:600; }
+  .counts { margin-left:auto; display:flex; gap:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .counts b { color:var(--text); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; padding:16px 20px 60px; }
+  .card { background:var(--surface); border-radius:var(--r); overflow:hidden; display:flex; flex-direction:column; border:2px solid transparent; }
+  .card.m-evet { border-color:var(--yes); } .card.m-gelistir { border-color:var(--dev); } .card.m-hayir { border-color:var(--no); opacity:.75; }
+  video { width:100%; aspect-ratio:16/9; background:#000; display:block; }
+  .body { padding:10px 12px 12px; display:flex; flex-direction:column; gap:6px; flex:1; }
+  .title { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .title b { font-size:15px; }
+  .code { color:var(--muted); font-family:Consolas, monospace; font-size:12px; }
+  .meta { display:flex; flex-wrap:wrap; gap:6px; font-size:12px; }
+  .pill { background:var(--raised); border-radius:999px; padding:2px 8px; color:var(--muted); }
+  .pill.heavy { color:#ffb3b8; } .pill.mid { color:#ffd98a; } .pill.light { color:#a6e8c4; }
+  .desc { color:var(--muted); font-size:12.5px; flex:1; }
+  .seg { display:flex; gap:6px; }
+  .seg button { flex:1; padding:6px 4px; font-size:13px; }
+  .seg button.on[data-v=evet] { background:var(--yes); border-color:var(--yes); color:#06140d; font-weight:600; }
+  .seg button.on[data-v=gelistir] { background:var(--dev); border-color:var(--dev); color:#1b1402; font-weight:600; }
+  .seg button.on[data-v=hayir] { background:var(--no); border-color:var(--no); color:#1d0507; font-weight:600; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; }
+  .tags label { font-size:12px; color:var(--muted); background:var(--raised); border-radius:999px; padding:2px 8px; cursor:pointer; user-select:none; }
+  .tags input { display:none; }
+  .tags input:checked + span { color:var(--accent); font-weight:600; }
+  textarea { width:100%; min-height:34px; resize:vertical; background:var(--bg); color:var(--text); border:1px solid var(--raised); border-radius:var(--r); padding:6px 8px; font:inherit; font-size:12.5px; }
+  .err { color:var(--no); font-size:12px; padding:10px 12px; }
+  dialog { background:var(--surface); color:var(--text); border:1px solid var(--raised); border-radius:var(--r); width:min(720px, 92vw); }
+  dialog textarea { min-height:300px; font-family:Consolas, monospace; font-size:12px; }
+  .help { color:var(--muted); font-size:12.5px; max-width:900px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Efekt galerisi: telefon sürümü için ayıklama</h1>
+  <div class="sub help">Her kart, efektin hazır ayarlarla 3 saniyelik örneği. "Darbe" türü efektler 0,9 sn arayla üç kez tekrar eder, ötekiler sürekli açık.
+    <b>Evet</b> = telefona olduğu gibi girsin · <b>Geliştir</b> = girsin ama iyileşmeli (nottaki gibi) · <b>Hayır</b> = telefonda olmasın.
+    Etiketler: hangi edit türüne yarar. Maliyet: bu bilgisayarda CPU ile 1080p tahmini (telefonda GPU ile çalışacak; sıralama için fikir verir).
+    Seçimlerin bu tarayıcıda kendiliğinden saklanır; bitince <b>Dışa aktar</b> ile metni kopyalayıp başmühendise ver.</div>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Ara: ad, kod, açıklama…">
+    <select id="kind"><option value="">Hepsi</option><option>efekt</option><option>geçiş</option><option>üretici</option></select>
+    <select id="cat"><option value="">Tüm kategoriler</option></select>
+    <select id="mark"><option value="">Tüm işaretler</option><option value="none">İşaretsiz</option><option value="evet">Evet</option><option value="gelistir">Geliştir</option><option value="hayir">Hayır</option></select>
+    <select id="sort"><option value="cat">Kategoriye göre</option><option value="cost">Maliyete göre (ağır önce)</option><option value="name">Ada göre</option></select>
+    <button class="primary" id="export">Dışa aktar</button>
+    <button id="import">İçe aktar</button>
+    <div class="counts" id="counts"></div>
+  </div>
+</header>
+<main id="grid"></main>
+
+<dialog id="dlg">
+  <p id="dlgText"></p>
+  <textarea id="dlgArea"></textarea>
+  <div class="bar" style="margin-top:8px">
+    <button class="primary" id="dlgOk">Tamam</button>
+    <button id="dlgCopy">Panoya kopyala</button>
+    <button id="dlgClose">Kapat</button>
+  </div>
+</dialog>
+
+<script src="veri.js"></script>
+<script>
+(function () {
+  var KEY = 'efekt-galerisi-secimler-v1';
+  var TAGS = ['Velocity', 'Anime', 'Futbol', 'Oyun', 'Genel'];
+  var items = (window.GALERI || []).slice();
+  var marks = {};
+  try { marks = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { marks = {}; }
+  function idOf(it) { return it.kind + ':' + it.code; }
+  function save() { localStorage.setItem(KEY, JSON.stringify(marks)); counts(); }
+  function m(it) { return marks[idOf(it)] || (marks[idOf(it)] = { mobil: '', tags: [], note: '' }); }
+
+  var cats = {};
+  items.forEach(function (it) { cats[it.category || '—'] = 1; });
+  var catSel = document.getElementById('cat');
+  Object.keys(cats).sort().forEach(function (c) { var o = document.createElement('option'); o.textContent = c; catSel.appendChild(o); });
+
+  var observer = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      var v = en.target;
+      if (en.isIntersecting) { if (!v.src) v.src = v.dataset.src; v.play().catch(function () {}); } else v.pause();
+    });
+  }, { rootMargin: '200px' });
+
+  function weightClass(w) { return w === 'ağır' ? 'heavy' : (w === 'orta' ? 'mid' : 'light'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function card(it) {
+    var st = m(it);
+    var el = document.createElement('div');
+    el.className = 'card' + (st.mobil ? ' m-' + st.mobil : '');
+    var cost = it.ms1080 != null
+      ? '<span class="pill ' + weightClass(it.weight) + '">1080p ≈ ' + Math.round(it.ms1080) + ' ms/kare · ' + esc(it.weight) + '</span>'
+        + (it.passCount > 1 ? '<span class="pill">' + it.passCount + ' geçişli</span>' : '')
+      : (it.durationMs ? '<span class="pill">' + it.durationMs + ' ms</span>' : '');
+    el.innerHTML =
+      (it.error ? '<div class="err">Önizleme üretilemedi: ' + esc(it.error) + '</div>'
+                : '<video muted loop playsinline preload="none" data-src="media/' + esc(it.media) + '"></video>') +
+      '<div class="body">' +
+        '<div class="title"><b>' + esc(it.name) + '</b><span class="code">' + esc(it.code) + '</span></div>' +
+        '<div class="meta"><span class="pill">' + esc(it.kind) + '</span><span class="pill">' + esc(it.category) + '</span>' +
+          (it.mode ? '<span class="pill">' + esc(it.mode) + '</span>' : '') + cost + '</div>' +
+        '<div class="desc">' + esc(it.description) + '</div>' +
+        '<div class="seg">' +
+          ['evet', 'gelistir', 'hayir'].map(function (v) {
+            return '<button data-v="' + v + '" class="' + (st.mobil === v ? 'on' : '') + '">' + { evet: 'Evet', gelistir: 'Geliştir', hayir: 'Hayır' }[v] + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="tags">' + TAGS.map(function (t) {
+          return '<label><input type="checkbox" value="' + t + '"' + (st.tags.indexOf(t) >= 0 ? ' checked' : '') + '><span>' + t + '</span></label>';
+        }).join('') + '</div>' +
+        '<textarea placeholder="Not: ne geliştirilmeli, nasıl kullanılır…">' + esc(st.note) + '</textarea>' +
+      '</div>';
+    el.querySelectorAll('.seg button').forEach(function (b) {
+      b.onclick = function () {
+        st.mobil = st.mobil === b.dataset.v ? '' : b.dataset.v;
+        el.className = 'card' + (st.mobil ? ' m-' + st.mobil : '');
+        el.querySelectorAll('.seg button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === st.mobil); });
+        save();
+      };
+    });
+    el.querySelectorAll('.tags input').forEach(function (c) {
+      c.onchange = function () {
+        st.tags = Array.prototype.filter.call(el.querySelectorAll('.tags input'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+        save();
+      };
+    });
+    el.querySelector('textarea').oninput = function (e) { st.note = e.target.value; save(); };
+    var v = el.querySelector('video'); if (v) observer.observe(v);
+    return el;
+  }
+
+  function render() {
+    var q = document.getElementById('q').value.toLowerCase();
+    var kind = document.getElementById('kind').value, cat = catSel.value, mark = document.getElementById('mark').value, sort = document.getElementById('sort').value;
+    var list = items.filter(function (it) {
+      var st = marks[idOf(it)] || { mobil: '' };
+      if (kind && it.kind !== kind) return false;
+      if (cat && (it.category || '—') !== cat) return false;
+      if (mark === 'none' && st.mobil) return false;
+      if (mark && mark !== 'none' && st.mobil !== mark) return false;
+      if (q && (it.name + ' ' + it.code + ' ' + it.description).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    list.sort(function (a, b) {
+      if (sort === 'cost') return (b.ms1080 || 0) - (a.ms1080 || 0);
+      if (sort === 'name') return String(a.name).localeCompare(String(b.name), 'tr');
+      return (a.kind + a.category + a.name).localeCompare(b.kind + b.category + b.name, 'tr');
+    });
+    var grid = document.getElementById('grid');
+    grid.querySelectorAll('video').forEach(function (v) { observer.unobserve(v); });
+    grid.innerHTML = '';
+    list.forEach(function (it) { grid.appendChild(card(it)); });
+    counts();
+  }
+
+  function counts() {
+    var c = { evet: 0, gelistir: 0, hayir: 0 };
+    items.forEach(function (it) { var s = marks[idOf(it)]; if (s && c[s.mobil] != null) c[s.mobil]++; });
+    var done = c.evet + c.gelistir + c.hayir;
+    document.getElementById('counts').innerHTML =
+      '<span>Evet <b>' + c.evet + '</b></span><span>Geliştir <b>' + c.gelistir + '</b></span><span>Hayır <b>' + c.hayir + '</b></span>' +
+      '<span>İşaretlenen <b>' + done + '</b> / ' + items.length + '</span>';
+  }
+
+  var dlg = document.getElementById('dlg'), area = document.getElementById('dlgArea'), dlgMode = '';
+  document.getElementById('export').onclick = function () {
+    var out = items.map(function (it) { var s = marks[idOf(it)] || {}; return { kind: it.kind, code: it.code, name: it.name, mobil: s.mobil || '', tags: s.tags || [], note: s.note || '' }; })
+      .filter(function (x) { return x.mobil || x.tags.length || x.note; });
+    dlgMode = 'export';
+    document.getElementById('dlgText').textContent = 'Bu metni kopyalayıp başmühendise yapıştır (' + out.length + ' işaretli öğe).';
+    area.value = JSON.stringify({ schemaVersion: 1, secimler: out }, null, 1);
+    dlg.showModal();
+  };
+  document.getElementById('import').onclick = function () {
+    dlgMode = 'import';
+    document.getElementById('dlgText').textContent = 'Daha önce dışa aktardığın metni buraya yapıştır ve Tamam de (mevcut işaretlerin üstüne yazar).';
+    area.value = '';
+    dlg.showModal();
+  };
+  document.getElementById('dlgOk').onclick = function () {
+    if (dlgMode === 'import') {
+      try {
+        var d = JSON.parse(area.value);
+        (d.secimler || []).forEach(function (x) { marks[x.kind + ':' + x.code] = { mobil: x.mobil || '', tags: x.tags || [], note: x.note || '' }; });
+        save(); render();
+      } catch (e) { alert('Metin okunamadı: ' + e.message); return; }
+    }
+    dlg.close();
+  };
+  document.getElementById('dlgCopy').onclick = function () { area.select(); navigator.clipboard.writeText(area.value).catch(function () { document.execCommand('copy'); }); };
+  document.getElementById('dlgClose').onclick = function () { dlg.close(); };
+
+  ['q', 'kind', 'cat', 'mark', 'sort'].forEach(function (id) { document.getElementById(id).addEventListener('input', render); });
+  if (!items.length) document.getElementById('grid').innerHTML = '<div class="err">veri.js bulunamadı ya da boş: galeri henüz üretilmemiş.</div>';
+  else render();
+})();
+</script>
+</body>
+</html>

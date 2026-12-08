@@ -48,6 +48,8 @@ namespace MyProject.Engine.Render
         public bool Limiter { get; set; }
         /// <summary>C59: kaynak sesi aac olsa bile aac 192k'ye yeniden kodla (preset çıktıları için).</summary>
         public bool ForceAudioReencode { get; set; }
+        /// <summary>Kare okuyucu/yazıcı altyapısı (T1). Varsayılan null = MediaBackends.Default (ffmpeg); telefon ya da test başka altyapı verir.</summary>
+        public IMediaBackend Media { get; set; }
     }
 
     public sealed class ExportResult
@@ -105,19 +107,19 @@ namespace MyProject.Engine.Render
         }
 
         /// <summary>Belgenin atMs anındaki karesini efektlerle işleyip PNG yazar (önizleme ile çıktı aynı Renderer'dan geçer).</summary>
-        public static RenderFrameResult RenderFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight = null)
+        public static RenderFrameResult RenderFrameToPng(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight = null, IMediaBackend media = null)
         {
-            return RenderFrameCore(doc, effects, atMs, pngPath, maxHeight, null);
+            return RenderFrameCore(doc, effects, atMs, pngPath, maxHeight, null, media);
         }
 
         /// <summary>
         /// RenderFrameToPng ile AYNI yol; frameSink verilirse PNG yazılmaz, bitmiş BGRA kare (tampon, genişlik, yükseklik) ona verilir.
         /// Tampon yalnız çağrı süresince geçerlidir (contact-sheet kareyi hemen kopyalar/çizer).
         /// </summary>
-        internal static RenderFrameResult RenderFrameCore(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight, Action<byte[], int, int> frameSink)
+        internal static RenderFrameResult RenderFrameCore(ProjectDocument doc, IEffectSource effects, long atMs, string pngPath, int? maxHeight, Action<byte[], int, int> frameSink, IMediaBackend media = null)
         {
             // Basit olmayan belge (çok klip, görsel, dönüşüm, kamera…) Compositor ile çizilir; basit belge eski yoldan (bayt bayt aynı çıktı)
-            if (UsesCompositor(doc)) return RenderComposedFrameToPng(doc, effects, atMs, pngPath, maxHeight, frameSink);
+            if (UsesCompositor(doc)) return RenderComposedFrameToPng(doc, effects, atMs, pngPath, maxHeight, frameSink, media);
 
             var result = new RenderFrameResult();
             if (!CheckMedia(doc, result.Errors)) return result;
@@ -150,7 +152,7 @@ namespace MyProject.Engine.Render
                 byte[] inBuf = new byte[size.Width * size.Height * 4];
                 byte[] outBuf = new byte[inBuf.Length];
                 // Çalışma kopyası bt709 etiketlidir: ffprobe çalıştırmaya gerek yok
-                using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, TimeMap.MsOfFrame(fps, frame) / 1000.0, "bt709"))
+                using (var reader = (media ?? MediaBackends.Default).OpenReader(doc.Media.Path, size.Width, size.Height, fps, TimeMap.MsOfFrame(fps, frame) / 1000.0, "bt709"))
                 {
                     if (!reader.ReadFrame(inBuf))
                     {
@@ -267,9 +269,10 @@ namespace MyProject.Engine.Render
                 byte[] inBuf = new byte[size.Width * size.Height * 4];
                 byte[] outBuf = new byte[inBuf.Length];
 
+                IMediaBackend mediaBackend = opt.Media ?? MediaBackends.Default;
                 using (var audioTemp = new TempFileGuard(mixedWav))
-                using (var reader = new FrameReader(doc.Media.Path, size.Width, size.Height, fps, range.Partial ? AudioStartSeconds(fps, range.FirstFrame) : 0, "bt709"))
-                using (var writer = new FrameWriter(opt.OutputPath, size.Width, size.Height, fps, audio, encode))
+                using (var reader = mediaBackend.OpenReader(doc.Media.Path, size.Width, size.Height, fps, range.Partial ? AudioStartSeconds(fps, range.FirstFrame) : 0, "bt709"))
+                using (var writer = mediaBackend.OpenWriter(opt.OutputPath, size.Width, size.Height, fps, audio, encode))
                 {
                     long written = 0;
                     double lastReported = -1;

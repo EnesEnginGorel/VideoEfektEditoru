@@ -102,7 +102,7 @@ Hangisi geçerse o seçilir. Benim ön tahminim: video dışa aktarma yolu C#/.N
 - Teknoloji "hoca için kolay" diye değil, ürün için en iyisi diye seçilecek.
 
 **BM önerileri:**
-1. **İki mod, tek motor.** *Otomatik mod*: müzik + klipler → stil seç → hazır edit (edit yapmayı sevmeyenler için; reklam geliri buradan). *Pro mod*: katmanlar, keyframe, maske, efekt yığını. Bizde motor olarak hepsi var; telefon arayüzü sonra gelir.
+1. **(2026-12-08 öğrenci kararı: önce telefona uygun normal editör; otomatik mod sonra (M3), çünkü yapması ve güzel olması zor. Yerine yarı otomatik yardımcılar: vuruş işaretleri + yapışma, kombolar, SFX.)** Eski öneri: **İki mod, tek motor.** *Otomatik mod*: müzik + klipler → stil seç → hazır edit (edit yapmayı sevmeyenler için; reklam geliri buradan). *Pro mod*: katmanlar, keyframe, maske, efekt yığını. Bizde motor olarak hepsi var; telefon arayüzü sonra gelir.
 2. **Müzik-önce otomatik edit.** Vuruş bulmanın üstüne müzik yapısı eklenir: giriş, yükseliş, **drop**, bölümler, enerji eğrisi. Edit yoğunluğu bu eğriyi izler. En iyi klip drop'a konur; klip seçimi hareket ve keskinlik puanıyla yapılır. Stil = kural JSON'u (D raporu: ~%90'ı kural tabanlı).
 3. **Kodla üretilen müzik.** Dürüst değerlendirme:
    - Bugünkü sentetik müzik (G73) test kalitesinde.

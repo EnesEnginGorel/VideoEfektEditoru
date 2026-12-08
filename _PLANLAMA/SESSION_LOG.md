@@ -31,6 +31,28 @@
 
 ---
 
+## 2026-12-06/08 · BM · Oturum 22 — T1 (G74 ‖ G75) yarıda + efekt galerisi + dış LLM geri bildirimi
+- Ö (ekran kilitli olacak): "kilitliyken yapılabilecekleri yap" → **Dalga T1** (_DALGA_T1_ORTAK.txt, motor işleri, arayüz yok):
+  - **G74** medya soyutlaması (IFrameSource/IFrameSink/IMediaProbe/IMediaImporter/IMediaBackend + ffmpeg bağdaştırıcıları).
+  - **G75** saf C# sessizlik + EBU R128 LUFS.
+  - start_session Sonnet 5.5/medium ×2 (get_session doğrulandı).
+  - BM onayı: Compositor.cs + KeyColorService.cs G74'e (çok klipli yol hâlâ ffmpeg'e gidiyordu).
+- **İki worker da kullanım sınırına takıldı, YARIDA.**
+  - G74: derleme 0 hata, EngineSandbox G74 1–5 GEÇTİ (1677). Compositor değişikliği sonrası derleme + G74-1b doğrulanmadı. RenderSandbox'ta 2 vfxcli KALDI (nedeni bilinmiyor).
+  - G75: G75 kontrolleri GEÇTİ (VFX_ONLY=G75). EngineSandbox 1 KALDI: JsonReaderException "Unexpected character ... C. Path 'path'" (kaçışsız Windows yolu? neden ölçülmedi). Tam VideoSandbox/McpSandbox koşmadı. AudioAnalyzer.Version 3→4.
+  - Raporlar görev dosyalarında (yarım). Ö: "devam deyince devam".
+- **Efekt galerisi:** `_PLANLAMA\TICARI\galeri\index.html`, 127 öğe (94 efekt + 25 geçiş + 8 üretici). mp4 önizlemeler `galeri\media\` (git dışı). İşaretleme: Evet/Geliştir/Hayır + etiket + not, localStorage + Dışa aktar.
+  - Temiz HEAD worktree'sinden derlenen vfxcli ile üretildi (scratchpad\head; işi bitince `git worktree remove`).
+  - Geçişler önce aynı medyadan bölünmüş iki klipte üretilmişti → iki taraf aynı görüntü, geçiş görünmüyordu (motor hatası değil, deneme düzeni). İki ayrı medyayla yeniden üretildi.
+  - **Maliyetler yük altında ölçüldü** (2 worker + 4 paralel render; ör. motionblur 923 ms) → makine boşken yeniden ölçülecek.
+  - Bulgu: `vfxcli check-effect <geçiş.sksl>` yığın izi basıyor ("Variable was not found for name: 'image'") → anlaşılır hata vermeli (backlog).
+- **Dış LLM geri bildirimi** (C:\Herself\_PLANLAMA\EDITOR_GERIBILDIRIM.md) → BM doğruladı: `TICARI\DIS_LLM_GERIBILDIRIM_DEGERLENDIRME.md`.
+  - **Gerçek hata:** EffectCommands.cs:749 CheckInsideMedia ana medya süresine bakıyor, proje süresine değil.
+  - Yeni adaylar: cutToBeats, 2.5B kamera (iz Z + kamera z/fov), parçacık üreticisi, streak/lightsweep/rimlight, curves, konu ayırma (lisans).
+- **SONRAKİ (Ö "devam" deyince):** G74/G75'i yeni oturumlardan bitir (görev dosyası + git diff; worker-context-handoff) → BM inceleme + strict (Unity/Roblox kapalı) → commit; galeri maliyetlerini boş makinede yeniden ölç; öğrenci galeriyi işaretler.
+
+---
+
 ## 2026-11-28 · BM · Oturum 20 — Dalga D8 (G68 ‖ G69) + D9 eşleme tablosu
 - Ö (03:35): "11:00'de haftalık sınır sıfırlanıyor, sormadan ilerle; 07:20'ye alarm; ekran kilitlenmesin ama siyah olsun". BM: parlaklık 0 (eski 60, %TEMP%m_brightness_eski.txt),
   ekran açık tutucu (SetThreadExecutionState, 11:20'ye kadar arka planda), keep-awake; alarmlar 07:21 ve 10:47 (CronCreate). Ö (09:20): "devam, 11'e kadar bitir".

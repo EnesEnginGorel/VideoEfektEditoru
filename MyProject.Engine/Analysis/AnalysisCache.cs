@@ -32,7 +32,7 @@ namespace MyProject.Engine.Analysis
         }
 
         /// <summary>Önbelleği kullanır (force değilse); yoksa hesaplar ve yazar. isVideo: sahne kesmeleri de bulunsun.</summary>
-        public static MediaAnalysis GetOrCompute(string mediaPath, bool isVideo, bool force, out bool fromCache, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken))
+        public static MediaAnalysis GetOrCompute(string mediaPath, bool isVideo, bool force, out bool fromCache, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken), IMediaBackend media = null)
         {
             if (!force)
             {
@@ -41,13 +41,13 @@ namespace MyProject.Engine.Analysis
                 if (cached != null && (!isVideo || cached.HasVideo)) { fromCache = true; return cached; }
             }
             fromCache = false;
-            MediaAnalysis a = Compute(mediaPath, isVideo, progress, ct);
+            MediaAnalysis a = Compute(mediaPath, isVideo, progress, ct, media);
             Save(mediaPath, a);
             return a;
         }
 
         /// <summary>Ses (vuruş/onset), sessizlik, ses yüksekliği ve (video ise) sahne kesmelerini PARALEL ffmpeg süreçleriyle hesaplar; sonuç belirlenimlidir.</summary>
-        public static MediaAnalysis Compute(string mediaPath, bool isVideo, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken))
+        public static MediaAnalysis Compute(string mediaPath, bool isVideo, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken), IMediaBackend media = null)
         {
             if (string.IsNullOrWhiteSpace(mediaPath)) throw new ArgumentException("Medya yolu boş olamaz.", "mediaPath");
             if (!File.Exists(mediaPath)) throw new FileNotFoundException("Medya dosyası bulunamadı: " + mediaPath, mediaPath);
@@ -110,7 +110,7 @@ namespace MyProject.Engine.Analysis
             }
             if (a.SourceDurationMs <= 0 && isVideo)
             {
-                try { a.SourceDurationMs = (long)Math.Round(VideoInfo.Probe(mediaPath).Duration.TotalMilliseconds); }
+                try { a.SourceDurationMs = (long)Math.Round((media ?? MediaBackends.Default).Probe.Probe(mediaPath).Duration.TotalMilliseconds); }
                 catch (InvalidDataException) { }
             }
             return a;

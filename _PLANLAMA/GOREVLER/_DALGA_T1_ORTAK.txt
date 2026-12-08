@@ -1,0 +1,25 @@
+(BM notu: Dalga T1 = ticari/mobil hazırlık 1. parti (2026-12-06, öğrenci onayı). Amaç: motoru telefona taşınabilir yapmak; davranış DEĞİŞMEZ.
+ Arayüze dokunulmaz → öğrenci yokken, kilitli ekranda tamamen test edilebilir. 2 worker: G74 ‖ G75.)
+
+## Ortak kurallar
+- C:\Proje\_PLANLAMA\GOREVLER\_DALGA_D9_ORTAK.txt'teki "Ortak kurallar" bölümünün TAMAMI aynen geçerli (o da D1 ortak kurallarını okutur).
+  Oradaki dosya sahipliği tablosu D9'undur; SENİN tablon aşağıda.
+- **Bağlam (context) kuralı:** büyük dosyayı (≥ 400 satır) baştan sona okuma — Grep -n ile yeri bul, Read offset/limit ile ± 40 satır oku.
+  Aynı dosyayı tekrar tekrar baştan okuma. Sandbox çıktısını süz: `... | Select-String "KALDI|TÜM KONTROLLER|BİLGİ"`.
+  WORKER RAPORU taslağını iş ilerledikçe güncelle (oturum yarıda kalırsa yeni oturum oradan devam eder).
+- **Davranış korunur:** bugünkü bütün sandbox'lar aynen geçmeli; altın kareler, render çıktıları ve proje dosyaları bayt bayt aynı (G75'teki ölçüm sayıları hariç, orada tolerans tanımlı).
+  Public imzalar korunur; yeni imza EKLENEBİLİR.
+- **Ekran kilitli olabilir:** EditorUiSandbox'ın gerçek-fare kontrolleri kilitli ekranda KALDI/BİLGİ verir; bu dalgada arayüze dokunulmadığı için EditorUiSandbox'ı KOŞMA.
+  Kendi sandbox'larını tek tek koş (`dotnet run --no-build --project tools\XSandbox`), check.ps1'i KOŞMA; tam strict koşuyu BM yapar.
+- Aynı anda öteki worker derleme yapabilir: derleme "dosya kullanımda" hatası verirse 30 sn bekleyip yeniden dene; öteki worker'ın dosyalarına dokunma.
+- `git commit` ATMA. Güvenlik/oturum kodu, CLAUDE.md, check.ps1, UI projesi DOKUNMA.
+
+## Dosya sahipliği (T1)
+| Görev | Yalnız o yazar |
+|---|---|
+| G74 medya soyutlaması | YENİ MyProject.Video\Media\ (hepsi), MyProject.Video\MyProject.Video.csproj (yalnız yeni Compile satırları), MyProject.Engine\Render\RenderService.cs, RenderService.Compose.cs, ThumbnailRenderer.cs, VideoClipSource.cs, MyProject.Engine\Preview\PreviewPlayer.cs, MyProject.Engine\Analysis\AnalysisCache.cs ve AnalysisReports.cs (yalnız VideoInfo/FrameReader/MediaImporter/SceneDetector çağrı satırları), YENİ docs\MEDYA_KATMANI.md, YENİ tools\EngineSandbox\Program.G74.cs |
+| G75 saf C# sessizlik + LUFS | MyProject.Video\Analysis\FfmpegAudioFilters.cs, YENİ MyProject.Video\Analysis\PcmSilence.cs ve EbuR128.cs (adlar önerdir), MyProject.Video\Analysis\AudioAnalyzer.cs (YALNIZ `Version` sabiti, gerekirse), docs\ANALIZ.md (yalnız ilgili bölüm), YENİ tools\VideoSandbox\Program.G75.cs |
+| **Ortak (yalnız ekle, hemen önce yeniden oku)** | tools\*Sandbox\Program.cs (yalnız yeni adımı çağıran TEK satır), *.csproj (yalnız yeni Compile satırları) |
+- BM onayı (2026-12-06, G74 isteği): MyProject.Engine\Render\Compositor.cs ve MyProject.Engine\Keying\KeyColorService.cs → G74 (yalnız VideoClipSource'a backend geçirmek için).
+- Burada adı geçmeyen dosyaya DOKUNMA; gerekirse raporda "BM'den istek" yaz.
+- MyProject.Video\Analysis\ G75'indir; G74 oraya dokunmaz. AnalysisCache.cs'teki `SilenceDetector.Detect` / `LoudnessMeter.Measure` satırları DEĞİŞMEZ (G75 imzaları korur).

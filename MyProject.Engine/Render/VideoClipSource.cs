@@ -18,7 +18,7 @@ namespace MyProject.Engine.Render
         private const int MaxSkipForward = 30;
 
         private readonly FrameRate _fps;
-        private FrameReader _reader;
+        private IFrameSource _reader;
         private byte[] _buf;
         private long _next;            // okuyucunun vereceği sıradaki kare
         private long _startFrame;      // okuyucunun açıldığı kare
@@ -45,9 +45,17 @@ namespace MyProject.Engine.Render
         public bool HasReader { get { return _reader != null; } }
         public int Restarts { get; private set; }
 
-        public VideoClipSource(FrameRate fps)
+        private readonly IMediaBackend _media;
+
+        public VideoClipSource(FrameRate fps) : this(fps, null)
+        {
+        }
+
+        /// <param name="media">Kare okuyucu altyapısı; null = MediaBackends.Default (ffmpeg).</param>
+        public VideoClipSource(FrameRate fps, IMediaBackend media)
         {
             _fps = fps;
+            _media = media ?? MediaBackends.Default;
         }
 
         /// <summary>Yol ya da okuma boyutu değiştiyse tamponları yeniden kurar (eski kare geçersiz olur).</summary>
@@ -106,7 +114,7 @@ namespace MyProject.Engine.Render
             try
             {
                 // Çalışma kopyası "bt709" etiketli: ffprobe çalıştırmadan başlar
-                _reader = new FrameReader(Path, Width, Height, _fps, TimeMap.MsOfFrame(_fps, k) / 1000.0, "bt709");
+                _reader = _media.OpenReader(Path, Width, Height, _fps,TimeMap.MsOfFrame(_fps, k) / 1000.0, "bt709");
             }
             catch (Exception ex)
             {
@@ -168,7 +176,7 @@ namespace MyProject.Engine.Render
         /// <summary>Okuyucuyu kapatır (tampon ve son kare kalır: duraklatılmış önizlemede parametre değişince yeniden kod çözülmez).</summary>
         public void CloseReader()
         {
-            FrameReader r = _reader;
+            IFrameSource r = _reader;
             _reader = null;
             if (r != null) { try { r.Dispose(); } catch (Exception) { } }
         }
