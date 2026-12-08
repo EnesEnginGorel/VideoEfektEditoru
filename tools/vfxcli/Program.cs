@@ -54,16 +54,19 @@ namespace VfxCli
             new[] { "analyze <video|proje> [--force]", "                   Sesi/görüntüyü bir kez analiz eder (vuruş, sessizlik, ses yüksekliği, sahne kesmesi) → analysis.json yolu + özet" },
             new[] { "beats <video|proje> [--json] [--min-strength 0.3] [--accents-only] [--every 1|2|4] [--media md_2]", " Müziğin vuruşları (BPM, güven, vuruş listesi; projede PROJE zamanında)" },
             new[] { "beats <proje> --add-markers [--label vuruş]  |  --place <efekt> [--offset-ms -40] [--every 2|4]", " Vuruşlara işaret / efekt koyar (tek adım, kaydeder; güven < 0.3 ise durur: --min-confidence)" },
+            new[] { "structure <video|proje> [--json] [--add-markers] [--media md_2]", " Müziğin yapısı: bölümler (intro/build/drop/break/outro/verse) + drop anları; --add-markers (proje) bölüm başlarına/drop'lara işaret koyar (tek adım, kaydeder)" },
             new[] { "silence <video|proje> [--threshold-db -35] [--min-ms 400] [--json]", " Sessiz aralıklar (yalnız öneri; kesme UYGULANMAZ)" },
             new[] { "loudness <video|proje>", "                  Ses yüksekliği: entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON" },
             new[] { "lint <proje> [--fast] [--json]", "           Proje denetimi (art arda efekt, strobe riski, boşluk, siyah ilk kare, donmuş görüntü, ses seviyesi); error varsa çıkış 1" },
             new[] { "moments <proje> [--count 6] [--sheet out.png]", " En önemli N an (güçlü vuruş, sahne kesmesi, en yüksek ses, efekt başlangıcı) + isteğe bağlı contact sheet" },
             new[] { "keycolor <proje> --clip cl_1 [--at 1500]", " Klibin efektsiz karesinin kenar şeridinden zemin rengini tahmin eder (renk anahtarı için) → JSON {color, coverage, confidence, warning?}" },
+            new[] { "sfx list", "                                   Kodla üretilen ses efektleri kataloğu (tür, ne duyulur/hangi matematik, ayarlar) — JSON" },
+            new[] { "sfx render <tür> --out x.wav [--seed N] [--param ad=değer ...]", " Bir ses efektini WAV'a yazar (dinlemek için); ayarlar: durationMs, pitch, tone, intensity, pan" },
             new[] { "help", "                                       Bu liste" }
         };
 
         private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes",
-            "analyze", "beats", "silence", "loudness", "lint", "moments", "keycolor", "describe-effect", "help" };
+            "analyze", "beats", "structure", "silence", "loudness", "lint", "moments", "keycolor", "describe-effect", "sfx", "help" };
 
         private static int Main(string[] argv)
         {
@@ -102,11 +105,13 @@ namespace VfxCli
                     case "scenes": return CmdScenes(Parse(rest, 1, 1, "json", "add-markers"));
                     case "analyze": return CmdAnalyze(Parse(rest, 1, 1, "force"));
                     case "beats": return CmdBeats(Parse(rest, 1, 1, "json", "add-markers", "accents-only"));
+                    case "structure": return CmdStructure(Parse(rest, 1, 1, "json", "add-markers"));
                     case "silence": return CmdSilence(Parse(rest, 1, 1, "json"));
                     case "loudness": return CmdLoudness(Parse(rest, 1, 1));
                     case "lint": return CmdLint(Parse(rest, 1, 1, "json", "fast"));
                     case "moments": return CmdMoments(Parse(rest, 1, 1));
                     case "keycolor": return CmdKeyColor(Parse(rest, 1, 1));
+                    case "sfx": return CmdSfx(rest);
                     default: return 2;
                 }
             }
@@ -230,6 +235,14 @@ namespace VfxCli
                 ps.Add(po);
             }
             o["params"] = ps;
+            if (r.Note != null)
+            {
+                // G76: geçiş/üretici dosyası: ağırlık ölçülmez (efekt gibi tek girdisi yok); yığın izi yerine açıklama
+                o["kind"] = r.Kind;
+                o["note"] = r.Note;
+                Console.Out.WriteLine(o.ToString(Formatting.Indented));
+                return 0;
+            }
             o["estimate1080pMs"] = Math.Round(r.Estimated1080pMs, 1);
             o["estimate480pMs"] = Math.Round(r.Estimated480pMs, 1);
             o["weight"] = r.Weight;

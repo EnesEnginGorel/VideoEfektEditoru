@@ -80,6 +80,7 @@ namespace MyProject.Engine.Analysis
             a.Beats.AddRange(audio.Beats);
             a.Onsets.AddRange(audio.Onsets);
             a.Levels = audio.Levels;   // G60
+            a.Structure = audio.Structure;   // G77
             a.Warnings.AddRange(audio.Warnings);
             try
             {

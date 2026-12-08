@@ -46,6 +46,8 @@ namespace MyProject.Engine.Analysis
         public LoudnessResult Loudness { get; set; }
         /// <summary>G60: 10 ms adımlı bant zarfları (full/bass/mid/high, 0–255); ses yoksa null. Modülatörün "level" kaynağı bunu okur.</summary>
         public LevelEnvelope Levels { get; set; }
+        /// <summary>G77: müzik yapısı (bölümler + drop'lar); ses yoksa null.</summary>
+        public MusicStructure Structure { get; set; }
 
         /// <summary>Video bölümü var mı (medya video türünde ve sahne taraması yapıldı).</summary>
         public bool HasVideo { get; set; }
@@ -89,6 +91,16 @@ namespace MyProject.Engine.Analysis
                         ["mid"] = Convert.ToBase64String(Levels.Mid),
                         ["high"] = Convert.ToBase64String(Levels.High)
                     };
+                }
+                if (Structure != null)
+                {
+                    var secs = new JArray();
+                    foreach (MusicSection sc in Structure.Sections)
+                        secs.Add(new JObject { ["startMs"] = sc.StartMs, ["endMs"] = sc.EndMs, ["kind"] = sc.Kind, ["energy"] = Math.Round(sc.Energy, 3) });
+                    var drops = new JArray();
+                    foreach (MusicDrop dr in Structure.Drops)
+                        drops.Add(new JObject { ["atMs"] = dr.AtMs, ["strength"] = Math.Round(dr.Strength, 3) });
+                    audio["structure"] = new JObject { ["sections"] = secs, ["drops"] = drops };
                 }
                 if (Loudness != null)
                 {
@@ -164,6 +176,15 @@ namespace MyProject.Engine.Analysis
                         Mid = Convert.FromBase64String((string)lv["mid"]),
                         High = Convert.FromBase64String((string)lv["high"])
                     };
+                    JObject stj = audio["structure"] as JObject;   // G77: isteğe bağlı (eski sürümler zaten analyzerVersion ile elenir; elle kurulmuş analizde olmayabilir)
+                    if (stj != null)
+                    {
+                        a.Structure = new MusicStructure();
+                        foreach (JObject sc in (JArray)stj["sections"])
+                            a.Structure.Sections.Add(new MusicSection { StartMs = (long)sc["startMs"], EndMs = (long)sc["endMs"], Kind = (string)sc["kind"], Energy = (double)sc["energy"] });
+                        foreach (JObject dr in (JArray)stj["drops"])
+                            a.Structure.Drops.Add(new MusicDrop { AtMs = (long)dr["atMs"], Strength = (double)dr["strength"] });
+                    }
                     JObject l = audio["loudness"] as JObject;
                     if (l != null)
                     {

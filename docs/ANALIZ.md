@@ -30,13 +30,14 @@ ikinci çağrı ≤ 200 ms). Kaynak değişirse ya da dosya bozuksa yeniden hesa
 | `audio.silenceParams` | `{thresholdDb, minMs}` — `silences` hangi ayarla bulundu (varsayılan −35 dB, 400 ms) |
 | `audio.silences[]` | `{startMs, endMs}` |
 | `audio.loudness` | `{integratedLufs, lra, truePeakDbtp, shortTermLufs[{atMs, lufs}]}` |
+| `audio.structure` | G77: `{sections[{startMs, endMs, kind, energy}], drops[{atMs, strength}]}` — müziğin bölümleri (kind: `intro`, `build`, `drop`, `break`, `outro`, `verse`) ve drop anları; bölümler boşluksuz, ilki 0'da, sonuncusu süre sonunda biter |
 | `audio.levels` | G60: `{stepMs 10, count, encoding "base64-u8", full, bass, mid, high}` — her bant 10 ms'de bir bayt (0–255 = 0–1 düzey), base64 |
 | `video.sceneCuts[]` | `{atMs, score}` — yalnız video medyasında (`SceneDetector`, eşik 0,4) |
 
 ```json
 {
   "schemaVersion": 1,
-  "analyzerVersion": 3,
+  "analyzerVersion": 5,
   "source": { "sizeBytes": 3060959, "modifiedUnixMs": 1790000000000, "durationMs": 30016 },
   "warnings": [],
   "audio": {
@@ -122,10 +123,31 @@ Saf C# − ffmpeg farkı (VideoSandbox G75, 9 dosya: sinüs, pembe gürültü, k
 Aynı FFT penceresinden (2048 örnek, 10,7 ms adım) dört bant genliği çıkar: **full** (tüm sesin RMS'i), **bass** (≤ 150 Hz, FFT kutuları 1–6), **mid** (150 Hz–2 kHz), **high** (2 kHz üstü, 16 kHz'e kadar). Pencere merkezleri arasında doğrusal ara değerle **10 ms'lik ızgaraya** alınır, sonra her bant **kendi parçasının %95'lik dilimine** bölünüp 0–1'e (bayt: 0–255) kıstırılır: en gürültülü %5 tavana yapışır, tek bir ani tepe bütün zarfı bastırmaz.
 Gözle: bas bandı davul/bas gitar yükselince, tiz bandı hi-hat/cızırtı yükselince dolar; 60 Hz'lik saf sinüs yalnız bass'ı, 5 kHz'lik yalnız high'ı doldurur. `analyzerVersion` 1 → 2: eski analysis.json önbelleği geçersiz sayılır ve bir sonraki `analyze`'da kendiliğinden yenilenir (render sırasında hesaplanmaz).
 
+### Müzik yapısı (G77 `audio.structure`) — "giriş, yükseliş, drop"
+Edit yapan kişi müziğin yapısına göre keser: sakin girişte yavaş planlar, yükselişte hızlanan kesmeler, drop'ta en güçlü an + darbe. `MusicStructureAnalyzer` (`MyProject.Video\Analysis\MusicStructure.cs`, saf C#, belirlenimli) bunu **mevcut analizden** çıkarır; ses yeniden çözülmez: girdi 10 ms'lik düzey zarfları (`levels`) + vuruşlar + onset'ler.
+**Grafikte ne arıyoruz?** Müziği ÖLÇÜ (4 vuruş) ölçü kesip her ölçüye beş sayı veririz: ortalama toplam düzey (E), bas (B), tiz (H), orta (M) ve onset yoğunluğu (D). Bu sayıları ölçü ölçü çizince bölümler basamak gibi görünür: intro = düşük ve düz çizgi; build = yükselen eğim (riser tizde, davul rulosu onset yoğunluğunda yükselir); drop = bir ölçü başında toplam düzey VE basın birden sıçraması (kulağın "bas düştü" dediği şey); break = drop'tan sonra düşen çizgi; outro = sondaki düşüş.
+Yöntem, sırayla:
+1. **Ölçü ızgarası.** Ölçü başının hangi vuruşta olduğu çözümleyicinin `downbeat` tahminine bırakılmaz (düz davulda 1. vuruşu 3. ile karıştırır): vuruş başına özet çizilir, her vuruşun solundaki 4 ve sağındaki 4 vuruşun farkı (yenilik) toplanır; bölüm değişimleri ölçü başında olduğundan değişimi en çok toplayan faz ölçü başıdır. Değişim yoksa (düz parça) `downbeat` tahmini kalır.
+2. **Drop.** Bir ölçü başı için: sonraki 2 ölçünün ortalaması − önceki 2 ölçünün ortalaması (toplam düzeyde ≥ 0,15, sonrası ≥ 0,35); sıçrama tam o ölçü başında olmalı. Puan = %40 toplam + %60 bas sıçraması (bas ağırlıklı çünkü yükselişteki davul rulosu toplam düzeyi basamak basamak artırır ama bası artırmaz). Güç 0–1; 0,3'ten zayıf drop listeye girmez. Anı bas bandının "önce–sonra ortası"nı geçtiği yerden bulunup en yakın vuruşa oturtulur.
+3. **Build.** Her drop'tan geriye yürünür: toplam düzey + tiz her ölçüde bir öncekinden ≥ 0,005 fazla olduğu sürece yükseliş sürer; ≥ 2 ölçü ve toplam ≥ 0,10 yükseliş = build, başlangıcı o ölçü.
+4. **Kalan sınırlar.** Yenilik eğrisi (iki ölçü sol/sağ özet farkı; ağırlıklar: E 1, B 0,6, H 0,2, M 0,2, D 0,15); yerel tepeler ≥ max(0,28; en güçlü yeniliğin %40'ı) sınır olur; kenara 2 ölçüden yakın olmaz, build'in içinde olmaz, bölüm en az 2 ölçü.
+5. **Ad.** Drop'la başlayan = `drop`; build = `build`; ilk bölüm düşük enerjiliyse `intro`; sondaki düşük = `outro`; drop'tan/verse'ten sonra enerjisi yarıya inen = `break`; gerisi `verse`. Düz parçada tek `verse`.
+`AudioAnalyzer.Version` 4 → 5 (önbellekteki eski analizler yenilenir). Komutlar: `vfxcli structure <video|proje> [--json] [--add-markers]`, `analyze` özetinde `sectionCount` + `firstDropMs`; müziğe göre kesme için `snapCutsToBeats` ([PROJE_BICIMI.md](PROJE_BICIMI.md) "G77").
+**Ölçülen doğruluk** (`VideoSandbox` Program.G77.cs; 10 sentetik parça, sınır ±1 ölçü, drop ±1 vuruş, bire bir):
+
+| Parça | Doğru sınır | Bulunan | İsabet | Kaçan | Uydurma | Drop (doğru/bulunan/isabet) | Bölüm adları |
+|---|---|---|---|---|---|---|---|
+| drop_150 (giriş, yükseliş, drop) | 2 | 2 | 2 | 0 | 0 | 1 / 1 / 1 | intro>build>drop |
+| yapi_128 (giriş, yükseliş, drop, kırılma, drop) | 4 | 4 | 4 | 0 | 0 | 2 / 2 / 2 | intro>build>drop>break>drop |
+| yapi_120 (giriş, yükseliş, drop, çıkış) | 3 | 3 | 3 | 0 | 0 | 1 / 1 / 1 | intro>build>drop>outro |
+| net_124, tempo_degisimi, swing_96, bas_baskin_140, hiphop_vokal_90, piyano_davulsuz_72, gurultulu_120 (düz) | 0 | 0 | – | – | 0 | 0 / 0 / – | verse |
+
+Dürüst sınırlar: ayarlar bu 10 parçayla yapıldı (gerçek şarkıda bölümler daha yumuşak geçer; kesin sonuç için kulakla bakın); birbirine benzeyen iki bölüm (verse/nakarat) ayrılmaz; 2 ölçüden kısa bölüm bulunmaz; yükseliş başı, riser çok yumuşak başlıyorsa bir ölçü geç çıkabilir.
+
 ### Vuruş bulmanın puanı (G73) — "doğru cevabı bilinen" sentetik müzik
 Gerçek parçada vuruşların gerçek anını kimse bilmez. `tools\Shared\SynthMusic.cs` tohumdan, bayt bayt tekrarlanabilir 8 parça üretir (house, sessiz giriş + drop, tempo değişimi, swing,
 bas baskın, boom-bap + vokal benzeri, davulsuz piyano, gürültülü) ve her vuruşun anını verir. `VideoSandbox` (Program.G73.cs) bulunan vuruşları ±20 ms ile bire bir eşler ve
-F ölçüsünü hesaplar (2·isabet / (doğru + bulunan); 1 = kusursuz). Parçalar dinlemek için `%TEMP%\G73_music`'e yazılır.
+F ölçüsünü hesaplar (2·isabet / (doğru + bulunan); 1 = kusursuz). Parçalar dinlemek için `%TEMP%\G73_music`'e yazılır. G77: aynı üretici yapı için de doğru cevap verir (`SynthTrack.Parts`, `DropsMs`; iki yeni parça `yapi_128`, `yapi_120`; `StructureScenarioNames` 10 adı sayar, G73'ün `ScenarioNames` listesi 8 kalır); parçalar `%TEMP%\G77_music`'e yazılır.
 
 ## 3. Lint (C46) — `ProjectLint`
 Bulgu: `{kind, severity: "error"|"warning"|"info", atMs, message}`; `message` Türkçe: ne yanlış + nasıl düzelir. `ok` = hiç `error` yok. Tür başına en çok 20 bulgu (fazlası "…ve N daha" bilgisi).

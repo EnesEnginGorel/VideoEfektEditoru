@@ -22,6 +22,14 @@ namespace MyProject.Engine
                 S.Obj(IntentCommands.AlignProps(), null, null),
                 IntentCommands.AlignToBeats, null);
 
+            Add("snapCutsToBeats",
+                "NİYET KOMUTU (müzikli kurgu): video izindeki KESMELERİ (bitişik iki klibin sınırı) en yakın vuruşa oturtur: iki klibin arasındaki dikiş vuruş çizgisine yapışır. " +
+                "Soldaki klip dikişe kadar uzar/kısalır, sağdaki klip aynı kadar kısalır/uzar (hız varsa kaynak payı = süre × hız): izde boşluk ya da bindirme olmaz, toplam süre aynı kalır. " +
+                "track = tek iz, ids = yalnız bu GİREN klipleri başlatan kesmeler, ikisi de yoksa kilitsiz tüm video izleri. maxShiftMs (varsayılan 120) kadar yakın vuruş yoksa kesme yerinde kalır + uyarı; " +
+                "kaynakta tutamak (kullanılmamış malzeme) yoksa ya da hız anahtarlıysa o kesme taşınmaz + uyarı. Kesmedeki geçiş kesmeyle birlikte kayar. Vuruşlar analiz önbelleğinden okunur (yoksa hata: önce analiz). Tek geri al adımı.",
+                S.Obj(IntentCommands.SnapCutProps(), null, null),
+                IntentCommands.SnapCutsToBeats, null);
+
             Add("cutSilences",
                 "NİYET KOMUTU: sessiz yerleri keser (konuşma videolarında nefes/boşluk temizleme). Sessizlik analizi önbellekten gelir (thresholdDb -35, minMs 400 varsayılanları; başka değer ffmpeg'le yeniden taranır). " +
                 "Her sessizliğin iki ucunda paddingMs (120) kalır; ortası splitAt + removeItem ile atılır; ripple (varsayılan true) ise aynı izde sonraki klipler sola kayıp boşluk kapanır. " +

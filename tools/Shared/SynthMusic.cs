@@ -22,6 +22,14 @@ namespace SharedTools
         public double Bpm { get; set; }
     }
 
+    /// <summary>G77: parçanın DOĞRU yapı bölümü [StartMs, EndMs): Kind = intro | build | drop | break | outro | verse (MusicSection.Kind ile aynı adlar).</summary>
+    public sealed class SynthPart
+    {
+        public string Kind { get; set; }
+        public long StartMs { get; set; }
+        public long EndMs { get; set; }
+    }
+
     /// <summary>Üretilen parça: örnekler (48 kHz mono, -1..1) + doğru vuruş listesi + bölümler + beklenen tempo.</summary>
     public sealed class SynthTrack
     {
@@ -33,6 +41,10 @@ namespace SharedTools
         public double Bpm { get; set; }
         public List<SynthBeat> Beats { get; } = new List<SynthBeat>();
         public List<SynthSection> Sections { get; } = new List<SynthSection>();
+        /// <summary>G77: doğru yapı bölümleri (boşluksuz, 0'dan süreye). Düz parçada tek "verse".</summary>
+        public List<SynthPart> Parts { get; } = new List<SynthPart>();
+        /// <summary>G77: doğru drop anları (ms).</summary>
+        public List<long> DropsMs { get; } = new List<long>();
     }
 
     /// <summary>
@@ -47,6 +59,12 @@ namespace SharedTools
         public static readonly string[] ScenarioNames =
         {
             "net_124", "drop_150", "tempo_degisimi", "swing_96", "bas_baskin_140", "hiphop_vokal_90", "piyano_davulsuz_72", "gurultulu_120"
+        };
+
+        /// <summary>G77: yapı sınaması için senaryolar: 8 vuruş senaryosu + bölümleri belirgin iki yeni parça. ScenarioNames (G73) DEĞİŞMEZ.</summary>
+        public static readonly string[] StructureScenarioNames =
+        {
+            "net_124", "drop_150", "tempo_degisimi", "swing_96", "bas_baskin_140", "hiphop_vokal_90", "piyano_davulsuz_72", "gurultulu_120", "yapi_128", "yapi_120"
         };
 
         // Akor dizisi (La minör: Am – F – C – G) ve her akorun bas notası. Değerler Hz.
@@ -68,8 +86,10 @@ namespace SharedTools
                 case "hiphop_vokal_90": return HipHopVocal90(seed);
                 case "piyano_davulsuz_72": return PianoOnly72(seed);
                 case "gurultulu_120": return Noisy120(seed);
+                case "yapi_128": return Structure128(seed);
+                case "yapi_120": return Structure120(seed);
             }
-            throw new ArgumentException("Bilinmeyen senaryo: '" + name + "'. Geçerli adlar: " + string.Join(", ", ScenarioNames) + ".", "name");
+            throw new ArgumentException("Bilinmeyen senaryo: '" + name + "'. Geçerli adlar: " + string.Join(", ", StructureScenarioNames) + ".", "name");
         }
 
         // ------------------------------------------------------------------ Senaryolar
@@ -81,6 +101,7 @@ namespace SharedTools
             var m = new Mixer(t.Samples, seed);
             House(t, m, 124, 350, 39500, 0);
             AddSection(t, "house", 0, 40000, 124);
+            AddPart(t, "verse", 0, 40000);
             return Finish(t);
         }
 
@@ -108,6 +129,7 @@ namespace SharedTools
             AddSection(t, "sessiz giriş", 0, 8000, 0);
             AddSection(t, "riser", 8000, 12000, 0);
             AddSection(t, "drop", 12000, 40000, 150);
+            AddPart(t, "intro", 0, 8000); AddPart(t, "build", 8000, 12000); AddPart(t, "drop", 12000, 40000); t.DropsMs.Add(12000);
             return Finish(t);
         }
 
@@ -120,6 +142,7 @@ namespace SharedTools
             House(t, m, 128, 24300, 47500, k);
             AddSection(t, "100 BPM", 0, 24300, 100);
             AddSection(t, "128 BPM", 24300, 48000, 128);
+            AddPart(t, "verse", 0, 48000);   // tempo değişir ama yapı değişmez
             return Finish(t);
         }
 
@@ -142,6 +165,7 @@ namespace SharedTools
                 AddBeat(t, at, k % 4 == 0, false);
             }
             AddSection(t, "swing", 0, 40000, 96);
+            AddPart(t, "verse", 0, 40000);
             return Finish(t);
         }
 
@@ -166,6 +190,7 @@ namespace SharedTools
                 AddBeat(t, at, k % 4 == 0, false);
             }
             AddSection(t, "bas baskın", 0, 40000, 140);
+            AddPart(t, "verse", 0, 40000);
             return Finish(t);
         }
 
@@ -189,6 +214,7 @@ namespace SharedTools
             m.Vocal(0, 48000, 0.075);
             m.PinkNoise(0.004);
             AddSection(t, "boom-bap + vokal", 0, 48000, 90);
+            AddPart(t, "verse", 0, 48000);
             return Finish(t);
         }
 
@@ -211,6 +237,7 @@ namespace SharedTools
                 AddBeat(t, at, k % 4 == 0, false);
             }
             AddSection(t, "piyano", 0, 48000, 72);
+            AddPart(t, "verse", 0, 48000);
             return Finish(t);
         }
 
@@ -223,7 +250,109 @@ namespace SharedTools
             double rms = Rms(t.Samples);
             m.WhiteNoise(rms / Math.Pow(10, 6.0 / 20.0));
             AddSection(t, "house + gürültü", 0, 40000, 120);
+            AddPart(t, "verse", 0, 40000);
             return Finish(t);
+        }
+
+        /// <summary>
+        /// 9) G77 yapı parçası, 128 BPM (ölçü 1875 ms): 4 ölçü sakin giriş → 4 ölçü yükseliş (riser + davul + trampet rulosu) → 8 ölçü drop →
+        /// 4 ölçü kırılma (yalnız pad + piyano, davul yok) → 8 ölçü ikinci drop. Toplam 52,5 sn.
+        /// </summary>
+        private static SynthTrack Structure128(uint seed)
+        {
+            var t = NewTrack("yapi_128", "128 BPM yapı: giriş 4 ölçü, yükseliş 4, drop 8, kırılma 4, drop 8", seed, 128, 53);
+            var m = new Mixer(t.Samples, seed);
+            double beat = 60000.0 / 128, bar = beat * 4;
+            Calm(t, m, 0, 4, beat, 0.05);
+            Build(t, m, 4 * bar, 4, beat);
+            int k = 32;
+            k = DropBars(t, m, 8 * bar, 8, beat, k);
+            for (int i = 0; i < 4; i++)   // kırılma: pad + yumuşak piyano, davul yok
+            {
+                double at = 16 * bar + i * bar;
+                m.Pad(at, at + bar, Chords[i % 4], 0.04);
+                foreach (double hz in Chords[i % 4]) m.Piano(at, bar * 0.95, hz, 0.06);
+                for (int q = 0; q < 4; q++) AddBeat(t, at + q * beat, q == 0, false);
+            }
+            DropBars(t, m, 20 * bar, 8, beat, 0);
+            AddSection(t, "yapı", 0, 52500, 128);
+            AddPart(t, "intro", 0, Ms(4 * bar)); AddPart(t, "build", Ms(4 * bar), Ms(8 * bar)); AddPart(t, "drop", Ms(8 * bar), Ms(16 * bar));
+            AddPart(t, "break", Ms(16 * bar), Ms(20 * bar)); AddPart(t, "drop", Ms(20 * bar), Ms(28 * bar));
+            t.DropsMs.Add(Ms(8 * bar)); t.DropsMs.Add(Ms(20 * bar));
+            return Finish(t);
+        }
+
+        /// <summary>10) G77 yapı parçası, 120 BPM (ölçü 2000 ms): 4 ölçü giriş → 4 ölçü yükseliş → 8 ölçü drop → 4 ölçü çıkış (yalnız pad + seyrek hi-hat). 40 sn.</summary>
+        private static SynthTrack Structure120(uint seed)
+        {
+            var t = NewTrack("yapi_120", "120 BPM yapı: giriş 4 ölçü, yükseliş 4, drop 8, çıkış 4", seed, 120, 40);
+            var m = new Mixer(t.Samples, seed);
+            double beat = 500, bar = 2000;
+            Calm(t, m, 0, 4, beat, 0.04);
+            Build(t, m, 4 * bar, 4, beat);
+            DropBars(t, m, 8 * bar, 8, beat, 0);
+            Calm(t, m, 16 * bar, 4, beat, 0.035);
+            AddSection(t, "yapı", 0, 40000, 120);
+            AddPart(t, "intro", 0, 8000); AddPart(t, "build", 8000, 16000); AddPart(t, "drop", 16000, 32000); AddPart(t, "outro", 32000, 40000);
+            t.DropsMs.Add(16000);
+            return Finish(t);
+        }
+
+        private static long Ms(double v) { return (long)Math.Round(v); }
+
+        /// <summary>Sakin bölüm: her ölçüde bir pad akoru + vuruşta kısık hi-hat (davul yok). Giriş ve çıkış bununla kurulur.</summary>
+        private static void Calm(SynthTrack t, Mixer m, double startMs, int bars, double beat, double hatAmp)
+        {
+            double bar = beat * 4;
+            for (int i = 0; i < bars; i++)
+            {
+                double at = startMs + i * bar;
+                m.Pad(at, at + bar, Chords[i % 4], 0.03);
+                for (int q = 0; q < 4; q++) { m.HiHat(at + q * beat, hatAmp); AddBeat(t, at + q * beat, q == 0, false); }
+            }
+        }
+
+        /// <summary>Yükseliş: bütün bölüm boyunca riser + yükselen hi-hat (kick yok); son 2 ölçüde trampet rulosu (sekizlik → onaltılık, şiddet artar).</summary>
+        private static void Build(SynthTrack t, Mixer m, double startMs, int bars, double beat)
+        {
+            double bar = beat * 4, total = bars * bar;
+            m.Riser(startMs, startMs + total - 20, 0.22);
+            for (int i = 0; i < bars; i++)
+            {
+                double at = startMs + i * bar;
+                m.Pad(at, at + bar, Chords[i % 4], 0.03);
+                for (int q = 0; q < 4; q++)
+                {
+                    double bt = at + q * beat;
+                    double rise = (bt - startMs) / total;
+                    m.HiHat(bt, 0.05 + 0.10 * rise);
+                    AddBeat(t, bt, q == 0, false);
+                }
+            }
+            // trampet rulosu: sondan 2. ölçüde sekizlik, son ölçüde onaltılık; şiddet sürekli artar
+            double rollStart = startMs + (bars - 2) * bar;
+            for (int q = 0; q < 8; q++) m.Snare(rollStart + q * beat / 2, 0.08 + 0.015 * q);
+            for (int q = 0; q < 16; q++) m.Snare(rollStart + bar + q * beat / 4, 0.20 + 0.012 * q);
+        }
+
+        /// <summary>Drop: tam davul (kick her vuruş, trampet 2-4, sekizlik hi-hat), 808 bas, pad; ilk vuruşta crash. Vuruş sayacını döndürür.</summary>
+        private static int DropBars(SynthTrack t, Mixer m, double startMs, int bars, double beat, int firstIndex)
+        {
+            int k = 0;
+            for (int i = 0; i < bars * 4; i++, k++)
+            {
+                double at = startMs + i * beat;
+                int c = (i / 4) % 4;
+                m.Kick(at, 0.70);
+                if (i % 4 == 1 || i % 4 == 3) m.Snare(at, 0.32);
+                m.HiHat(at, 0.10);
+                m.HiHat(at + beat / 2, 0.13);
+                m.Bass808(at + beat / 2, beat * 0.9, Roots[c], 0.26);
+                if (i % 4 == 0) m.Pad(at, at + beat * 4, Chords[c], 0.035);
+                if (i == 0) m.Crash(at, 0.16);
+                AddBeat(t, at, i % 4 == 0, i == 0);
+            }
+            return firstIndex + k;
         }
 
         /// <summary>House düzenlemesi [startMs, endMs): vuruş sayacı firstIndex'ten sürer; bir sonraki sayacı döndürür.</summary>
@@ -257,6 +386,11 @@ namespace SharedTools
         private static void AddBeat(SynthTrack t, double atMs, bool downbeat, bool accent)
         {
             t.Beats.Add(new SynthBeat { AtMs = (long)Math.Round(atMs), Downbeat = downbeat, Accent = accent });
+        }
+
+        private static void AddPart(SynthTrack t, string kind, long startMs, long endMs)
+        {
+            t.Parts.Add(new SynthPart { Kind = kind, StartMs = startMs, EndMs = endMs });
         }
 
         private static void AddSection(SynthTrack t, string name, long startMs, long endMs, double bpm)

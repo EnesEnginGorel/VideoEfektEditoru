@@ -35,6 +35,10 @@ namespace MyProject.Engine.Render
         public string WeightText { get; set; } = "";
         /// <summary>G58: efektin geçiş sayısı (tek geçişli efekt = 1; çok geçişli "// @pass" bölümleri sayısı).</summary>
         public int PassCount { get; set; } = 1;
+        /// <summary>G76: "effect" (varsayılan), "transition" ya da "generator". Geçiş/üreticide ağırlık ölçülmez.</summary>
+        public string Kind { get; set; } = "effect";
+        /// <summary>G76: geçiş/üretici dosyasında açıklayıcı not (hata değildir); aksi halde null.</summary>
+        public string Note { get; set; }
     }
 
     /// <summary>
@@ -82,6 +86,20 @@ namespace MyProject.Engine.Render
             {
                 foreach (CompileError e in compiled.Errors)
                     result.Problems.Add(new EffectProblem { Line = e.Line, Kind = "compile", Message = e.Message });
+                return result;
+            }
+
+            // G76: geçiş ve üretici dosyaları efekt gibi (tek "image" girdisiyle) ölçülemez; ölçmeye kalkınca Skia "Variable was not found for name 'image'"
+            // diye yığın izi atıyordu. Ayrıştırma ve derleme geçti: bunu söyleyip ağırlık ölçümünü atla.
+            if (parsed.Descriptor.IsTransition || parsed.Descriptor.IsGenerator)
+            {
+                compiled.Effect.Dispose();
+                result.Kind = parsed.Descriptor.IsTransition ? "transition" : "generator";
+                result.Note = parsed.Descriptor.IsTransition
+                    ? "Bu bir GEÇİŞ dosyası (iki kaynaklı: from/to): ayrıştırma ve derleme geçti. Ağırlık ölçümü yalnız efektler için yapılır; geçişi görmek için "
+                        + "iki klip arasına ekleyip 'vfxcli frame' kullanın (geçiş listesi: vfxcli catalog --transitions)."
+                    : "Bu bir ÜRETİCİ dosyası (girdisiz, formülle çizilir): ayrıştırma ve derleme geçti. Ağırlık ölçümü yalnız efektler için yapılır; üreticiyi görmek için "
+                        + "addGenerator ekleyip 'vfxcli frame' kullanın (üretici listesi: vfxcli catalog --generators).";
                 return result;
             }
 

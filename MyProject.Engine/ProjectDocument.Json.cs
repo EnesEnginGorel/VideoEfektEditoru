@@ -38,6 +38,7 @@ namespace MyProject.Engine
                 if (m.HasDuration) o["durationMs"] = m.DurationMs;
                 if (m.HasSize) { o["width"] = m.Width; o["height"] = m.Height; }
                 if (m.HasAudio.HasValue) o["hasAudio"] = m.HasAudio.Value;
+                if (m.Synth != null) o["synth"] = m.Synth.ToJson();   // G76: yalnız kodla üretilen seste
                 media.Add(o);
             }
             root["media"] = media;
@@ -442,8 +443,37 @@ namespace MyProject.Engine
                         if (ha.Type != JTokenType.Boolean) _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + ".hasAudio' true/false olmalı.", "bilinmiyorsa alanı yazmayın", p + ".hasAudio"));
                         else m.HasAudio = (bool)ha;
                     }
+                    ReadSynth(mo, p, m);
                     doc.MediaPool.Add(m);
                 }
+            }
+
+            /// <summary>G76: medyanın isteğe bağlı "synth" alanı (kodla üretilen ses efekti tarifi). Yoksa hiçbir şey yapmaz.</summary>
+            private void ReadSynth(JObject mo, string p, MediaRef m)
+            {
+                JToken st = mo["synth"];
+                if (st == null || st.Type == JTokenType.Null) return;
+                var so = st as JObject;
+                if (so == null) { _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + ".synth' nesne olmalı.", "{\"kind\":\"whoosh\",\"params\":{},\"seed\":7}", p + ".synth")); return; }
+                string kind;
+                long seed;
+                if (!ReadString(so, "kind", p + ".synth.kind", _errs, true, out kind)) return;
+                if (!ReadLong(so, "seed", p + ".synth.seed", _errs, true, 0, out seed)) return;
+                var spec = new SynthSpec { Kind = kind, Seed = (int)seed };
+                var po = so["params"] as JObject;
+                if (po != null)
+                    foreach (JProperty pp in po.Properties())
+                    {
+                        if (pp.Value.Type != JTokenType.Integer && pp.Value.Type != JTokenType.Float)
+                        {
+                            _errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + ".synth.params." + pp.Name + "' sayı olmalı.", null, p + ".synth.params." + pp.Name));
+                            return;
+                        }
+                        spec.Params[pp.Name] = Suggest.ToDouble(pp.Value);
+                    }
+                EngineError bad = MyProject.Engine.Audio.Sfx.SfxLibrary.Validate(kind, spec.Params, p + ".synth");
+                if (bad != null) { _errs.Add(bad); return; }
+                m.Synth = spec;
             }
 
             private void ReadCamera(JObject root, ProjectDocument doc)

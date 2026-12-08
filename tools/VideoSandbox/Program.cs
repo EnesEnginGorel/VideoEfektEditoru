@@ -36,6 +36,11 @@ namespace VideoSandbox
             Directory.CreateDirectory(_work);
             Console.WriteLine("Çalışma klasörü: " + _work);
             Console.WriteLine("ffmpeg: " + FfmpegLocator.FfmpegPath);
+            if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G77")   // yalnız G77 yapı adımı (geliştirme kolaylığı)
+            {
+                Step("G77. Müzik yapısı (bölümler + drop'lar)", StepG77);
+                return Failed.Count == 0 ? 0 : 1;
+            }
             if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G45")   // yalnız G45 analiz adımı (geliştirme kolaylığı)
             {
                 Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
@@ -92,6 +97,7 @@ namespace VideoSandbox
             Step("G68. Ters çalışma kopyası (parça parça ters kodlama)", StepG68);
             Step("G73. Sentetik müzik + vuruş bulma puanı", StepG73);
             Step("G75. Saf C# sessizlik + LUFS (ffmpeg referansıyla)", StepG75);
+            Step("G77. Müzik yapısı (bölümler + drop'lar)", StepG77);
             total.Stop();
 
             Console.WriteLine();

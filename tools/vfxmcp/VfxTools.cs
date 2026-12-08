@@ -94,6 +94,16 @@ namespace VfxMcp
             },
             new ToolDef
             {
+                Name = "list_sfx",
+                Description = "KODLA üretilen ses efektlerinin (telifsiz, tohumdan formülle) kataloğu: tür (whoosh, impact, riser, downlifter, bassdrop, glitch, shutter, swoosh_rev), "
+                    + "kulağa nasıl geldiği/hangi matematik olduğu, varsayılan süre, kesmeye göre yerleşimi ve ayarları (durationMs, pitch, tone, intensity, pan: min/max/varsayılan). "
+                    + "Sesler addSfx (tek ses) ve placeSfxOnCuts (her kesmeye/geçişe/işarete/vuruşa) komutlarıyla apply_commands üzerinden eklenir; vfxcli ile aynı katalog.",
+                InputSchema = Schema(new JObject()),
+                ReadOnly = true,
+                Run = ListSfx
+            },
+            new ToolDef
+            {
                 Name = "new_project",
                 Description = "Videoyu içe aktarır (çalışma kopyasına çevirir, önbellekli) ve efektsiz yeni bir proje dosyası (.vfxproj) yazar. "
                     + "Sonuç videonun boyutunu, kare hızını (kesir) ve süresini (ms) verir. "
@@ -233,6 +243,12 @@ namespace VfxMcp
         {
             JObject o = CommandRegistry.ListTextStyles();
             return Success(o, ((JArray)o["styles"]).Count + " hazır yazı stili, " + ((JArray)o["fonts"]).Count + " yazı tipi.");
+        }
+
+        private static ToolOutput ListSfx(ToolArgs a, IProgress<double> progress, CancellationToken ct)
+        {
+            JObject o = CommandRegistry.ListSfx();
+            return Success(o, ((JArray)o["kinds"]).Count + " ses efekti türü.");
         }
 
         private static ToolOutput ListEffects(ToolArgs a, IProgress<double> progress, CancellationToken ct)

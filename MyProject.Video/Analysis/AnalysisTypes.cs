@@ -76,6 +76,30 @@ namespace MyProject.Video.Analysis
         }
     }
 
+    /// <summary>G77: müziğin bir bölümü [StartMs, EndMs). Kind: intro, build, drop, break, outro, verse. Energy = bölümün ortalama ses düzeyi (0–1; parçanın %95'lik düzeyi = 1).</summary>
+    public sealed class MusicSection
+    {
+        public long StartMs { get; set; }
+        public long EndMs { get; set; }
+        public string Kind { get; set; }
+        public double Energy { get; set; }
+    }
+
+    /// <summary>G77: drop anı (uzun yükselişten ya da sessizlikten sonra enerji ve basın ani sıçradığı ölçü başı). Strength 0–1.</summary>
+    public sealed class MusicDrop
+    {
+        public long AtMs { get; set; }
+        public double Strength { get; set; }
+    }
+
+    /// <summary>G77: müzik yapısı (bölümler + drop'lar). Bölümler boşluksuz ve sıralıdır: ilki 0'da başlar, sonuncusu parça süresinde biter. Çok kısa sesde boş.</summary>
+    public sealed class MusicStructure
+    {
+        public static readonly string[] Kinds = { "intro", "build", "drop", "break", "outro", "verse" };
+        public List<MusicSection> Sections { get; } = new List<MusicSection>();
+        public List<MusicDrop> Drops { get; } = new List<MusicDrop>();
+    }
+
     /// <summary>Ses analizi sonucu (onset + tempo + vuruşlar). Ses izi yoksa HasAudio=false (hata değil).</summary>
     public sealed class AudioAnalysisResult
     {
@@ -87,6 +111,8 @@ namespace MyProject.Video.Analysis
         public List<OnsetInfo> Onsets { get; } = new List<OnsetInfo>();
         /// <summary>G60: 10 ms adımlı bant zarfları (ses varsa dolu).</summary>
         public LevelEnvelope Levels { get; set; }
+        /// <summary>G77: bölümler ve drop'lar (ses varsa dolu; çok kısa sesde boş).</summary>
+        public MusicStructure Structure { get; set; }
         public List<string> Warnings { get; } = new List<string>();
     }
 }

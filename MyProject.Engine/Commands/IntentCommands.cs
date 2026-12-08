@@ -391,6 +391,196 @@ namespace MyProject.Engine
             if (moved > 0) Note(c, moved + " öğe vuruşa hizalandı");
         }
 
+        // ---------------------------------------------------------------- snapCutsToBeats (G77)
+
+        internal static JObject SnapCutProps()
+        {
+            return new JObject
+            {
+                ["track"] = S.Str("Hizalanacak video izi (iz kimliği, ör. \"trk_2\"). Verilmezse ids'in izleri; ikisi de yoksa kilitsiz TÜM video izleri."),
+                ["ids"] = S.Arr(S.Str("GİREN klip kimliği: kesme = bu klibin başladığı an (solundaki klibin bittiği an)."), "Yalnız bu kesmeler hizalanır.", 1),
+                ["maxShiftMs"] = S.Int("Bir kesme en çok kaç ms kaydırılsın (varsayılan 120). En yakın vuruş daha uzaktaysa kesme yerinde kalır ve uyarı yazılır.", 1, 5000),
+                ["media"] = S.Str("Hangi medyanın vuruşları (md_N); verilmezse otomatik.")
+            };
+        }
+
+        /// <summary>
+        /// Bir video izindeki her KESMEYİ (bitişik iki klibin sınırı) en yakın vuruşa taşır. Gözle: iki klibin arasındaki dikişi zaman çizgisinde vuruş çizgisine
+        /// "yapıştırmak" gibi; soldaki klip dikişe kadar uzar/kısalır, sağdaki klip aynı kadar kısalır/uzar → izde boşluk ya da bindirme oluşmaz, toplam süre aynı kalır.
+        /// Hız çarpanı varsa kaynaktaki kayma = proje kayması × hız. Kaynakta tutamak (kullanılmamış malzeme) yetmiyorsa o kesme taşınmaz + uyarı.
+        /// Kesmeye bağlı geçiş klip kimliğine bağlıdır: kesmeyle birlikte kayar (komşuluk korunur, geçiş silinmez).
+        /// </summary>
+        public static void SnapCutsToBeats(CommandContext c, JObject a, string p)
+        {
+            long maxShift = a["maxShiftMs"] != null ? CommandContext.Long(a, "maxShiftMs") : 120;
+            bool explicitScope = a["track"] != null || a["ids"] != null;
+
+            // Hangi izler, hangi kesmeler
+            var tracks = new List<Track>();
+            var incoming = a["ids"] != null ? new HashSet<string>(StringComparer.Ordinal) : null;
+            if (a["track"] != null)
+            {
+                string trackId = (string)a["track"];
+                Track tr = c.Doc.FindTrack(trackId);
+                if (tr == null)
+                {
+                    c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli iz bulunamadı.", Suggest.Hint(trackId, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).Select(x => x.Id), "video izleri"), p + ".track");
+                    return;
+                }
+                if (tr.Kind != ProjectDocument.VideoKind)
+                {
+                    c.Err(ErrorCodes.InvalidValue, "'" + trackId + "' bir " + tr.Kind + " izi; kesmeler video izinde hizalanır.", "bir video izi verin: " + string.Join(", ", c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).Select(x => x.Id)), p + ".track");
+                    return;
+                }
+                tracks.Add(tr);
+            }
+            if (a["ids"] != null)
+            {
+                var ids = (JArray)a["ids"];
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    string id = (string)ids[i];
+                    Track owner = c.Doc.Tracks.FirstOrDefault(x => x.Clips.Any(k => k.Id == id));
+                    if (owner == null)
+                    {
+                        c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).SelectMany(x => x.Clips.Select(k => k.Id)), "video klipleri"), p + ".ids[" + i + "]");
+                        return;
+                    }
+                    if (a["track"] != null && !tracks.Contains(owner))
+                    {
+                        c.Err(ErrorCodes.InvalidValue, "'" + id + "' klibi '" + (string)a["track"] + "' izinde değil ('" + owner.Id + "' izinde).", "'track' vermeyin ya da klibin izini verin", p + ".ids[" + i + "]");
+                        return;
+                    }
+                    if (owner.Kind != ProjectDocument.VideoKind)
+                    {
+                        c.Err(ErrorCodes.InvalidValue, "'" + id + "' bir " + owner.Kind + " klibi; kesmeler video izinde hizalanır.", "video klibi kimliği verin", p + ".ids[" + i + "]");
+                        return;
+                    }
+                    if (!tracks.Contains(owner)) tracks.Add(owner);
+                    incoming.Add(id);
+                }
+            }
+            if (!explicitScope)
+            {
+                foreach (Track tr in c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind))
+                {
+                    if (tr.Locked) { c.Warnings.Add("'" + tr.Id + "' izi kilitli: kesmelerine dokunulmadı."); continue; }
+                    tracks.Add(tr);
+                }
+                if (tracks.Count == 0) { c.Warnings.Add("Kilitsiz video izi yok; proje değişmedi."); return; }
+            }
+            foreach (Track tr in tracks)
+                if (tr.Locked)
+                {
+                    c.Err(ErrorCodes.TrackLocked, "'" + tr.Id + "' izi kilitli: 'snapCutsToBeats' onu değiştiremez.",
+                        "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"" + tr.Id + "\",\"locked\":false}}", p);
+                    return;
+                }
+
+            var all = AnalysisAccess.Cached(c.Doc);
+            string why;
+            AnalyzedMedia src = AnalysisAccess.PickSource(all, a["media"] != null ? (string)a["media"] : null, true, out why);
+            if (src == null)
+            {
+                bool missing = why == AnalysisAccess.MissingMessage;
+                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
+                return;
+            }
+            List<long> beatTimes = BeatSnap.Times(ProjectAnalysis.BeatsInProject(c.Doc, src));
+            if (beatTimes.Count == 0) { c.Err(ErrorCodes.NotFound, "Seçilen ses için zaman çizgisinde vuruş bulunamadı.", "ses klibinin zaman çizgisinde olduğundan emin olun; vfxcli beats ile vuruşlara bakın", p); return; }
+
+            int seen = 0, moved = 0, already = 0;
+            foreach (Track tr in tracks)
+            {
+                foreach (KeyValuePair<ClipItem, ClipItem> cut in TransitionRules.Cuts(tr))   // zamana göre; soldaki → sağdaki
+                {
+                    ClipItem left = cut.Key, right = cut.Value;
+                    if (incoming != null && !incoming.Contains(right.Id)) continue;
+                    seen++;
+                    long at = right.StartMs;
+                    long beat = BeatSnap.Nearest(beatTimes, at).Value;
+                    long shift = beat - at;
+                    if (shift == 0) { already++; continue; }
+                    string cutName = "'" + left.Id + "' | '" + right.Id + "' kesmesi (" + at + " ms)";
+                    if (Math.Abs(shift) > maxShift)
+                    {
+                        c.Warnings.Add(cutName + " yerinde kaldı: en yakın vuruş " + Math.Abs(shift) + " ms uzakta (en çok " + maxShift + " ms kaydırılır; maxShiftMs ile artırabilirsiniz).");
+                        continue;
+                    }
+                    long lenL = Timeline.ClipLengthMs(left), lenR = Timeline.ClipLengthMs(right);
+                    long newL = lenL + shift, newR = lenR - shift;
+                    if (newL < Math.Min(lenL, BeatCutLimits.MinPieceMs) || newR < Math.Min(lenR, BeatCutLimits.MinPieceMs))
+                    {
+                        c.Warnings.Add(cutName + " yerinde kaldı: taşıyınca bir klip " + BeatCutLimits.MinPieceMs + " ms'den kısa kalırdı.");
+                        continue;
+                    }
+                    long l1, l2, r1, r2; string whyNot;
+                    // Soldaki klibin SONU, sağdakinin BAŞI oynar
+                    if (!PlanResize(c.Doc, left, true, newL, out l1, out l2, out whyNot) || !PlanResize(c.Doc, right, false, newR, out r1, out r2, out whyNot))
+                    {
+                        c.Warnings.Add(cutName + " yerinde kaldı: " + whyNot);
+                        continue;
+                    }
+                    ApplyResize(left, l1, l2, newL);
+                    ApplyResize(right, r1, r2, newR);
+                    right.StartMs = beat;
+                    moved++;
+                }
+            }
+            if (seen == 0) { c.Warnings.Add("Hizalanacak kesme yok (iz tek klipten oluşuyor ya da klipler bitişik değil); proje değişmedi."); return; }
+            if (moved == 0 && already == seen) c.Warnings.Add("Kesmeler zaten vuruşlarda; bir şey değişmedi.");
+            if (moved > 0) Note(c, moved + " kesme vuruşa hizalandı");
+        }
+
+        /// <summary>
+        /// Klibin zaman çizgisindeki bir ucunu (atEnd: sonu, değilse başı) yeni uzunluğa getirmek için kaynak aralığını hesaplar. Görüntü/üretici/donmuş klipte yalnız süre
+        /// değişir (in1/in2 kullanılmaz). Video klibinde oynayan uç (ters klipte öbürü) kaynağa hızla çevrilir: kaynak Δ = proje Δ × hız; ClipLengthMs yukarı yuvarladığı için
+        /// aday tam newLength'i veren değere ±2 ms aranarak oturtulur. Kaynakta yer yoksa ya da hız anahtarlıysa false + nedeni.
+        /// </summary>
+        private static bool PlanResize(ProjectDocument doc, ClipItem clip, bool atEnd, long newLength, out long newIn, out long newOut, out string why)
+        {
+            newIn = clip.InMs; newOut = clip.OutMs; why = null;
+            if (clip.IsImage) return newLength >= 1;
+            if (clip.Animations.ContainsKey("speed") && clip.Animations["speed"].Count > 0)
+            {
+                why = "'" + clip.Id + "' klibinin hızı anahtarlı; kaynak payı hesaplanamıyor (önce hız anahtarlarını silin ya da kesmeyi elle kırpın).";
+                return false;
+            }
+            MediaRef media = doc.FindMedia(clip.Media);
+            long mediaMs = media != null ? media.DurationMs : long.MaxValue;
+            bool movesOut = clip.Reverse ? !atEnd : atEnd;   // normal klipte sonu oynatan kaynak bitişidir; ters klipte kaynak başlangıcıdır
+            long oldIn = clip.InMs, oldOut = clip.OutMs;
+            long target = (long)Math.Round(newLength * clip.Speed, MidpointRounding.AwayFromZero);
+            try
+            {
+                for (int k = 0; k <= 4; k++)
+                {
+                    long d = (k % 2 == 1 ? 1 : -1) * ((k + 1) / 2);   // 0, +1, -1, +2, -2
+                    long span = target + d;
+                    if (span < 1) continue;
+                    if (movesOut) { clip.OutMs = oldIn + span; clip.InMs = oldIn; } else { clip.InMs = oldOut - span; clip.OutMs = oldOut; }
+                    if (Timeline.ClipLengthMs(clip) != newLength) continue;
+                    newIn = clip.InMs; newOut = clip.OutMs;
+                    if (newIn < 0 || newOut > mediaMs)
+                    {
+                        why = "'" + clip.Id + "' klibinin kaynağında yeterli malzeme (tutamak) yok: " + (newIn < 0 ? "başta " + (-newIn) + " ms" : "sonda " + (newOut - mediaMs) + " ms") + " eksik.";
+                        return false;
+                    }
+                    return true;
+                }
+                why = "'" + clip.Id + "' klibinin yeni uzunluğu (" + newLength + " ms) kaynak aralığıyla tam eşleşmiyor.";
+                return false;
+            }
+            finally { clip.InMs = oldIn; clip.OutMs = oldOut; }
+        }
+
+        private static void ApplyResize(ClipItem clip, long newIn, long newOut, long newLength)
+        {
+            if (clip.IsImage) { clip.DurationMs = newLength; return; }
+            clip.InMs = newIn;
+            clip.OutMs = newOut;
+        }
+
         private static Target Resolve(ProjectDocument doc, string id)
         {
             ClipItem clip = doc.FindClip(id);

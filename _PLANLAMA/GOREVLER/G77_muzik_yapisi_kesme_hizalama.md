@@ -5,7 +5,7 @@
 | Faz / Gün | Dalga T2a (elle edit yardımcıları, motor), 2026-12-08 |
 | Bağımlılık | T1 (G74 + G75) commit'li |
 | Tahmini boyut | orta |
-| Durum | 📝 prompt hazır |
+| Durum | ✅ worker bitti (BM incelemesi bekliyor) |
 
 ---
 
@@ -72,9 +72,58 @@ sorunlar/tahminler, öğrenciye 3–6 cümlelik "Ne öğrendik?" (müziğin "ene
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Durum: tamamlandı.** `git commit` atılmadı; check.ps1 ve EditorUiSandbox KOŞULMADI.
+
+### Değişen / yeni dosyalar (G77)
+- YENİ `MyProject.Video\Analysis\MusicStructure.cs` (`MusicStructureAnalyzer`, saf C#); `AnalysisTypes.cs` (MusicSection, MusicDrop, MusicStructure; `AudioAnalysisResult.Structure`); `AudioAnalyzer.cs` (yapı çağrısı, `Version` 4 → 5).
+- `MyProject.Engine\Analysis\MediaAnalysis.cs` (`audio.structure` yaz/oku; okurken İSTEĞE BAĞLI: elle kurulmuş sahte analizler bozulmasın, gerçek eski önbellek zaten sürümle elenir), `AnalysisCache.cs` (tek satır).
+- YENİ `MyProject.Engine\Analysis\StructureReports.cs` (sorgu, JSON, işaret Batch'i; vfxcli ve ileride MCP ortak). **BM'den istek/bilgi:** `AnalysisReports.cs`'e (sahiplik tablosunda yok) yalnız `analyze` özetine `sectionCount` + `firstDropMs` eklendi (görevin istediği; 6 satır).
+- `IntentCommands.cs` (`SnapCutsToBeats`, `PlanResize`), `CommandRegistry.Intent.cs` (kayıt).
+- `tools\Shared\SynthMusic.cs` (`SynthPart`, `Parts`, `DropsMs`, `StructureScenarioNames`, yeni senaryolar `yapi_128`, `yapi_120`; mevcut 8 senaryonun örnekleri DEĞİŞMEDİ, `ScenarioNames` 8 kaldı, G73 aynen geçti).
+- YENİ `tools\VideoSandbox\Program.G77.cs`, `tools\EngineSandbox\Program.G77.cs`; `Program.cs` satırları (VideoSandbox: adım + `VFX_ONLY=G77` kısayolu; EngineSandbox: `T_G77();`).
+- YENİ `toolsfxcli\Program.Structure.cs` + `Program.cs` (3 satır: kullanım, komut listesi, switch).
+- Belgeler: `ANALIZ.md` (yöntem + doğruluk tablosu + biçim), `VFXCLI.md`, `PROJE_BICIMI.md`. (MCP.md'ye dokunulmadı.)
+
+### Maddeler
+- ✅ A. Müzik yapısı (bölüm + drop, ölçü ızgarası, build geri yürüyüşü, yenilik eğrisi), önbellek v5, `vfxcli structure [--json] [--add-markers]`, `analyze` özeti.
+- ✅ B. Doğru cevap: tüm senaryolara `Parts`/`DropsMs`; yeni `yapi_128` (giriş-yükseliş-drop-kırılma-drop, 52,5 sn) ve `yapi_120` (giriş-yükseliş-drop-çıkış, 40 sn). Bölüm değişimi olan senaryo: drop_150, yapi_128, yapi_120.
+- ✅ C. `snapCutsToBeats {track?, ids?, maxShiftMs=120, media?}`. Soldaki klibin sonu + sağdakinin başı (startMs, in/out) aynı Δ; hız (kaynak Δ = Δ × hız, ±2 ms aramayla uzunluk tam), ters klip, görüntü/üretici klip; tutamaksız / hız anahtarlı / uzak / <100 ms kalacak kesme taşınmaz + uyarı; geçiş klip kimliğine bağlı kaldığı için kesmeyle kayar; kilitli izde TRACK_LOCKED; tek geri al.
+- ✅ D. Kanıt: aşağıdaki sandbox sonuçları.
+
+### Doğruluk tablosu (VideoSandbox G77; sınır ±1 ölçü, drop ±1 vuruş)
+| Parça | Doğru sınır | Bulunan | İsabet | Kaçan | Uydurma | Drop doğru/bulunan/isabet |
+|---|---|---|---|---|---|---|
+| drop_150 | 2 | 2 | 2 | 0 | 0 | 1/1/1 (güç 0,73) |
+| yapi_128 | 4 | 4 | 4 | 0 | 0 | 2/2/2 (0,79; 0,88) |
+| yapi_120 | 3 | 3 | 3 | 0 | 0 | 1/1/1 (0,93) |
+| 7 düz parça | 0 | 0 | – | – | 0 | 0/0/– (en güçlü 0,00) |
+Build başı en fazla 1 ölçüye yakın bulunur (yapi_128: 9375 ms, doğru 7500; riser yumuşak başladığı için geç). Ayarlar bu 10 parçayla yapıldı; gerçek şarkıda doğrulanmadı.
+
+### Sandbox özeti
+- VideoSandbox (tam, G73 + G75 + G77 dahil): TÜM KONTROLLER GEÇTİ.
+- EngineSandbox (tam, `T_G76` + `T_G77` dahil): TÜM KONTROLLER GEÇTİ (1786).
+- McpSandbox: GEÇTİ (143). TimelineSandbox: GEÇTİ (82).
+- `dotnet build MyProject.sln`: 0 hata, 5 uyarı (hepsi eski: LayerCommands, KeyColorService; G77'den yeni uyarı yok).
+
+### Sorunlar / tahminler / dikkat
+- **Kaza:** EngineSandbox'ı öteki worker'ın (G76) EngineSandbox'ı çalışırken bir kez başlattım (süreç denetimini boru hattında yaptığım için engel olmadı); paylaşılan `%TEMP%\EngineSandbox` klasörünü silip yazdım → G76'nın o koşusu yanlış KALDI verebilir; G76 sandbox'ını yeniden koşmalı. Sonraki koşular süreç boşken yapıldı.
+- Boş kalan kesme (hiçbir şey taşınmadı) diğer niyet komutları gibi geçmişte BOŞ bir adım açar (EditorSession yalnız dryRun'da açmıyor); belge bayt bayt aynı.
+- Vuruşlar hizalanan klibin KENDİ sesinden geliyorsa klip kayınca vuruşlar da kayar (belgede notlu): müzik ayrı ses izinde olmalı.
+- MCP aracı yok (görev yalnız vfxcli istiyordu); `StructureReports` MCP için hazır.
+- Klip içi keyframe/efektler `trimClip` varsayılanı gibi yerinde kalır (kaydırılmaz).
+
+### Motor ↔ arayüz eşleme listesi (arayüz T2b'de; bu dalgada yalnız komut/vfxcli)
+| Yetenek | Şimdi | T2b arayüzü |
+|---|---|---|
+| Müzik yapısı | `vfxcli structure <video\|proje> [--json] [--media]`; `--add-markers` (işaretler: giriş/yükseliş/drop/kırılma/çıkış); `analyze` özetinde `sectionCount`, `firstDropMs` | Zaman çizgisinde renkli bölüm şeridi + drop işareti; "Yapı işaretlerini koy" düğmesi |
+| Kesmeleri vuruşa hizala | komut `snapCutsToBeats` `{track, ids[], maxShiftMs, media}` (`vfxcli apply`) | "Kesmeleri vuruşa hizala" düğmesi (▾ ♪ Vuruşlar menüsünde), maxShiftMs kaydırıcısı, uyarıları durum çubuğunda gösterme |
+
+### Ne öğrendik? (öğrenciye)
+Müziğin "enerji eğrisi" = ses düzeyini ölçü ölçü ortalayıp çizmek: sakin giriş düşük ve düz bir çizgi, yükseliş yukarı eğimli, drop ise bir ölçü başında eğrinin bir anda zıplaması. Drop'u yalnız "ses yükseldi" diye bulamayız, çünkü yükselişteki davul rulosu da sesi artırır; asıl iz bas bandında: drop'ta bas birden gelir. Bu yüzden drop puanında bası ağırlıklı tuttuk. Bölümleri bulmak için her ölçü başının solundaki iki ölçü ile sağındaki iki ölçüyü karşılaştırdık: fark büyükse orada yeni bir bölüm başlıyor ("yenilik eğrisi"). Doğru cevabı bilinen sentetik müzikle ölçmek, ayarı kulakla değil sayıyla yapmamızı sağladı: üç yapılı parçada hiç kaçan ya da uydurma sınır yok.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G77-b)
+_(BM, 2026-12-08)_ — Sonuç: ✅ onay. MusicStructure (bölüm + drop), Version 5, vfxcli structure, snapCutsToBeats (hız/ters/tutamak/geçiş/kilit/tek geri al). Sentetik 3 yapılı parçada kaçan/uydurma 0; gerçek şarkıyla denenmedi (Sağlamlaştırma).
+Sahiplik dışı (kabul): AnalysisReports.cs analyze özeti 6 satır. MCP aracı yok → T2b'de. BM strict: 13/14 GEÇTİ; EditorUi = kilitli ekran.

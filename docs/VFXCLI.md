@@ -26,6 +26,7 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 | `vfxcli analyze <video\|proje> [--force]` | (G45) Sesi/görüntüyü bir kez analiz eder → `analysis.json` yolu + özet (BPM, güven, vuruş/sessizlik sayısı, LUFS, sahne kesmesi); önbellekli. Ayrıntı: [ANALIZ.md](ANALIZ.md) |
 | `vfxcli beats <video\|proje> [--json] [--min-strength 0.3] [--accents-only] [--every 1\|2\|4] [--media md_2]` | (G45) Müziğin vuruşları: BPM, güven, `{atMs, strength, downbeat, accent}`; projede PROJE zamanında |
 | `vfxcli beats <proje> --add-markers [--label vuruş]` · `--place <efekt> [--offset-ms -40] [--every 2\|4] [--min-confidence 0.3]` | (G45) Vuruşlara işaret / efekt (tek Batch, atomik, kaydeder; `scenes` ile aynı desen). Güven < eşik ise `LOW_CONFIDENCE` ile durur |
+| `vfxcli structure <video\|proje> [--json] [--add-markers] [--media md_2]` | (G77) Müziğin yapısı: bölümler `{startMs,endMs,kind,energy}` (`intro`, `build`, `drop`, `break`, `outro`, `verse`) + drop anları `{atMs,strength}`; projede PROJE zamanında. `--add-markers` (proje): bölüm başlarına ve drop'lara `giriş`/`yükseliş`/`drop`/`kırılma`/`çıkış` işareti, tek Batch (atomik, tek geri al), proje kaydedilir. `analyze` özetinde `sectionCount` + `firstDropMs`. Yöntem: [ANALIZ.md](ANALIZ.md) "Müzik yapısı" |
 | `vfxcli silence <video\|proje> [--threshold-db -35] [--min-ms 400] [--json]` | (G45) Sessiz aralıklar `{startMs,endMs,durationMs}` — YALNIZ ÖNERİ, kesme uygulanmaz |
 | `vfxcli loudness <video\|proje> [--media md_1]` | (G45) Entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON |
 | `vfxcli lint <proje> [--fast] [--json]` | (G45) Proje denetimi; `error` varsa çıkış 1. `--fast` yalnız render'sız kontroller; yoksa ≤ 480p render + ilk/son kare, donmuş görüntü, çıktı sesi |
@@ -237,7 +238,7 @@ vfxcli lint proje.vfxproj                                     # render'lı: ilk 
 - Ses izi olmayan videoda `analyze` başarılıdır (`hasAudio:false`); `beats/silence/loudness` ise `NO_AUDIO` (çıkış 1, hint: ses izli klip ekleyin).
 
 ## G46: niyet komutları (`apply` ile)
-Büyük işler tek komut: `placeOnBeats`, `alignToBeats`, `cutSilences`, `setPlatform` (biçim: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G46"). Hepsi atomik ve tek geri al adımıdır; önce `vfxcli analyze proje.vfxproj` gerekir (yoksa `ANALYSIS_MISSING`).
+Büyük işler tek komut: `placeOnBeats`, `alignToBeats`, `snapCutsToBeats` (G77: kesmeleri vuruşa oturt), `cutSilences`, `setPlatform` (biçim: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G46"). Hepsi atomik ve tek geri al adımıdır; önce `vfxcli analyze proje.vfxproj` gerekir (yoksa `ANALYSIS_MISSING`).
 ```
 vfxcli analyze proje.vfxproj
 # "her 2 vuruşa flaş, 9:16" artık TEK komut dosyası (komut.json):
@@ -290,3 +291,27 @@ vfxcli apply proje.vfxproj komut.json
 ## G70: "Güç" üst sınırı (`intensityMax`)
 - `vfxcli catalog` ve `vfxcli describe-effect` çıktısında efektin Güç sınırı 4'ten küçükse `intensityMax` alanı vardır (ör. `mono`, `tunnel` = 1; `rain` = 1.25; `radialburst` = 2). Alan yoksa sınır 4'tür.
 - `addEffect` / `setItem` ile sınırın üstünde Güç vermek hata DEĞİLDİR: komut uygulanır, sonuçta `warnings` içinde `INTENSITY_SATURATED: …` döner (görüntü sınırdaki ile aynıdır). Daha güçlü etki için efektin parametrelerini artırın.
+
+## G76: kodla ses efekti (`sfx`, `addSfx`, `placeSfxOnCuts`)
+Telifli kitaplık yerine sesler TOHUMDAN formülle üretilir (saf C#, belirlenimli: aynı tür + ayar + tohum = bayt bayt aynı ses).
+```
+vfxcli sfx list                                        # tür kataloğu: ne duyulur + hangi matematik + ayarlar (JSON)
+vfxcli sfx render whoosh --out whoosh.wav              # bir sesi WAV'a yaz, çalıp dinle
+vfxcli sfx render impact --out darbe.wav --seed 7 --param pitch=-3 --param durationMs=1200 --param tone=0.3
+```
+Türler: `whoosh` (geçiş vınlaması), `impact` (darbe), `riser` (yükseliş), `downlifter` (alçalış), `bassdrop` (808 bas düşüşü), `glitch`, `shutter` (deklanşör), `swoosh_rev` (ters ses).
+Ortak ayarlar: `durationMs` (60–10000), `pitch` (yarım ton, −12..12), `tone` (0 karanlık … 1 parlak), `intensity` (0..1), `pan` (−1 sol … +1 sağ). `--seed` aynı türün başka çeşidini verir. Kanal başına tepe ≤ −1 dBFS; baş/son 5 ms yumuşak kenar (tık yok).
+Projeye koymak `apply` ile (komutlar `commands` çıktısında):
+```
+# komut.json:
+#   [{"command":"addSfx","args":{"kind":"impact","atMs":3200,"seed":7}},
+#    {"command":"placeSfxOnCuts","args":{"kind":"whoosh","on":"cuts"}}]
+vfxcli apply proje.vfxproj komut.json
+```
+- `addSfx {kind, atMs, params?, seed?, volume?, track?}`: sesi üretir (önbellek: `%LOCALAPPDATA%\VideoEfektEditoru\sfx`), ses izine klip koyar. Medya havuzuna `synth` tarifiyle girer: WAV silinirse ya da proje başka makineye taşınırsa aynı ses yeniden üretilir. Tek geri al adımı.
+- `placeSfxOnCuts {kind, on: cuts|transitions|markers|beats, every?, offsetMs?, fromMs?, toMs?, params?, seed?, volume?, track?}`: her kesmeye/geçişe/işarete/vuruşa bir ses. Yerleşim türe göre: `whoosh` geçişin/kesmenin ORTASINA ortalanır; `impact`, `bassdrop`, `shutter`, `glitch` kesme anında başlar; `riser`, `swoosh_rev` kesmede BİTER (süresi kadar önce başlar); `downlifter` kesmede başlar. i. sesin tohumu `seed + i`. En çok 200 ses; başa sığmayan ses uyarıyla atlanır. `on: beats` için önce `analyze` gerekir. Tek geri al adımı.
+- Bilinmeyen tür/ayar hatası "bunu mu demek istediniz" der; aralık dışı ayar geçerli aralığı söyler.
+
+### G76: iki düzeltme
+- Efekt zamanı sınırı artık ana medyanın değil ZAMAN ÇİZGİSİNİN süresidir (son klip/üretici/yazının sonu): 3 sn video + sonrasında 5 sn üretici varsa 6000 ms'ye efekt konabilir. Çizgide hiçbir şey yoksa eski davranış.
+- `vfxcli check-effect` geçiş ya da üretici `.sksl` dosyasında yığın izi basmaz: `{"ok":true,"kind":"transition"|"generator","note":"…"}` döner (ağırlık yalnız efektler için ölçülür).

@@ -127,6 +127,11 @@ namespace MyProject.Engine.Analysis
                 o["accentCount"] = a.Beats.Count(b => b.Accent);
                 o["onsetCount"] = a.Onsets.Count;
                 o["silenceCount"] = a.Silences.Count;
+                if (a.Structure != null)
+                {
+                    o["sectionCount"] = a.Structure.Sections.Count;   // G77: müzik yapısı özeti (ayrıntı: vfxcli structure)
+                    if (a.Structure.Drops.Count > 0) o["firstDropMs"] = a.Structure.Drops[0].AtMs;
+                }
                 if (a.Loudness != null)
                     o["loudness"] = new JObject { ["integratedLufs"] = a.Loudness.IntegratedLufs, ["lra"] = a.Loudness.Lra, ["truePeakDbtp"] = a.Loudness.TruePeakDbtp };
             }

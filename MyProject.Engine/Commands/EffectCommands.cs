@@ -748,10 +748,24 @@ namespace MyProject.Engine
 
         private static bool CheckInsideMedia(CommandContext c, long ms, string path, string name)
         {
-            MediaRef m = c.Doc.Media;
-            if (m == null || ms < m.DurationMs) return true;
-            c.Err(ErrorCodes.OutOfRange, "'" + name + "' medya süresinden (" + m.DurationMs + " ms) küçük olmalı, verilen " + ms + ".",
-                "geçerli aralık 0.." + (m.DurationMs - 1), path);
+            // G76: sınır ana medyanın değil ZAMAN ÇİZGİSİNİN süresidir (son klip/üretici/yazının sonu; videosuz projede tuval süresi).
+            // Efekt öğeleri sınırı belirlemez (aksi halde efekt kendi sınırını uzatırdı). Zaman çizgisinde hiçbir şey yoksa eski davranış: ana medyanın süresi.
+            long end = 0;
+            foreach (Track t in c.Doc.Tracks)
+            {
+                foreach (ClipItem cl in t.Clips) end = Math.Max(end, Timeline.ClipEndMs(cl));
+                foreach (TextItem x in t.Texts) end = Math.Max(end, x.StartMs + x.DurationMs);
+            }
+            if (end == 0)
+            {
+                MediaRef m = c.Doc.Media;
+                if (m == null) return true;   // boş proje: eski davranış (sınır yok)
+                end = m.DurationMs;
+            }
+            else if (c.Doc.Canvas.DurationMs.HasValue) end = Math.Max(end, c.Doc.Canvas.DurationMs.Value);   // videosuz projenin tuval süresi
+            if (ms < end) return true;
+            c.Err(ErrorCodes.OutOfRange, "'" + name + "' zaman çizgisinin süresinden (" + end + " ms) küçük olmalı, verilen " + ms + ".",
+                "geçerli aralık 0.." + (end - 1) + " (son klip/yazı/üretici " + end + " ms'de biter)", path);
             return false;
         }
 

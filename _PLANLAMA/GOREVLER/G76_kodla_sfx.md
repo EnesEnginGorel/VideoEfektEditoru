@@ -80,9 +80,54 @@ sorunlar/tahminler, öğrenciye 3–6 cümlelik "Ne öğrendik?" (bir sesin mate
 ---
 
 ## WORKER RAPORU
-_(worker dolduracak)_
+
+**Durum: ✅ bitti (commit atılmadı).** `dotnet build MyProject.sln` 0 hata, yeni uyarı yok.
+
+### Maddeler
+- ✅ A. Ses üretici: `MyProject.Engine\Audio\Sfx\` — `SfxLibrary` (8 tür kataloğu + `Render` + `Validate` + `CacheKey`), `SfxKinds` (formüller, her birinin yorumunda "kulağa ne gelir / hangi matematik"), `SfxDsp` (xorshift, TPT bant geçiren süzgeç, alçak geçiren, eşit güçlü pan), `SfxFiles` (WAV yazma `.part`→taşı, önbellek, `Restore`) + `SynthSpec`, `WavFileAudioSource` (saf C# WAV okuyucu, ffmpeg'siz).
+- ✅ B. `addSfx`, `placeSfxOnCuts` (cuts/transitions/markers/beats; tohum seed+i; whoosh ortaya, impact kesmede, riser kesmede biter, downlifter kesmede başlar; en çok 200), `listSfx` (CommandRegistry.ListSfx), `vfxcli sfx list|render`, MCP `list_sfx`. IAudioSource kancası: `FfmpegAudioSource.Open` → `SfxFiles.Restore` (dosya yoksa synth'ten yeniden üret).
+- ✅ C-1 `CheckInsideMedia`: sınır = zaman çizgisi (klip/yazı sonu; videosuz projede tuval süresi dahil; çizgi boşsa eski davranış).
+- ✅ C-2 `EffectTrial.Check`: geçiş/üretici dosyasında ağırlık ölçülmez; `Kind` + `Note` alanları, `vfxcli check-effect` yığın izi yerine `{"ok":true,"kind":"transition","note":…}` döner.
+- ✅ Docs: VFXCLI.md, MCP.md, PROJE_BICIMI.md (G76 bölümleri sona eklendi).
+
+### Sandbox
+- EngineSandbox (hepsi, G77 dahil) TÜM KONTROLLER GEÇTİ (1786); G76 bölümü 66 kontrol GEÇTİ (D1–D7 + C1/C2).
+- RenderSandbox GEÇTİ (854) · McpSandbox GEÇTİ (143; araç sayısı 19) · VideoSandbox GEÇTİ (352; ilk koşuda "Yetim ffmpeg" kontrolü G77'nin paralel ffmpeg'i yüzünden kalmıştı, boş makinede tekrar GEÇTİ).
+- check.ps1 ve EditorUiSandbox koşulmadı (görev gereği).
+
+### Sahiplik listesi DIŞI zorunlu küçük eklemeler (BM dikkat)
+- `ProjectDocument.cs`: `MediaRef.Synth` (SynthSpec) alanı; `ProjectDocument.Json.cs`: `synth` yaz (yalnız doluysa) + `ReadSynth` (doğrulamalı). Eski projeler bayt bayt aynı, schemaVersion aynı.
+- `tools\McpSandbox\Program.cs`: sabit "18 araç" → `ExpectedTools.Length` ve `list_sfx` eklendi (G77 de araç eklerse aynı listeye ekler).
+- `tools\EngineSandbox\Program.cs`: `T_G76();` tek satır. `tools\vfxcli\Program.Sfx.cs` yeni dosya (sfx alt komutu).
+
+### Motor↔arayüz eşlemesi (arayüz T2b'de — şimdilik yalnız komut/vfxcli/MCP)
+| Yetenek | Komut × argüman | Arayüz (T2b) |
+|---|---|---|
+| Tek ses ekle | `addSfx {kind, atMs, params{durationMs,pitch,tone,intensity,pan}, seed, volume, track}` | "Ses efekti ▾" menüsü + önizleyerek dinleme |
+| Kesmelere ses koy | `placeSfxOnCuts {kind, on, every, offsetMs, fromMs, toMs, params, seed, volume, track, media}` | "Kesmelere ses koy" iletişim kutusu |
+| Katalog | `listSfx` / `CommandRegistry.ListSfx()` | menü içeriği (ad, açıklama, ayar aralıkları) |
+| Dinleme | `SfxLibrary.Render` + `vfxcli sfx render` | önizleme düğmesi |
+
+### %TEMP%\G76\ WAV'lar
+whoosh, impact, riser, downlifter, bassdrop, glitch, shutter, swoosh_rev (hepsi `%TEMP%\G76\<tür>.wav`) + mixdown.wav (video sesi + impact 2000 ms'de). Önbellek: `%TEMP%\G76\cache\`.
+
+### Sorunlar / tahminler
+- Varsayılan önbellek `%LOCALAPPDATA%\VideoEfektEditoru\sfx` (`SfxFiles.CacheDirectory` ile değişir); proje başka makineye taşınınca `path` o makinede yoksa `synth`'ten yeniden üretilir (yalnız yazılabilir klasör varsa; yoksa sesi açarken Türkçe hata).
+- Ses formülleri değişirse `SfxLibrary.Version` artırılmalı (önbellek adına girer).
+- Belirlenimlilik aynı makine/aynı .NET'te bayt bayt; farklı CPU'da Math.Sin/Pow son basamak farkı teorik olarak mümkün (telefon portunda altın test verisi önerilir).
+- `placeSfxOnCuts` çakışan sesler için `addClip` kuralıyla yeni ses izi açar (200 ses sınırı var).
+- `git status --short` (G77 dosyaları dahil, benimkiler): Audio\Sfx\*, CommandRegistry.Sfx.cs, SfxCommands.cs, EffectCommands.cs, EffectTrial.cs, IAudioSource.cs, CommandRegistry.cs, ProjectDocument(.Json).cs, vfxcli (Program.cs, Program.Sfx.cs), vfxmcp\VfxTools.cs, Program.G76.cs, McpSandbox\Program.cs, EngineSandbox\Program.cs, docs.
+
+### Ne öğrendik?
+Bir sesin matematiği üç parçadır: kaynak + süzgeç + zarf. Beyaz gürültü her frekansı eşit içerir ("ssss"); bant geçiren süzgeç yalnız merkez frekansı çevresini bırakır, merkezi 300→6000 Hz süpürünce (frekans oktavla, yani logaritmik artar) karanlık bir uğultu parlak bir rüzgâra dönüşür — whoosh budur. Zarf sesin zamandaki yüksekliğidir: çan biçimli (sin²) zarf "gelir-geçer-uzaklaşır", u³ gibi hızlanan zarf "yükselip kesilir" hissi verir. Darbe için ise gürültü yerine alçalan frekanslı bir sinüs (60→35 Hz) kullanılır: faz her örnekte 2π·f/fs eklenerek birikir, böylece frekans değişirken dalga kopmaz. Tohumlu rastgele sayı (xorshift) sayesinde aynı tarif her zaman aynı sesi, başka tohum aynı türün başka çeşidini verir.
 
 ---
 
 ## BAŞMÜHENDİS İNCELEMESİ
-_(başmühendis dolduracak)_ — Sonuç: ✅ onay / 🔁 düzeltme (G76-b)
+_(BM, 2026-12-08)_ — Sonuç: ✅ onay. 8 tür saf C# tohumlu SFX, addSfx/placeSfxOnCuts/listSfx, vfxcli sfx, MCP list_sfx, synth tarifinden yeniden üretme; CheckInsideMedia → zaman çizgisi süresi; check-effect geçiş/üreticide anlaşılır sonuç.
+Sahiplik dışı (kabul): ProjectDocument(.Json).cs synth alanı (gerekli; yalnız kullanılınca yazılıyor), McpSandbox araç sayısı. BM strict (%TEMP%m_check_strict_t2a.txt): 13/14 GEÇTİ; EditorUi = kilitli ekran (T1 ile aynı). Öğrenci WAV'ları dinleyecek: %TEMP%\G76\.
+
+### TASLAK (iş sürüyor — worker günceller)
+- Yazıldı: MyProject.Engine\Audio\Sfx\ (SfxDsp, SfxLibrary, SfxKinds, SfxFiles+SynthSpec, WavFileAudioSource), Commands\SfxCommands.cs + CommandRegistry.Sfx.cs, vfxcli `sfx`, vfxmcp `list_sfx`, EngineSandbox Program.G76.cs, docs (VFXCLI/MCP/PROJE_BICIMI).
+- Sahiplik listesi dışı, zorunlu küçük eklemeler: ProjectDocument.cs (MediaRef.Synth), ProjectDocument.Json.cs (synth yaz/oku), McpSandbox/Program.cs (araç sayısı 18 → ExpectedTools.Length + list_sfx).
+- Derleme: G77'nin yarım MediaAnalysis.Structure değişikliği derlemeyi engelliyordu; bekleniyor.

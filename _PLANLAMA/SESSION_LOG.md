@@ -49,7 +49,25 @@
 - **Dış LLM geri bildirimi** (C:\Herself\_PLANLAMA\EDITOR_GERIBILDIRIM.md) → BM doğruladı: `TICARI\DIS_LLM_GERIBILDIRIM_DEGERLENDIRME.md`.
   - **Gerçek hata:** EffectCommands.cs:749 CheckInsideMedia ana medya süresine bakıyor, proje süresine değil.
   - Yeni adaylar: cutToBeats, 2.5B kamera (iz Z + kamera z/fov), parçacık üreticisi, streak/lightsweep/rimlight, curves, konu ayırma (lisans).
-- **SONRAKİ (Ö "devam" deyince):** G74/G75'i yeni oturumlardan bitir (görev dosyası + git diff; worker-context-handoff) → BM inceleme + strict (Unity/Roblox kapalı) → commit; galeri maliyetlerini boş makinede yeniden ölç; öğrenci galeriyi işaretler.
+- Ö (12-08): "ilerleyelim, ekranı kilitliyorum, sormadan yap" → keep-awake; G74c + G75c devam oturumları (Sonnet/medium) → ikisi BİTTİ.
+  - **BM strict T1 (%TEMP%m_check_strict_t1.txt, 1135 sn):** 13/14 GEÇTİ (Effects strict hız dahil).
+  - EditorUi KALDI = kilitli ekran gerçek-fare kontrolleri + G60 menüsünde gerçek fare açılmadığı için `First()` istisnası (sandbox erken bitti, 240 sn).
+  - T1 arayüze dokunmadı ama PreviewPlayer/Compositor değişti → **kilitsiz EditorUi tam koşusu AÇIK**.
+  - Commit **c0826ad** = T1.
+- Ö: "önemli efektler (shake vb.) mükemmel olmalı, araştır" → Sonnet araştırması `TICARI\F_edit_cekirdek_efektler.md`. BM doğruladı:
+  - shake.sksl saf sinüs, dönme/bulanıklık/tohum yok;
+  - motorda kare ara değerleme yok (ağır çekim kare tekrarı).
+  - Yol haritasına **K1 · Çekirdek efekt kalitesi** (T2a'dan sonra).
+- **T2a** başladı: G76 kodla SFX + CheckInsideMedia + check-effect geçiş hatası ‖ G77 müzik yapısı + snapCutsToBeats. Otomatik tur → Agent alt ajanları (sonnet/medium).
+- Ders: sandbox'lar sabit %TEMP% klasörü → iki worker aynı sandbox'ı aynı anda koşunca yanlış KALDI. T2a ortak kurallarına eklendi.
+- **T2a bitti:** G76 ✅ (kodla SFX 8 tür, addSfx/placeSfxOnCuts, efekt sınırı = zaman çizgisi, check-effect geçiş) ‖ G77 ✅ (müzik yapısı + drop, snapCutsToBeats).
+  - BM strict (%TEMP%m_check_strict_t2a.txt, 1178 sn): 13/14 GEÇTİ; EditorUi = kilitli ekran.
+  - Commit = T2a. Arayüz T2b'de (öğrenci başında).
+- **SONRAKİ:**
+  1. Öğrenci başındayken kilitsiz EditorUi tam koşusu (T1 + T2a).
+  2. T2b arayüz: Ses efekti ▾, Kesmeleri vuruşa hizala, bölüm şeridi.
+  3. K1 çekirdek efekt kalitesi (shake v2 ilk). Öğrenci galeriyi işaretler + %TEMP%\G76 seslerini dinler.
+- (eski not) - **SONRAKİ (Ö "devam" deyince):** G74/G75'i yeni oturumlardan bitir (görev dosyası + git diff; worker-context-handoff) → BM inceleme + strict (Unity/Roblox kapalı) → commit; galeri maliyetlerini boş makinede yeniden ölç; öğrenci galeriyi işaretler.
 
 ---
 

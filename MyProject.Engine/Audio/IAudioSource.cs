@@ -68,7 +68,9 @@ namespace MyProject.Engine.Audio
 
         public IAudioStream Open(MediaRef media, double sourceStartMs, double tempo, out string error)
         {
-            error = null;
+            // G76: kodla üretilmiş ses (synth alanı) ve dosyası yoksa aynı sesi yeniden üret, sonra aç
+            error = MyProject.Engine.Audio.Sfx.SfxFiles.Restore(media);
+            if (error != null) return null;
             try
             {
                 return new FfmpegAudioStream(new AudioReader(media.Path, Math.Max(0.0, sourceStartMs) / 1000.0, tempo));

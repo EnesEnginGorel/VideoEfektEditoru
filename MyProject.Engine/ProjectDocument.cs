@@ -29,6 +29,8 @@ namespace MyProject.Engine
         public int Height { get; set; }
         /// <summary>Videoda ses var mı; null = bilinmiyor (alan yazılmaz).</summary>
         public bool? HasAudio { get; set; }
+        /// <summary>G76: dosya KODLA üretildiyse (ses efekti) tarifi; dosya yoksa bundan yeniden üretilir. null = sıradan medya (alan yazılmaz).</summary>
+        public SynthSpec Synth { get; set; }
 
         public bool HasDuration { get { return Kind == VideoKind || Kind == AudioKind; } }
         public bool HasSize { get { return Kind == VideoKind || Kind == ImageKind; } }

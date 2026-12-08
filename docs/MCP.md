@@ -169,3 +169,7 @@ Yeni araç yok: `apply_commands` ile `setMarker {"id":"mk_1","label":"Nakarat"}`
 
 ## G70: "Güç" üst sınırı (`intensityMax`)
 Yeni araç yok. `list_effects` çıktısında Güç'ün 4'ten önce doyduğu efektlerde `intensityMax` alanı vardır (alan yoksa 4). `apply_commands` ile bunun üstünde `intensity` verilirse komut yine uygulanır ve yanıtın `warnings` dizisinde `INTENSITY_SATURATED: …` döner: Güç'ü artırmak yerine efektin parametrelerini artırın.
+
+## G76: kodla ses efekti — `list_sfx` (toplam araç sayısı bir artar)
+`list_sfx` (argümansız): ses efekti türleri (whoosh, impact, riser, downlifter, bassdrop, glitch, shutter, swoosh_rev), her birinin "kulağa nasıl gelir / hangi matematik" açıklaması, varsayılan süresi, kesmeye göre yerleşimi (`placement`) ve ayarları (durationMs, pitch, tone, intensity, pan: min/max/varsayılan); `vfxcli sfx list` ile aynı.
+Sesi eklemek `apply_commands` ile: `addSfx {kind, atMs, params?, seed?, volume?, track?}` ya da niyet komutu `placeSfxOnCuts {kind, on:"cuts"|"transitions"|"markers"|"beats", …}` (şemalar `list_commands`'ta). Ses telifsizdir, tohumdan üretilir; medyada `synth` tarifi saklanır (dosya yoksa yeniden üretilir). Dinlemek için `vfxcli sfx render`. Ayrıntı: [VFXCLI.md](VFXCLI.md) "G76", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G76".

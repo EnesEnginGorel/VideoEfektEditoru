@@ -25,7 +25,7 @@ namespace McpSandbox
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string[] ExpectedTools =
             { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video", "contact_sheet",
-              "analyze", "beats", "silence", "loudness", "lint", "moments", "key_color" };   // G45: + 6 analiz aracı, G63: + key_color
+              "analyze", "beats", "silence", "loudness", "lint", "moments", "key_color", "list_sfx" };   // G45: + 6 analiz aracı, G63: + key_color, G76: + list_sfx
 
         private static int _failed;
         private static int _passed;
@@ -75,11 +75,11 @@ namespace McpSandbox
             Check("tools yeteneği bildirildi", init.SelectToken("result.capabilities.tools") != null);
             c.Notify("notifications/initialized", null);
 
-            Section("2) tools/list: 18 araç, şemalar geçerli");
+            Section("2) tools/list: " + ExpectedTools.Length + " araç, şemalar geçerli");
             JObject list = c.Request("tools/list", new JObject());
             var tools = (JArray)list.SelectToken("result.tools") ?? new JArray();
             var names = tools.Select(t => (string)t["name"]).ToList();
-            Check("18 araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments, G63: + key_color)", tools.Count == 18, tools.Count + ": " + string.Join(", ", names));
+            Check(ExpectedTools.Length + " araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments, G63: + key_color, G76: + list_sfx)", tools.Count == ExpectedTools.Length, tools.Count + ": " + string.Join(", ", names));
             Check("araç adları beklenen", ExpectedTools.All(names.Contains), string.Join(", ", ExpectedTools.Except(names)));
             foreach (JToken t in tools)
             {
