@@ -8,8 +8,8 @@ window.GALERI = [
   "envelopeMs": 383,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "blockglitch.mp4",
-  "ms1080": 119.8,
-  "ms480": 23.7,
+  "ms1080": 48.1,
+  "ms480": 9.5,
   "weight": "orta",
   "passCount": 1
  },
@@ -22,8 +22,8 @@ window.GALERI = [
   "envelopeMs": 620,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "bounce.mp4",
-  "ms1080": 39.6,
-  "ms480": 7.9,
+  "ms1080": 18.1,
+  "ms480": 3.6,
   "weight": "hafif",
   "passCount": 1
  },
@@ -36,9 +36,9 @@ window.GALERI = [
   "envelopeMs": 560,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "bulge.mp4",
-  "ms1080": 68.1,
-  "ms480": 13.5,
-  "weight": "orta",
+  "ms1080": 32.4,
+  "ms480": 6.4,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -50,9 +50,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "chromaradial.mp4",
-  "ms1080": 75.3,
-  "ms480": 14.9,
-  "weight": "orta",
+  "ms1080": 36.2,
+  "ms480": 7.2,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -64,9 +64,9 @@ window.GALERI = [
   "envelopeMs": 3400,
   "mode": "sürekli",
   "media": "colorgrade.mp4",
-  "ms1080": 59.6,
-  "ms480": 11.8,
-  "weight": "orta",
+  "ms1080": 24.9,
+  "ms480": 4.9,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -78,9 +78,9 @@ window.GALERI = [
   "envelopeMs": 60000,
   "mode": "sürekli",
   "media": "colorkey.mp4",
-  "ms1080": 137.9,
-  "ms480": 27.3,
-  "weight": "ağır",
+  "ms1080": 55.3,
+  "ms480": 10.9,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -92,8 +92,8 @@ window.GALERI = [
   "envelopeMs": 2600,
   "mode": "sürekli",
   "media": "crt.mp4",
-  "ms1080": 119.6,
-  "ms480": 23.6,
+  "ms1080": 51.6,
+  "ms480": 10.2,
   "weight": "orta",
   "passCount": 1
  },
@@ -106,8 +106,8 @@ window.GALERI = [
   "envelopeMs": 530,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "digitalnoise.mp4",
-  "ms1080": 97.5,
-  "ms480": 19.4,
+  "ms1080": 52.7,
+  "ms480": 10.4,
   "weight": "orta",
   "passCount": 1
  },
@@ -120,9 +120,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "displace.mp4",
-  "ms1080": 165.3,
-  "ms480": 32.6,
-  "weight": "ağır",
+  "ms1080": 39.5,
+  "ms480": 7.9,
+  "weight": "hafif",
   "passCount": 2
  },
  {
@@ -134,9 +134,9 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "dither.mp4",
-  "ms1080": 161.2,
-  "ms480": 31.8,
-  "weight": "ağır",
+  "ms1080": 40.1,
+  "ms480": 7.9,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -148,9 +148,9 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "duotone.mp4",
-  "ms1080": 61.5,
-  "ms480": 12.1,
-  "weight": "orta",
+  "ms1080": 14.9,
+  "ms480": 2.9,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -162,9 +162,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "edges.mp4",
-  "ms1080": 137.0,
-  "ms480": 27.1,
-  "weight": "ağır",
+  "ms1080": 57.4,
+  "ms480": 11.4,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -176,9 +176,9 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "emboss.mp4",
-  "ms1080": 132.6,
-  "ms480": 26.3,
-  "weight": "ağır",
+  "ms1080": 34.2,
+  "ms480": 6.8,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -190,9 +190,9 @@ window.GALERI = [
   "envelopeMs": 333,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "exposure.mp4",
-  "ms1080": 49.3,
-  "ms480": 9.8,
-  "weight": "orta",
+  "ms1080": 11.5,
+  "ms480": 2.3,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -204,9 +204,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "filmgrain.mp4",
-  "ms1080": 139.3,
-  "ms480": 27.6,
-  "weight": "ağır",
+  "ms1080": 39.6,
+  "ms480": 7.8,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -218,9 +218,9 @@ window.GALERI = [
   "envelopeMs": 1200,
   "mode": "sürekli",
   "media": "fisheye.mp4",
-  "ms1080": 42.6,
-  "ms480": 8.5,
-  "weight": "orta",
+  "ms1080": 19.0,
+  "ms480": 3.8,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -232,9 +232,9 @@ window.GALERI = [
   "envelopeMs": 283,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "flash.mp4",
-  "ms1080": 186.2,
-  "ms480": 36.8,
-  "weight": "ağır",
+  "ms1080": 50.4,
+  "ms480": 10.0,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -246,9 +246,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "gaussblur.mp4",
-  "ms1080": 147.3,
-  "ms480": 29.2,
-  "weight": "ağır",
+  "ms1080": 59.8,
+  "ms480": 11.9,
+  "weight": "orta",
   "passCount": 6
  },
  {
@@ -260,9 +260,9 @@ window.GALERI = [
   "envelopeMs": 373,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "glitchslice.mp4",
-  "ms1080": 184.8,
-  "ms480": 36.6,
-  "weight": "ağır",
+  "ms1080": 79.2,
+  "ms480": 15.7,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -274,8 +274,8 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "glow.mp4",
-  "ms1080": 96.3,
-  "ms480": 19.1,
+  "ms1080": 55.0,
+  "ms480": 10.9,
   "weight": "orta",
   "passCount": 7
  },
@@ -288,8 +288,8 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "halftone.mp4",
-  "ms1080": 108.6,
-  "ms480": 21.5,
+  "ms1080": 56.5,
+  "ms480": 11.2,
   "weight": "orta",
   "passCount": 1
  },
@@ -302,9 +302,9 @@ window.GALERI = [
   "envelopeMs": 2300,
   "mode": "sürekli",
   "media": "heathaze.mp4",
-  "ms1080": 193.5,
-  "ms480": 38.3,
-  "weight": "ağır",
+  "ms1080": 91.1,
+  "ms480": 18.0,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -316,9 +316,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "hexmosaic.mp4",
-  "ms1080": 142.5,
-  "ms480": 28.3,
-  "weight": "ağır",
+  "ms1080": 61.4,
+  "ms480": 12.1,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -330,8 +330,8 @@ window.GALERI = [
   "envelopeMs": 1400,
   "mode": "sürekli",
   "media": "hueshift.mp4",
-  "ms1080": 92.3,
-  "ms480": 18.3,
+  "ms1080": 46.7,
+  "ms480": 9.3,
   "weight": "orta",
   "passCount": 1
  },
@@ -344,8 +344,8 @@ window.GALERI = [
   "envelopeMs": 249,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "invert.mp4",
-  "ms1080": 21.7,
-  "ms480": 4.3,
+  "ms1080": 14.1,
+  "ms480": 2.8,
   "weight": "hafif",
   "passCount": 1
  },
@@ -358,9 +358,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "kaleido.mp4",
-  "ms1080": 142.3,
-  "ms480": 28.2,
-  "weight": "ağır",
+  "ms1080": 65.2,
+  "ms480": 12.9,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -372,9 +372,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "ledscreen.mp4",
-  "ms1080": 81.9,
-  "ms480": 16.3,
-  "weight": "orta",
+  "ms1080": 38.2,
+  "ms480": 7.6,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -386,9 +386,9 @@ window.GALERI = [
   "envelopeMs": 3800,
   "mode": "sürekli",
   "media": "letterbox.mp4",
-  "ms1080": 41.3,
-  "ms480": 8.2,
-  "weight": "orta",
+  "ms1080": 21.1,
+  "ms480": 4.2,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -400,9 +400,9 @@ window.GALERI = [
   "envelopeMs": 2300,
   "mode": "sürekli",
   "media": "lightleak.mp4",
-  "ms1080": 249.6,
-  "ms480": 49.3,
-  "weight": "ağır",
+  "ms1080": 90.3,
+  "ms480": 17.9,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -414,9 +414,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "lightrays.mp4",
-  "ms1080": 180.0,
-  "ms480": 35.6,
-  "weight": "ağır",
+  "ms1080": 70.6,
+  "ms480": 14.0,
+  "weight": "orta",
   "passCount": 3
  },
  {
@@ -428,8 +428,8 @@ window.GALERI = [
   "envelopeMs": 1000,
   "mode": "sürekli",
   "media": "mirror.mp4",
-  "ms1080": 36.5,
-  "ms480": 7.2,
+  "ms1080": 18.2,
+  "ms480": 3.6,
   "weight": "hafif",
   "passCount": 1
  },
@@ -442,8 +442,8 @@ window.GALERI = [
   "envelopeMs": 3400,
   "mode": "sürekli",
   "media": "mono.mp4",
-  "ms1080": 31.2,
-  "ms480": 6.2,
+  "ms1080": 17.5,
+  "ms480": 3.5,
   "weight": "hafif",
   "passCount": 1
  },
@@ -456,8 +456,8 @@ window.GALERI = [
   "envelopeMs": 430,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "motionblur.mp4",
-  "ms1080": 923.0,
-  "ms480": 182.4,
+  "ms1080": 187.7,
+  "ms480": 37.1,
   "weight": "ağır",
   "passCount": 1
  },
@@ -470,9 +470,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "oldfilm.mp4",
-  "ms1080": 276.1,
-  "ms480": 54.4,
-  "weight": "ağır",
+  "ms1080": 74.0,
+  "ms480": 14.7,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -484,8 +484,8 @@ window.GALERI = [
   "envelopeMs": 616,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "pixelate.mp4",
-  "ms1080": 36.2,
-  "ms480": 7.2,
+  "ms1080": 18.2,
+  "ms480": 3.6,
   "weight": "hafif",
   "passCount": 1
  },
@@ -498,8 +498,8 @@ window.GALERI = [
   "envelopeMs": 1400,
   "mode": "sürekli",
   "media": "posterize.mp4",
-  "ms1080": 39.1,
-  "ms480": 7.8,
+  "ms1080": 19.3,
+  "ms480": 3.8,
   "weight": "hafif",
   "passCount": 1
  },
@@ -512,9 +512,9 @@ window.GALERI = [
   "envelopeMs": 500,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "radialburst.mp4",
-  "ms1080": 215.3,
-  "ms480": 42.6,
-  "weight": "ağır",
+  "ms1080": 47.9,
+  "ms480": 9.5,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -526,9 +526,9 @@ window.GALERI = [
   "envelopeMs": 5900,
   "mode": "sürekli",
   "media": "rain.mp4",
-  "ms1080": 134.4,
-  "ms480": 26.9,
-  "weight": "ağır",
+  "ms1080": 57.2,
+  "ms480": 11.3,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -540,9 +540,9 @@ window.GALERI = [
   "envelopeMs": 450,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "rgbsplit.mp4",
-  "ms1080": 96.7,
-  "ms480": 19.1,
-  "weight": "orta",
+  "ms1080": 19.8,
+  "ms480": 3.9,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -554,9 +554,9 @@ window.GALERI = [
   "envelopeMs": 1300,
   "mode": "sürekli",
   "media": "ripple.mp4",
-  "ms1080": 86.4,
-  "ms480": 17.1,
-  "weight": "orta",
+  "ms1080": 28.1,
+  "ms480": 5.6,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -568,8 +568,8 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "riso.mp4",
-  "ms1080": 110.5,
-  "ms480": 22.3,
+  "ms1080": 60.6,
+  "ms480": 12.0,
   "weight": "orta",
   "passCount": 2
  },
@@ -582,9 +582,9 @@ window.GALERI = [
   "envelopeMs": 380,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "rotshake.mp4",
-  "ms1080": 64.7,
-  "ms480": 12.8,
-  "weight": "orta",
+  "ms1080": 26.8,
+  "ms480": 5.3,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -596,9 +596,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_ascii.mp4",
-  "ms1080": 131.7,
-  "ms480": 26.1,
-  "weight": "ağır",
+  "ms1080": 54.0,
+  "ms480": 10.7,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -610,8 +610,8 @@ window.GALERI = [
   "envelopeMs": 3300,
   "mode": "sürekli",
   "media": "sc_bokeh.mp4",
-  "ms1080": 492.2,
-  "ms480": 98.1,
+  "ms1080": 167.4,
+  "ms480": 33.1,
   "weight": "ağır",
   "passCount": 3
  },
@@ -624,8 +624,8 @@ window.GALERI = [
   "envelopeMs": 3700,
   "mode": "sürekli",
   "media": "sc_camkaro.mp4",
-  "ms1080": 116.5,
-  "ms480": 23.0,
+  "ms1080": 47.8,
+  "ms480": 9.5,
   "weight": "orta",
   "passCount": 1
  },
@@ -638,9 +638,9 @@ window.GALERI = [
   "envelopeMs": 2020,
   "mode": "sürekli",
   "media": "sc_cubukkayma.mp4",
-  "ms1080": 327.3,
-  "ms480": 64.6,
-  "weight": "ağır",
+  "ms1080": 74.0,
+  "ms480": 14.6,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -652,9 +652,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_dagitma.mp4",
-  "ms1080": 139.0,
-  "ms480": 27.5,
-  "weight": "ağır",
+  "ms1080": 63.1,
+  "ms480": 12.5,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -666,8 +666,8 @@ window.GALERI = [
   "envelopeMs": 1350,
   "mode": "sürekli",
   "media": "sc_donmebulanik.mp4",
-  "ms1080": 110.6,
-  "ms480": 22.0,
+  "ms1080": 54.2,
+  "ms480": 10.7,
   "weight": "orta",
   "passCount": 3
  },
@@ -680,9 +680,9 @@ window.GALERI = [
   "envelopeMs": 3200,
   "mode": "sürekli",
   "media": "sc_egme.mp4",
-  "ms1080": 325.0,
-  "ms480": 64.3,
-  "weight": "ağır",
+  "ms1080": 75.1,
+  "ms480": 14.9,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -694,9 +694,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_filmbaski.mp4",
-  "ms1080": 199.9,
-  "ms480": 39.6,
-  "weight": "ağır",
+  "ms1080": 80.2,
+  "ms480": 15.9,
+  "weight": "orta",
   "passCount": 4
  },
  {
@@ -708,9 +708,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_gravur.mp4",
-  "ms1080": 137.3,
-  "ms480": 27.2,
-  "weight": "ağır",
+  "ms1080": 58.1,
+  "ms480": 11.5,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -722,9 +722,9 @@ window.GALERI = [
   "envelopeMs": 3200,
   "mode": "sürekli",
   "media": "sc_halkadondur.mp4",
-  "ms1080": 159.1,
-  "ms480": 31.5,
-  "weight": "ağır",
+  "ms1080": 75.5,
+  "ms480": 14.9,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -736,8 +736,8 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_isilti.mp4",
-  "ms1080": 113.9,
-  "ms480": 23.0,
+  "ms1080": 72.3,
+  "ms480": 14.3,
   "weight": "orta",
   "passCount": 2
  },
@@ -750,9 +750,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_kabartmadoku.mp4",
-  "ms1080": 156.8,
-  "ms480": 31.1,
-  "weight": "ağır",
+  "ms1080": 79.2,
+  "ms480": 15.7,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -764,9 +764,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_kademelibulanik.mp4",
-  "ms1080": 178.7,
-  "ms480": 35.5,
-  "weight": "ağır",
+  "ms1080": 73.0,
+  "ms480": 14.5,
+  "weight": "orta",
   "passCount": 6
  },
  {
@@ -778,9 +778,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_kagit.mp4",
-  "ms1080": 124.2,
-  "ms480": 24.6,
-  "weight": "ağır",
+  "ms1080": 65.5,
+  "ms480": 13.0,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -792,8 +792,8 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_kanalbulanik.mp4",
-  "ms1080": 106.3,
-  "ms480": 21.2,
+  "ms1080": 43.6,
+  "ms480": 8.6,
   "weight": "orta",
   "passCount": 4
  },
@@ -806,9 +806,9 @@ window.GALERI = [
   "envelopeMs": 3700,
   "mode": "sürekli",
   "media": "sc_karatahta.mp4",
-  "ms1080": 202.4,
-  "ms480": 40.0,
-  "weight": "ağır",
+  "ms1080": 99.8,
+  "ms480": 19.7,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -820,9 +820,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_konturlar.mp4",
-  "ms1080": 150.8,
-  "ms480": 29.9,
-  "weight": "ağır",
+  "ms1080": 79.4,
+  "ms480": 15.7,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -834,9 +834,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_kosesabit.mp4",
-  "ms1080": 226.0,
-  "ms480": 44.7,
-  "weight": "ağır",
+  "ms1080": 83.4,
+  "ms480": 16.5,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -848,9 +848,9 @@ window.GALERI = [
   "envelopeMs": 3400,
   "mode": "sürekli",
   "media": "sc_kurelestir.mp4",
-  "ms1080": 150.7,
-  "ms480": 29.8,
-  "weight": "ağır",
+  "ms1080": 66.3,
+  "ms480": 13.1,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -862,9 +862,9 @@ window.GALERI = [
   "envelopeMs": 3500,
   "mode": "sürekli",
   "media": "sc_kutupsal.mp4",
-  "ms1080": 132.1,
-  "ms480": 26.1,
-  "weight": "ağır",
+  "ms1080": 54.5,
+  "ms480": 10.8,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -876,9 +876,9 @@ window.GALERI = [
   "envelopeMs": 3700,
   "mode": "sürekli",
   "media": "sc_oluklucam.mp4",
-  "ms1080": 281.3,
-  "ms480": 55.5,
-  "weight": "ağır",
+  "ms1080": 77.3,
+  "ms480": 15.3,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -890,9 +890,9 @@ window.GALERI = [
   "envelopeMs": 3500,
   "mode": "sürekli",
   "media": "sc_perspektif.mp4",
-  "ms1080": 250.5,
-  "ms480": 49.5,
-  "weight": "ağır",
+  "ms1080": 81.5,
+  "ms480": 16.1,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -904,9 +904,9 @@ window.GALERI = [
   "envelopeMs": 1880,
   "mode": "sürekli",
   "media": "sc_sikistirma.mp4",
-  "ms1080": 295.5,
-  "ms480": 58.2,
-  "weight": "ağır",
+  "ms1080": 60.6,
+  "ms480": 12.0,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -918,9 +918,9 @@ window.GALERI = [
   "envelopeMs": 2100,
   "mode": "sürekli",
   "media": "sc_solarize.mp4",
-  "ms1080": 41.4,
-  "ms480": 8.2,
-  "weight": "orta",
+  "ms1080": 19.2,
+  "ms480": 3.8,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -932,9 +932,9 @@ window.GALERI = [
   "envelopeMs": 3800,
   "mode": "sürekli",
   "media": "sc_suluboya.mp4",
-  "ms1080": 120.2,
-  "ms480": 24.1,
-  "weight": "ağır",
+  "ms1080": 70.0,
+  "ms480": 13.9,
+  "weight": "orta",
   "passCount": 2
  },
  {
@@ -946,9 +946,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_tritone.mp4",
-  "ms1080": 198.4,
-  "ms480": 39.1,
-  "weight": "ağır",
+  "ms1080": 52.8,
+  "ms480": 10.4,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -960,8 +960,8 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "sc_uzatma.mp4",
-  "ms1080": 88.0,
-  "ms480": 17.6,
+  "ms1080": 49.3,
+  "ms480": 9.8,
   "weight": "orta",
   "passCount": 1
  },
@@ -974,9 +974,9 @@ window.GALERI = [
   "envelopeMs": 3600,
   "mode": "sürekli",
   "media": "sc_vibrance.mp4",
-  "ms1080": 66.0,
-  "ms480": 13.1,
-  "weight": "orta",
+  "ms1080": 22.0,
+  "ms480": 4.4,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -988,9 +988,9 @@ window.GALERI = [
   "envelopeMs": 3800,
   "mode": "sürekli",
   "media": "sc_yansima.mp4",
-  "ms1080": 286.6,
-  "ms480": 56.8,
-  "weight": "ağır",
+  "ms1080": 60.7,
+  "ms480": 12.1,
+  "weight": "orta",
   "passCount": 3
  },
  {
@@ -1002,9 +1002,9 @@ window.GALERI = [
   "envelopeMs": 3400,
   "mode": "sürekli",
   "media": "scanline.mp4",
-  "ms1080": 47.1,
-  "ms480": 9.3,
-  "weight": "orta",
+  "ms1080": 19.7,
+  "ms480": 3.9,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -1016,9 +1016,9 @@ window.GALERI = [
   "envelopeMs": 340,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "shake.mp4",
-  "ms1080": 42.7,
-  "ms480": 8.5,
-  "weight": "orta",
+  "ms1080": 19.0,
+  "ms480": 3.8,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -1030,8 +1030,8 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "sharpen.mp4",
-  "ms1080": 107.1,
-  "ms480": 21.2,
+  "ms1080": 44.8,
+  "ms480": 8.9,
   "weight": "orta",
   "passCount": 2
  },
@@ -1044,9 +1044,9 @@ window.GALERI = [
   "envelopeMs": 530,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "shockring.mp4",
-  "ms1080": 368.4,
-  "ms480": 72.7,
-  "weight": "ağır",
+  "ms1080": 54.5,
+  "ms480": 10.8,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1058,9 +1058,9 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "sketch.mp4",
-  "ms1080": 308.2,
-  "ms480": 61.0,
-  "weight": "ağır",
+  "ms1080": 79.8,
+  "ms480": 15.8,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1072,9 +1072,9 @@ window.GALERI = [
   "envelopeMs": 720,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "sparks.mp4",
-  "ms1080": 459.2,
-  "ms480": 90.5,
-  "weight": "ağır",
+  "ms1080": 102.7,
+  "ms480": 20.3,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1086,9 +1086,9 @@ window.GALERI = [
   "envelopeMs": 640,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "speedlines.mp4",
-  "ms1080": 212.9,
-  "ms480": 42.2,
-  "weight": "ağır",
+  "ms1080": 74.2,
+  "ms480": 14.7,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1100,9 +1100,9 @@ window.GALERI = [
   "envelopeMs": 330,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "squash.mp4",
-  "ms1080": 49.1,
-  "ms480": 9.7,
-  "weight": "orta",
+  "ms1080": 14.4,
+  "ms480": 2.8,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -1114,8 +1114,8 @@ window.GALERI = [
   "envelopeMs": 2300,
   "mode": "sürekli",
   "media": "st_gokkusagi.mp4",
-  "ms1080": 102.7,
-  "ms480": 20.3,
+  "ms1080": 51.2,
+  "ms480": 10.1,
   "weight": "orta",
   "passCount": 1
  },
@@ -1128,8 +1128,8 @@ window.GALERI = [
   "envelopeMs": 2300,
   "mode": "sürekli",
   "media": "st_palet.mp4",
-  "ms1080": 83.5,
-  "ms480": 16.5,
+  "ms1080": 42.8,
+  "ms480": 8.5,
   "weight": "orta",
   "passCount": 1
  },
@@ -1142,9 +1142,9 @@ window.GALERI = [
   "envelopeMs": 1000,
   "mode": "sürekli",
   "media": "strobe.mp4",
-  "ms1080": 73.3,
-  "ms480": 14.5,
-  "weight": "orta",
+  "ms1080": 33.9,
+  "ms480": 6.7,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -1156,9 +1156,9 @@ window.GALERI = [
   "envelopeMs": 1000,
   "mode": "sürekli",
   "media": "swirl.mp4",
-  "ms1080": 58.8,
-  "ms480": 11.6,
-  "weight": "orta",
+  "ms1080": 29.9,
+  "ms480": 5.9,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -1170,8 +1170,8 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "thermal.mp4",
-  "ms1080": 71.5,
-  "ms480": 14.2,
+  "ms1080": 102.9,
+  "ms480": 20.3,
   "weight": "orta",
   "passCount": 1
  },
@@ -1184,8 +1184,8 @@ window.GALERI = [
   "envelopeMs": 1350,
   "mode": "sürekli",
   "media": "threshold.mp4",
-  "ms1080": 34.5,
-  "ms480": 6.8,
+  "ms1080": 17.4,
+  "ms480": 3.5,
   "weight": "hafif",
   "passCount": 1
  },
@@ -1198,9 +1198,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "tiltshift.mp4",
-  "ms1080": 124.6,
-  "ms480": 24.7,
-  "weight": "ağır",
+  "ms1080": 47.6,
+  "ms480": 9.4,
+  "weight": "orta",
   "passCount": 5
  },
  {
@@ -1212,8 +1212,8 @@ window.GALERI = [
   "envelopeMs": 1600,
   "mode": "sürekli",
   "media": "tint.mp4",
-  "ms1080": 29.1,
-  "ms480": 5.8,
+  "ms1080": 19.6,
+  "ms480": 3.9,
   "weight": "hafif",
   "passCount": 1
  },
@@ -1226,9 +1226,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "tunnel.mp4",
-  "ms1080": 149.7,
-  "ms480": 29.6,
-  "weight": "ağır",
+  "ms1080": 63.8,
+  "ms480": 12.6,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1240,9 +1240,9 @@ window.GALERI = [
   "envelopeMs": 2600,
   "mode": "sürekli",
   "media": "vhs.mp4",
-  "ms1080": 209.1,
-  "ms480": 41.3,
-  "weight": "ağır",
+  "ms1080": 67.0,
+  "ms480": 13.3,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1254,9 +1254,9 @@ window.GALERI = [
   "envelopeMs": 5600,
   "mode": "sürekli",
   "media": "vignette.mp4",
-  "ms1080": 109.5,
-  "ms480": 21.7,
-  "weight": "orta",
+  "ms1080": 25.8,
+  "ms480": 5.1,
+  "weight": "hafif",
   "passCount": 1
  },
  {
@@ -1268,8 +1268,8 @@ window.GALERI = [
   "envelopeMs": 1000,
   "mode": "sürekli",
   "media": "wave.mp4",
-  "ms1080": 29.0,
-  "ms480": 5.7,
+  "ms1080": 13.7,
+  "ms480": 2.7,
   "weight": "hafif",
   "passCount": 1
  },
@@ -1282,9 +1282,9 @@ window.GALERI = [
   "envelopeMs": 2600,
   "mode": "sürekli",
   "media": "wiggle.mp4",
-  "ms1080": 154.2,
-  "ms480": 30.5,
-  "weight": "ağır",
+  "ms1080": 87.2,
+  "ms480": 17.2,
+  "weight": "orta",
   "passCount": 1
  },
  {
@@ -1296,8 +1296,8 @@ window.GALERI = [
   "envelopeMs": 430,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "zoomblur.mp4",
-  "ms1080": 359.0,
-  "ms480": 71.0,
+  "ms1080": 182.5,
+  "ms480": 36.1,
   "weight": "ağır",
   "passCount": 1
  },
@@ -1310,8 +1310,8 @@ window.GALERI = [
   "envelopeMs": 280,
   "mode": "darbe (her 0,9 sn tekrar)",
   "media": "zoompunch.mp4",
-  "ms1080": 21.8,
-  "ms480": 4.3,
+  "ms1080": 11.3,
+  "ms480": 2.2,
   "weight": "hafif",
   "passCount": 1
  },
