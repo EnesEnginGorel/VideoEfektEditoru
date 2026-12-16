@@ -90,3 +90,71 @@ float lightProfile(float d, float r1, float r2, float h) {
     return 1.0 / (1.0 + a * a) + h / (1.0 + b * b);
 }
 // ===== Yardımcılar sonu =====
+
+// ===== G78: GLSL çeviricisinin kullandığı gürültü yardımcıları (kullanılmayan fonksiyon derlemede atılır; altın kareler değişmez) =====
+// hash31: 3B konum -> [0,1) sözde rastgele sayı (hash12'nin 3 boyutlusu). Aynı girdi = aynı çıktı. Gözle: noktaların her biri bağımsız gri lekedir (TV karıncalanması).
+float hash31(float3 p) {
+    float3 q = fract(p * 0.1031);
+    q += dot(q, q.zyx + 31.32);
+    return fract((q.x + q.y) * q.z);
+}
+// noise3: 3B değer gürültüsü (value noise). Izgaranın 8 köşesinin hash'i yumuşakça karıştırılır -> her yönde pürüzsüz, bulut gibi dalgalanma.
+float noise3(float3 p) {
+    float3 i = floor(p);
+    float3 f = fract(p);
+    float3 u = f * f * (3.0 - 2.0 * f);
+    float a = hash31(i);
+    float b = hash31(i + float3(1.0, 0.0, 0.0));
+    float c = hash31(i + float3(0.0, 1.0, 0.0));
+    float d = hash31(i + float3(1.0, 1.0, 0.0));
+    float e = hash31(i + float3(0.0, 0.0, 1.0));
+    float g = hash31(i + float3(1.0, 0.0, 1.0));
+    float h = hash31(i + float3(0.0, 1.0, 1.0));
+    float k = hash31(i + float3(1.0, 1.0, 1.0));
+    return mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z);
+}
+// texelHash2/3: bir ızgara noktasından 4 bağımsız [0,1) sayı (R,G,B,A) üretir -> ShaderToy'un "gürültü dokusu"nun bir texel'i gibi.
+float4 texelHash2(float2 c) {
+    float4 q = fract(float4(c.x, c.y, c.x, c.y) * float4(0.1031, 0.1030, 0.0973, 0.1099));
+    q += dot(q, q.wzxy + 33.33);
+    return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+float4 texelHash3(float3 c) {
+    float4 q = fract(float4(c.x, c.y, c.z, c.x + c.y * 0.5) * float4(0.1031, 0.1030, 0.0973, 0.1099));
+    q += dot(q, q.wzxy + 33.33);
+    return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+// noiseTex2: ShaderToy'un 2B gürültü dokusu (iChannel1..3) yerine. uv'nin 1.0'lık adımı = dokunun bir tekrarı (256x256 texel, TEKRARLI).
+// Her texel dört rastgele sayıdır (RGBA); texel merkezleri arasında ikili doğrusal karıştırma (ShaderToy'un varsayılan "linear" süzmesi).
+// Gözle: ince taneli renkli karıncalanma; uv'yi büyütürsen lekeler küçülür. Çıktı her kanalda [0,1].
+float4 noiseTex2(float2 uv) {
+    float2 t = uv * 256.0 - 0.5;
+    float2 i = floor(t);
+    float2 f = t - i;
+    float2 i0 = mod(i, 256.0);
+    float2 i1 = mod(i + 1.0, 256.0);
+    float4 a = texelHash2(i0);
+    float4 b = texelHash2(float2(i1.x, i0.y));
+    float4 c = texelHash2(float2(i0.x, i1.y));
+    float4 d = texelHash2(i1);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+// noiseTex3: 3B gürültü dokusu (ShaderToy'da 32x32x32 hacim doku) yerine. 3B değer gürültüsü: 8 köşe karışır, 32 adımda TEKRARLAR.
+// p'nin 1.0'lık adımı = bir texel; gözle: p yavaş değişirse yumuşak, hızlı değişirse karıncalı renkli bulut. Çıktı her kanalda [0,1].
+float4 noiseTex3(float3 p) {
+    float3 t = p * 32.0 - 0.5;
+    float3 i = floor(t);
+    float3 f = t - i;
+    float3 i0 = mod(i, 32.0);
+    float3 i1 = mod(i + 1.0, 32.0);
+    float4 a = texelHash3(i0);
+    float4 b = texelHash3(float3(i1.x, i0.y, i0.z));
+    float4 c = texelHash3(float3(i0.x, i1.y, i0.z));
+    float4 d = texelHash3(float3(i1.x, i1.y, i0.z));
+    float4 e = texelHash3(float3(i0.x, i0.y, i1.z));
+    float4 g = texelHash3(float3(i1.x, i0.y, i1.z));
+    float4 h = texelHash3(float3(i0.x, i1.y, i1.z));
+    float4 k = texelHash3(i1);
+    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+}
+// ===== G78 sonu =====

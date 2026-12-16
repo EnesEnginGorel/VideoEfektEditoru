@@ -204,6 +204,215 @@ namespace ShaderUiSandbox
             int centre = ((H / 2) * W + W / 2) * 4;
             Check("G33 overlay (blend add): derlenir, uEnv=0'da motor kareyi bindirince çıktı = girdi; tepede merkez parlar",
                 ov.Compiled && MaxDiff(ovOff, input) <= 1 && ovOn[centre + 1] > input[centre + 1] + 20, Names(ov));
+
+            RunG78(input, W, H);
+        }
+
+        // ---------------------------------------------------------------- G78: çevirici v2 (önişlemci, while, dış sayaç, doku → gürültü, anlaşılır hatalar)
+        // Girdilerin HEPSİ bu proje için elle yazıldı (ShaderToy'daki başkalarının kodu depoya konmaz).
+
+        /// <summary>Merkez pikselin (R,G,B) bayt değeri (kare BGRA).</summary>
+        private static int[] CentreRgb(byte[] frame, int w, int h)
+        {
+            int i = ((h / 2) * w + w / 2) * 4;
+            return new[] { (int)frame[i + 2], (int)frame[i + 1], (int)frame[i] };
+        }
+
+        private static bool Near(int a, double expected01, int tol = 3) { return Math.Abs(a - expected01 * 255.0) <= tol; }
+
+        private static string Rgb(int[] c) { return c[0] + "," + c[1] + "," + c[2]; }
+
+        private static void RunG78(byte[] input, int W, int H)
+        {
+            const double Peak = 0.030 + 0.2;   // zarf tepede (uEnv·uIntensity = 1)
+
+            // ---- 1) Önişlemci: nesne / fonksiyon / çok satırlı deyim makrosu, iç içe makro, #ifdef iki kol, #if sayı, #undef
+            const string pre =
+@"#ifdef GL_ES
+precision highp float;
+#else
+bu satir derlenseydi hata verirdi @@@
+#endif
+#define SCALE 0.4
+#define TWICE(x) ((x) * 2.0)
+#define MIX2(a, b) mix(a, b, 0.5)
+#define BOTH(x) MIX2(TWICE(x), x)
+#define ACCUM(v) \
+    acc += v; \
+    acc *= 0.5;
+#define LEVEL 3
+#if LEVEL > 2 && defined(GL_ES)
+#define BASE 0.25
+#elif LEVEL > 1
+#define BASE 0.75
+#else
+#define BASE 0.9
+#endif
+#ifndef GL_ES
+#define BRANCH_TAKEN 0.0
+#else
+#define BRANCH_TAKEN 1.0
+#endif
+#define GONE 5.0
+#undef GONE
+#ifdef GONE
+#define BASE_X 99.0
+#endif
+void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    float acc = BASE;
+    ACCUM(SCALE)
+    float t = BOTH(acc);
+    fragColor = vec4(t, BRANCH_TAKEN, 0.0, 1.0);
+}";
+            GlslConversionResult pr = GlslConverter.Convert(pre, Opt("g78_pre"));
+            int[] prc = pr.Compiled ? CentreRgb(Render(pr.Sksl, input, W, H, Peak), W, H) : new[] { -1, -1, -1 };
+            // beklenen: acc=0.25 → +0.4 → ×0.5 = 0.325; t = mix(0.65, 0.325, 0.5) = 0.4875
+            Check("G78 önişlemci: nesne/fonksiyon/çok satırlı deyim/iç içe makro + #ifdef GL_ES + #if/#elif sayı + #undef → derlenir, doğru kol seçilir (R=" + prc[0] + " ≈ 124, G=" + prc[1] + " = 255)",
+                pr.Compiled && Near(prc[0], 0.4875) && prc[1] >= 252, Names(pr) + "\n" + pr.Sksl);
+            Check("G78 önişlemci: seçilmeyen kol çıktıda yok, sayı makrosu const oldu, MACRO_*/PREPROCESSOR uyarısı yok",
+                !pr.Sksl.Contains("@@@") && !pr.Sksl.Contains("#ifdef") && !pr.Sksl.Contains("BASE_X") && pr.Sksl.Contains("const float SCALE = 0.4;")
+                && !pr.Warnings.Any(w => w.Code == "PREPROCESSOR" || w.Code == "MACRO_FUNCTION" || w.Code == "MACRO_EXPANDED"), Names(pr));
+            int accLine = LineOf(pre, "float acc = BASE;");
+            Check("G78 önişlemci: satır sayısı korunur (uyarı satırları girdiyle aynı): 'float acc' çıktıda girdinin " + accLine + ". satırından gelir",
+                pr.OutputLineOf(accLine) > 0 && pr.Sksl.Split('\n')[pr.OutputLineOf(accLine) - 1].Contains("float acc"), Names(pr));
+            GlslConversionResult sharp = GlslConverter.Convert("#define A 1\n#define A 2\nvoid mainImage(out vec4 f, in vec2 u) { f = vec4(A * 0.1); }", Opt("g78_pre2"));
+            Check("G78 önişlemci: iki kez tanımlanan makro metin olarak açılır (son tanım geçerli, çift const yok) ve derlenir",
+                sharp.Compiled && !sharp.Sksl.Contains("const int A"), Names(sharp) + "\n" + sharp.Sksl);
+            GlslConversionResult concat = GlslConverter.Convert("#define GLUE(a, b) a ## b\nvoid mainImage(out vec4 f, in vec2 u) { f = vec4(0.5); }", Opt("g78_pre3"));
+            Check("G78 önişlemci: ## birleştirme gerçekten çevrilemez → MACRO_FUNCTION uyarısı kalır", concat.Warnings.Any(w => w.Code == "MACRO_FUNCTION"), Names(concat));
+
+            // ---- 2) while (sabit sınırlı ve sınırsız) + do-while: sonuç referans hesapla aynı
+            const string loops =
+@"void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    int i = 0;
+    float s = 0.0;
+    while (i < 5) { s += 0.05 * float(i); i++; }
+    float x = 1.0;
+    int n = 0;
+    while (x > 0.1) { x *= 0.5; n++; }
+    int k = 0;
+    float b = 0.0;
+    do { k += 2; b += 0.1; } while (k < 6);
+    fragColor = vec4(s, float(n) / 10.0, b, 1.0);
+}";
+            GlslConversionResult lp = GlslConverter.Convert(loops, Opt("g78_loops"));
+            int[] lpc = lp.Compiled ? CentreRgb(Render(lp.Sksl, input, W, H, Peak), W, H) : new[] { -1, -1, -1 };
+            double refS = 0; for (int q = 0; q < 5; q++) refS += 0.05 * q;                    // referans: C# ile aynı hesap
+            double refX = 1.0; int refN = 0; while (refX > 0.1) { refX *= 0.5; refN++; }
+            int refK = 0; double refB = 0; do { refK += 2; refB += 0.1; } while (refK < 6);
+            Check("G78 while/do-while: derlenir, sonuç referansla aynı (s " + lpc[0] + " ≈ " + (int)(refS * 255) + ", n/10 " + lpc[1] + " ≈ " + (int)(refN / 10.0 * 255) + ", b " + lpc[2] + " ≈ " + (int)(refB * 255) + ")",
+                lp.Compiled && Near(lpc[0], refS) && Near(lpc[1], refN / 10.0) && Near(lpc[2], refB), Names(lp) + "\n" + lp.Sksl);
+            Check("G78 while: sabit sınırlı (i < 5) sınırı bulur (uyarı yok), sınırsız (x > 0.1) WHILE_BOUNDED uyarısı verir; WHILE_LOOP kalmaz",
+                lp.Warnings.Count(w => w.Code == "WHILE_BOUNDED") == 1 && !lp.Warnings.Any(w => w.Code == "WHILE_LOOP") && lp.Sksl.Contains("_w1 < 5"), Names(lp));
+
+            // ---- 3) for'un dışında tanımlı sayaç: break'li ve break'siz örnek
+            const string outer =
+@"void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    int n;
+    for (n = 0; n < 10; ++n) { if (n == 4) break; }
+    int m;
+    for (m = 0; m < 6; m++) { }
+    fragColor = vec4(float(n) / 10.0, float(m) / 10.0, 0.0, 1.0);
+}";
+            GlslConversionResult ou = GlslConverter.Convert(outer, Opt("g78_outer"));
+            int[] ouc = ou.Compiled ? CentreRgb(Render(ou.Sksl, input, W, H, Peak), W, H) : new[] { -1, -1, -1 };
+            Check("G78 dış sayaç: break'li döngüden sonra n = 4 (R=" + ouc[0] + " ≈ 102), break'siz m = 6 (G=" + ouc[1] + " ≈ 153) — orijinalle aynı",
+                ou.Compiled && Near(ouc[0], 0.4) && Near(ouc[1], 0.6), Names(ou) + "\n" + ou.Sksl);
+
+            // ---- 4) iChannel1 (2B) + iChannel0 vec3 (3B) → gürültü; belirlenimli; aralıkta
+            const string tex =
+@"void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    vec2 uv = fragCoord / iResolution.xy;
+    vec4 a = texture(iChannel1, uv * 3.0);
+    vec3 p = vec3(uv * 4.0, 0.5);
+    vec4 b = texture(iChannel0, p);
+    vec4 c = textureLod(iChannel2, uv, 0.0);
+    vec4 d = texelFetch(iChannel3, ivec2(fragCoord), 0);
+    fragColor = vec4((a.rgb + b.rgb + c.rgb + d.rgb) * 0.25, 1.0);
+}";
+            GlslConversionResult tx = GlslConverter.Convert(tex, Opt("g78_tex"));
+            byte[] t1 = tx.Compiled ? Render(tx.Sksl, input, W, H, Peak) : new byte[0], t2 = tx.Compiled ? Render(tx.Sksl, input, W, H, Peak) : new byte[1];
+            Check("G78 doku: iChannel1/2/3 (2B), iChannel0 vec3 (3B), textureLod, texelFetch → derlenir, TEXTURE_SUBSTITUTE uyarısı var, noiseTex2 + noiseTex3 kullanıldı",
+                tx.Compiled && tx.Warnings.Count(w => w.Code == "TEXTURE_SUBSTITUTE") >= 4 && tx.Sksl.Contains("noiseTex2(") && tx.Sksl.Contains("noiseTex3(") && !tx.Sksl.Contains("sampleUv"),
+                Names(tx) + "\n" + tx.Sksl);
+            int sat = 0, total = 0;
+            double sum = 0, sum2 = 0;
+            for (int i = 0; i + 3 < t1.Length; i += 4) { int v = t1[i + 2]; sum += v; sum2 += v * v; total++; if (v == 0 || v == 255) sat++; }
+            double mean = total > 0 ? sum / total : 0, sd = total > 0 ? Math.Sqrt(Math.Max(0, sum2 / total - mean * mean)) : 0;
+            Check("G78 noiseTex2/3: belirlenimli (iki çalıştırma bayt bayt aynı), [0,1] içinde (doygun piksel " + sat + "/" + total + "), gerçekten gürültü (ortalama " + mean.ToString("0") + ", sapma " + sd.ToString("0.0") + " > 5)",
+                t1.Length > 0 && t1.SequenceEqual(t2) && sat * 50 < total && sd > 5 && mean > 60 && mean < 200);
+
+            // ---- 5) iMouse → uyarı + derlenir; samplerCube → CUBEMAP hatası, çeviri durur
+            GlslConversionResult ms = GlslConverter.Convert("void mainImage(out vec4 f, in vec2 u) { vec2 m = iMouse.xy / iResolution.xy; f = vec4(m, 0.0, 1.0); }", Opt("g78_mouse"));
+            Check("G78 iMouse: uyarı verir ve derlenir", ms.Compiled && ms.Warnings.Any(w => w.Code == "IMOUSE"), Names(ms));
+            GlslConversionResult cube = GlslConverter.Convert("uniform samplerCube cm;\nvoid mainImage(out vec4 f, in vec2 u) { f = texture(cm, vec3(u, 1.0)); }", Opt("g78_cube"));
+            Check("G78 samplerCube: CUBEMAP uyarısı + hatası, çıktı BOŞ (yarım çıktı yok), derlenmez",
+                !cube.Compiled && string.IsNullOrEmpty(cube.Sksl) && cube.Warnings.Any(w => w.Code == "CUBEMAP") && cube.CompileErrors.Any(e => e.Message.Contains("CUBEMAP")), Names(cube));
+
+            // ---- 6) "program is too large" → Türkçe mesaj
+            const string big =
+@"float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 8; i++) { s += a * n(p); p *= 2.0; a *= 0.5; } return s; }
+void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    vec2 uv = fragCoord / iResolution.xy;
+    float acc = 0.0;
+    for (int j = 0; j < 400; j++) { acc += fbm(uv * float(j + 1)) * 0.01; }
+    fragColor = vec4(acc, acc, acc, 1.0);
+}";
+            GlslConversionResult bg = GlslConverter.Convert(big, Opt("g78_big"));
+            Console.WriteLine("         BİLGİ G78 büyük program: Compiled=" + bg.Compiled + " | " + string.Join(" ; ", bg.CompileErrors.Select(e => e.ToString())));
+            int bigLine = LineOf(big, "j < 400");
+            Check("G78 'program is too large': Türkçe 'Shader çok büyük' mesajı + ipucu (döngü sınırı, raymarching) + en büyük döngünün satırı (" + bigLine + ")",
+                !bg.Compiled && bg.CompileErrors.Count == 1 && bg.CompileErrors[0].Message.Contains("Shader çok büyük") && bg.CompileErrors[0].Message.Contains("raymarching")
+                && bg.CompileErrors[0].Message.Contains("MAX_ITER"), Names(bg));
+            if (!bg.Compiled && bg.CompileErrors.Count == 1)
+            {
+                int outLine = bg.CompileErrors[0].Line;
+                Check("G78 'program is too large': hata satırı dönüştürülmüş dosyada o döngüyü gösterir (girdi satırı " + bigLine + ")", outLine > 0 && bg.SourceLineOf(outLine) == bigLine, "çıktı satırı " + outLine + " → girdi " + bg.SourceLineOf(outLine));
+            }
+
+            // ---- 7) uint hash → UINT + "hash fonksiyonu gibi görünüyor" ipucu
+            const string uh =
+@"uint scramble(uint v)
+{
+    v ^= v << 13u;
+    v ^= v >> 17u;
+    return v * 747796405u;
+}
+void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    uint h = scramble(uint(fragCoord.x));
+    fragColor = vec4(float(h & 255u) / 255.0, 0.0, 0.0, 1.0);
+}";
+            GlslConversionResult uhr = GlslConverter.Convert(uh, Opt("g78_uint"));
+            Check("G78 uint hash: UINT uyarısı 'hash fonksiyonu gibi görünüyor' der, ipucu hash12/hash31 önerir; INT_OP de aynı ipucu",
+                uhr.Warnings.Any(w => w.Code == "UINT" && w.Message.Contains("hash fonksiyonu gibi görünüyor") && w.Hint.Contains("hash12") && w.Hint.Contains("hash31"))
+                && uhr.Warnings.Any(w => w.Code == "INT_OP" && w.Hint.Contains("hash31")) && !uhr.Compiled, Names(uhr));
+
+            // ---- D) değiştirilen global: Skia derliyor mu ÖLÇ
+            const string glob =
+@"vec3 cam = vec3(0.0);
+void setup() { cam = vec3(1.0, 0.5, 0.25); cam.x *= 0.5; }
+void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    setup();
+    fragColor = vec4(cam, 1.0);
+}";
+            GlslConversionResult gl = GlslConverter.Convert(glob, Opt("g78_glob"));
+            Console.WriteLine("         BİLGİ G78 D (değiştirilen global): Compiled=" + gl.Compiled + " | " + Names(gl));
+            int[] glc = gl.Compiled ? CentreRgb(Render(gl.Sksl, input, W, H, Peak), W, H) : new[] { -1, -1, -1 };
+            Check("G78 D: değiştirilen global — Skia DERLER ve doğru çalıştırır (rgb " + Rgb(glc) + " ≈ 128,128,64) → yanıltıcı GLOBAL_WRITE uyarısı verilmez",
+                gl.Compiled && Near(glc[0], 0.5) && Near(glc[1], 0.5) && Near(glc[2], 0.25) && !gl.Warnings.Any(w => w.Code == "GLOBAL_WRITE" || w.Code == "GLOBAL_ASSIGN"), Names(gl));
+            // Derlenmeyen bir örnekte (başka sebep) uyarı kalır: global yazma + geçersiz kod
+            GlslConversionResult glBad = GlslConverter.Convert(glob.Replace("fragColor = vec4(cam, 1.0);", "fragColor = vec4(cam, 1.0) @@@;"), Opt("g78_glob2"));
+            Check("G78 D: derleme başka sebeple başarısızsa GLOBAL_WRITE uyarısı + 'yerel değişkene çevirip parametreyle geçirin' ipucu görünür",
+                !glBad.Compiled && glBad.Warnings.Any(w => w.Code == "GLOBAL_WRITE" && w.Hint.Contains("Yerel değişkene çevirip parametreyle geçirin")), Names(glBad));
         }
 
         // ---------------------------------------------------------------- Form (DB'siz)

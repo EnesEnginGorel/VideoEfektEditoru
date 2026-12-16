@@ -82,7 +82,7 @@ namespace MyProject.Effects
             if (effect == null)
             {
                 result.RawError = errorText ?? "(Skia hata metni vermedi)";
-                FillErrors(result);
+                FillErrors(result, text);
                 return result;
             }
             result.Effect = new CompiledEffect(effect);
@@ -104,7 +104,7 @@ namespace MyProject.Effects
                 if (fx == null)
                 {
                     var one = new CompileResult { RawError = err ?? "(Skia hata metni vermedi)" };
-                    FillErrors(one);
+                    FillErrors(one, EffectPassSpec.MaskedSource(text, specs, k));
                     foreach (CompileError e in one.Errors)
                     {
                         string msg = "[geçiş '" + specs[k].Name + "'] " + e.Message;
@@ -125,9 +125,39 @@ namespace MyProject.Effects
             return result;
         }
 
-        private static void FillErrors(CompileResult result)
+        private static readonly Regex LoopBound = new Regex(@"\bfor\s*\(\s*int\s+\w+\s*=\s*-?\d+\s*;\s*\w+\s*(<|<=)\s*(\d+)\s*;", RegexOptions.Compiled);
+
+        /// <summary>Kullanıcı kodunda en çok adımlı (sabit sınırlı) for döngüsünün satırı; bulunamazsa 0.</summary>
+        private static int LargestLoopLine(string userSource)
+        {
+            if (string.IsNullOrEmpty(userSource)) return 0;
+            int bestLine = 0, best = -1, line = 1, last = 0;
+            foreach (Match m in LoopBound.Matches(userSource))
+            {
+                for (int i = last; i < m.Index; i++) if (userSource[i] == '\n') line++;
+                last = m.Index;
+                int bound = int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) + (m.Groups[1].Value == "<=" ? 1 : 0);
+                if (bound > best) { best = bound; bestLine = line; }
+            }
+            return bestLine;
+        }
+
+        private static void FillErrors(CompileResult result, string userSource)
         {
             int pre = PreludeLineCount;
+            // G78: "program is too large" → anlaşılır Türkçe (Skia döngüleri açar: adım sayısı × içerideki işlem = program boyutu)
+            if (result.RawError.IndexOf("too large", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                int loopLine = LargestLoopLine(userSource);
+                result.Errors.Add(new CompileError
+                {
+                    Line = loopLine,
+                    Message = "Shader çok büyük: Skia döngüleri açıyor (adım sayısı × iç fonksiyonlar). Döngü sınırını (ör. MAX_ITER) düşürün, "
+                        + "iç döngüleri ve gürültü katmanlarını azaltın; 3B ışın yürüyüşü (raymarching) sahneleri genelde efekt olarak çalışmaz — "
+                        + "ayrı render edip video olarak ekleyin. (Skia: program is too large)"
+                });
+                return;
+            }
             foreach (Match m in ErrorLine.Matches(result.RawError))
             {
                 int n = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);

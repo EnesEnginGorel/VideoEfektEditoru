@@ -34,6 +34,7 @@
 | 18 | **halfof8/patterngen-oss** | hareketli desen | MIT | TS/Canvas | fikir + parametre adları | G51 | — |
 | 19 | **VFX Factory** (öğrencinin kendi projesi) | flaş/halka overlay'leri, SDF'ler, glow, kıvılcım dersleri, 97 teknik kartı | öğrencinin | GLSL/MD | doğrudan | G41, G51 | bekliyor |
 | 20 | Kenney Light Masks / Particle (C:\VFX_Referans\kenney_*) | ışık maskesi + parçacık dokuları | CC0 | PNG | öğretmen/doku (VFX Factory dersi) | G41 | — |
+| 21 | **gokayfem/glsl-studies** (+ kardeşi **shader-skills**) | 1000 shader: 40 oyun VFX'i (bıçak savurma, nova, büyü çemberi…), 347 küçük fonksiyon (Oklab, blackbody, filmGrain, ditherTPDF, vinyet, 2B SDF: yıldız/kalp/ay…), LLM ile shader yazma yöntemi (prompt.md, AGENTS.md) | MIT + THIRD_PARTY_NOTICES (Hoskins hash MIT, Quilez MIT) — dağıtımda iki metin de eklenir | GLSL ES 3.00 | doğrudan (port) + yöntem | K1, T4, G78 gerçek deneme | BM 2026-12-16: VFX'ler bağımsız sahne (video girdisi yok) → üretici katmanı + add/screen; döngüler (34–92 adım + gürültü) CPU'da ağır, ölçülecek. Showcase'ler `uint`/PCG hash kullanıyor → hash12/hash31'e çevrilir |
 
 ## ALINMAZ (yalnız fikir)
 | Kaynak | Neden |

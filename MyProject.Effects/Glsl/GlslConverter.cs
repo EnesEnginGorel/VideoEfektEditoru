@@ -123,6 +123,7 @@ namespace MyProject.Effects.Glsl
         private static readonly HashSet<string> ReservedNames = new HashSet<string>
         {
             "hash12", "noise2", "rotate2", "sdCircle", "sdRing", "sdBox", "luma",          // hazır yardımcılar (prelude)
+            "hash31", "noise3", "noiseTex2", "noiseTex3", "iChannelResolution_sk",         // G78 yardımcıları
             "image", "effectMain", "sampleUv", "samplePx",                                 // dönüştürücünün adları
             "uResolution", "uTime", "uDuration", "uProgress", "uEnv", "uIntensity", "uSeed", "uFrame", "uScale"
         };
@@ -169,7 +170,8 @@ namespace MyProject.Effects.Glsl
         private string _p = "p";            // effectMain'in konum parametresi
         private string _color;              // giriş fonksiyonunun renk değişkeni
         private int _entryOpen = -1, _entryClose = -1;   // giriş fonksiyonu gövdesinin { } _ci konumları
-        private bool _usesTime, _usesFrame, _needSampleUv, _needSamplePx;
+        private bool _usesTime, _usesFrame, _needSampleUv, _needSamplePx, _needChanRes;
+        private string _hashLikeFunc;       // uint döndüren, adı hash/murmur/pcg/scramble gibi olan fonksiyon (ipucu için)
         private string _isfDescription;
         private string _isfCredit;
 
@@ -177,6 +179,11 @@ namespace MyProject.Effects.Glsl
         {
             _source = source.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('﻿');
             _opt = opt;
+            // G78: önce önişlemci (#define/#if ... metin olarak açılır), sonra while / dış sayaçlı for → kanonik for. İkisi de satır sayısını korur.
+            Action<int, string, string, string> warn = (l, c, m, h) => Warn(l, c, m, h);
+            var intConsts = new Dictionary<string, long>();
+            _source = GlslPreprocessor.Process(_source, warn, intConsts);
+            _source = GlslLoopRewriter.Process(_source, intConsts, warn);
             _t = GlslLexer.Tokenize(_source);
             _repl = new string[_t.Count];
             _pre = new string[_t.Count];
@@ -194,6 +201,7 @@ namespace MyProject.Effects.Glsl
             _dialect = DetectDialect();
             _result.DetectedDialect = _dialect;
             ChooseNames();
+            if (RejectCubemap()) return _result;
 
             if (_dialect == "isf") ConvertIsfHeader();
             ConvertPreprocessor();
@@ -203,6 +211,26 @@ namespace MyProject.Effects.Glsl
             Assemble();
             if (_opt.Compile) CompileOutput();
             return _result;
+        }
+
+        /// <summary>
+        /// Küp doku (samplerCube / texture(…, vec3 yön)) çevrilemez: gökyüzü/ortam haritası 6 yüzlü bir görüntüdür, bizde tek girdi var.
+        /// Yarım çıktı üretmeyiz: Sksl boş, CompileErrors'ta CUBEMAP hatası.
+        /// </summary>
+        private bool RejectCubemap()
+        {
+            for (int k = 0; k < _ci.Count; k++)
+            {
+                if (C(k).Kind != GlslTokenKind.Identifier || (C(k).Text != "samplerCube" && C(k).Text != "textureCube")) continue;
+                const string msg = "CUBEMAP: Küp doku (samplerCube) kullanılıyor; çevrilemez (6 yüzlü ortam/gökyüzü haritası; bizde tek girdi video karesi).";
+                const string hint = "Gökyüzü ya da yansımayı kodla (renk geçişi, gürültü) yazın ya da bu shader'ı ayrı render edip video olarak ekleyin.";
+                Warn(C(k).Line, "CUBEMAP", msg, hint);
+                _result.CompileErrors.Add(new CompileError { Line = C(k).Line, Message = msg + " " + hint });
+                _result.Sksl = "";
+                _result.Compiled = false;
+                return true;
+            }
+            return false;
         }
 
         // ================================================================ Yardımcılar
@@ -795,6 +823,11 @@ namespace MyProject.Effects.Glsl
             if (nameAt <= start) return;
             string name = C(nameAt).Text;
             _definedFunctions.Add(name);
+            // uint/uvec döndüren ve adı hash gibi olan fonksiyon: Murmur / PCG / "scramble" türü bit işlemli rastgele sayı üreteci
+            string retType = C(start).Text == "const" && start + 1 < nameAt ? C(start + 1).Text : C(start).Text;
+            if (_hashLikeFunc == null && (retType == "uint" || retType.StartsWith("uvec", StringComparison.Ordinal))
+                && Regex.IsMatch(name, "hash|murmur|pcg|scramble|rng|rand", RegexOptions.IgnoreCase))
+                _hashLikeFunc = name;
             bool entry = (_dialect == "shadertoy" && name == "mainImage") || (_dialect != "shadertoy" && name == "main");
             if (entry && _entryOpen < 0)
             {
@@ -889,6 +922,24 @@ namespace MyProject.Effects.Glsl
                         if (!InEntry(k)) Warn(t.Line, "ENTRY_ONLY", s + " giriş fonksiyonu dışında kullanılmış; '" + _p + "' orada tanımsız.", "Pikseli main içinde okuyup fonksiyona argüman olarak verin.");
                         continue;
                     }
+                    if (s == "iChannelResolution" && call == false && CodeIs(k + 1, "[") && Match(k + 1) > 0)
+                    {
+                        // iChannelResolution[i] → yardımcı fonksiyon çağrısı (SkSL'de ShaderToy'un dizisi yok)
+                        int cl = Match(k + 1);
+                        _repl[raw] = "iChannelResolution_sk";
+                        _repl[_ci[k + 1]] = "(";
+                        _repl[_ci[cl]] = ")";
+                        _needChanRes = true;
+                        Warn(t.Line, "FIXED_VALUE", "iChannelResolution sabit verildi: iChannel0 = video karesi boyutu, öteki kanallar = 256×256 (kodla gürültü dokusu).", null);
+                        continue;
+                    }
+                    if (s == "iChannelTime" && CodeIs(k + 1, "[") && Match(k + 1) > 0)
+                    {
+                        _repl[raw] = "0.0";
+                        RemoveRaw(_ci[k + 1], _ci[Match(k + 1)]);
+                        Warn(t.Line, "FIXED_VALUE", "iChannelTime (kanal zamanı) sabit 0.0 verildi.", null);
+                        continue;
+                    }
                     if (s == "for") { CheckLoop(k); continue; }
                     if (s == "while" || s == "do")
                     {
@@ -915,13 +966,15 @@ namespace MyProject.Effects.Glsl
                     if (s == "dFdx" || s == "dFdy" || s == "fwidth")
                         Warn(t.Line, "DERIVATIVE", "'" + s + "' (komşu piksel türevi) SkSL efektlerinde yok.", "Komşu pikseli kendiniz hesaplayın: f(p + float2(1, 0)) - f(p).");
                     if (s == "uint" || s == "uvec2" || s == "uvec3" || s == "uvec4")
-                        Warn(t.Line, "UINT", "İşaretsiz tamsayı ('" + s + "') SkSL efektlerinde yok.", "int ya da float kullanın; bit işlemli hash yerine hash12(p) hazır yardımcısını deneyin.");
+                        Warn(t.Line, "UINT", "İşaretsiz tamsayı ('" + s + "') SkSL efektlerinde yok."
+                            + (_hashLikeFunc != null ? " '" + _hashLikeFunc + "' bir hash fonksiyonu gibi görünüyor (bit işlemli rastgele sayı üreteci)." : ""),
+                            HashHint);
                     if (_textureSources.Contains(s) && !call)
                         Warn(t.Line, "TEXTURE_UNKNOWN", "Doku '" + s + "' doku fonksiyonu dışında kullanılmış (ör. fonksiyona sampler2D argümanı); çevrilemedi.",
                             "Dokuyu fonksiyona vermek yerine fonksiyonun içinde sampleUv(uv) çağırın.");
                     if (_globals.Contains(s) && _depth[k] > 0 && IsAssigned(k))
-                        Warn(t.Line, "GLOBAL_ASSIGN", "Global değişken '" + s + "' fonksiyon içinde değiştiriliyor; SkSL efektlerinde globaller yalnız sabit/uniform olabilir.",
-                            "Değişkeni fonksiyonun içine taşıyın ya da parametre olarak geçirin.");
+                        Warn(t.Line, "GLOBAL_WRITE", "Global değişken '" + s + "' fonksiyon içinde değiştiriliyor; derleme başarısız olursa nedeni bu olabilir.",
+                            "Yerel değişkene çevirip parametreyle geçirin: fonksiyon değeri döndürsün (cam = setup(cam);) ya da inout parametre alsın.");
 
                     if (call && Polyfills.ContainsKey(s) && !_definedFunctions.Contains(s))
                     {
@@ -944,7 +997,8 @@ namespace MyProject.Effects.Glsl
                     if (s == "%" || s == "%=")
                         Warn(t.Line, "INT_OP", "'%' (kalan) işleci SkSL efektlerinde yok.", "mod(x, y) kullanın; tamsayıysa float'a çevirin: int(mod(float(a), float(b))).");
                     else if (s == "&" || s == "|" || s == "^" || s == "~" || s == "<<" || s == ">>" || s == "&=" || s == "|=" || s == "^=" || s == "<<=" || s == ">>=")
-                        Warn(t.Line, "INT_OP", "Bit işleci '" + s + "' SkSL efektlerinde yok.", "Bit işlemli hash yerine hazır yardımcı hash12(p) ya da noise2(p) kullanın; 2'nin kuvvetiyle çarpma/bölme (x * 4.0) << yerine geçer.");
+                        Warn(t.Line, "INT_OP", "Bit işleci '" + s + "' SkSL efektlerinde yok." + (_hashLikeFunc != null ? " '" + _hashLikeFunc + "' bir hash fonksiyonu gibi görünüyor." : ""),
+                            HashHint + " 2'nin kuvvetiyle çarpma/bölme (x * 4.0) << yerine geçer.");
                 }
             }
         }
@@ -1007,6 +1061,9 @@ namespace MyProject.Effects.Glsl
                 case "iDate":
                     Warn(line, "FIXED_VALUE", "iDate (tarih/saat) desteklenmiyor; float4(0.0) verildi (belirlenimlilik: aynı video = aynı çıktı).", null);
                     return "float4(0.0)";
+                case "iSampleRate":
+                    Warn(line, "FIXED_VALUE", "iSampleRate (ses örnekleme hızı) sabit 44100.0 verildi.", null);
+                    return "44100.0";
                 case "iChannelResolution":
                 case "iChannelTime":
                     Warn(line, "CHANNEL_EXTRA", "'" + s + "' desteklenmiyor.", "iChannelResolution[0].xy yerine uResolution kullanın.");
@@ -1076,6 +1133,16 @@ namespace MyProject.Effects.Glsl
                     "Tek girdi video karesidir: iChannel0 (ShaderToy), inputImage (ISF) ya da sampler2D uniform'u.");
                 return;
             }
+            // G78: ShaderToy'un gürültü dokuları (iChannel1..3) ve 3B okunan iChannel0 → kodla gürültü
+            bool is3D = _dialect == "shadertoy" && !pixel && args.Count >= 2 && IsVec3Coord(args[1]);
+            if (IsNoiseChannel(srcName, is3D))
+            {
+                _repl[_ci[k]] = is3D ? "noiseTex3" : "noiseTex2";
+                RemoveRaw(_ci[src[0]], _ci[args[1][0]] - 1);                       // "iChannelN, " sil
+                if (args.Count > 2) RemoveRaw(_ci[commas[1]], _ci[close] - 1);     // lod / bias argümanı yok sayılır (gürültü dokusunda anlamsız)
+                WarnTextureSubstitute(name.Line, srcName, is3D);
+                return;
+            }
             if (!_primarySources.Contains(srcName))
                 Warn(name.Line, "CHANNEL_EXTRA", "'" + srcName + "' desteklenmiyor: tek girdi var (video karesi); onun yerine video karesi kullanıldı.",
                     "Çok kanallı (iChannel1..3) efektler doğru görünmeyebilir.");
@@ -1091,6 +1158,62 @@ namespace MyProject.Effects.Glsl
             }
         }
 
+        // ---------------------------------------------------------------- G78: gürültü dokusu yerine kod
+
+        /// <summary>ShaderToy'da iChannel1..3 genelde gürültü/ahşap/taş dokusudur (bizde tek girdi var: video karesi). iChannel0 yalnız 3B okunursa gürültüdür.</summary>
+        private bool IsNoiseChannel(string srcName, bool is3D)
+        {
+            if (_dialect != "shadertoy" || srcName == null || !Regex.IsMatch(srcName, "^iChannel[0-3]$")) return false;
+            return srcName != "iChannel0" || is3D;
+        }
+
+        private void WarnTextureSubstitute(int line, string srcName, bool is3D)
+        {
+            Warn(line, "TEXTURE_SUBSTITUTE", srcName + " dokusu kodla gürültüyle değiştirildi; görüntü orijinalden farklı olabilir (ShaderToy'un gürültü dokuları gibi davranır).",
+                is3D ? "3B okuma: noiseTex3(p) (32 tekrarlı 3B değer gürültüsü). Gerçek dokuya bağlı görünüm (ahşap, taş...) yerine rastgele leke görürsünüz."
+                     : "2B okuma: noiseTex2(uv) (256×256 tekrarlı değer gürültüsü). Gerçek dokuya bağlı görünüm (ahşap, taş...) yerine rastgele leke görürsünüz.");
+        }
+
+        private const string HashHint = "Rastgele sayı (hash) için kullanılıyorsa hash12(p) / hash31(p) ile değiştirin; sayılar aynı olmaz, rastgelelik aynı kalır. "
+            + "Neden? Skia'nın SkSL'i işaretsiz tamsayı ve bit işleçleri (<< >> ^ & |) desteklemez; GPU'larda her yerde aynı çalışan tek sayı türü float'tır.";
+
+        private HashSet<string> _vec3Names;
+
+        /// <summary>Doku koordinatı 3 bileşenli mi (vec3(...) kurucusu, .xyz benzeri 3 harfli seçici ya da vec3 olarak bildirilmiş ad)? Sezgisel.</summary>
+        private bool IsVec3Coord(int[] arg)
+        {
+            if (_vec3Names == null)
+            {
+                _vec3Names = new HashSet<string>();
+                for (int j = 0; j + 1 < _ci.Count; j++)
+                {
+                    if (C(j).Text != "vec3" && C(j).Text != "float3") continue;
+                    int n = j + 1;
+                    while (n < _ci.Count && C(n).Kind == GlslTokenKind.Identifier && !TypeNames.Contains(C(n).Text) && !TypeMap.ContainsKey(C(n).Text))
+                    {
+                        _vec3Names.Add(C(n).Text);
+                        if (CodeIs(n + 1, ",") && n + 2 < _ci.Count && C(n + 2).Kind == GlslTokenKind.Identifier) n += 2; else break;
+                    }
+                }
+            }
+            if (C(arg[0]).Text == "vec3" || C(arg[0]).Text == "float3") return true;
+            int depth = 0;
+            for (int j = arg[0]; j <= arg[1]; j++)
+            {
+                string s = C(j).Text;
+                if (s == "(" || s == "[") { depth++; continue; }
+                if (s == ")" || s == "]") { depth--; continue; }
+                if (depth != 0 || C(j).Kind != GlslTokenKind.Identifier) continue;
+                if (j > arg[0] && C(j - 1).Text == ".")
+                {
+                    if (s.Length == 3 && Regex.IsMatch(s, "^[xyzwrgbastpq]{3}$") && (j == arg[1] || C(j + 1).Text != ".")) return true;   // .xyz .rgb
+                    continue;
+                }
+                if (_vec3Names.Contains(s) && (j == arg[1] || C(j + 1).Text != ".")) return true;
+            }
+            return false;
+        }
+
         /// <summary>texelFetch(iChannel0, ivec2 c, lod) → samplePx(float2(c) + 0.5) (tamsayı piksel → piksel merkezi; yaklaşık).</summary>
         private void ConvertTexelFetch(int k)
         {
@@ -1100,21 +1223,27 @@ namespace MyProject.Effects.Glsl
             var commas = new List<int>();
             List<int[]> args = SplitArgs(open, close, commas);
             string srcName = args.Count > 0 && args[0][0] == args[0][1] ? C(args[0][0]).Text : null;
-            Warn(name.Line, "TEXELFETCH", "texelFetch yaklaşık çevrildi: tamsayı piksel → samplePx(float2(c) + 0.5).",
-                srcName == "iChannel0" || (srcName != null && _primarySources.Contains(srcName))
-                    ? "Önceki kareyi (Buffer) okuyan efektler tek geçişte çalışmaz; girdi kare okunur."
-                    : "Bu doku desteklenmiyor; video karesi okunur.");
+            bool noise = args.Count >= 2 && srcName != null && IsNoiseChannel(srcName, false);
+            if (noise)
+                WarnTextureSubstitute(name.Line, srcName, false);
+            else
+                Warn(name.Line, "TEXELFETCH", "texelFetch yaklaşık çevrildi: tamsayı piksel → samplePx(float2(c) + 0.5).",
+                    srcName == "iChannel0" || (srcName != null && _primarySources.Contains(srcName))
+                        ? "Önceki kareyi (Buffer) okuyan efektler tek geçişte çalışmaz; girdi kare okunur."
+                        : "Bu doku desteklenmiyor; video karesi okunur.");
             if (args.Count < 2 || srcName == null || !_textureSources.Contains(srcName)) return;
 
-            _repl[_ci[k]] = "samplePx(float2";
-            _needSamplePx = true;
+            // Gürültü dokusunda texel (c + 0.5) / 256 noktasına denk gelir (256 = gürültü dokusunun kenarı); video karesinde piksel okunur
+            _repl[_ci[k]] = noise ? "noiseTex2((float2" : "samplePx(float2";
+            string tail = noise ? ") + 0.5) / 256.0" : ") + 0.5";
+            if (!noise) _needSamplePx = true;
             RemoveRaw(_ci[args[0][0]], _ci[args[1][0]] - 1);
             if (args.Count > 2)
             {
-                _repl[_ci[commas[1]]] = ") + 0.5";
+                _repl[_ci[commas[1]]] = tail;
                 RemoveRaw(_ci[commas[1]] + 1, _ci[close] - 1);
             }
-            else _pre[_ci[close]] = ") + 0.5";
+            else _pre[_ci[close]] = tail;
         }
 
         /// <summary>AD(...) çağrısının tamamını bir metinle değiştirir (argümanlar silinir).</summary>
@@ -1195,6 +1324,11 @@ namespace MyProject.Effects.Glsl
             {
                 gen("// Piksel koordinatıyla okuma (GLSL'de y yukarı sayılır): y'yi kare yüksekliğinden çıkararak bizim düzene çevir.");
                 gen("float4 samplePx(float2 c) { return float4(image.eval(float2(c.x, uResolution.y - c.y))); }");
+            }
+            if (_needChanRes)
+            {
+                gen("// ShaderToy'un iChannelResolution[i] dizisi yerine: kanal 0 = video karesi, ötekiler = 256x256 gürültü dokusu.");
+                gen("float3 iChannelResolution_sk(int i) { return i == 0 ? float3(uResolution, 1.0) : float3(256.0, 256.0, 1.0); }");
             }
             gen("");
 
@@ -1363,6 +1497,8 @@ namespace MyProject.Effects.Glsl
             if (compiled.Success) compiled.Effect.Dispose();
             else _result.CompileErrors.AddRange(compiled.Errors);
             _result.Compiled = parsed.Success && compiled.Success;
+            // G78 ölçümü: Skia fonksiyon içinde değiştirilen global değişkeni DERLİYOR ve doğru çalıştırıyor; derlendiyse uyarı yanıltıcıdır, kaldır.
+            if (compiled.Success) _result.Warnings.RemoveAll(w => w.Code == "GLOBAL_WRITE");
         }
     }
 }

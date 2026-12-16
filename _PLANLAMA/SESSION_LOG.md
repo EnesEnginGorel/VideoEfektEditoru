@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-16 · BM · Oturum 23 — durum değerlendirmesi, dış rapor, param taraması, G78 onay + strict
+- Ö: "teslime hazır mı?" → BM: yazılım hazır, teslim paketi değil (F04–F10 boş, G56 yok, README "44 efekt", kurulum denenmedi, 17 commit push edilmedi).
+- Ö kullanım notları (keyframe eziyeti, bazı değerler çalışmıyor, Göster düğmesi yok, favoriler, kategori katlama) + dış LLM raporu
+  (C:\Herself\fang-yuan\_PLANLAMA\EDITOR_RAPOR_2026-12-16.md) → BM koddan doğruladı → `DUZELTME_TURU_1.md` (A–G).
+  - Keyframe kökü: efektte ◇ yalnız Güç/Karışım/önceden anahtarlı parametreler (TimelineView.Tools.cs:105).
+  - **Param taraması** (deneme_kodu\param_tarama.cs, olcum\param_tarama_2026-12-16.tsv): 373 parametre; 18 moda bağlı "hiç etkisiz", 8 "sonu ölü".
+  - Ö: "nasıl kendin bulamıyorsun" → ders: kullanıcıya örnek sormadan önce ölç.
+  - Dış rapor: GPU iddiası yanlış (G54 + `render --gpu` var); addShot/vuruş birimi/alfa video değerli; derinlik/yüz → araştırma görevi.
+- Ö: gokayfem/glsl-studies (MIT) → ACIK_KAYNAKLAR #21. G78 çevirici ile 10 gerçek shader: 0/10 derlendi → G78-b (uResolution/uTime lehçesi, uint hash, int %, fwidth).
+- Asılı süreç: kapatılan MyProject.UI.exe arka planda yaşıyordu (PID 28280) → Ö onayıyla sonlandırıldı; hata E4.
+- **BM strict G78** (%TEMP%\bm_check_strict_g78.txt, ekran tutucu, kilitsiz): 13/14 GEÇTİ; EditorUi gerçek fareyle koştu, tek KALDI = E5 (G76'dan: sona kadar efekt Ctrl+D).
+  T1'den beri açık "kilitsiz EditorUi tam koşusu" kapandı. G78 ✅ → commit.
+- **SONRAKİ:** Düzeltme turu 1 promptları (A keyframe, B ölü param + @showIf, C Göster, D favori/katlama, E/G küçük işler, E5) → öğrenci "başlat" deyince 2 worker.
+
+---
+
 ## 2026-12-06 · BM · Oturum 21 — D9 + D9-2/1 strict (kilitsiz) + tanıtım metni
 - Ö: "strict koş, ekran kilitlenmesin ama siyah olsun; yol haritası, sıradaki dalga; projeyi tanıtan metin ver".
 - Ekran tutucu (`_PLANLAMA\deneme_kodu\ekran_acik.ps1 -Dakika 50`): parlaklık 0 (eski 11, %TEMP%\bm_brightness_eski.txt; bitince geri) + SetThreadExecutionState
