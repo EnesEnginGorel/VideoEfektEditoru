@@ -106,7 +106,7 @@ half4 main(float2 p) {
         public void ApplyCoverage(RenderTarget layer, Params p)
         {
             SetCommon(_coverage, p);
-            using (SKShader shader = _coverage.Build())
+            using (SKShader shader = RuntimeBuild.Shader(_coverage))
             using (var scope = layer.Draw())
             using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.DstIn })
             {
@@ -130,7 +130,7 @@ half4 main(float2 p) {
                 if (_fxShader != null) _fxShader.Dispose();
                 _origShader = sa;
                 _fxShader = sb;
-                using (SKShader shader = _mix.Build())
+                using (SKShader shader = RuntimeBuild.Shader(_mix))
                 using (var scope = dest.Draw())
                 using (var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src })
                 {

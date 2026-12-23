@@ -1,0 +1,123 @@
+/*{
+  "schemaVersion": 1,
+  "code": "rimlight",
+  "name": "Kenar ışığı",
+  "category": "Işık",
+  "description": "Figürün bir yöne bakan kenarında renkli ışık çizgisi (stüdyoda arkadan vuran renkli lamba gibi). Arka planı kaldırılmış klipte alfadan, öteki karelerde parlaklık kenarından çalışır; düz alanlarda ve gürültüde ışık çıkmaz.",
+  "blend": "normal",
+  "envelope": { "attackMs": 300, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Gün batımı", "params": { "angleDeg": -30, "width": 18, "color": "#FF9A3D", "intensity": 1.2 } },
+    { "name": "Soğuk neon", "params": { "angleDeg": 180, "width": 10, "color": "#3DE0FF", "intensity": 1.4, "spread": 0.8 } },
+    { "name": "Arka beyaz", "params": { "angleDeg": -90, "width": 26, "color": "#FFF4E0", "intensity": 0.9, "spread": 0.35 } }
+  ]
+}*/
+// KENAR IŞIĞI — ÇOK GEÇİŞLİ. Gözle: ışığın geldiği yöne bakan kenarlarda, figürün İÇ tarafında renkli ince bir ışık ve yumuşak taşması.
+// Mantık: her noktada "ışığa doğru 'Kalınlık' kadar ilerlersem figürden çıkıyor muyum?" diye bakılır.
+//   · Saydam klipte (arka planı kaldırılmış): burada alfa dolu, orada boş → kenar.
+//   · Opak karede: burası oradan BELİRGİN açık ('Koyu figür' seçiliyse belirgin koyu) → kenar.
+// Fark 'Duyarlılık'tan küçükse hiçbir şey olmaz: düz duvar, yumuşak geçiş ve kumlanma ışık üretmez. Küçültülmüş (yarı boyut)
+// parlaklık okunduğu için tek piksellik gürültü ortalanır.
+// Geçişler: lum (1/2) parlaklık + alfa · saydam (1/8) saydam klip mi · kenar (1/2) · yay, yay2 (1/4) yatay + dikey yumuşak taşma · final lineer ışıkta ekler.
+
+// @pass lum scale=0.5
+uniform shader image;
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float a = float(c.a);
+    float l = float(luma(c.rgb)) / max(a, 0.004);                  // önçarpımlı rengi aç
+    return half4(half(min(l, 1.0)), half(a), 0.0, 1.0);
+}
+
+// @pass saydam scale=0.125 in=lum
+// Kare saydam bir klip mi (arka planı kaldırılmış)? Karenin 16 sabit noktasından biri bile boşsa evet. Her piksel aynı cevabı
+// verir. Saydam klipte kenar YALNIZ alfadan bulunur: figürün içindeki açık–koyu sınırları (saç–alın gibi) ışımaz.
+uniform shader lum;
+uniform float2 uResolution;
+half4 main(float2 p) {
+    float hole = 0.0;
+    for (int j = 0; j < 4; j++) {
+        for (int i = 0; i < 4; i++) {
+            float2 at = clamp(float2(float(i), float(j)) / 3.0 * uResolution * 4.0, float2(2.0), uResolution * 4.0 - 2.0);   // lum (1/2) = bu dokunun 4 katı
+            hole = max(hole, step(float(lum.eval(at).g), 0.5));
+        }
+    }
+    return half4(half3(hole), 1.0);
+}
+
+// @pass kenar scale=0.5 in=lum,saydam
+uniform shader lum;
+uniform shader saydam;
+uniform float uPassScale;
+uniform float2 uResolution;
+uniform float angleDeg;   // @label "Işık yönü (°)" @min -180 @max 180 @default -30 @dice -150 150 @desc "Işığın geldiği yön; 0 sağdan, -90 yukarıdan, 180 soldan."
+uniform float width;      // @label "Kalınlık (px)" @unit px @min 3 @max 60 @default 16 @dice 8 30 @desc "Kenardaki ışık şeridinin genişliği (1080p pikseli)."
+uniform float sens;       // @label "Duyarlılık sınırı" @min 0.05 @max 0.6 @default 0.16 @group advanced @dice 0.1 0.25 @desc "Kenar sayılacak en küçük parlaklık farkı: büyürse yalnız keskin kenarlar ışır."
+uniform float kind;       // @choice "Açık figür|Koyu figür" @label "Figür" @default 0 @desc "Opak videoda hangisi figür: çevresinden açık olan mı, koyu olan (siluet) mu? Saydam klipte etkisi yoktur."
+half4 main(float2 p) {
+    float2 v = float2(lum.eval(p).rg);                              // r: parlaklık, g: alfa
+    float a = radians(angleDeg);
+    float2 way = float2(cos(a), sin(a)) * max(width * uPassScale, 1.0);
+    float side = kind < 0.5 ? 1.0 : -1.0;
+    float opaque = 1.0 - float(saydam.eval(float2(0.5)).r);
+    float rim = 0.0;
+    for (int i = 1; i <= 3; i++) {
+        float2 q = clamp(p + way * (float(i) / 3.0), float2(0.5), uResolution - 0.5);
+        float2 o = float2(lum.eval(q).rg);
+        float byAlpha = smoothstep(0.1, 0.6, v.y - o.y);
+        float byLight = smoothstep(sens, sens + 0.12, (v.x - o.x) * side) * min(v.y, o.y) * opaque;
+        rim += max(byAlpha, byLight);                              // kenara yakın noktada üç adımın üçü de dışarı düşer → daha parlak
+    }
+    return half4(half3(rim * (v.y / 3.0)), 1.0);
+}
+
+// @pass yay scale=0.25 in=kenar
+uniform shader kenar;
+uniform float uPassScale;
+uniform float width;
+half4 main(float2 p) {
+    float2 d = float2(max(width * uPassScale * 0.5, 1.0), 0.0);
+    float s = float(kenar.eval(p).r) * 0.3;
+    s += (float(kenar.eval(p + d).r) + float(kenar.eval(p - d).r)) * 0.22;
+    s += (float(kenar.eval(p + 2.0 * d).r) + float(kenar.eval(p - 2.0 * d).r)) * 0.13;
+    return half4(half3(s), 1.0);
+}
+
+// @pass yay2 scale=0.25 in=yay
+uniform shader yay;
+uniform float uPassScale;
+uniform float width;
+half4 main(float2 p) {
+    float2 d = float2(0.0, max(width * uPassScale * 0.5, 1.0));
+    float s = float(yay.eval(p).r) * 0.3;
+    s += (float(yay.eval(p + d).r) + float(yay.eval(p - d).r)) * 0.22;
+    s += (float(yay.eval(p + 2.0 * d).r) + float(yay.eval(p - 2.0 * d).r)) * 0.13;
+    return half4(half3(s), 1.0);
+}
+
+// @pass renk scale=0.5 in=kenar,yay2
+uniform shader kenar;
+uniform shader yay2;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;  // @label "Şiddet" @min 0 @max 3 @default 1 @dice 0.7 1.6 @desc "Kenar ışığının gücü."
+uniform float spread;     // @label "Taşma" @min 0 @max 1 @default 0.5 @dice 0.2 0.8 @desc "Işığın kenardan dışarı yumuşakça taşması; 0 = yalnız keskin şerit."
+uniform half3 color;      // @color @label "Işık rengi" @default #FFB060 @desc "Kenara vuran lambanın rengi."
+half4 main(float2 p) {
+    float rim = float(kenar.eval(p).r);
+    float halo = float(yay2.eval(p).r);
+    float3 t = float3(color);
+    float power = intensity * uIntensity * uEnv;
+    float3 g = (t * t * (rim * 1.3 + halo * spread * 1.6) + float3(0.25 * rim * rim)) * power;    // çekirdek beyaza çalar
+    g = g / (1.0 + 0.4 * g);                                       // yumuşak tavan (en çok 2.5)
+    return half4(half3(sqrt(g * 0.4)), 1.0);
+}
+
+// @pass final in=renk
+uniform shader image;
+uniform shader renk;
+half4 main(float2 p) {
+    half4 src = image.eval(p);
+    half3 g = renk.eval(p).rgb;
+    return half4(min(sqrt(src.rgb * src.rgb + g * g * 2.5), half3(src.a)), src.a);   // lineer ışıkta ekle; saydam yer saydam kalır
+}

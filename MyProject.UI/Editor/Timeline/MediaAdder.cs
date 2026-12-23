@@ -18,6 +18,7 @@ namespace MyProject.UI.Editor
         public long DurationMs;        // video/ses süresi; görüntüde 0
         public int Width, Height;      // video/görüntü
         public bool? HasAudio;         // yalnız video
+        public string SequenceFps;     // G83: PNG dizisi ise kare hızı (SourcePath = ilk kare); değilse null
         public string DisplayName { get { return System.IO.Path.GetFileName(SourcePath ?? Path); } }
     }
 
@@ -33,15 +34,15 @@ namespace MyProject.UI.Editor
             media = null;
             string kind = MediaFileKinds.KindOf(path);
             if (kind == null)
-                return "'" + Path.GetFileName(path) + "' eklenemedi: dosya türü tanınmadı. Desteklenenler — " + MediaFileKinds.SupportedText() + ".";
-            if (!File.Exists(path)) return "'" + Path.GetFileName(path) + "' bulunamadı.";
+                return UiText.F("media.unknownType", Path.GetFileName(path), MediaFileKinds.SupportedText());
+            if (!File.Exists(path)) return UiText.F("media.notFound", Path.GetFileName(path));
             try
             {
                 if (kind == MediaRef.ImageKind)
                 {
                     using (SKCodec codec = SKCodec.Create(path))
                     {
-                        if (codec == null) return "'" + Path.GetFileName(path) + "' görüntü olarak okunamadı (bozuk ya da desteklenmeyen biçim).";
+                        if (codec == null) return UiText.F("media.badImage", Path.GetFileName(path));
                         media = new ProbedMedia { Kind = kind, Path = Path.GetFullPath(path), Width = codec.Info.Width, Height = codec.Info.Height };
                     }
                     return null;
@@ -49,15 +50,15 @@ namespace MyProject.UI.Editor
                 if (kind == MediaRef.AudioKind)
                 {
                     long? ms = MediaStrips.ProbeAudioDurationMs(path);
-                    if (!ms.HasValue) return "'" + Path.GetFileName(path) + "' içinde ses akışı bulunamadı ya da süresi okunamadı.";
+                    if (!ms.HasValue) return UiText.F("media.noAudio", Path.GetFileName(path));
                     media = new ProbedMedia { Kind = kind, Path = Path.GetFullPath(path), DurationMs = ms.Value };
                     return null;
                 }
-                return "'" + Path.GetFileName(path) + "' video: içe aktarma gerekir (ilerleme çubuğuyla).";
+                return UiText.F("media.needsImport", Path.GetFileName(path));
             }
             catch (Exception ex)
             {
-                return "'" + Path.GetFileName(path) + "' okunamadı: " + ex.Message;
+                return UiText.F("media.readFailed", Path.GetFileName(path), ex.Message);
             }
         }
 
@@ -77,57 +78,86 @@ namespace MyProject.UI.Editor
             };
         }
 
+        /// <summary>G83: içe aktarılmış PNG dizisinden eklenecek medya bilgisi (firstFrame = dizinin ilk karesi).</summary>
+        public static ProbedMedia FromSequence(ImportResult imported, string firstFrame, FrameRate fps)
+        {
+            ProbedMedia media = FromImport(imported, firstFrame);
+            media.SequenceFps = fps.ToString();
+            return media;
+        }
+
         /// <summary>Zaman çizgisindeki süresi (ms): video/ses medya süresi, görüntü 3000.</summary>
         public static long LengthOf(ProbedMedia m)
         {
             return m.Kind == MediaRef.ImageKind ? 3000 : m.DurationMs;
         }
 
-        /// <summary>
-        /// Hangi ize: aynı türde (video/görüntü → video izi, ses → ses izi), [startMs, startMs+süre) aralığı BOŞ olan EN ÜST iz
-        /// (önce 'hint' iz, sonra ekranda üstten aşağı). Yoksa null → addClip yeni iz açar.
-        /// </summary>
-        public static Track PickTrack(ProjectDocument doc, string kind, long startMs, long length, string hintTrackId)
+        /// <summary>Ana video: en alttaki video katmanı (yoksa null).</summary>
+        public static Track MainVideoTrack(ProjectDocument doc)
         {
-            string trackKind = kind == MediaRef.AudioKind ? ProjectDocument.AudioKind : ProjectDocument.VideoKind;
-            var candidates = new List<Track>();
-            Track hint = hintTrackId == null ? null : doc.FindTrack(hintTrackId);
-            if (hint != null && hint.Kind == trackKind) candidates.Add(hint);
-            for (int i = doc.Tracks.Count - 1; i >= 0; i--)
-                if (doc.Tracks[i].Kind == trackKind && !candidates.Contains(doc.Tracks[i])) candidates.Add(doc.Tracks[i]);
-            foreach (Track t in candidates)
-                if (Timeline.OverlapWith(t, startMs, length, null) == null) return t;
-            return null;
+            return doc.Tracks.FirstOrDefault(t => t.Kind == ProjectDocument.VideoKind);
+        }
+
+        public static long EndOf(Track t) { return t.Clips.Count == 0 ? 0 : t.Clips.Max(c => MyProject.Engine.Timeline.ClipEndMs(c)); }
+
+        /// <summary>
+        /// Ana video katmanı fotoğrafla mı başlıyor (henüz video yokken)? O zaman ilk video da sıranın sonuna gelir. Yalnız arka plan (üretici) varsa
+        /// ilk video eskisi gibi kendi katmanında açılır ve tuvali belirler.
+        /// </summary>
+        public static bool StartsWithImages(ProjectDocument doc)
+        {
+            Track main = MainVideoTrack(doc);
+            return main != null && main.Clips.Any(c => c.Generator == null);
         }
 
         /// <summary>
         /// addMedia + addClip komut dizisi. Medya kimliği sayaçtan önceden bilinir ("md_" + sayaç + 1): Batch içinde ikinci komut onu kullanır.
         /// Yanlış tahmin olursa addClip "medya yok" der ve Batch bütünüyle geri alınır (yarım iş kalmaz).
         /// </summary>
-        public static JArray BuildAdd(ProjectDocument doc, ProbedMedia m, long startMs, string hintTrackId, out long length, out string trackId)
+        public static JArray BuildAdd(ProjectDocument doc, ProbedMedia m, long startMs, string hintTrackId, int newTrackAt, out long length, out string trackId)
         {
             length = LengthOf(m);
-            Track track = PickTrack(doc, m.Kind, startMs, length, hintTrackId);
-            trackId = track != null ? track.Id : null;
+            string kind = m.Kind == MediaRef.AudioKind ? ProjectDocument.AudioKind : ProjectDocument.VideoKind;
+            Track hint = hintTrackId == null ? null : doc.FindTrack(hintTrackId);
+            if (hint != null && (hint.Kind != kind || hint.Locked)) hint = null;
+            // araya bırakıldı → yeni katman; belli katman → orası, doluysa hemen üstüne yeni katman; yoksa en üstteki boş katman, o da yoksa addClip açar
+            var layer = new JArray();
+            string track = null;
+            trackId = null;
+            if (newTrackAt >= 0) track = LayerCommands.AppendNewTrack(layer, kind, Math.Min(newTrackAt, doc.Tracks.Count));
+            else if (hint != null && !LayerCommands.IsFree(hint, startMs, length)) track = LayerCommands.AppendNewTrack(layer, kind, LayerCommands.IndexAbove(doc, hint));
+            else
+            {
+                Track free = hint ?? LayerCommands.FreeTrack(doc, kind, startMs, length);
+                if (free != null) track = trackId = free.Id;
+            }
+            var clip = new JObject { ["media"] = NextMediaId(doc), ["startMs"] = startMs };
+            if (track != null) clip["track"] = track;
+            if (m.Kind == MediaRef.ImageKind) clip["durationMs"] = length;
+
+            layer.Add(new JObject { ["command"] = "addMedia", ["args"] = AddMediaArgs(m) });
+            layer.Add(new JObject { ["command"] = "addClip", ["args"] = clip });
+            return layer;
+        }
+
+        /// <summary>Sıradaki addMedia'nın vereceği kimlik (belirlenimli sayaç).</summary>
+        public static string NextMediaId(ProjectDocument doc)
+        {
             int counter;
             doc.IdCounters.TryGetValue("md", out counter);
-            string mdId = "md_" + (counter + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return "md_" + (counter + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
 
+        public static JObject AddMediaArgs(ProbedMedia m)
+        {
+            // G83: PNG dizisinde komut diziyi kendisi okur (kopya önbellekte hazır): ilk kare + fps verilir
+            if (m.SequenceFps != null) return new JObject { ["path"] = m.SourcePath, ["sequence"] = true, ["fps"] = m.SequenceFps };
             var add = new JObject { ["path"] = m.Path, ["kind"] = m.Kind };
             if (!string.IsNullOrEmpty(m.SourcePath)) add["sourcePath"] = m.SourcePath;
             if (m.Kind != MediaRef.ImageKind) add["durationMs"] = m.DurationMs;
             if (m.Kind != MediaRef.AudioKind) { add["width"] = m.Width; add["height"] = m.Height; }
             if (m.Kind == MediaRef.VideoKind && m.HasAudio.HasValue) add["hasAudio"] = m.HasAudio.Value;
-
-            var clip = new JObject { ["media"] = mdId, ["startMs"] = startMs };
-            if (track != null) clip["track"] = track.Id;
-            if (m.Kind == MediaRef.ImageKind) clip["durationMs"] = length;
-
-            return new JArray
-            {
-                new JObject { ["command"] = "addMedia", ["args"] = add },
-                new JObject { ["command"] = "addClip", ["args"] = clip }
-            };
+            return add;
         }
     }
 }

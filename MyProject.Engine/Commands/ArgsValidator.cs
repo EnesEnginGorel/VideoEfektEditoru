@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -74,8 +75,8 @@ namespace MyProject.Engine
             if (type != null && !TypeMatches(value, type))
             {
                 errors.Add(new EngineError(ErrorCodes.BadType,
-                    "'" + Leaf(path) + "' " + TypeName(type) + " olmalı, verilen " + Show(value) + " (" + ActualTypeName(value) + ").",
-                    "beklenen tür: " + TypeName(type) + (description != null ? ". Açıklama: " + description : ""), path));
+                    Msg.T("engine.args.mustBeGot", "'{0}' {1} olmalı, verilen {2} ({3}).", Leaf(path), TypeName(type), Show(value), ActualTypeName(value)),
+                    Msg.Concat(Msg.T("engine.args.expectedType", "beklenen tür: {0}", TypeName(type)), description != null ? Msg.T("engine.args.description", ". Açıklama: {0}", description) : null), path));
                 return;
             }
 
@@ -105,23 +106,23 @@ namespace MyProject.Engine
             bool high = max != null && v > (double)max;
             if (!low && !high) return;
 
-            string message, range;
+            MessageText message, range;
             if (min != null && max != null)
             {
                 range = Suggest.Num((double)min) + ".." + Suggest.Num((double)max);
-                message = "'" + Leaf(path) + "' " + range + " aralığında olmalı, verilen " + Suggest.Num(v) + ".";
+                message = Msg.T("engine.args.mustBeInRange", "'{0}' {1} aralığında olmalı, verilen {2}.", Leaf(path), range, Suggest.Num(v));
             }
             else if (min != null)
             {
-                range = "en az " + Suggest.Num((double)min);
-                message = "'" + Leaf(path) + "' en az " + Suggest.Num((double)min) + " olmalı, verilen " + Suggest.Num(v) + ".";
+                range = Msg.T("engine.args.atLeast", "en az {0}", Suggest.Num((double)min));
+                message = Msg.T("engine.args.mustBeAtLeast", "'{0}' en az {1} olmalı, verilen {2}.", Leaf(path), Suggest.Num((double)min), Suggest.Num(v));
             }
             else
             {
-                range = "en çok " + Suggest.Num((double)max);
-                message = "'" + Leaf(path) + "' en çok " + Suggest.Num((double)max) + " olmalı, verilen " + Suggest.Num(v) + ".";
+                range = Msg.T("engine.args.atMost", "en çok {0}", Suggest.Num((double)max));
+                message = Msg.T("engine.args.mustBeAtMost", "'{0}' en çok {1} olmalı, verilen {2}.", Leaf(path), Suggest.Num((double)max), Suggest.Num(v));
             }
-            errors.Add(new EngineError(ErrorCodes.OutOfRange, message, "geçerli aralık " + range, path));
+            errors.Add(new EngineError(ErrorCodes.OutOfRange, message, Msg.T("engine.args.validRange", "geçerli aralık {0}", range), path));
         }
 
         private static void CheckEnum(string value, JObject schema, string path, List<EngineError> errors)
@@ -131,7 +132,7 @@ namespace MyProject.Engine
             var values = allowed.Select(t => (string)t).ToList();
             if (values.Contains(value)) return;
             errors.Add(new EngineError(ErrorCodes.InvalidValue,
-                "'" + Leaf(path) + "' için '" + value + "' geçerli değil.", Suggest.Hint(value, values, "geçerli değerler"), path));
+                Msg.T("engine.args.isNotValidFor", "'{0}' için '{1}' geçerli değil.", Leaf(path), value), Suggest.Hint(value, values, Msg.T("engine.label.validValues", "geçerli değerler")), path));
         }
 
         private static void CheckObject(JObject obj, JObject schema, string path, List<EngineError> errors)
@@ -147,8 +148,9 @@ namespace MyProject.Engine
                     JToken propSchema = props != null ? props[name] : null;
                     string desc = propSchema != null ? (string)propSchema["description"] : null;
                     string type = propSchema != null ? (string)propSchema["type"] : null;
-                    errors.Add(new EngineError(ErrorCodes.MissingArg, "Zorunlu '" + name + "' argümanı eksik.",
-                        "'" + name + "' ekleyin" + (type != null ? " (tür: " + TypeName(type) + ")" : "") + (desc != null ? ". Açıklama: " + desc : ""),
+                    errors.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.args.requiredArgumentIsMissing", "Zorunlu '{0}' argümanı eksik.", name),
+                        Msg.Concat(Msg.T("engine.args.addArgument", "'{0}' ekleyin", name), type != null ? Msg.T("engine.args.typeNote", " (tür: {0})", TypeName(type)) : null,
+                            desc != null ? Msg.T("engine.args.description", ". Açıklama: {0}", desc) : null),
                         path + "." + name));
                 }
 
@@ -162,7 +164,7 @@ namespace MyProject.Engine
                 if (childSchema == null)
                 {
                     if (closed)
-                        errors.Add(new EngineError(ErrorCodes.UnknownArg, "Bilinmeyen argüman: '" + p.Name + "'.", Suggest.Hint(p.Name, known, "geçerli argümanlar"), path + "." + p.Name));
+                        errors.Add(new EngineError(ErrorCodes.UnknownArg, Msg.T("engine.args.unknownArgument", "Bilinmeyen argüman: '{0}'.", p.Name), Suggest.Hint(p.Name, known, Msg.T("engine.label.validArguments", "geçerli argümanlar")), path + "." + p.Name));
                     continue;
                 }
                 Validate(p.Value, childSchema, path + "." + p.Name, errors);
@@ -173,8 +175,8 @@ namespace MyProject.Engine
         {
             JToken minItems = schema["minItems"];
             if (minItems != null && arr.Count < (int)minItems)
-                errors.Add(new EngineError(ErrorCodes.OutOfRange, "'" + Leaf(path) + "' en az " + (int)minItems + " öğe içermeli, verilen " + arr.Count + ".",
-                    "en az " + (int)minItems + " öğe ekleyin", path));
+                errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.args.mustContainAtLeastItemsGot", "'{0}' en az {1} öğe içermeli, verilen {2}.", Leaf(path), (int)minItems, arr.Count),
+                    Msg.T("engine.args.addAtLeastItems", "en az {0} öğe ekleyin", (int)minItems), path));
             var items = schema["items"] as JObject;
             if (items == null) return;
             for (int i = 0; i < arr.Count; i++) Validate(arr[i], items, path + "[" + i + "]", errors);
@@ -197,30 +199,30 @@ namespace MyProject.Engine
             }
         }
 
-        private static string TypeName(string type)
+        private static MessageText TypeName(string type)
         {
             switch (type)
             {
-                case "object": return "nesne";
-                case "array": return "dizi";
-                case "string": return "metin";
+                case "object": return Msg.T("engine.type.object", "nesne");
+                case "array": return Msg.T("engine.type.array", "dizi");
+                case "string": return Msg.T("engine.type.text", "metin");
                 case "boolean": return "true/false";
-                case "number": return "sayı";
-                case "integer": return "tamsayı";
+                case "number": return Msg.T("engine.type.number", "sayı");
+                case "integer": return Msg.T("engine.type.wholeNumber", "tamsayı");
                 default: return type;
             }
         }
 
-        private static string ActualTypeName(JToken v)
+        private static MessageText ActualTypeName(JToken v)
         {
             switch (v.Type)
             {
-                case JTokenType.Object: return "nesne";
-                case JTokenType.Array: return "dizi";
-                case JTokenType.String: return "metin";
+                case JTokenType.Object: return Msg.T("engine.type.object", "nesne");
+                case JTokenType.Array: return Msg.T("engine.type.array", "dizi");
+                case JTokenType.String: return Msg.T("engine.type.text", "metin");
                 case JTokenType.Boolean: return "true/false";
-                case JTokenType.Integer: return "tamsayı";
-                case JTokenType.Float: return "ondalıklı sayı";
+                case JTokenType.Integer: return Msg.T("engine.type.wholeNumber", "tamsayı");
+                case JTokenType.Float: return Msg.T("engine.type.decimal", "ondalıklı sayı");
                 case JTokenType.Null: return "null";
                 default: return v.Type.ToString();
             }

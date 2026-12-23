@@ -24,12 +24,13 @@ namespace MyProject.Engine.Render
     ///
     /// Dönüşüm matrisi (klibin kutusu = kaynak bitmap; bir piksel noktası p için, SAĞDAN SOLA uygulanır):
     ///   M = T(x·W, y·H) · R(rotasyon) · S(flipH?−1:1, flipV?−1:1) · S(scale · sığdır) · T(−genişlik/2, −yükseklik/2)
+    ///   (G101 odak noktası ortada değilse merkez ayrıca TransformData.CenterOffset kadar kayar)
     ///   yani önce klibin MERKEZİ orijine alınır, ölçeklenir (sığdır: scale 1 = tuvale sığacak boy), aynalanır, döner, sonra merkezi tuvaldeki (x, y)'ye taşınır.
     ///
     /// YALNIZ oluşturulduğu iş parçacığında kullanılır (K-025): Skia nesneleri, derlenmiş efektler ve FrameReader başka iş parçacığına geçmez.
     /// Kare tamponları (kaynak karesi, tuvaller) yeniden kullanılır: kare başına kare boyutlu new byte[] yok.
     /// </summary>
-    public sealed class Compositor : IDisposable
+    public sealed partial class Compositor : IDisposable
     {
         private const int PoolSlotsPerSize = 8;
 
@@ -64,6 +65,7 @@ namespace MyProject.Engine.Render
         // G60 modülatör: proje başına bir kez kurulur (modülatörsüz projede null → Val'e ek maliyet yok); _projectMs o karenin proje zamanı
         private SignalProvider _signals;
         private double _projectMs;
+        private FrameGrid _grid;       // G100: öğelerin ve anahtarların oturduğu kareler (belge başına bir kez)
         private RenderTarget _cv;      // o anki tuval (havuzdan)
         private RenderTarget _layer;   // maskeli klip katmanı (havuzdan)
         // G59: üreticinin "girdisi": tuval boyunda hep saydam kalan boş yüzey (havuz dışı; yalnız okunur)
@@ -129,6 +131,11 @@ namespace MyProject.Engine.Render
         /// </summary>
         public bool SkipEffects { get; set; }
 
+        /// <summary>
+        /// G89 (kombo küçük resmi): doluysa tuval arka plan rengi yerine bu kareyle başlar (BGRA, tuval boyutunda). Dışa aktarma ve önizleme bunu kullanmaz (null).
+        /// </summary>
+        public byte[] BaseFrame { get; set; }
+
         /// <summary>Çizim sırasında görülen kaynak okuma hataları (kesik/bozuk video, açılamayan görsel). Dolu ise çıktı güvenilmez.</summary>
         public List<EngineError> ReadErrors { get; } = new List<EngineError>();
 
@@ -168,6 +175,8 @@ namespace MyProject.Engine.Render
         {
             MediaRef media = doc.Media;
             if (media == null) return false;
+            // G83: şeffaf ana medya tuval zemini üstünde birleştirilir; basit yol kareyi doğrudan yazardı (zemin kaybolurdu)
+            if (media.HasAlpha || MyProject.Video.MediaImporter.IsAlphaWorkingCopy(media.Path)) return false;
             if (doc.Canvas.Width != media.Width || doc.Canvas.Height != media.Height) return false;
             if (!doc.Camera.IsDefault) return false;
 
@@ -232,20 +241,22 @@ namespace MyProject.Engine.Render
             FrameRate fps;
             if (!FrameRate.TryParse(snapshot.Fps, out fps) || !fps.IsValid)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + snapshot.Fps + "\".",
-                    "kesir olarak verin: \"30/1\", \"30000/1001\"", "fps"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", snapshot.Fps),
+                    Msg.T("engine.render.giveItAsAFraction30", "kesir olarak verin: \"30/1\", \"30000/1001\""), "fps"));
                 return result;
             }
             if (canvasWidth < 2 || canvasHeight < 2)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Tuval boyutu geçersiz: " + canvasWidth + "x" + canvasHeight + ".",
-                    "setCanvas ile en az 2x2 verin", "canvas"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.render.invalidCanvasSizeX", "Tuval boyutu geçersiz: {0}x{1}.", canvasWidth, canvasHeight),
+                    Msg.T("engine.render.giveAtLeast2x2WithSetcanvas", "setCanvas ile en az 2x2 verin"), "canvas"));
                 return result;
             }
             _doc = snapshot;
             _signals = SignalProvider.Create(GeneratorInstanceFactory.SignalView(snapshot));   // G60: analiz önbellekten okunur (ffmpeg yok); eksikse uyarı + sinyal 0 (G59: üretici modülatörleri dahil)
             if (_signals != null) foreach (EngineError w in _signals.Warnings) ReadWarnings.Add(w);
             _fps = fps;
+            _grid = new FrameGrid(snapshot, fps);
+            if (_signals != null) _signals.SnapToFrames(_grid);
             _w = canvasWidth;
             _h = canvasHeight;
             result.Fps = fps;
@@ -291,13 +302,13 @@ namespace MyProject.Engine.Render
                     }
                     MediaRef media = snapshot.FindMedia(clip.Media);
                     if (media == null)
-                        result.Errors.Add(new EngineError(ErrorCodes.NotFound, clip.Id + ": medya '" + clip.Media + "' havuzda yok.",
-                            "addMedia ile ekleyin ya da klibin media alanını havuzdaki bir kimliğe çevirin", cpath + ".media"));
+                        result.Errors.Add(new EngineError(ErrorCodes.NotFound, Msg.T("engine.render.mediaIsNotInThePool", "{0}: medya '{1}' havuzda yok.", clip.Id, clip.Media),
+                            Msg.T("engine.render.addItWithAddmediaOrSet", "addMedia ile ekleyin ya da klibin media alanını havuzdaki bir kimliğe çevirin"), cpath + ".media"));
                     else if (media.Kind == MediaRef.AudioKind)
-                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, clip.Id + ": ses medyası video izinde çizilemez.", "ses klibini ses iziyle kullanın", cpath + ".media"));
+                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.render.audioMediaCannotBeDrawnOn", "{0}: ses medyası video izinde çizilemez.", clip.Id), Msg.T("engine.render.useAnAudioClipOnAn", "ses klibini ses iziyle kullanın"), cpath + ".media"));
                     else if (!File.Exists(media.Path))
-                        result.Errors.Add(new EngineError(ErrorCodes.NotFound, clip.Id + ": medya dosyası bulunamadı: " + media.Path,
-                            "dosya taşınmış ya da silinmiş olabilir; yeniden içe aktarıp yolunu güncelleyin", cpath + ".media"));
+                        result.Errors.Add(new EngineError(ErrorCodes.NotFound, Msg.T("engine.render.mediaFileNotFound", "{0}: medya dosyası bulunamadı: {1}", clip.Id, media.Path),
+                            Msg.T("engine.keyColor.theFileMayHaveBeenMoved", "dosya taşınmış ya da silinmiş olabilir; yeniden içe aktarıp yolunu güncelleyin"), cpath + ".media"));
                     if (clip.Effects != null)
                         for (int ei = 0; ei < clip.Effects.Count; ei++)
                             Build(clip.Effects[ei], cpath + ".effects[" + ei + "]", result);
@@ -320,6 +331,7 @@ namespace MyProject.Engine.Render
         {
             EffectInstance inst = EffectInstanceFactory.Build(_effects, _cache, item, path, result.Errors);
             if (inst == null) return;
+            inst.StartSeconds = _grid.Of(item).OriginMs / 1000.0;   // G100: zarf, oturan başlangıçtan sayılır
             _prepared[item] = new PreparedEffect(item, inst);
         }
 
@@ -380,7 +392,7 @@ namespace MyProject.Engine.Render
         private double Val(IAnimatable owner, string path, double baseValue, double localMs)
         {
             List<Keyframe> keys;
-            double v = owner.Animations.TryGetValue(path, out keys) && keys.Count > 0 ? Animatable.Evaluate(baseValue, keys, localMs) : baseValue;
+            double v = owner.Animations.TryGetValue(path, out keys) && keys.Count > 0 ? Animatable.Evaluate(baseValue, keys, _grid.KeyTimes(keys), localMs) : baseValue;
             if (_signals == null || owner.Modulators.Count == 0) return v;
             return _signals.Apply(owner, path, v, _projectMs);
         }
@@ -417,14 +429,13 @@ namespace MyProject.Engine.Render
         private void RenderFrameCore(byte[] output, long frame)
         {
             double tMs = TimeMap.MsOfFrame(_fps, frame);
+            LastMotionSamples = 0;
             _projectMs = tMs;   // G60: modülatörler bu karenin proje zamanını okur
-            long ms = (long)Math.Floor(tMs + 1e-6);
-            ActiveSet active = Timeline.ActiveAt(_doc, ms);
-
             _layer = null;
             _cv = null;
             _cv = Free(_w, _h);
             _cv.Clear(_background);
+            if (BaseFrame != null) _cv.WriteBytes(BaseFrame);   // G89
 
             for (int ti = 0; ti < _doc.Tracks.Count; ti++)
             {
@@ -433,22 +444,22 @@ namespace MyProject.Engine.Render
                 if (track.Kind == ProjectDocument.VideoKind)
                 {
                     // G53: geçiş penceresindeyse iz, iki klibin geçiş shader'ından geçmiş karışımıyla çizilir; yoksa klipler eskisi gibi
-                    TransitionWindow tw = track.Transitions.Count > 0 ? TransitionRules.ActiveAt(track, tMs) : null;
-                    if (tw != null && _transitions.ContainsKey(tw.Item)) DrawTransition(tw, ti, tMs);
+                    TransitionWindow tw = track.Transitions.Count > 0 ? ActiveTransition(track, frame, tMs) : null;
+                    if (tw != null && _transitions.ContainsKey(tw.Item)) DrawTransition(tw, frame, tMs);
                     else
-                        foreach (ActiveClip ac in active.Clips)
-                            if (ac.TrackIndex == ti) DrawClip(ac, tMs);
+                        foreach (ClipItem clip in track.Clips)
+                            if (_grid.IsShown(clip, frame)) DrawClip(clip, frame, ShownSourceMs(clip, frame));
                 }
                 else if (track.Kind == ProjectDocument.TextKind)
                 {
                     // G44: yazı, bu izin sırasında altındaki her şeyin üstüne çizilir (üstündeki effects izi yazıyı da etkiler)
-                    foreach (ActiveText at in active.Texts)
-                        if (at.TrackIndex == ti) DrawText(at);
+                    foreach (TextItem text in track.Texts)
+                        if (_grid.IsShown(text, frame)) DrawText(text, frame);
                 }
                 else if (track.Kind == ProjectDocument.EffectsKind && track.Items.Count > 0)
                 {
                     // Ayar katmanı: efektler zamanın MUTLAK saniyesiyle çalışır (eski Renderer ile aynı)
-                    _cv = RunEffects(track.Items, tMs, _cv, "track:" + track.Id, _w, _h, true);
+                    _cv = RunEffects(track.Items, frame, tMs, _cv, "track:" + track.Id, _w, _h, true);
                 }
             }
 
@@ -471,8 +482,9 @@ namespace MyProject.Engine.Render
         /// Kesmenin öte yanındaki kareler: giren klibin başından ÖNCEKİ ve çıkan klibin sonundan SONRAKİ kaynak kareleri, kaynakta payı varsa gerçek kare,
         /// yoksa ilk/son kare (dondurma) olur; görüntü klibinde zaten tek kare. Yüzeyler havuzdandır; kare başına ayırma yok.
         /// </summary>
-        private void DrawTransition(TransitionWindow tw, int trackIndex, double tMs)
+        private void DrawTransition(TransitionWindow tw, long frame, double tMs)
         {
+            tMs = TransitionMs(tw.CutMs, frame, tMs);
             PreparedTransition pt = _transitions[tw.Item];
             double progress = Easing.Progress(pt.Curve, TransitionRules.LinearProgress(tw, tMs));
             RenderTarget baseCv = _cv;
@@ -480,12 +492,12 @@ namespace MyProject.Engine.Render
             CopyTarget(baseCv, fromT);
             _holdA = baseCv;
             _cv = fromT;
-            DrawClip(TransitionClip(tw, trackIndex, tw.From, tMs), tMs);
+            DrawClip(tw.From, frame, TransitionSourceMs(tw, tw.From, frame, tMs));
             RenderTarget toT = Free(_w, _h);
             CopyTarget(baseCv, toT);
             _holdB = fromT;
             _cv = toT;
-            DrawClip(TransitionClip(tw, trackIndex, tw.To, tMs), tMs);
+            DrawClip(tw.To, frame, TransitionSourceMs(tw, tw.To, frame, tMs));
             _cv = baseCv;
             _holdA = null;
             _holdB = null;
@@ -500,34 +512,58 @@ namespace MyProject.Engine.Render
         }
 
         /// <summary>
-        /// Geçiş penceresinde bir klibin o anki "etkin klip" kaydı. Klip kendi aralığındaysa normal kaynak zamanı; aralığın dışındaysa (giren klibin başından önce,
-        /// çıkan klibin sonundan sonra) kaynak zamanı hızla uzatılır ve kaynak sınırlarına (0, medya süresi) kıstırılır: pay yoksa kare donar.
+        /// Geçişin saati: kesme anı kareye oturduğu kadar kaydırılmış proje zamanı. Kesme tam karedeyse (olağan durum) zamanın kendisidir;
+        /// değilse pencere de iki kliple birlikte kayar, geçişin ortası kliplerin değiştiği karede kalır.
         /// </summary>
-        private ActiveClip TransitionClip(TransitionWindow tw, int trackIndex, ClipItem clip, double tMs)
+        private double TransitionMs(long cutMs, long frame, double tMs)
         {
-            long end = Timeline.ClipEndMs(clip);
-            double src;
-            if (clip.FreezeAtMs.HasValue) src = clip.FreezeAtMs.Value;   // G68: donmuş parça geçişte de aynı kare
-            else if (clip.IsImage) src = Math.Max(0.0, Math.Min(tMs - clip.StartMs, clip.DurationMs.Value));
-            else if (tMs >= clip.StartMs && tMs < end) src = Timeline.SourceMs(clip, (long)Math.Floor(tMs + 1e-6));
-            else if (clip.Reverse) src = tMs < clip.StartMs ? clip.OutMs : clip.InMs;   // G68: ters klipte pay yok, uç kare donar
-            else
-            {
-                MediaRef media = _doc.FindMedia(clip.Media);
-                double last = media != null && media.DurationMs > 0 ? Math.Max(clip.OutMs - 1, media.DurationMs - 1) : clip.OutMs;
-                if (tMs < clip.StartMs) src = Math.Max(0.0, clip.InMs - (clip.StartMs - tMs) * clip.Speed);   // giren klibin başından ÖNCE
-                else src = Math.Min(last, clip.OutMs + (tMs - end) * clip.Speed);                            // çıkan klibin sonundan SONRA
-            }
-            return new ActiveClip { TrackIndex = trackIndex, Track = tw.Track, Clip = clip, LocalMs = (long)Math.Max(0, tMs - clip.StartMs), SourceMs = src };
+            double cut = _grid.SnapMs(cutMs);
+            return cut == cutMs ? tMs : cutMs + TimeMap.MsOfFrame(_fps, frame - TimeMap.FrameAtMs(_fps, cutMs));
         }
 
-        private void DrawText(ActiveText at)
+        private TransitionWindow ActiveTransition(Track track, long frame, double tMs)
+        {
+            foreach (TransitionItem tr in track.Transitions)
+            {
+                TransitionWindow w = TransitionRules.Window(track, tr);
+                if (w == null) continue;
+                double ms = TransitionMs(w.CutMs, frame, tMs);
+                if (ms >= w.StartMs && ms < w.EndMs) return w;
+            }
+            return null;
+        }
+
+        /// <summary>Klibin bu karede okunacak kaynak anı: yerel zaman, klibin oturduğu kareden sayılır (tam ms'ye aşağı yuvarlanır, eskisi gibi).</summary>
+        private double ShownSourceMs(ClipItem clip, long frame)
+        {
+            return Timeline.SourceMs(clip, clip.StartMs + (long)Math.Floor(Math.Max(0.0, _grid.LocalMs(clip, frame)) + 1e-6));
+        }
+
+        /// <summary>
+        /// Geçiş penceresinde bir klibin okunacak kaynak anı. Klip kendi aralığındaysa normal kaynak zamanı; aralığın dışındaysa (giren klibin başından önce,
+        /// çıkan klibin sonundan sonra) kaynak zamanı hızla uzatılır ve kaynak sınırlarına (0, medya süresi) kıstırılır: pay yoksa kare donar.
+        /// </summary>
+        private double TransitionSourceMs(TransitionWindow tw, ClipItem clip, long frame, double tMs)
+        {
+            FrameSpan span = _grid.Of(clip);
+            if (clip.FreezeAtMs.HasValue) return clip.FreezeAtMs.Value;   // G68: donmuş parça geçişte de aynı kare
+            if (clip.IsImage) return Math.Max(0.0, Math.Min(_grid.LocalMs(clip, frame), clip.DurationMs.Value));
+            if (span.Contains(frame)) return ShownSourceMs(clip, frame);
+            bool before = frame < span.StartFrame;
+            if (clip.Reverse) return before ? clip.OutMs : clip.InMs;   // G68: ters klipte pay yok, uç kare donar
+            MediaRef media = _doc.FindMedia(clip.Media);
+            double last = media != null && media.DurationMs > 0 ? Math.Max(clip.OutMs - 1, media.DurationMs - 1) : clip.OutMs;
+            if (before) return Math.Max(0.0, clip.InMs + _grid.LocalMs(clip, frame) * clip.Speed);   // giren klibin başından ÖNCE
+            return Math.Min(last, clip.OutMs + (tMs - tw.CutMs) * clip.Speed);                       // çıkan klibin sonundan SONRA
+        }
+
+        private void DrawText(TextItem item, long frame)
         {
             TextRenderer.Prepared tp;
-            if (!_texts.TryGetValue(at.Item, out tp)) return;   // stili hatalı yazı çizime eklenmedi
-            TextItem item = at.Item;
+            if (!_texts.TryGetValue(item, out tp)) return;   // stili hatalı yazı çizime eklenmedi
             TransformData tr = item.Transform;
-            double local = at.LocalMs;
+            double local = Math.Floor(_grid.LocalMs(item, frame) + 1e-6);   // yazı canlandırması tam ms ile çalışır
+            if (TryDrawTextMotion(item, tp, frame, local)) return;   // G101
             SKBlender blender = null;
             using (var scope = _cv.Draw())
             {
@@ -551,16 +587,15 @@ namespace MyProject.Engine.Render
             if (blender != null) blender.Dispose();
         }
 
-        private void DrawClip(ActiveClip ac, double tMs)
+        private void DrawClip(ClipItem clip, long frame, double sourceMs)
         {
-            ClipItem clip = ac.Clip;
             TransformData tr = clip.Transform;
             if (tr == null) return;
             bool generator = clip.Generator != null;   // G59
             MediaRef media = generator ? null : _doc.FindMedia(clip.Media);
             if (!generator && (media == null || media.Kind == MediaRef.AudioKind)) return;
 
-            double local = Math.Max(0.0, tMs - clip.StartMs);
+            double local = Math.Max(0.0, _grid.LocalMs(clip, frame));
             double opacity = Math.Max(0.0, Math.Min(1.0, Val(clip, "transform.opacity", tr.Opacity, local)));
             double scale = Val(clip, "transform.scale", tr.Scale, local);
             if (opacity <= 0.0 || scale <= 0.0) return;
@@ -606,11 +641,11 @@ namespace MyProject.Engine.Render
                 {
                     // G68 ters klip: hazır ters kopya DÜZ okunur (sıralı, hızlı). Kopya henüz yoksa (arka planda hazırlanıyor) aynı kare
                     // asıl kaynaktan okunur: görüntü doğru ama her karede yeniden konumlanıldığı için yavaş. Dışa aktarma kopyayı önceden hazırlar.
-                    long j = reverse.ProxyFrame(clip, ac.SourceMs);
+                    long j = reverse.ProxyFrame(clip, sourceMs);
                     if (reverse.IsReady) { readPath = reverse.Path; readDurationMs = reverse.DurationMs; k = j; }
                     else { k = reverse.EndFrame - 1 - j; seeksAnyFrame = true; }
                 }
-                else k = TimeMap.FrameAtMs(_fps, (long)Math.Round(ac.SourceMs));
+                else k = TimeMap.FrameAtMs(_fps, (long)Math.Round(sourceMs));
                 source.Configure(readPath, rw, rh);
                 source.LastUsed = _frameCounter;
                 bool ok = source.Advance(k, readDurationMs);
@@ -626,13 +661,17 @@ namespace MyProject.Engine.Render
 
             // Klibin kendi efektleri (yalnız bu klibin pikselleri; zaman klibin başına göre)
             if (clip.Effects != null && clip.Effects.Count > 0)
-                src = RunEffects(clip.Effects, local, src, "clip:" + clip.Id, src.Width, src.Height, false);
+                src = RunEffects(clip.Effects, Math.Max(frame, _grid.Of(clip).StartFrame), local, src, "clip:" + clip.Id, src.Width, src.Height, false);
+
+            if (TryDrawClipMotion(clip, frame, local, src, fitW, fitH, opacity)) return;   // G101: hareketli klip iz bırakarak çizildi
 
             float sw = src.Width, sh = src.Height;
             double x = Val(clip, "transform.x", tr.X, local);
             double y = Val(clip, "transform.y", tr.Y, local);
             double rot = Val(clip, "transform.rotationDeg", tr.RotationDeg, local);
             float sx = (float)(scale * fitW / sw), sy = (float)(scale * fitH / sh);
+            double ox, oy;
+            tr.CenterOffset(fitW, fitH, scale, rot, out ox, out oy);   // G101 odak noktası; ortadaysa 0
 
             bool masked = clip.Mask != null;
             RenderTarget target = _cv;
@@ -650,7 +689,7 @@ namespace MyProject.Engine.Render
             using (var paint = new SKPaint())
             {
                 SKCanvas canvas = scope.Canvas;
-                canvas.Translate((float)(x * _w), (float)(y * _h));
+                canvas.Translate((float)(x * _w + ox), (float)(y * _h + oy));
                 canvas.RotateDegrees((float)rot);
                 canvas.Scale(tr.FlipH ? -1f : 1f, tr.FlipV ? -1f : 1f);
                 canvas.Scale(sx, sy);
@@ -765,10 +804,11 @@ namespace MyProject.Engine.Render
 
         /// <summary>
         /// Efekt listesini input'a uygular; sonucu tutan bitmap'i döner (etkin efekt yoksa input'un kendisi).
-        /// baseMs: öğelerin startMs'inin göreli olduğu zamanın "şimdi"si (efekt izinde proje zamanı, klip efektinde klip yerel zamanı).
+        /// frame: çizilen kare; hangi efektin etkin olduğunu o belirler (FrameGrid). baseMs: aynı karenin, öğelerin başlangıcının göreli olduğu
+        /// saatteki anı (efekt izinde proje zamanı, klip efektinde klip yerel zamanı).
         /// Ardışık maskesiz efektler tek zincir olur; maskeli efekt tek başına çalışır ve sonuç mix(girdi, efektli, maske) olur.
         /// </summary>
-        private RenderTarget RunEffects(List<EffectItem> items, double baseMs, RenderTarget input, string chainKey, int w, int h, bool canvasSpace)
+        private RenderTarget RunEffects(List<EffectItem> items, long frame, double baseMs, RenderTarget input, string chainKey, int w, int h, bool canvasSpace)
         {
             if (SkipEffects) return input;   // G64: önce/sonra perdesi — efektsiz kare
             _activeScratch.Clear();
@@ -776,9 +816,9 @@ namespace MyProject.Engine.Render
             {
                 PreparedEffect p;
                 if (!_prepared.TryGetValue(item, out p)) continue;   // hatalı efekt çizime eklenmedi
-                double local = baseMs - item.StartMs;
-                if (local < 0 || local >= item.Envelope.TotalMs) continue;
-                p.Update(this, local);
+                FrameSpan span = _grid.Of(item);
+                if (!span.Contains(frame)) continue;
+                p.Update(this, baseMs - span.OriginMs);
                 if (p.Inst.Mix <= 0f) continue;
                 _activeScratch.Add(p);
             }
@@ -812,7 +852,7 @@ namespace MyProject.Engine.Render
                     RenderTarget dst = Free(w, h, current, fx);
                     if (_masks == null) _masks = new MaskShaders();
                     // Efekt maskesi tuvale (ya da klibin kendi kutusuna) göre; ek dönüşüm yok → ters matris birim
-                    _masks.Mix(current, fx, dst, MakeMask(p.Item, p.Item.Mask, baseMs - p.Item.StartMs, SKMatrix.CreateIdentity(), w, h));
+                    _masks.Mix(current, fx, dst, MakeMask(p.Item, p.Item.Mask, baseMs - _grid.Of(p.Item).OriginMs, SKMatrix.CreateIdentity(), w, h));
                     current = dst;
                     i++;
                 }
@@ -825,21 +865,15 @@ namespace MyProject.Engine.Render
 
         private void ApplyCamera(double tMs)
         {
+            if (TryApplyCameraMotion(tMs)) return;   // G101
             CameraData cam = _doc.Camera;
             double x = Val(cam, "x", cam.X, tMs), y = Val(cam, "y", cam.Y, tMs);
             double zoom = Val(cam, "zoom", cam.Zoom, tMs), rot = Val(cam, "rotationDeg", cam.RotationDeg, tMs);
             double amp = Val(cam, "shake.amp", cam.Shake.Amp, tMs), freq = Val(cam, "shake.freq", cam.Shake.Freq, tMs);
             if (x == 0.5 && y == 0.5 && zoom == 1.0 && rot == 0.0 && amp <= 0.0) return;
 
-            // Sarsıntı: tohumlu, kare zamanına bağlı yumuşak gürültü (System.Random yok). amp = kısa kenarın oranı olarak en büyük kayma.
-            double shakeX = 0, shakeY = 0;
-            if (amp > 0.0)
-            {
-                double shortSide = Math.Min(_w, _h);
-                shakeX = amp * shortSide * ShakeNoise(cam.Shake.Seed, 0, tMs / 1000.0, freq);
-                shakeY = amp * shortSide * ShakeNoise(cam.Shake.Seed, 1, tMs / 1000.0, freq);
-                zoom *= 1.0 + 2.0 * amp;   // kayma kenarlardan boşluk göstermesin diye hafifçe yakınlaş
-            }
+            double shakeX, shakeY;
+            CameraShake(cam, amp, freq, tMs, ref zoom, out shakeX, out shakeY);
 
             RenderTarget dst = Free(_w, _h, _cv);
             dst.Clear(_background);
@@ -856,6 +890,17 @@ namespace MyProject.Engine.Render
                 canvas.DrawImage(image, 0, 0, Math.Abs(zoom) < 0.6 ? _linearMip : _linear, paint);
             }
             _cv = dst;
+        }
+
+        /// <summary>Sarsıntı: tohumlu, zamana bağlı yumuşak gürültü (System.Random yok). amp = kısa kenarın oranı olarak en büyük kayma.</summary>
+        private void CameraShake(CameraData cam, double amp, double freq, double tMs, ref double zoom, out double shakeX, out double shakeY)
+        {
+            shakeX = shakeY = 0;
+            if (amp <= 0.0) return;
+            double shortSide = Math.Min(_w, _h);
+            shakeX = amp * shortSide * ShakeNoise(cam.Shake.Seed, 0, tMs / 1000.0, freq);
+            shakeY = amp * shortSide * ShakeNoise(cam.Shake.Seed, 1, tMs / 1000.0, freq);
+            zoom *= 1.0 + 2.0 * amp;   // kayma kenarlardan boşluk göstermesin diye hafifçe yakınlaş
         }
 
         /// <summary>
@@ -964,8 +1009,8 @@ namespace MyProject.Engine.Render
         private void ImageError(MediaRef media, string why)
         {
             if (!_imageErrors.Add(media.Id)) return;
-            ReadErrors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Görsel okunamadı (" + media.Id + ", " + media.Path + "): " + why,
-                "dosyanın var ve geçerli bir PNG/JPG olduğundan emin olun", "media"));
+            ReadErrors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.render.couldNotReadTheImage", "Görsel okunamadı ({0}, {1}): {2}", media.Id, media.Path, why),
+                Msg.T("engine.keyColor.makeSureTheFileExistsAnd", "dosyanın var ve geçerli bir PNG/JPG olduğundan emin olun"), "media"));
         }
 
         /// <summary>
@@ -1071,6 +1116,7 @@ namespace MyProject.Engine.Render
             _transitions.Clear();
             if (_transitionRenderer != null) { _transitionRenderer.Dispose(); _transitionRenderer = null; }
             if (_linearBlend != null) { _linearBlend.Dispose(); _linearBlend = null; }
+            if (_motion != null) { _motion.Dispose(); _motion = null; }
             _cache.Dispose();
             _isPrepared = false;
             if (_ownsGpu && _gpu != null) _gpu.Dispose();   // GPU kaynakları yukarıda bırakıldı: bağlam en son kapanır

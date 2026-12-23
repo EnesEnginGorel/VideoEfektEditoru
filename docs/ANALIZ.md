@@ -33,11 +33,12 @@ ikinci çağrı ≤ 200 ms). Kaynak değişirse ya da dosya bozuksa yeniden hesa
 | `audio.structure` | G77: `{sections[{startMs, endMs, kind, energy}], drops[{atMs, strength}]}` — müziğin bölümleri (kind: `intro`, `build`, `drop`, `break`, `outro`, `verse`) ve drop anları; bölümler boşluksuz, ilki 0'da, sonuncusu süre sonunda biter |
 | `audio.levels` | G60: `{stepMs 10, count, encoding "base64-u8", full, bass, mid, high}` — her bant 10 ms'de bir bayt (0–255 = 0–1 düzey), base64 |
 | `video.sceneCuts[]` | `{atMs, score}` — yalnız video medyasında (`SceneDetector`, eşik 0,4) |
+| `clipScore` | (G86, isteğe bağlı) `{version, samplesPerSecond, width, height, samples[{atMs, sharpness, exposure, motion, dx, dy, score}], accelPeakMs?, accelPeak?}` — bkz. "Klip an puanı" |
 
 ```json
 {
   "schemaVersion": 1,
-  "analyzerVersion": 5,
+  "analyzerVersion": 6,
   "source": { "sizeBytes": 3060959, "modifiedUnixMs": 1790000000000, "durationMs": 30016 },
   "warnings": [],
   "audio": {
@@ -81,8 +82,11 @@ Sonra **faz + hafif tempo araması**: ızgaranın (başlangıç + k·aralık) on
 **Neden yarı / iki kat / "1,5 kat" tempo?** Öz-ilinti yalnız "bu kaydırmada tepecikler ne kadar üst üste biniyor" diye sorar. Vuruş aralığının iki katı da tekrar eder (yarı tempo);
 vuruş arasına giren yüksek sesler (senkoplu 808 bas) ise 1,5 vuruşluk "noktalı" kalıbı gerçek vuruştan güçlü gösterebilir.
 
-**Senkop düzeltmesi (G73, sürüm 3):** en yüksek puanlı ızgaranın noktalarının %85'inden azında onset varsa (ızgara seyrek), öteki öz-ilinti tepeleri (yarım/çift tempo hariç) denenir:
-puanı en iyinin en az %60'ı, doluluğu ≥ %90 ve onset gücünü en az 10 puan daha çok açıklayan adayların en yüksek puanlısı seçilir. Dolu ızgaralı parçalarda davranış değişmez.
+**Senkop düzeltmesi (G73, sürüm 3; ölçüt G99, sürüm 6):** en yüksek puanlı ızgara, vuruşun kendisi değil 1,5 vuruşluk kalıp olabilir. Öteki öz-ilinti tepelerinden biri şu dört koşulu
+sağlarsa o seçilir (birden çoksa en yüksek puanlısı): (1) puanı en iyinin en az %60'ı; (2) seçilenle aynı onaltılık nota ızgarasında (oranı 6/4, 5/4, 7/4…; yarım/çift tempo değil);
+(3) noktaları en az seçileninkiler kadar dolu (en çok 0,05 eksik); (4) onset gücünün en az 1,25 katını açıklıyor. Ölçüt görelidir: davulun sustuğu bölümü olan müzikte doğru ızgara da %81–88 doludur,
+eski "en az %90 dolu" eşiği onu eliyordu (dnb 180 → 120, funk 128,6 → 85,7, kanay 140 → 93,3). 55 parçada sınandı: 11 gerçek müzik ve 8 çeşitlemesi, 20 sentetik, 16 üretilmiş. Sayıların her biri ±0,03 (oran: 1,22–1,45) oynayınca sonuç değişmiyor.
+(2) olmadan tempo değiştiren parçada öteki bölümün temposu aday sanılıyordu.
 
 **Tempo değişimi (G73, sürüm 3):** parçanın (≥ 16 sn) ilk 10 sn'si ile son 10 sn'si %4'ten çok farklı tempo verirse (yarım/çift tempo sayılmaz), onsetlerin en çok açıklandığı sınır anı aranır
 (solu ilk, sağı son ızgara). Her yan en az 8 sn olmalı, güveni ≥ 0,3 olmalı ve iki ızgara birlikte tek ızgaradan onset gücünün en az %15'ini daha açıklamalı; o zaman her bölüme kendi ızgarası kurulur
@@ -162,6 +166,7 @@ Bulgu: `{kind, severity: "error"|"warning"|"info", atMs, message}`; `message` T�
 | `gap` | warning | ≥ 100 ms boyunca hiçbir görüntü öğesi (video/görsel klibi, yazı) yok → arka plan (siyah) görünür. Hiç görüntü öğesi olmayan (videosuz) projede bildirilmez |
 | `monotone` | warning | En az 5 klipten fazlasının (> %60) süresi aynı (±250 ms) → kesme ritmi tekdüze |
 | `pulse_in_silence` | info | Darbe efekti müziğin ≥ 2 sn sessiz olduğu yerde başlıyor (yalnız önbellekte analiz varsa) |
+| `short_clip` | warning | (G86) 3 kareden kısa klip: bölme/kırpma artığı (göz kırpması, seste "çıt") |
 
 **Render'lı** (varsayılan; projeyi ≤ 480p geçici dosyaya dışa aktarır — `RenderService.Export` + `FrameTap`; geçici dosya her durumda silinir):
 
@@ -169,10 +174,39 @@ Bulgu: `{kind, severity: "error"|"warning"|"info", atMs, message}`; `message` T�
 |---|---|---|
 | `first_frame_black` | **error** | İlk karenin ortalama parlaklığı < 8/255 ya da çeşitliliği (std) < 3 (siyah / düz renk): paylaşım kapağı boş çıkar |
 | `last_frame_black` | warning | Son kare için aynı kural |
+| `black_span` | warning | (G86) Ortada > 2 kare süren siyah (ortalama parlaklık < 8/255). İlk/son kareye değen dizi, klipsiz boşluk (`gap`) ve ölçülen flaşın karanlık yarıları ayrıca yazılmaz; aynı aralık için `frozen_frame` de yazılmaz. `endMs` alanı vardır |
+| `flash_measured` | warning | (G86) Piksellerden ölçülen: 1 saniyede > 3 flaş, karenin > %25'inde (aşağıda). **Resmî uygunluk testi değildir.** `endMs` alanı vardır |
+| `flash_red` | warning | (G86) Aynı kural, doygun kırmızı geçişlerle. Aynı dönemde `flash_measured` ayrıca yazılmaz |
+| `long_silence` | info | (G86) Müzikli projede (sesi açık, ≥ 10 sn'lik bir ses medyasının klibi var) çıktı sesinde > 5 sn iç sessizlik (baştaki/sondaki sayılmaz) |
 | `frozen_frame` | warning | 10 kare/sn örnekte gri kare farkı ≈ 0 olan aralık > 600 ms (son 1 sn hariç) |
 | `output_loudness` | info | Çıktı sesi −14 LUFS ±2 dışında |
 | `true_peak` | warning | Çıktının gerçek tepesi > −1 dBTP (kırpma riski) |
 | `render_failed` | error | Proje çizilemedi; render kontrolleri yapılamadı |
+
+Ölçülen flaş varken aynı ana denk gelen `flash_rate` (efekt başlangıcı sayımı) rapordan düşer: aynı sorun bir kez söylenir (`--fast` ölçmez, `flash_rate` kalır).
+
+### Flaş ölçümü (G86, `FlashMeter`) — "ekranın büyük kısmı saniyede 3'ten çok yanıp sönüyor mu"
+Render kontrolünün karesi 32×18 küçük kareye bölünür ve her karenin **doğrusal ışığı** (sRGB baytı değil, ekrandan göze giden ışık) izlenir.
+Bir karede ışık 0,10'dan fazla açılır ya da kararırsa (ve koyu taraf 0,80'in altındaysa) bu bir **geçiş**tir. Son 100 ms'de bir yöne NET olarak (açılanlar − kararanlar) ekranın %25'inden fazlası geçiş yaptıysa
+ekran geneli bir geçiş sayılır; karşıt iki geçiş = **1 flaş**; herhangi bir 1 saniyelik pencerede **3'ten fazla** flaş bulgudur. Kırmızıda parlaklık yerine "doygun kırmızılık" `(R−G−B)·320` (fark > 20, `R/(R+G+B) ≥ 0,8`) izlenir.
+Ölçülen örnekler (EngineSandbox): 2 ve 3 Hz tam ekran geçer; 5 Hz tam ekran ve kırmızı yakalanır; 5 Hz %10 alan geçer; %35 alan yakalanır.
+**Sınırlar:** "net" şartı sarsıntı/kaydırmanın flaş sanılmasını önler; bedeli, ekranın iki yarısı zıt fazda yanıp sönerse de sayılmaz. İzleme uzaklığı, küçük alan istisnası ve çizgi/desen riski hesaplanmaz. Resmî uygunluk testi (ör. Harding) yerine geçmez.
+
+## 3b. Kesim–vuruş raporu (G86, `vfxcli beats <proje> --cuts`, MCP `beats cuts:true`)
+Kesme = görünür video izindeki bitişik klip çifti (`snapCutsToBeats` ile aynı tanım); anı sağdaki klibin başı. Her kesme en yakın vuruşla ölçülür: `deviationMs = kesme − vuruş` (artı: geç, eksi: erken).
+Çıktı `beats` raporunun kalıbındadır (`ok, source, timeBase, totalBeats, count, warnings`) + `thresholdMs` (70), `cutCount`, `outsideMusic` (ilk/son vuruştan bir vuruş aralığından uzakta kalan, ölçülmeyen kesme),
+`onBeatCount`, `onBeatRatio`, `medianMs` (işaretli), `medianAbsMs`, `cuts[{atMs, beatMs, deviationMs}]`, `worst` (mutlak sapması en büyük 5), `note`. `--every 4` / `--accents-only` hangi vuruşlara bakılacağını seçer.
+
+## 3c. Klip an puanı (G86, `vfxcli analyze <video> --score`, MCP `analyze score:true`)
+Saniyede **5 örnek**, uzun kenarı 160 piksel gri kare. Her örnekte:
+- `sharpness` — Laplacian varyansı: her pikselden komşuları çıkarılır, keskin kenar çoksa sayı büyür; bulanık ya da düz karede küçülür.
+- `exposure` (0–1) — ortalama parlaklık ortaya yakınsa 1; kapkara ya da patlamış piksel oranı kadar düşer. Siyah ve beyaz kare 0.
+- `motion`, `dx`, `dy` — önceki örneğe göre kayma (küçük kare pikseli): kare 4×3 bloğa bölünür, her blok önceki karede aranır (blok eşleme).
+- `score` (0–1) = `exposure × sharpness / (sharpness + 200)`.
+- `accelPeakMs`, `accelPeak` — hareketin en sert değiştiği an (eksi = ani duruş, artı = ani başlama): "vuruş anı" adayı. Yoksa alan yazılmaz.
+
+`analysis.json`'da isteğe bağlı `clipScore` bölümüne kendi `version` alanıyla yazılır; bölümü olmayan eski dosyalar geçerlidir, sürüm değişirse yalnız puanlar yeniden hesaplanır. Zamanlar **kaynak** zamanıdır. `analyze` çıktısında özet: en iyi 5 an + ivme tepesi.
+Sınırlar: anlamı bilmez (gol, gülümseme); sahne kesmesi de "ani hareket değişimi" gibi görünebilir; 24 pikselden (küçük karede) büyük kayma ölçülemez.
 
 ## 4. `moments` (C47 ilk parça)
 En önemli N an: en güçlü accent vuruşlar, en büyük sahne kesmeleri, en yüksek ses anı, efekt başlangıçları. Öncelik: accent vuruş > en yüksek ses > sahne kesmesi > efekt başlangıcı; 250 ms'den yakın anlar birleşir (nedenler toplanır).
@@ -184,10 +218,30 @@ En önemli N an: en güçlü accent vuruşlar, en büyük sahne kesmeleri, en y�
 - `bpm` **tek sayıdır**. Ani tempo değişimi bölüm bölüm ızgarayla yakalanır (yukarıda), ama: 8 sn'den kısa bölüm, başı ve sonu aynı tempoda olan A-B-A parçası,
   %4'ten küçük ya da tam yarım/çift tempo değişimi ve yavaş yavaş hızlanan (kademesiz) tempo bölünmez; o durumda ızgara kayabilir. ±2 vuruş içinde onset bulunmayan bölgelerin vuruşları atılır
   (bu yüzden son vuruştan ya da sessiz bölümün sınırından sonra/önce 1–2 fazladan vuruş görülebilir).
-- Yarım/çift tempo (60 ↔ 120 ↔ 240) karışabilir; 60–200 BPM aralığı ve 120 önceliği bunu azaltır, tamamen çözmez.
+- Yarım/çift tempo (60 ↔ 120 ↔ 240) karışabilir; 60–200 BPM aralığı ve 120 önceliği bunu azaltır, tamamen çözmez. Yanlış tempo `setTempo` ile elle düzeltilir (aşağıda).
 - Davulsuz ve seyrek müzikte (her 1,7 sn'de bir piyano akoru) vuruş bulunamaz: sonuç boş, güven 0 ve uyarı verilir.
 - Downbeat: yalnız 4/4 varsayımı (3/4 valste yanlış faz seçilir).
 - `silence`, kısık konuşma/ambiyansı sessizlik sayabilir (eşiği `--threshold-db` ile ayarlayın).
 - Ses yüksekliği ve sessizlik **kaynak sesi** içindir (efektler sesi değiştirmez ama ses karıştırıcı/ses düzeyi ayarı bunu etkiler): çıktı sesi için render'lı `lint` bakar.
 - Lint `frozen_frame`, bilerek durağan (fotoğraf) bölümleri de bildirir; son 1 sn hariç tutulur. İlk kare siyah açılışlı (fade-in) videoyu da `error` sayar (kural böyle: kapak boş çıkar).
 - Analiz bir kez yapılır ve önbelleğe alınır; ffmpeg yoksa (kurulum: `winget install Gyan.FFmpeg`) analiz yapılamaz.
+
+## T5-1: kodla üretilen müzikte analiz tahmin edilmez
+`synth.kind` `phonk`/`trap` olan medyanın `analysis.json`'ı aynı biçimdedir, ama vuruşlar (`downbeat` = her 4. vuruş), `bpm`, `confidence` = 1,
+`structure` (intro/build/drop/break/drop/outro) ve drop anları (`accent` = drop'un ilk vuruşu) **besteden** yazılır; `onsets` çalınan notalardır.
+`levels`, `loudness`, `silences` üretilen sesten ölçülür. `force` ile bile ffmpeg çalışmaz.
+Bu analizler `"exact": true` alanını taşır (yalnız bunlarda yazılır): WAV tek dosya olarak `analyze --force` edilse de ses dosyası
+değişmedikçe üstüne tahmin yazılmaz.
+
+Karşılaştırma (30 sn, 140 BPM; var olan vuruş bulucu aynı WAV'da, 3 tohum): phonk'ta aynı ızgarayı bulur (70 gerçek vuruşun 70'i ≤ 20 ms;
+170 BPM gibi uç tempoda yarım tempo bulabilir). Trap'ta (yarım tempolu, senkoplu davul) güvenilir değildir (3 tohumdan 2'sinde yanlış tempo,
+üçünde de güven < 0,3; G99'dan önceki ölçüm). Bu yüzden kesin bilgi doğrudan yazılır.
+
+## G99: elle tempo (`setTempo`) analizin üstüne konur
+Elle verilen tempo `analysis.json`'a **yazılmaz**; projede, medyanın `tempo` alanında durur ([PROJE_BICIMI.md](PROJE_BICIMI.md) "G99"). Analizi okuyan her yol `ManualTempo.Apply`'dan geçer ve düzeltilmiş kopyayı görür:
+- `beats`: `firstBeatMs`'ten başlayıp `60000 / bpm` ms'de bir, eşit aralıklı (onsete yapıştırılmaz); son onsetten 2 vuruş sonrasına kadar. İlk vuruş ölçü başıdır, ölçü 4 vuruş.
+- Güç: vuruş anındaki onset (0,70), ses düzeyi (0,20) ve bas (0,10). `confidence` = 1. Bölüm ve drop'lar yeni ölçü başlarına göre yeniden bulunur (üretilen müzikte besteden gelenler kalır).
+- `analyze` raporunda medyaya `manualTempo {bpm, firstBeatMs, detectedBpm}` eklenir.
+
+**Başlangıç verilmezse** motor onsetlere en iyi oturanı bulur. Puan vuruşa, 2 ve 4 vuruşluk düzene bakar; iki yer berabereyse (%5) otomatik vuruşların tuttuğu seçilir, %10'dan yakın ikinci yer `alternativeFirstBeatMs`'te söylenir.
+Yazılan BPM en çok binde 5 düzeltilir (139,9 → 140), çünkü yuvarlama uzun parçada birikir. 35 parçada tam, binde 3 yanlış ve yarım BPM verildi (105 deneme): ortalama sapma hepsinde 3 ms'nin altında.

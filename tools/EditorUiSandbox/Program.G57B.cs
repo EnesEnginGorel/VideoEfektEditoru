@@ -79,6 +79,7 @@ namespace EditorUiSandbox
                 CardPanel c = li.SectionCard(t);
                 if (c != null) c.Collapsed = t != title;
             }
+            if (li.SectionCard(title) != null) G98Reveal(li.SectionCard(title));   // G98 Aşama 2: bölümün sekmesine geç
             Pump(() => false, 150);
         }
 
@@ -112,13 +113,14 @@ namespace EditorUiSandbox
             int cw = s.Document.Canvas.Width, ch = s.Document.Canvas.Height;
 
             // ---------------------------------------------------------------- Boş durum ve seçim
-            Check("başta seçim yok: ItemInspector görünür, LayerInspector gizli; tuval araçları şeridi (Kamera, Otomatik keyframe) görünür",
-                !li.Visible && form.Inspector.Visible && form.CameraButton.Visible && form.AutoKeyButton.Visible && form.CameraButton.Text == "Kamera" && form.AutoKeyButton.Text == "Otomatik keyframe");
+            // G98: seçim yokken Proje paneli; Kamera oynatma satırında simge (adı ipucunda), Otomatik keyframe zaman çizgisi satırında
+            Check("başta seçim yok: Proje paneli görünür, denetçiler gizli; Kamera ve Otomatik keyframe düğmeleri görünür ve adlı",
+                !li.Visible && !form.Inspector.Visible && form.ProjectPanel.Visible && form.CameraButton.Visible && form.AutoKeyButton.Visible && form.CameraButton.AccessibleName.Contains("amera") && form.AutoKeyButton.AccessibleName == "Otomatik keyframe", form.CameraButton.AccessibleName + " / " + form.AutoKeyButton.AccessibleName);
             Check("birincil düğme sayısı artmadı: Kamera / Otomatik keyframe ikincil", form.CameraButton.Kind != ButtonKind.Primary && form.AutoKeyButton.Kind != ButtonKind.Primary);
 
             form.Timeline.SelectById(clip1);
             Pump(() => li.Visible, 1500);
-            Check("klip seçilince LayerInspector açıldı, ItemInspector gizli; başlık '" + li.TitleText + "'", li.Visible && !form.Inspector.Visible && li.ItemId == clip1 && li.TitleText.StartsWith(clip1));
+            Check("klip seçilince LayerInspector açıldı, ItemInspector gizli; başlık '" + li.TitleText + "'", li.Visible && !form.Inspector.Visible && li.ItemId == clip1 && li.TitleText.StartsWith("Klip") && !li.TitleText.Contains(clip1));
             string[] titles = li.VisibleSectionTitles.ToArray();
             Check("bölümler: Temel · Hız ve ses · Maske · Animasyon (" + string.Join(", ", titles) + ")", titles.SequenceEqual(new[] { "Temel", "Hız ve ses", "Maske", "Animasyon" }));
             Check("video klibinde hız ve ses satırları var; maske satırları gizli (maske yok)", li.FieldVisible("speed") && li.FieldVisible("volume") && !li.FieldVisible("mask.x"));
@@ -361,8 +363,12 @@ namespace EditorUiSandbox
             G42Click(form.AddTextButton);
             Pump(() => s.Document.Tracks.SelectMany(t => t.Texts).Any(), 1500);
             string tx = s.Document.Tracks.SelectMany(t => t.Texts).First().Id;
+            Pump(() => form.TextInspector.Visible, 1500);
+            // G98: katman ayarları metnin altına yığılmaz; saydamlık ve karışım "Görünüm", hareket "Hareket" sekmesinin sonundadır
+            Check("yazı seçilince önce metin sekmesi", form.TextInspector.Visible && !form.TextLayerVisible);
+            G98Tab(form.TextTabs, 1);
             Pump(() => form.TextLayerVisible, 1500);
-            Check("yazı seçilince TextInspector + altında katman ayarları; yalnız eksik bölümler: " + string.Join(", ", form.TextLayerInspector.VisibleSectionTitles),
+            Check("yazıda 'Görünüm' sekmesine gerçek tık → katman ayarları; yalnız eksik bölümler: " + string.Join(", ", form.TextLayerInspector.VisibleSectionTitles),
                 form.TextInspector.Visible && form.TextLayerVisible && form.TextLayerInspector.IsTextMode &&
                 form.TextLayerInspector.VisibleSectionTitles.SequenceEqual(new[] { "Karışım ve saydamlık", "Animasyon" }));
             Check("yazıda konum/ölçek ikinci kez gösterilmiyor (TextInspector'da var)", !form.TextLayerInspector.FieldVisible("transform.x") && !form.TextLayerInspector.FieldVisible("transform.scale"));

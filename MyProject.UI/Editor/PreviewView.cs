@@ -220,8 +220,8 @@ namespace MyProject.UI.Editor
                     canvas.DrawPath(path, p);
                 }
             }
-            DrawCompareLabel(canvas, "Önce", dest, x, true);
-            DrawCompareLabel(canvas, "Sonra", dest, x, false);
+            DrawCompareLabel(canvas, UiText.T("editor.before"), dest, x, true);
+            DrawCompareLabel(canvas, UiText.T("editor.after"), dest, x, false);
         }
 
         private static void DrawCompareLabel(SKCanvas canvas, string text, SKRect dest, float lineX, bool leftOfLine)
@@ -564,13 +564,15 @@ namespace MyProject.UI.Editor
 
         private void DrawContent(SKCanvas canvas, int surfaceWidth, int surfaceHeight)
         {
-            // Dış zemin ebeveynin rengi; içinde RadiusLarge köşeli siyah önizleme alanı yüzer
+            // Dış zemin panelin rengi; yuvarlak köşe ve siyah zemin TUVALİN kendisindedir (G98 Aşama 2): dikey projede iki yanda siyah şerit kalmaz.
+            // Videonun kendi siyah bandı karenin içindedir, ona dokunulmaz.
             Color outer = RoundRect.ParentBack(this);
             canvas.Clear(new SKColor(outer.R, outer.G, outer.B, outer.A));
 
             SKRect area = Area(surfaceWidth, surfaceHeight);
             float radius = Borderless ? 0 : UiTheme.RadiusLarge;
-            using (var rounded = new SKRoundRect(area, radius, radius))
+            SKRect frame = _bitmap != null && !Borderless ? FitRect(area, _bitmap.Width, _bitmap.Height) : area;
+            using (var rounded = new SKRoundRect(frame, radius, radius))
             {
                 canvas.Save();
                 canvas.ClipRoundRect(rounded, SKClipOperation.Intersect, true);
@@ -607,7 +609,7 @@ namespace MyProject.UI.Editor
             return new SKRect(pad, pad, Math.Max(pad + 1, width - pad), Math.Max(pad + 1, height - pad));
         }
 
-        /// <summary>Oranı koruyarak alana sığdır ve ortala (kalan zemin siyah): dikey video ortada, yanlar boş.</summary>
+        /// <summary>Oranı koruyarak alana sığdır ve ortala: dikey video ortada, yanlar boş.</summary>
         private static SKRect FitRect(SKRect area, int imageWidth, int imageHeight)
         {
             float scale = Math.Min(area.Width / imageWidth, area.Height / imageHeight);

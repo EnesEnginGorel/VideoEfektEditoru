@@ -17,8 +17,8 @@ namespace MyProject.Engine.Render
             EffectDescriptor descriptor = effects.Resolve(item.Effect);
             if (descriptor == null)
             {
-                errors.Add(new EngineError(ErrorCodes.UnknownEffect, item.Id + ": bilinmeyen efekt '" + item.Effect + "'.",
-                    Suggest.Hint(item.Effect, effects.Codes, "geçerli efektler"), path + ".effect"));
+                errors.Add(new EngineError(ErrorCodes.UnknownEffect, Msg.T("engine.render.unknownEffect", "{0}: bilinmeyen efekt '{1}'.", item.Id, item.Effect),
+                    Suggest.Hint(item.Effect, effects.Codes, Msg.T("engine.label.validEffects", "geçerli efektler")), path + ".effect"));
                 return null;
             }
 
@@ -32,16 +32,16 @@ namespace MyProject.Engine.Render
             PresetParseResult parsed = PresetValues.TryParse(preset.ToString(Formatting.None), descriptor);
             if (!parsed.Success)
             {
-                errors.Add(new EngineError(ErrorCodes.InvalidValue, item.Id + ": parametreler geçersiz: " + string.Join("; ", parsed.Errors),
-                    "efektin parametre aralıklarına bakın (vfxcli catalog)", path + ".params"));
+                errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.render.invalidParameters", "{0}: parametreler geçersiz: {1}", item.Id, string.Join("; ", parsed.Errors)),
+                    Msg.T("engine.render.checkTheParameterRangesOfThe", "efektin parametre aralıklarına bakın (vfxcli catalog)"), path + ".params"));
                 return null;
             }
 
             CachedEffect cached = cache.Get(item.Effect, descriptor);
             if (cached.Effect == null)
             {
-                errors.Add(new EngineError(ErrorCodes.CompileError, item.Id + ": '" + item.Effect + "' efekti derlenemedi: " + cached.ErrorText,
-                    "efekt dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md)", path + ".effect"));
+                errors.Add(new EngineError(ErrorCodes.CompileError, Msg.T("engine.render.effectCouldNotBeCompiled", "{0}: '{1}' efekti derlenemedi: {2}", item.Id, item.Effect, cached.ErrorText),
+                    Msg.T("engine.render.fixTheLineInTheEffect", "efekt dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md)"), path + ".effect"));
                 return null;
             }
 

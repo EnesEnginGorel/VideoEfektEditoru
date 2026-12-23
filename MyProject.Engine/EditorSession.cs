@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -62,6 +63,15 @@ namespace MyProject.Engine
             return ProjectDescriber.Describe(_doc, _effects);
         }
 
+        /// <summary>
+        /// G95: placeOnBeats bu argümanlarla NE YAPARDI (belge değişmez; geçmiş, olay yok). Panel her ayar değişiminde çağırır; analyses verilirse
+        /// (<see cref="Analysis.BeatGridCache.Analyses"/>) diske gidilmez.
+        /// </summary>
+        public BeatPlan PlanBeats(JObject args, IList<Analysis.AnalyzedMedia> analyses = null)
+        {
+            return BeatPlan.Create(_doc, _effects, args, analyses);
+        }
+
         // ---------------------------------------------------------------- Komut çalıştırma
 
         public CommandResult Execute(string name, JObject args)
@@ -77,12 +87,15 @@ namespace MyProject.Engine
 
             string before = _doc.ToJson();
             ProjectDocument working = ProjectDocument.Parse(before).Document;
-            if (!RunOne(working, def, args, "args", result)) return Finish(result);
+            BeatUnits.Resolution beat;
+            if (!RunOne(working, def, args, "args", result, out beat)) return Finish(result);
+            args = beat.Args;   // G84: etiket ve birleştirme anahtarı da ms görür
 
             string key = def.CoalesceKey != null ? def.CoalesceKey(args) : null;
-            string labelCommand, labelSummary;
+            MessageText labelCommand, labelSummary;
             HistoryLabels.ForCommand(name, args, out labelCommand, out labelSummary);
-            if (result.HistorySummary != null) labelSummary = result.HistorySummary;   // G67: komutun kendi özeti varsa o (args["id"] hilesi yok)
+            if (result.HistorySummaryText != null) labelSummary = result.HistorySummaryText;   // G67: komutun kendi özeti varsa o (args["id"] hilesi yok)
+            labelSummary = HistoryLabels.WithBeats(labelSummary, beat.Notes);
             Commit(before, working, key, name, labelCommand, labelSummary, result.NoChange);
             return Finish(result);
         }
@@ -101,8 +114,8 @@ namespace MyProject.Engine
             {
                 var bad = new CommandResult();
                 bad.Errors.Add(new EngineError(ErrorCodes.InvalidJson,
-                    "Komut geçerli JSON değil (satır " + ex.LineNumber + ", konum " + ex.LinePosition + "): " + ex.Message,
-                    "örn. {\"command\":\"addMarker\",\"args\":{\"atMs\":1000}} ya da bunların dizisi", "line " + ex.LineNumber + ", position " + ex.LinePosition));
+                    Msg.T("engine.command.theCommandIsNotValidJson", "Komut geçerli JSON değil (satır {0}, konum {1}): {2}", ex.LineNumber, ex.LinePosition, ex.Message),
+                    Msg.T("engine.command.eGCommandAddmarkerArgsAtms", "örn. {\"command\":\"addMarker\",\"args\":{\"atMs\":1000}} ya da bunların dizisi"), "line " + ex.LineNumber + ", position " + ex.LinePosition));
                 return Finish(bad);
             }
 
@@ -138,8 +151,8 @@ namespace MyProject.Engine
             var result = new CommandResult();
             if (commands == null || commands.Count == 0)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.BatchFailed, "Batch boş: en az bir komut gerekir.",
-                    "[{\"command\":\"...\",\"args\":{...}}, ...] biçiminde verin", "batch"));
+                result.Errors.Add(new EngineError(ErrorCodes.BatchFailed, Msg.T("engine.command.theBatchIsEmptyAtLeast", "Batch boş: en az bir komut gerekir."),
+                    Msg.T("engine.command.giveItAsCommandArgs", "[{\"command\":\"...\",\"args\":{...}}, ...] biçiminde verin"), "batch"));
                 return Finish(result);
             }
 
@@ -148,6 +161,8 @@ namespace MyProject.Engine
             // C61: takma ad yalnız Batch'te "as" kullanılmışsa devreye girer (yoksa eski yol, hiçbir değer işlenmez)
             BatchAliases aliases = BatchAliases.AnyAlias(commands) ? new BatchAliases() : null;
             bool allNoChange = true;   // G67: Batch'in her komutu "değiştirmem" dediyse (hepsi dryRun) adım açılmaz
+            var beatNotes = new List<BeatUnits.Note>();   // G84
+            JArray resolved = null;   // G84: vuruş çevrilen komutların ms'li kopyası (geçmiş etiketi için)
             for (int i = 0; i < commands.Count; i++)
             {
                 string prefix = "batch[" + i + "].";
@@ -167,8 +182,8 @@ namespace MyProject.Engine
                     if (!BatchAliases.TryReadName((JObject)commands[i], prefix, result.Errors, out alias)) return Finish(result);
                     if (alias != null && aliases.IsDefined(alias))
                     {
-                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "'" + alias + "' takma adı bu Batch'te zaten kullanıldı.",
-                            "her komuta farklı bir ad verin (ör. c1, c2)", prefix + "as"));
+                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.command.theAliasIsAlreadyUsedIn", "'{0}' takma adı bu Batch'te zaten kullanıldı.", alias),
+                            Msg.T("engine.command.giveEachCommandADifferentName", "her komuta farklı bir ad verin (ör. c1, c2)"), prefix + "as"));
                         return Finish(result);
                     }
                     args = aliases.Substitute(args, prefix + "args", result.Errors);
@@ -178,25 +193,33 @@ namespace MyProject.Engine
                 // Sonraki komutlar öncekilerin sonucuna bağlı olabilir (kimlikler); ilk hatada dur
                 int createdBefore = result.CreatedIds.Count;
                 int warningsBefore = result.Warnings.Count;
-                if (!RunOne(working, def, args, prefix + "args", result)) return Finish(result);
+                BeatUnits.Resolution beat;
+                if (!RunOne(working, def, args, prefix + "args", result, out beat)) return Finish(result);
+                if (beat.Notes.Count > 0)
+                {
+                    beatNotes.AddRange(beat.Notes);
+                    if (resolved == null) resolved = (JArray)commands.DeepClone();
+                    resolved[i]["args"] = beat.Args.DeepClone();
+                }
                 allNoChange &= result.NoChange;
                 var step = new CommandStep { Index = i, Command = name, Alias = alias };
                 for (int k = createdBefore; k < result.CreatedIds.Count; k++) step.CreatedIds.Add(result.CreatedIds[k]);
-                for (int k = warningsBefore; k < result.Warnings.Count; k++) step.Warnings.Add(result.Warnings[k]);
+                for (int k = warningsBefore; k < result.Warnings.Count; k++) { step.Warnings.Add(result.Warnings[k]); step.WarningItems.Add(result.WarningItems[k]); }
                 result.Steps.Add(step);
                 if (alias != null)
                 {
                     if (result.CreatedIds.Count == createdBefore)
                     {
-                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "'" + name + "' yeni öğe üretmez; 'as' yalnız ekleme komutlarında kullanılır.",
-                            "takma adı addClip, addEffect, addText gibi kimlik üreten bir komuta verin", prefix + "as"));
+                        result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.command.createsNoNewItemAsIs", "'{0}' yeni öğe üretmez; 'as' yalnız ekleme komutlarında kullanılır.", name),
+                            Msg.T("engine.command.giveTheAliasToACommand", "takma adı addClip, addEffect, addText gibi kimlik üreten bir komuta verin"), prefix + "as"));
                         return Finish(result);
                     }
                     aliases.Define(alias, result.CreatedIds[createdBefore]);
                 }
             }
-            string batchCommand, batchSummary;
-            HistoryLabels.ForBatch(commands, key != null && key.StartsWith(GesturePrefix, StringComparison.Ordinal), out batchCommand, out batchSummary);
+            MessageText batchCommand, batchSummary;
+            HistoryLabels.ForBatch(resolved ?? commands, key != null && key.StartsWith(GesturePrefix, StringComparison.Ordinal), out batchCommand, out batchSummary);
+            batchSummary = HistoryLabels.WithBeats(batchSummary, beatNotes);
             Commit(before, working, key, "batch", batchCommand, batchSummary, allNoChange);
             return Finish(result);
         }
@@ -326,8 +349,8 @@ namespace MyProject.Engine
                 {
                     var bad = new CommandResult();
                     bad.Errors.Add(new EngineError(ErrorCodes.InvalidJson,
-                        "Argümanlar geçerli JSON değil (konum " + ex.LinePosition + "): " + ex.Message,
-                        "yazım: " + name + " {\"id\":\"cl_2\",\"atMs\":5000}", "args"));
+                        Msg.T("engine.command.theArgumentsAreNotValidJson", "Argümanlar geçerli JSON değil (konum {0}): {1}", ex.LinePosition, ex.Message),
+                        Msg.T("engine.command.formatIdCl2Atms5000", "yazım: {0} {{\"id\":\"cl_2\",\"atMs\":5000}}", name), "args"));
                     return Finish(bad);
                 }
                 o["args"] = argsToken;
@@ -371,9 +394,13 @@ namespace MyProject.Engine
         // ---------------------------------------------------------------- İç
 
         /// <summary>Tek komutu çalışma kopyasına uygular: önce şemadan doğrular, sonra anlamsal kurallar. Başarılıysa true.</summary>
-        private bool RunOne(ProjectDocument working, CommandDef def, JObject args, string argsPath, CommandResult result)
+        private bool RunOne(ProjectDocument working, CommandDef def, JObject args, string argsPath, CommandResult result, out BeatUnits.Resolution beat)
         {
             int before = result.Errors.Count;
+            // G84: "beat:3.5" gibi değerler ŞEMADAN ÖNCE tamsayı ms'ye çevrilir; komut gövdesi ve belge yalnız ms görür
+            var warnings = new WarningList(result.Warnings, result.WarningItems);   // metin ve anahtarlı liste birlikte dolar
+            if (!BeatUnits.Resolve(working, def.Info.Name, args, argsPath, result.Errors, warnings, out beat)) return false;
+            args = beat.Args;
             ArgsValidator.Validate(args, def.Info.ArgsSchema, argsPath, result.Errors);
             if (result.Errors.Count > before) return false;
 
@@ -383,25 +410,63 @@ namespace MyProject.Engine
                 Effects = _effects,
                 Rng = _rng,
                 Errors = result.Errors,
-                Warnings = result.Warnings,
+                Warnings = warnings,
                 Created = result.CreatedIds
             };
             TrackLock.Check(working, def.Info.Name, args, result.Errors, argsPath);   // G43-c: kilitli izdeki öğe değiştirilemez
             if (result.Errors.Count > before) return false;
+            Dictionary<string, string> textsBefore = TextLetterKeys(working);
             def.Apply(ctx, args, argsPath);
             if (result.Errors.Count > before) return false;
-            if (ctx.HistorySummary != null) result.HistorySummary = ctx.HistorySummary;   // G67: niyet komutunun açık özeti
+            WarnGlyphs(working, textsBefore, warnings);
+            if (ctx.HistorySummary != null) result.HistorySummaryText = ctx.HistorySummary;   // G67: niyet komutunun açık özeti
             result.NoChange = ctx.NoChange;
+            if (ctx.BeatPlan != null) result.BeatPlans.Add(ctx.BeatPlan);
+            if (ctx.Tempo != null) result.Tempos.Add(ctx.Tempo);
+            if (ctx.ClipMedia != null) result.ReplacedClips.Add(ctx.ClipMedia);
             working.ResolveUntilEnd();   // C63: proje uzadı/kısaldıysa "untilEnd" efektlerin tutması hemen uyar (untilEnd yoksa hiçbir şey yapmaz)
 
             // Güvenlik ağı: komut belgeyi okunamaz bırakmasın (ör. üst üste binme, kural dışı anahtar). Bırakırsa komut hata sayılır, belge değişmez.
             ProjectLoadResult check = ProjectDocument.Parse(working.ToJson());
             foreach (EngineError e in check.Errors)
-                result.Errors.Add(new EngineError(e.Code, "'" + def.Info.Name + "' belgeyi geçersiz bırakırdı: " + e.Message, e.Hint, argsPath + " → " + e.Path));
+                result.Errors.Add(new EngineError(e.Code, Msg.T("engine.command.wouldLeaveTheDocumentInvalid", "'{0}' belgeyi geçersiz bırakırdı: {1}", def.Info.Name, e.MessageText), e.HintText, argsPath + " → " + e.Path));
             return result.Errors.Count == before;
         }
 
-        private void Commit(string before, ProjectDocument working, string key, string reason, string labelCommand, string labelSummary, bool noChange = false)
+        // G82: yazının çizilecek harflerini etkileyen her şey (metin, kelimeler, yazı tipi, kalınlık, büyük/küçük harf)
+        private static Dictionary<string, string> TextLetterKeys(ProjectDocument doc)
+        {
+            var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (Track t in doc.Tracks)
+                foreach (TextItem x in t.Texts)
+                {
+                    var sb = new System.Text.StringBuilder();
+                    sb.Append(x.Text);
+                    if (x.Words != null) foreach (TextWord w in x.Words) sb.Append('\u0001').Append(w.Text);
+                    if (x.Style != null) sb.Append('\u0002').Append(x.Style["font"]).Append('|').Append(x.Style["weight"]).Append('|').Append(x.Style["case"]);
+                    keys[x.Id] = sb.ToString();
+                }
+            return keys;
+        }
+
+        // G82: komut bir yazının harflerini değiştirdiyse, gömülü tiplerde olmayanları söyle (komut reddedilmez). Niyet komutlarının eklediği yazılar da buraya düşer.
+        private static void WarnGlyphs(ProjectDocument doc, Dictionary<string, string> before, WarningList warnings)
+        {
+            Dictionary<string, string> after = TextLetterKeys(doc);
+            foreach (Track t in doc.Tracks)
+                foreach (TextItem x in t.Texts)
+                {
+                    string old;
+                    if (before.TryGetValue(x.Id, out old) && old == after[x.Id]) continue;
+                    foreach (KeyValuePair<string, MessageText> w in Render.GlyphFallback.Report(x))
+                    {
+                        MessageText line = Msg.Concat(w.Key + ": ", w.Value);
+                        if (!warnings.Contains(line)) warnings.Add(line);
+                    }
+                }
+        }
+
+        private void Commit(string before, ProjectDocument working, string key, string reason, MessageText labelCommand, MessageText labelSummary, bool noChange = false)
         {
             // G67: komut "belgeyi değiştirmem" dediyse (dryRun) VE belge gerçekten bayt bayt aynıysa geri al adımı AÇILMAZ, Revision artmaz,
             // Changed olayı atılmaz (arayüz yalnız yeniden çizer/kirli bayrağı koyar; değişmeyene gerek yok). Birleşme penceresi (_lastKey/_lastTime)
@@ -418,7 +483,7 @@ namespace MyProject.Engine
             {
                 // Birleşen adım: tek satır kalır, en son değeri ve zamanı gösterir
                 HistoryEntry top = _undoLabels[_undoLabels.Count - 1];
-                top.Summary = labelSummary;
+                top.SummaryText = labelSummary;
                 top.Time = now;
             }
             _redo.Clear();
@@ -441,9 +506,9 @@ namespace MyProject.Engine
             }
         }
 
-        private HistoryEntry NewEntry(string command, string summary)
+        private HistoryEntry NewEntry(MessageText command, MessageText summary)
         {
-            return new HistoryEntry { Command = command, Summary = summary, Time = _clock() };
+            return new HistoryEntry { Command = command.Text, CommandText = command, SummaryText = summary, Time = _clock() };
         }
 
         private CommandResult Finish(CommandResult r)
@@ -460,8 +525,8 @@ namespace MyProject.Engine
 
         private static void UnknownCommand(List<EngineError> errors, string name, string path)
         {
-            errors.Add(new EngineError(ErrorCodes.UnknownCommand, "Bilinmeyen komut: '" + name + "'.",
-                Suggest.Hint(name, CommandRegistry.Names, "geçerli komutlar"), path));
+            errors.Add(new EngineError(ErrorCodes.UnknownCommand, Msg.T("engine.command.unknownCommand", "Bilinmeyen komut: '{0}'.", name),
+                Suggest.Hint(name, CommandRegistry.Names, Msg.T("engine.label.validCommands", "geçerli komutlar")), path));
         }
 
         /// <summary>{"command":"x","args":{...}} biçimini çözer.</summary>
@@ -472,22 +537,22 @@ namespace MyProject.Engine
             var o = token as JObject;
             if (o == null)
             {
-                errors.Add(new EngineError(ErrorCodes.BadType, "Komut nesne olmalı: {\"command\":\"...\",\"args\":{...}}.", null, prefix.TrimEnd('.').Length == 0 ? "$" : prefix.TrimEnd('.')));
+                errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.command.aCommandMustBeAnObject", "Komut nesne olmalı: {\"command\":\"...\",\"args\":{...}}."), null, prefix.TrimEnd('.').Length == 0 ? "$" : prefix.TrimEnd('.')));
                 return false;
             }
             int before = errors.Count;
             foreach (JProperty p in o.Properties().Where(p => p.Name != "command" && p.Name != "args" && !(allowAs && p.Name == "as")))
-                errors.Add(new EngineError(ErrorCodes.UnknownArg, "Komut nesnesinde bilinmeyen alan: '" + p.Name + "'.",
-                    Suggest.Hint(p.Name, new[] { "command", "args" }, "geçerli alanlar"), prefix + p.Name));
+                errors.Add(new EngineError(ErrorCodes.UnknownArg, Msg.T("engine.command.unknownFieldInTheCommandObject", "Komut nesnesinde bilinmeyen alan: '{0}'.", p.Name),
+                    Suggest.Hint(p.Name, new[] { "command", "args" }, Msg.T("engine.label.validFields", "geçerli alanlar")), prefix + p.Name));
             JToken cmd = o["command"];
             if (cmd == null)
-                errors.Add(new EngineError(ErrorCodes.MissingArg, "'command' alanı eksik.", "komut adını verin, ör. \"addEffect\"", prefix + "command"));
+                errors.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.command.theCommandFieldIsMissing", "'command' alanı eksik."), Msg.T("engine.command.giveTheCommandNameEG", "komut adını verin, ör. \"addEffect\""), prefix + "command"));
             else if (cmd.Type != JTokenType.String)
-                errors.Add(new EngineError(ErrorCodes.BadType, "'command' metin olmalı.", null, prefix + "command"));
+                errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.command.commandMustBeText", "'command' metin olmalı."), null, prefix + "command"));
             JToken a = o["args"];
             if (a == null) args = new JObject();
             else if (a.Type != JTokenType.Object)
-                errors.Add(new EngineError(ErrorCodes.BadType, "'args' nesne olmalı.", null, prefix + "args"));
+                errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.command.argsMustBeAnObject", "'args' nesne olmalı."), null, prefix + "args"));
             else args = (JObject)a;
             if (errors.Count > before) return false;
             name = (string)cmd;

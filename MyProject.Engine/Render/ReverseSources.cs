@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -139,8 +140,8 @@ namespace MyProject.Engine.Render
                 catch (Exception ex)
                 {
                     if (errors != null)
-                        errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "'" + s.ClipId + "' klibinin ters kopyası hazırlanamadı: " + ex.Message,
-                            "kaynak videoyu kontrol edin, diskte yer olduğundan emin olun; ya da ters oynatmayı kapatın: setClip {\"id\":\"" + s.ClipId + "\",\"reverse\":false}", s.ClipId + ".reverse"));
+                        errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.export.couldNotPrepareTheReversedCopy", "'{0}' klibinin ters kopyası hazırlanamadı: {1}", s.ClipId, ex.Message),
+                            Msg.T("engine.export.checkTheSourceVideoAndFree", "kaynak videoyu kontrol edin, diskte yer olduğundan emin olun; ya da ters oynatmayı kapatın: setClip {{\"id\":\"{0}\",\"reverse\":false}}", s.ClipId), s.ClipId + ".reverse"));
                     return false;
                 }
                 done += s.FrameCount;
@@ -155,8 +156,11 @@ namespace MyProject.Engine.Render
         public static long ShownSourceFrame(ProjectDocument doc, ClipItem clip, FrameRate fps, long projectMs)
         {
             long frame = TimeMap.FrameAtMs(fps, projectMs);
-            long ms = (long)Math.Floor(TimeMap.MsOfFrame(fps, frame) + 1e-6);
-            ms = Math.Max(clip.StartMs, Math.Min(Timeline.ClipEndMs(clip) - 1, ms));
+            // Compositor ile aynı: yerel zaman klibin oturduğu kareden sayılır (G100)
+            FrameSpan span = new FrameGrid(doc, fps).Of(clip);
+            frame = Math.Max(span.StartFrame, Math.Min(Math.Max(span.StartFrame, span.EndFrame - 1), frame));
+            long ms = clip.StartMs + (long)Math.Floor(TimeMap.MsOfFrame(fps, frame - span.StartFrame) + 1e-6);
+            ms = Math.Min(Timeline.ClipEndMs(clip) - 1, ms);
             double source = Timeline.SourceMs(clip, ms);
             ReverseSource r = clip.Reverse ? Describe(doc, clip) : null;
             long k = r != null ? r.EndFrame - 1 - r.ProxyFrame(clip, source) : TimeMap.FrameAtMs(fps, (long)Math.Round(source));

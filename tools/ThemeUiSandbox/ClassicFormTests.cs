@@ -45,6 +45,7 @@ namespace ThemeUiSandbox
             foreach (var entry in forms) TestClassicForm(entry.Key, entry.Value);
             TestMainMenuThemeToggle();
             TestMainMenuProjectsButton();   // G49
+            TestEnglishClassicForms();   // G93
             UiTheme.SetTheme(ThemeKind.Dark);
         }
 

@@ -57,6 +57,7 @@ namespace RenderSandbox
             {
                 // Geliştirme kolaylığı: RENDERSANDBOX_ONLY=G54 yalnız G54 grubunu koşar (check.ps1 bunu ayarlamaz: hepsi koşar)
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G54") { T28_G54(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "K1") { T_K1_TransitionParity(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G58") { T_G58_MultiPass(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G51") { T_G51_Factory(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G53") { T_G53_Transitions(); goto Summary; }
@@ -66,6 +67,10 @@ namespace RenderSandbox
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G59") { T_G59_Generators(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G42") { T_G42_Render(); T_G42_MixSpeed(); T_G42_PreviewLatency(); goto Summary; }
                 if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G68") { T_G68_ClipTime(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G82") { T_G82_Fonts(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G83") { T_G83_Alpha(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G100") { T_G100_Frames(); goto Summary; }
+                if (Environment.GetEnvironmentVariable("RENDERSANDBOX_ONLY") == "G101") { T_G101_MotionBlur(); goto Summary; }
                 Media m = MakeMedia("main", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 T01_EmptyDoc(m);
                 T02_Determinism(m);
@@ -105,11 +110,16 @@ namespace RenderSandbox
                 T_G51_Factory();
                 T_G60_Modulator();
                 T_G53_Transitions();
+                T_K1_TransitionParity();
                 T_G63_Key();
                 T_G59_Generators(); // G59 üretici katman
                 T_G52_Port(); // G52 shaders.com taşıması
                 T_G68_ClipTime();
                 T_G69_Hit(); // G69 darbe karesi, Çizgi roman yazısı
+                T_G82_Fonts(); // G82 eksik harf
+                T_G83_Alpha(); // G83 şeffaf video + PNG dizisi
+                T_G100_Frames(); // G100 kare doğruluğu
+                T_G101_MotionBlur(); // G101 hareket bulanıklığı
             }
             catch (Exception ex)
             {

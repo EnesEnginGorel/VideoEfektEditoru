@@ -108,6 +108,11 @@ namespace EditorUiSandbox
         }
 
         /// <summary>"♪ Vuruşlar ▾ / Platform ▾" → madde. Menü açılamazsa ya da ekran kilitliyse direct çalışır.</summary>
+        private static void G72Menu(BeatsToolbar beats, string text, Action direct)
+        {
+            if (!_g72Mouse || !G46Menu(beats, text)) { direct(); Application.DoEvents(); }
+        }
+
         private static void G72Menu(RoundButton button, ContextMenuStrip menu, string text, Action direct)
         {
             if (_g72Mouse)
@@ -204,7 +209,7 @@ namespace EditorUiSandbox
                 G72Toggle(byStrength);
                 G72Shots(dlg, "vurusa_koy");
                 G72Press(ok);
-            }, () => G72Menu(beats.BeatsButton, beats.BeatsMenu, BeatsToolbar.PlaceText, beats.PlaceSelectedEffect));
+            }, () => G72Menu(beats, BeatsToolbar.PlaceText, beats.PlaceSelectedEffect));
             Check("G72 pencere açıldı", seen);
 
             List<EffectItem> added = s.Document.AllItems().Where(e => e.Id != fx).OrderBy(e => e.StartMs).ToList();
@@ -221,7 +226,7 @@ namespace EditorUiSandbox
             Application.DoEvents();
             long untouched = s.Revision;
             G72Dialog("Her vuruşa efekt koy", dlg => G72Press((RoundButton)G64Find(dlg, "Vuruşlara koy")),
-                () => G72Menu(beats.BeatsButton, beats.BeatsMenu, BeatsToolbar.PlaceText, beats.PlaceSelectedEffect));
+                () => G72Menu(beats, BeatsToolbar.PlaceText, beats.PlaceSelectedEffect));
             string viaDialog = s.Document.ToJson();
             bool placed = s.Revision == untouched + 1;
             G72Undone(form, before);
@@ -281,7 +286,7 @@ namespace EditorUiSandbox
                 G72Type(shift, "50");
                 G72Shots(dlg, "hizala");
                 G72Press(ok);
-            }, () => G72Menu(beats.BeatsButton, beats.BeatsMenu, BeatsToolbar.AlignText, beats.AlignSelected));
+            }, () => G72Menu(beats, BeatsToolbar.AlignText, beats.AlignSelected));
             TextItem ta = s.Document.FindText(a), tb = s.Document.FindText(b);
             Check("G72 belge: yakın yazının SONU vuruşa oturdu (" + near + "), uzunluk aynı", seen && ta.StartMs + ta.DurationMs == near && ta.DurationMs == 300, ta.StartMs + "+" + ta.DurationMs);
             Check("G72 belge: 50 ms'den uzak yazı yerinde kaldı", tb.StartMs == far - 300, tb.StartMs.ToString());
@@ -584,7 +589,7 @@ namespace EditorUiSandbox
                 Check("G72 ripple kapalı → özet 'boşluk kalır' der", !ripple.Checked && head.Text.Contains("boşluk kalır"), head.Text);
                 G72Shots(dlg, "sessizlik_kes");
                 G72Press(cut);
-            }, () => G72Menu(beats.BeatsButton, beats.BeatsMenu, BeatsToolbar.CutText, beats.CutSilences));
+            }, () => G72Menu(beats, BeatsToolbar.CutText, beats.CutSilences));
             Check("G72 pencere açıldı", seen);
 
             List<ClipItem> clips = audio();

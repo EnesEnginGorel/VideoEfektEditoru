@@ -30,7 +30,7 @@ uniform float uIntensity;
 uniform half3 keyColor;      // @color @label "Anahtar rengi" @default #00B140 @desc "Saydam yapılacak zemin rengi (yeşil perde #00B140). Damlalıkla ya da Otomatik renkle de seçilir."
 uniform float tolerance;     // @label "Tolerans" @min 0 @max 1 @default 0.25 @desc "Anahtara ne kadar yakın renkler tam saydam olsun; büyüdükçe daha çok renk silinir."
 uniform float softness;      // @label "Kenar yumuşaklığı" @min 0 @max 1 @default 0.10 @desc "Saydamdan opağa geçiş şeridinin genişliği; 0 sert kenar, büyük değer yumuşak kenar."
-uniform float spill;         // @label "Taşma bastırma" @min 0 @max 1 @default 0.5 @desc "Nesne kenarına sızan zemin rengini (yeşil ışıma) nötrler; yalnız canlı renkli anahtarda çalışır."
+uniform float spill;         // @label "Taşma bastırma" @min 0 @max 1 @default 0.5 @showIf "invert=0" @desc "Nesne kenarına sızan zemin rengini (yeşil ışıma) nötrler; yalnız canlı renkli anahtarda çalışır."
 uniform float mode;          // @choice "Otomatik|Renk|Parlaklık" @label "Ayırma" @default 0 @desc "Otomatik: gri/siyah/beyaz zeminde parlaklığa, canlı zeminde renge bakar. Renk: yalnız ton farkı. Parlaklık: yalnız açık-koyu farkı."
 uniform float invert;        // @choice "Hayır|Evet" @label "Ters çevir" @default 0 @desc "Evet: zemin kalır, nesne silinir (rengi tutan bölgeyi gösterir)."
 uniform float view;          // @choice "Sonuç|Maske|Önce" @label "Görünüm" @default 0 @desc "Sonuç: anahtarlanmış görüntü. Maske: siyah-beyaz alfa (beyaz kalır, siyah silinir). Önce: efektsiz kare."

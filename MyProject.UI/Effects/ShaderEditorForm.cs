@@ -33,13 +33,13 @@ namespace MyProject.UI.Effects
     public class ShaderEditorForm : Form
     {
         private const int AutoCompileDelayMs = 800;
-        private const string BaseTitle = "Shader editörü";
+        private static string BaseTitle { get { return UiText.T("shader.title"); } }
 
         private readonly EffectLibraryService _library = new EffectLibraryService();
         private readonly CodeEditorBox _code = new CodeEditorBox();
         private readonly ParamPanel _params = new ParamPanel();
         private readonly RoundImageBox _previewBox = new RoundImageBox();
-        private readonly ModernSlider _timeSlider = new ModernSlider { AccessibleName = "Önizleme zamanı" };
+        private readonly ModernSlider _timeSlider = new ModernSlider { AccessibleName = UiText.T("shader.previewTime") };
         private readonly Label _timeLabel = new Label();
         private readonly DataGridView _errors = new DataGridView();
         private readonly WeightPill _weightPill = new WeightPill();
@@ -84,7 +84,7 @@ namespace MyProject.UI.Effects
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(UiTheme.SidePanelWidth * 4, UiTheme.Gap * 100);
             MinimumSize = new Size(UiTheme.SidePanelWidth * 3, UiTheme.Gap * 75);
-            Confirm = text => MessageBox.Show(this, text, "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            Confirm = text => MessageBox.Show(this, text, UiText.T("common.confirmTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 
             BuildLayout();
 
@@ -199,7 +199,7 @@ namespace MyProject.UI.Effects
             {
                 _compileRequested = false;
                 string text = _code.Code;
-                SetStatus("Derleniyor…", false);
+                SetStatus(UiText.T("shader.compiling"), false);
                 EffectTrialResult trial = await Task.Run(() => EffectTrial.Check(text));
                 if (IsDisposed) return;
                 ApplyTrial(text, trial);
@@ -219,14 +219,14 @@ namespace MyProject.UI.Effects
             if (!trial.Ok)
             {
                 _weightPill.SetWeight(WeightText.Kind(trial), WeightText.For(trial));
-                SetStatus("Derlenemedi: " + trial.Problems.Count + " hata. " + trial.Problems[0], true);
+                SetStatus(UiText.F("shader.compileFailed", trial.Problems.Count, trial.Problems[0]), true);
                 return;
             }
 
             ApplyDescriptor(trial.Descriptor);
             _tooHeavy = trial.Weight == "çok ağır";
             _weightPill.SetWeight(WeightText.Kind(trial), WeightText.For(trial));
-            SetStatus("Derlendi. " + trial.WeightText, _tooHeavy);
+            SetStatus(UiText.F("shader.compiled", trial.WeightText), _tooHeavy);
         }
 
         /// <summary>Parametre panelini efektin yeni şemasıyla kurar; aynı adlı ve aynı türdeki parametrelerin değerleri korunur.</summary>
@@ -285,7 +285,7 @@ namespace MyProject.UI.Effects
                 if (_tooHeavy)
                 {
                     PreviewHasImage = false;
-                    _previewBox.Message = "Efekt çok ağır; önizleme kapalı";
+                    _previewBox.Message = UiText.T("effects.tooHeavy");
                     continue;
                 }
 
@@ -305,7 +305,7 @@ namespace MyProject.UI.Effects
                 }
                 else
                 {
-                    SetStatus("Önizleme çizilemedi: " + error, true);
+                    SetStatus(UiText.F("shader.previewFailed", error), true);
                 }
             }
         }
@@ -343,7 +343,7 @@ namespace MyProject.UI.Effects
 
         private void UpdateTimeLabel()
         {
-            _timeLabel.Text = "Zaman: " + TimeMs + " / " + (long)_timeSlider.Maximum + " ms";
+            _timeLabel.Text = UiText.F("shader.time", TimeMs, (long)_timeSlider.Maximum);
         }
 
         // ---------------------------------------------------------------- Kaydet
@@ -356,7 +356,7 @@ namespace MyProject.UI.Effects
         {
             if (_lastTrial != null && !_lastTrial.Ok && _lastCompiledCode == _code.Code)
             {
-                string msg = "Önce hataları düzeltin (" + _lastTrial.Problems.Count + " hata).";
+                string msg = UiText.F("shader.fixErrorsFirst", _lastTrial.Problems.Count);
                 SetStatus(msg, true);
                 return DataResult<EffectDefinition>.Fail(msg);
             }
@@ -368,7 +368,7 @@ namespace MyProject.UI.Effects
             }
             catch (Exception ex)
             {
-                result = DataResult<EffectDefinition>.Fail("Efekt kaydedilemedi: " + ex.Message);
+                result = DataResult<EffectDefinition>.Fail(UiText.F("shader.saveFailed", ex.Message));
             }
 
             if (!result.Success)
@@ -382,7 +382,7 @@ namespace MyProject.UI.Effects
             _savedCode = _code.Code;
             _savedRef = "user/" + saved.Code;
             UpdateTitle();
-            SetStatus("Efekt kaydedildi: " + _savedRef, false);
+            SetStatus(UiText.F("effects.saved", _savedRef), false);
 
             var handler = Saved;
             if (handler != null) handler(this, new EffectSavedEventArgs { EffectRef = _savedRef, EffectId = saved.EffectDefinitionId });
@@ -424,10 +424,10 @@ namespace MyProject.UI.Effects
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = new Padding(0) };
-            SetupButton(_compileButton, "Derle (F5)");
-            SetupButton(_saveButton, "Kaydet (Ctrl+S)");
-            SetupButton(_closeButton, "Kapat");
-            SetupButton(_glslButton, "GLSL'den dönüştür…");
+            SetupButton(_compileButton, UiText.T("shader.compile"));
+            SetupButton(_saveButton, UiText.T("shader.save"));
+            SetupButton(_closeButton, UiText.T("export.close"));
+            SetupButton(_glslButton, UiText.T("shader.convertGlsl"));
             _glslButton.Width = UiTheme.ButtonWidth + UiTheme.Space5 * 2;
             buttons.Controls.Add(_compileButton);
             buttons.Controls.Add(_glslButton);
@@ -458,10 +458,10 @@ namespace MyProject.UI.Effects
             _errors.RowHeadersVisible = false;
             _errors.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             _errors.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            _errors.AccessibleName = "Hata listesi";
-            _errors.Columns.Add("line", "Satır");
-            _errors.Columns.Add("kind", "Tür");
-            _errors.Columns.Add("message", "Mesaj");
+            _errors.AccessibleName = UiText.T("shader.errorList");
+            _errors.Columns.Add("line", UiText.T("shader.line"));
+            _errors.Columns.Add("kind", UiText.T("shader.type"));
+            _errors.Columns.Add("message", UiText.T("shader.message"));
             _errors.Columns[0].Width = UiTheme.ButtonWidth / 2;
             _errors.Columns[1].Width = UiTheme.ButtonWidth;
             _errors.Columns[2].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;   // Mesaj kalan genişliği doldurur
@@ -486,7 +486,7 @@ namespace MyProject.UI.Effects
 
             _previewBox.Size = new Size(UiTheme.ShaderPreviewWidth, UiTheme.ShaderPreviewHeight);
             _previewBox.Image = _previewBitmap;
-            _previewBox.AccessibleName = "Efekt önizlemesi";
+            _previewBox.AccessibleName = UiText.T("shader.effectPreview");
             var previewHost = new Panel { Dock = DockStyle.Fill };
             previewHost.Controls.Add(_previewBox);
             right.Controls.Add(previewHost, 0, 0);
@@ -529,9 +529,9 @@ namespace MyProject.UI.Effects
         {
             switch (kind)
             {
-                case "header": return "Üst bilgi";
-                case "compile": return "Derleme";
-                default: return "Kayıt";
+                case "header": return UiText.T("shader.kindHeader");
+                case "compile": return UiText.T("shader.kindCompile");
+                default: return UiText.T("shader.kindSave");
             }
         }
 
@@ -569,7 +569,7 @@ namespace MyProject.UI.Effects
         {
             base.OnFormClosing(e);
             if (e.Cancel) return;
-            if (IsDirty && Confirm != null && !Confirm("Kaydedilmemiş değişiklikler var. Yine de kapatılsın mı?"))
+            if (IsDirty && Confirm != null && !Confirm(UiText.T("shader.confirmClose")))
             {
                 e.Cancel = true;
                 return;

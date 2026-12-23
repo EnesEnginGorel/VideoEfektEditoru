@@ -23,7 +23,7 @@ namespace PackUiSandbox
     /// Paket ekranı (PackTiming, PackEditForm, PackManagerForm) testi. Argümansız çalışır; iki test kullanıcısının
     /// verisini baştan ve sondan siler. Kullanıcılar IsActive = 0 olduğundan bu hesaplarla giriş yapılamaz.
     /// </summary>
-    internal static class Program
+    internal static partial class Program
     {
         private const string EmailA = "packui.sandbox@example.com";
         private const string EmailB = "packui.sandbox.b@example.com";
@@ -67,7 +67,8 @@ namespace PackUiSandbox
                 int b = EnsureUser(EmailB);
                 new EffectLibraryService().SyncBuiltIns();
                 CurrentSession.Start(a, EmailA, "PackUi", "Sandbox", "User");
-                Run(a, b);
+                if (!Environment.GetCommandLineArgs().Contains("--g89")) { Run(a, b); TestLocalization(); TestEngineLocalization(); }   // G85, G87; "--g89" = yalnız G89
+                TestComboLibrary(a);   // G89
             }
             catch (Exception ex)
             {

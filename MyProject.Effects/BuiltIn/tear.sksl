@@ -1,0 +1,52 @@
+/*{
+  "schemaVersion": 1,
+  "code": "tear",
+  "name": "Yırtık bant",
+  "category": "Bozulma",
+  "description": "Vuruş anında görüntünün tek bir yatay bandı yana kayar, üst kenarında ince parlak bir çizgi yanar; yırtılmış film karesi gibi.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 66, "decayMs": 170, "curve": "exp" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Bandın yeri" } ],
+  "styles": [
+    { "name": "Hafif", "params": { "shift": 34, "height": 0.12, "line": 0.35 } },
+    { "name": "Vuruş", "params": { "shift": 70, "height": 0.16, "line": 0.6 } },
+    { "name": "Göz hizası", "params": { "place": "Sabit", "cy": 0.33, "shift": 40, "height": 0.09, "line": 0.5 } },
+    { "name": "İnce kesik", "params": { "shift": 90, "height": 0.03, "line": 0.8 }, "envelope": { "decayMs": 120 } }
+  ]
+}*/
+// YIRTIK BANT. Gözle: kare bir yerinden enlemesine yırtılmış, aradaki şerit yana kaymış gibi; yırtığın üst kenarında ışık sızar.
+//   band  = [üst kenar, üst kenar + yükseklik]; içindeki her satır AYNI miktar kayar (blockglitch gibi parça parça değil)
+//   çizgi = üst kenara uzaklıkla hızla sönen parlaklık (1080p'de ≈ 1,5 piksel)
+// Kayma ve çizgi zarfla birlikte söner → şerit yerine oturur. Yer, tohumdan ve desen adımından gelir (ya da sabit verilir).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uSeed;
+uniform float uScale;
+uniform float shift;    // @label "Kayma (px)" @unit px @min 0 @max 200 @default 34 @dice 20 80 @desc "Bandın yana kayması."
+uniform float height;   // @label "Bant yüksekliği" @min 0.01 @max 0.5 @default 0.12 @dice 0.04 0.2 @desc "Bandın kare yüksekliğine oranı."
+uniform float line;     // @label "Parlak çizgi" @min 0 @max 1 @default 0.35 @dice 0.2 0.7 @desc "Yırtığın üst kenarındaki ince çizginin parlaklığı; 0 = yok."
+uniform float place;    // @choice "Rastgele|Sabit" @label "Yer" @default 0 @desc "Rastgele: tohum seçer. Sabit: yeri siz verirsiniz."
+uniform float cx;       // @label "Yön (X)" @min 0 @max 1 @default 1 @group advanced @showIf "place=1" @desc "0,5'in sağı: bant sağa kayar; solu: sola kayar. Uzaklaştıkça kayma büyür."
+uniform float cy;       // @label "Bandın yeri (Y)" @min 0 @max 1 @default 0.4 @group advanced @showIf "place=1" @desc "Bandın ortasının dikey yeri; 0 üst, 1 alt."
+uniform float speed;    // @label "Hız (yer/sn)" @min 0 @max 30 @default 8 @group advanced @showIf "place=0" @desc "Rastgelede bandın saniyede kaç kez yer değiştirdiği; 0 = yerinde durur."
+
+half4 main(float2 p) {
+    float k = uEnv * uIntensity;
+    float step_ = floor(uTime * speed + 0.001);                         // bandın kaçıncı yeri
+    // altın oran dizisi: her adımda 0–1 arasında, öncekine hiç yakın düşmeyen bir sayı (hash'ten çok ucuz)
+    float h = fract(step_ * 0.618034 + fract(uSeed * 0.0754877) + 0.37);
+    float top = 0.12 + (0.76 - height) * h;                             // üst ve altta %12 boşluk: bant hep görünen bölgede
+    float side = fract(h * 7.0) < 0.5 ? -1.0 : 1.0;                    // sağa mı sola mı
+    if (place > 0.5) { top = cy - height * 0.5; side = (cx - 0.5) * 2.0; }
+    float y = p.y / uResolution.y;
+    float inside = step(top, y) * step(y, top + height);                // bandın içinde 1
+    float2 q = p - float2(shift * side * k * inside, 0.0);
+    q.x = uResolution.x - abs(uResolution.x - abs(q.x));  // boşalan kenar ayna ile dolar
+    half4 c = image.eval(clamp(q, float2(0.5), uResolution - 0.5));
+    float d = abs(p.y - top * uResolution.y) / uScale;                  // yırtığın üst kenarına uzaklık (1080p pikseli)
+    float glow = line * k * exp(-d * 0.7);
+    return half4(half3(clamp(float3(c.rgb) + glow, 0.0, 1.0)), c.a);
+}

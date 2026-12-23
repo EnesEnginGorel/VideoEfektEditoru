@@ -36,8 +36,9 @@ namespace VfxMcp
             + "render_frame ile kareyi GÖR (birkaç an için contact_sheet: tek PNG'de ızgara) ve değerlendir → gerekirse setParam/setItem ile düzelt → export_video (fromMs/toMs ile yalnız bir aralık). "
             + "Müzikle senkron kurgu: beats (BPM + vuruşlar; place=\"flash\" every=2 ile her ikinci vuruşa efekt) → lint (art arda efekt, strobe/ışık riski, siyah ilk kare, ses seviyesi) → contact_sheet; "
             + "analyze/silence/loudness/moments videoyu 'duymak' ve nereye bakacağını bulmak içindir. "
-            + "NİYET KOMUTLARI (apply_commands'ta önce bunları seç; tek atomik adım, tek geri al): placeOnBeats {effect|pack|preset, every 1|2|4, accentsOnly, minStrength, offsetMs} = müziğin vuruşlarına efekt; "
+            + "NİYET KOMUTLARI (apply_commands'ta önce bunları seç; tek atomik adım, tek geri al): placeOnBeats {effect|pack|preset, every 1|2|4, accentsOnly, minStrength, offsetMs, layer:\"free\"} = müziğin vuruşlarına efekt (layer ile tek grup ve tek katman; sonra {replaceGroup:\"gr_1\", every:4} ile yeniden diz; dryRun:true önce yerleri gösterir); "
             + "alignToBeats {ids|track, edge start|end} = klipleri/öğeleri vuruşa oturt; cutSilences {clip|media, dryRun} = sessiz yerleri kes; setPlatform {preset reels|tiktok|shorts|youtube|square|portrait45, fit} = tuval + güvenli alan. "
+            + "Bulunan tempo yanlışsa (kullanıcı BPM'i biliyor ya da vuruşlar tutmuyor) önce setTempo {media, bpm} = her vuruş komutu düzeltilmiş ızgarayı kullanır. "
             + "Önce analiz gerekir (analyze aracı); yoksa ANALYSIS_MISSING hatası gelir. Örn. 'her 2 vuruşa flaş, 9:16' = [{\"command\":\"placeOnBeats\",\"args\":{\"effect\":\"flash\",\"every\":2}},{\"command\":\"setPlatform\",\"args\":{\"preset\":\"reels\"}}]. "
             + "Videosuz iş: new_project empty=true. Tek Batch'te önceki komutun kimliğini kullanmak için komuta \"as\":\"c1\", sonrakilerde \"$c1\" yazın. Zamanlar milisaniye tamsayı; "
             + "hatalar {code, message, hint, path} biçimindedir ve hint düzeltmeyi söyler. Editör açıksa .vfxproj değişince kendiliğinden yeniden yüklenir.";
@@ -54,6 +55,16 @@ namespace VfxMcp
 
             Stream input = Console.OpenStandardInput();
             Stream output = Console.OpenStandardOutput();
+            // Önbellek kökü: VFX_CACHE_DIR verilirse çalışma kopyaları (media) ve üretilen sesler (sfx) uygulamanın gerçek
+            // klasörü (%LOCALAPPDATA%\VideoEfektEditoru) yerine oraya yazılır (testler ve yalıtılmış LLM oturumları için)
+            string cacheRoot = Environment.GetEnvironmentVariable("VFX_CACHE_DIR");
+            if (!string.IsNullOrWhiteSpace(cacheRoot))
+            {
+                cacheRoot = Path.GetFullPath(cacheRoot);
+                MyProject.Video.MediaImporter.CacheDirectory = Path.Combine(cacheRoot, "media");
+                MyProject.Engine.Audio.Sfx.SfxFiles.CacheDirectory = Path.Combine(cacheRoot, "sfx");
+            }
+
             // Protokol akışı yukarıda tutuldu; bundan sonra stdout'a yazan her şey (bizim kod, kütüphane, çocuk süreçler) stderr'e gider
             Console.SetOut(Console.Error);
             SetStdHandle(StdOutputHandle, GetStdHandle(StdErrorHandle));

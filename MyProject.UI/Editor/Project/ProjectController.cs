@@ -40,8 +40,8 @@ namespace MyProject.UI.Editor.Project
     public sealed class ProjectController : IDisposable
     {
         public const string Extension = ".vfxproj";
-        public const string AppTitle = "Video Efekt Editörü";
-        private const string UntitledName = "Adsız proje";
+        public static string AppTitle { get { return UiText.T("project.appTitle"); } }
+        private static string UntitledName { get { return UiText.T("project.untitled"); } }
         private const int DefaultAutosaveIntervalMs = 60000;   // otomatik kayıt aralığı: 60 sn (en geç bu kadar sürede dosya güncel)
         private const int DefaultQuietSaveDelayMs = 3000;      // son değişiklikten bu kadar sonra dosyaya sessiz kayıt
         private const int ThumbnailMinIntervalMs = 10000;      // küçük resim en sık 10 sn'de bir
@@ -227,7 +227,7 @@ namespace MyProject.UI.Editor.Project
         public Result Rename(string newName)
         {
             if (_record == null || !CatalogUsable)
-                return Result.Fail("Bu proje Projelerim'de değil; önce Kaydet ile bir proje dosyası oluşturun.");
+                return Result.Fail(UiText.T("project.notInCatalog"));
             Result r = Catalog.Rename(_record.ProjectId, newName);
             if (!r.Success) return r;
             _record.Name = (newName ?? string.Empty).Trim();
@@ -255,7 +255,7 @@ namespace MyProject.UI.Editor.Project
             }
             catch (Exception ex)
             {
-                _status("Projelerim kaydı güncellenemedi: " + ex.Message, true);
+                _status(UiText.F("project.catalogFailed", ex.Message), true);
             }
         }
 
@@ -267,7 +267,7 @@ namespace MyProject.UI.Editor.Project
             {
                 if (_record == null || !string.Equals(_record.FilePath, fullPath, StringComparison.OrdinalIgnoreCase)) AttachRecord(fullPath);
                 if (_record == null) return;
-                int? duration = doc.Media == null ? (int?)null : (int)Math.Min(int.MaxValue, doc.Media.DurationMs);
+                int? duration = doc.Media == null ? (int?)null : (int)Math.Min(int.MaxValue, MyProject.Engine.Render.RenderService.ProjectLengthMs(doc));
                 Catalog.UpdateInfo(_record.ProjectId, duration, doc.Canvas.Width, doc.Canvas.Height, null);
                 _record.DurationMs = duration;
                 _record.CanvasWidth = doc.Canvas.Width;
@@ -276,7 +276,7 @@ namespace MyProject.UI.Editor.Project
             }
             catch (Exception ex)
             {
-                _status("Projelerim kaydı güncellenemedi: " + ex.Message, true);
+                _status(UiText.F("project.catalogFailed", ex.Message), true);
             }
         }
 
@@ -289,7 +289,7 @@ namespace MyProject.UI.Editor.Project
             if (fresh) return;
 
             long at = PlayheadMs != null ? PlayheadMs() : 1000;
-            long last = Math.Max(0, doc.Media.DurationMs - 1);
+            long last = Math.Max(0, MyProject.Engine.Render.RenderService.ProjectLengthMs(doc) - 1);
             at = Math.Max(0, Math.Min(at, last));
             int id = _record.ProjectId;
             int width = doc.Canvas.Width, height = doc.Canvas.Height;
@@ -405,7 +405,7 @@ namespace MyProject.UI.Editor.Project
             _savedJson = empty.ToJson();
             _session.ResetDocument(empty, "new");
             MarkSaved(_savedJson);
-            _status("Yeni proje.", false);
+            _status(UiText.T("project.newProject"), false);
             return true;
         }
 
@@ -450,10 +450,10 @@ namespace MyProject.UI.Editor.Project
             catch (Exception ex)
             {
                 _ownWriteHash = previousHash;
-                string detail = ex is ProjectFileException ? ex.Message : ex.Message + " (klasöre yazma izniniz olduğundan ve dosyanın başka bir programda kilitli olmadığından emin olun)";
-                _status("Proje kaydedilemedi: " + detail, true);
+                string detail = ex is ProjectFileException ? ex.Message : ex.Message + UiText.T("project.writeHint");
+                _status(UiText.F("project.saveFailedStatus", detail), true);
                 if (silent) return false;
-                Dialogs.ShowError("Proje kaydedilemedi", "Proje kaydedilemedi:\n" + detail + "\n\nÇalışmanız editörde duruyor; başka bir klasöre 'Farklı Kaydet' deneyin.");
+                Dialogs.ShowError(UiText.T("project.saveFailedTitle"), UiText.F("project.saveFailedMessage", detail));
                 return false;
             }
             TryDelete(full + ".bak");   // ProjectFile.Save'in yedeği: kayıt doğrulandı, yan dosya kalmasın
@@ -467,7 +467,7 @@ namespace MyProject.UI.Editor.Project
             SaveCount++;
             SaveViewState();
             AfterSaved(full, doc);
-            _status(silent ? "Otomatik kaydedildi " + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) : "Proje kaydedildi: " + full, false);
+            _status(silent ? UiText.F("project.autoSaved", DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)) : UiText.F("project.saved", full), false);
             return true;
         }
 
@@ -492,8 +492,8 @@ namespace MyProject.UI.Editor.Project
             if (!r.Success)
             {
                 string text = DescribeErrors(r.Errors);
-                _status("Proje açılamadı: " + (r.Errors.Count > 0 ? r.Errors[0].Message : "bilinmeyen hata"), true);
-                Dialogs.ShowError("Proje açılamadı", "'" + Path.GetFileName(full) + "' açılamadı.\n\n" + text);
+                _status(UiText.F("project.openFailedStatus", (r.Errors.Count > 0 ? EngineText.Message(r.Errors[0]) : UiText.T("proxy.unknownError"))), true);
+                Dialogs.ShowError(UiText.T("project.openFailedTitle"), UiText.F("project.openFailedMessage", Path.GetFileName(full), text));
                 if (r.Errors.Any(e => e.Code == ErrorCodes.NotFound)) UserSettings.RemoveRecentProject(full);
                 return false;
             }
@@ -508,8 +508,8 @@ namespace MyProject.UI.Editor.Project
             _session.ResetDocument(r.Document, "open");
             MarkSaved(json);
             UserSettings.AddRecentProject(full);
-            string warn = r.Warnings.Count > 0 ? " Uyarı: " + r.Warnings[0] : "";
-            _status("Proje açıldı: " + full + "." + warn, r.Warnings.Count > 0);
+            string warn = r.Warnings.Count > 0 ? UiText.F("project.warningSuffix", EngineText.Warnings(r)[0]) : "";
+            _status(UiText.F("project.opened", full, warn), r.Warnings.Count > 0);
             await EnsureMediaAsync(Path.GetDirectoryName(full), true);
             long? at = ReadViewState(full);
             if (at.HasValue && RestorePlayhead != null && !_disposed) RestorePlayhead(at.Value);   // kaldığın yerden devam
@@ -522,7 +522,7 @@ namespace MyProject.UI.Editor.Project
             if (!File.Exists(path))
             {
                 UserSettings.RemoveRecentProject(path);
-                _status("'" + Path.GetFileName(path) + "' bulunamadı (taşınmış ya da silinmiş olabilir); son projeler listesinden çıkarıldı.", true);
+                _status(UiText.F("project.recentMissing", Path.GetFileName(path)), true);
                 return false;
             }
             return await OpenPathAsync(path);
@@ -556,43 +556,55 @@ namespace MyProject.UI.Editor.Project
             if (!string.IsNullOrEmpty(m.SourcePath) && File.Exists(m.SourcePath))
             {
                 source = m.SourcePath;
-                how = "orijinal videodan yeniden hazırlandı";
+                how = UiText.T("project.rebuiltFromOriginal");
             }
             if (source == null && !string.IsNullOrEmpty(projectDir))
                 foreach (string name in new[] { m.SourcePath, m.Path }.Where(p => !string.IsNullOrEmpty(p)).Select(p => Path.GetFileName(p)).Distinct())
                 {
                     string candidate = Path.Combine(projectDir, name);
-                    if (File.Exists(candidate)) { source = candidate; how = "proje klasöründe bulundu"; break; }
+                    if (File.Exists(candidate)) { source = candidate; how = UiText.T("project.foundInFolder"); break; }
                 }
             string missingName = Path.GetFileName(m.SourcePath ?? m.Path);
             if (source == null && allowPicker)
             {
                 source = Dialogs.PickVideo(missingName, projectDir);
-                how = "seçtiğiniz videoyla bağlandı";
+                how = UiText.T("project.linkedChosen");
             }
             if (source == null)
             {
-                _status("Projenin videosu bulunamadı: " + missingName + ". Efektler duruyor; 'Video Aç…' ile videoyu yeniden bağlayabilirsiniz.", true);
+                _status(UiText.F("project.videoMissing", missingName), true);
                 return;
             }
             if (_importVideo == null) return;
 
-            ImportResult imported = await _importVideo(source);
+            // G83: ana medya PNG dizisinden üretildiyse aynı kare hızıyla diziden yeniden hazırlanır
+            string sequenceFps = m.SequenceFps != null && string.Equals(Path.GetExtension(source), ".png", StringComparison.OrdinalIgnoreCase) ? m.SequenceFps : null;
+            ImportResult imported;
+            if (sequenceFps == null) imported = await _importVideo(source);
+            else
+            {
+                try { imported = await Task.Run(() => MediaImporter.ImportSequence(source, FrameRate.Parse(sequenceFps))); }
+                catch (Exception ex)
+                {
+                    _status(UiText.F("project.sequenceRebuildFailed", ex.Message), true);
+                    return;
+                }
+            }
             if (imported == null || _disposed) return;   // iptal ya da hata: içe aktarıcı durum çubuğuna yazdı
-            CommandResult r = _session.Execute("setMedia", MediaArgs(imported, source));
+            CommandResult r = ClipReplacer.Relink(_session.Document, MediaArgs(imported, source, sequenceFps)).Run(_session);
             if (!r.Ok)
             {
-                _status("Video bağlanamadı: " + string.Join("; ", r.Errors.Select(e => e.Message)), true);
+                _status(UiText.F("project.relinkFailed", string.Join("; ", r.Errors.Select(EngineText.Message))), true);
                 return;
             }
-            _status("Video bulunamadı, " + how + ": " + Path.GetFileName(source) + ". Kaydedince proje yeni yolu hatırlar (Ctrl+Z geri alır).", false);
+            _status(UiText.F("project.videoRelinked", how, Path.GetFileName(source)), false);
         }
 
         /// <summary>setMedia argümanları: çalışma kopyası + orijinal video yolu.</summary>
-        public static JObject MediaArgs(ImportResult imported, string sourcePath)
+        public static JObject MediaArgs(ImportResult imported, string sourcePath, string sequenceFps = null)
         {
             VideoInfo info = imported.WorkingInfo;
-            return new JObject
+            var args = new JObject
             {
                 ["path"] = imported.WorkingCopyPath,
                 ["sourcePath"] = Path.GetFullPath(sourcePath),
@@ -601,6 +613,8 @@ namespace MyProject.UI.Editor.Project
                 ["width"] = info.DisplayWidth,
                 ["height"] = info.DisplayHeight
             };
+            if (sequenceFps != null) args["sequenceFps"] = sequenceFps;   // G83
+            return args;
         }
 
         /// <summary>Hata listesini kullanıcıya: her satırda ne yanlış + nerede + ipucu.</summary>
@@ -609,13 +623,13 @@ namespace MyProject.UI.Editor.Project
             var sb = new StringBuilder();
             foreach (EngineError e in errors.Take(8))
             {
-                sb.Append("• ").Append(e.Message);
+                sb.Append("• ").Append(EngineText.Message(e));
                 if (!string.IsNullOrEmpty(e.Path) && e.Path != "path") sb.Append(" [").Append(e.Path).Append(']');
-                if (!string.IsNullOrEmpty(e.Hint)) sb.Append("\n   İpucu: ").Append(e.Hint);
+                if (!string.IsNullOrEmpty(e.Hint)) sb.Append(UiText.T("project.errorHint")).Append(EngineText.Hint(e));
                 sb.Append('\n');
             }
-            if (errors.Count > 8) sb.Append("… ve ").Append(errors.Count - 8).Append(" hata daha.\n");
-            sb.Append("\nDosyayı bir metin düzenleyicide düzeltip yeniden açabilirsiniz (biçim: JSON, schemaVersion 1).");
+            if (errors.Count > 8) sb.Append(UiText.F("project.moreErrors", errors.Count - 8));
+            sb.Append(UiText.T("project.fixInEditor"));
             return sb.ToString();
         }
 
@@ -652,7 +666,7 @@ namespace MyProject.UI.Editor.Project
             catch (Exception ex)
             {
                 _watcher = null;
-                _status("Proje dosyası izlenemiyor (dışarıdaki değişiklikler otomatik yüklenmeyecek): " + ex.Message, true);
+                _status(UiText.F("project.watchFailed", ex.Message), true);
             }
         }
 
@@ -722,8 +736,8 @@ namespace MyProject.UI.Editor.Project
             if (bytes == null)
             {
                 _status(File.Exists(path)
-                    ? "Proje dosyası dışarıda değişti ama okunamadı (başka bir program kilitliyor); bir sonraki değişiklikte yeniden denenecek."
-                    : "Proje dosyası diskte bulunamadı (taşınmış ya da silinmiş olabilir); 'Kaydet' onu yeniden yazar.", true);
+                    ? UiText.T("project.externalLocked")
+                    : UiText.T("project.externalMissing"), true);
                 return;
             }
 
@@ -737,7 +751,7 @@ namespace MyProject.UI.Editor.Project
             if (!r.Success)
             {
                 EngineError first = r.Errors.FirstOrDefault();
-                _status("Proje dosyası dışarıda değişti ama geçersiz; belge DEĞİŞMEDİ. " + (first == null ? "" : first.Message + (first.Hint != null ? " (" + first.Hint + ")" : "")), true);
+                _status(UiText.F("project.externalInvalid", (first == null ? "" : EngineText.Line(first))), true);
                 return;
             }
 
@@ -749,16 +763,16 @@ namespace MyProject.UI.Editor.Project
             }
             if (_dirty && !Dialogs.AskLoadExternal(ProjectName))
             {
-                _status("Dosyadaki değişiklik yüklenmedi; sizin sürümünüz duruyor (Kaydet dosyanın üstüne yazar).", false);
+                _status(UiText.T("project.externalKept"), false);
                 return;
             }
             if (_disposed || path != _filePath) return;
 
             _savedJson = json;   // Changed olayında yıldız hesaplanırken belge = dosya
-            _session.ReplaceDocument(r.Document, "dış değişiklik");
+            _session.ReplaceDocument(r.Document, UiText.T("project.externalChange"));
             MarkSaved(json);
             ExternalLoadCount++;
-            _status("Proje dosyası dışarıda değişti, yeniden yüklendi (Ctrl+Z geri alır).", false);
+            _status(UiText.T("project.externalReloaded"), false);
             await EnsureMediaAsync(Path.GetDirectoryName(path), false);
         }
 
@@ -813,7 +827,7 @@ namespace MyProject.UI.Editor.Project
             catch (Exception ex)
             {
                 // Otomatik kayıt kullanıcıyı durdurmaz: yalnız durum çubuğu
-                _status("Otomatik kayıt yazılamadı: " + ex.Message, true);
+                _status(UiText.F("project.autosaveFailed", ex.Message), true);
                 return false;
             }
         }
@@ -856,7 +870,7 @@ namespace MyProject.UI.Editor.Project
             ProjectLoadResult r = ProjectFile.Load(candidate.Path);
             if (!r.Success)
             {
-                _status("Kurtarılan proje okunamadı: " + (r.Errors.Count > 0 ? r.Errors[0].Message : "") + " — dosya silindi.", true);
+                _status(UiText.F("project.recoveryFailed", (r.Errors.Count > 0 ? EngineText.Message(r.Errors[0]) : "")), true);
                 DiscardRecovery(candidate);
                 return false;
             }
@@ -868,7 +882,7 @@ namespace MyProject.UI.Editor.Project
             UpdateDirty();
             RaiseState();
             DiscardRecovery(candidate);   // bu editör kendi otomatik kaydını yazacak
-            _status("Kurtarılmış proje açıldı: " + candidate.Name + ". Kaydetmeyi unutmayın (Ctrl+S).", false);
+            _status(UiText.F("project.recovered", candidate.Name), false);
             await EnsureMediaAsync(null, true);
             return true;
         }

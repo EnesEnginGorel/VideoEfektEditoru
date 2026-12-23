@@ -18,6 +18,7 @@ namespace MyProject.UI.Editor
     internal sealed class TransitionThumbRenderer : IDisposable
     {
         private const int LoopFrames = 16;
+        private const double StillProgress = 0.38;
         private const int LoopIntervalMs = 70;
 
         private sealed class Request
@@ -70,7 +71,7 @@ namespace MyProject.UI.Editor
                     try { result = Render(renderer, r); }
                     catch (Exception ex)
                     {
-                        result = new ThumbnailResult { Key = r.Key, Loop = r.Loop, Width = r.Width, Height = r.Height, Error = "Geçiş küçük resmi çizilemedi: " + ex.Message };
+                        result = new ThumbnailResult { Key = r.Key, Loop = r.Loop, Width = r.Width, Height = r.Height, Error = UiText.F("trans.thumbFailed", ex.Message) };
                     }
                     var h = Ready;
                     if (h != null) h(this, result);
@@ -99,8 +100,8 @@ namespace MyProject.UI.Editor
                 int n = r.Loop ? LoopFrames : 1;
                 for (int i = 0; i < n; i++)
                 {
-                    double u = r.Loop ? i / (double)(LoopFrames - 1) : 0.5;
-                    double progress = r.Loop ? Easing.Progress(curve, u) : 0.5;   // durağan resim ham 0,5 (kesme anı); döngü geçişin gerçek eğrisiyle
+                    double u = r.Loop ? i / (double)(LoopFrames - 1) : StillProgress;
+                    double progress = r.Loop ? Easing.Progress(curve, u) : StillProgress;   // durağan resim ortadan biraz önce: tam ortada kararma simsiyah, flaş bembeyazdı; döngü geçişin gerçek eğrisiyle
                     renderer.Render(inst, ta, tb, td, progress, u * 0.5, 0.5, 30);
                     var px = new byte[r.Width * r.Height * 4];
                     td.ReadBytes(px);

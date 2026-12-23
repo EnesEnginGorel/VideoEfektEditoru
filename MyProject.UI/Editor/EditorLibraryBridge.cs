@@ -42,6 +42,8 @@ namespace MyProject.UI.Editor
         public long TotalMs;
         /// <summary>Öğe bilgisi (mini zaman şeridi için); null ya da boşsa kart yalnız metin gösterir.</summary>
         public IList<PackItemInfo> Items;
+        /// <summary>G89: zaman çizgisinden kaydedilen kombonun içeriği (ComboContent); eski preset listesi komboda null.</summary>
+        public JObject Content;
 
         public override string ToString() { return Name; }
     }
@@ -52,10 +54,19 @@ namespace MyProject.UI.Editor
         IList<PresetChoice> GetPresets();
         DataResult<EffectPreset> SaveItemAsPreset(EffectItem item, string name);
         IList<PackChoice> GetPacks();
-        /// <summary>placePack komutunun argümanları, atMs HARİÇ (çağıran ekler): {"sourcePackId":..,"items":[..]}.</summary>
+        /// <summary>
+        /// Bırakma argümanları, atMs HARİÇ (çağıran ekler). Eski kombo: placePack {"sourcePackId":..,"items":[..]};
+        /// zaman çizgisinden kaydedilen kombo (G89): placeCombo {"sourcePackId":..,"label":..,"content":{..}}.
+        /// </summary>
         DataResult<JObject> GetPackPlacement(int packId);
         /// <summary>"shake" ya da "user/&lt;code&gt;" başvurusunun efekt satırı (kodu/kimliği için); yoksa null.</summary>
         EffectDefinition FindEffect(string effectRef);
+        /// <summary>G89: veritabanı kombo içeriğini saklayabiliyor mu (Database\UpdateCombos_G89.sql koşulmuş mu)?</summary>
+        bool CanSaveCombos { get; }
+        /// <summary>G89: bu adda kombo var mı?</summary>
+        bool ComboExists(string name);
+        /// <summary>G89: komboyu kaydeder; dönen değer kombonun kimliği. overwrite: aynı adlı kombonun içeriği değişir.</summary>
+        DataResult<int> SaveCombo(string name, JObject content, bool overwrite);
     }
 
     /// <summary>Gerçek köprü: BLL servisleriyle konuşur (UI'da SQL/DAL yok).</summary>
@@ -77,6 +88,14 @@ namespace MyProject.UI.Editor
             List<EffectDefinition> defs = _effects.GetEffects();
             foreach (Pack p in _packs.GetPacks())
             {
+                if (p.ContentJson != null)
+                {
+                    JObject content = null;
+                    try { content = JObject.Parse(p.ContentJson); }
+                    catch (Newtonsoft.Json.JsonException) { }   // bozuk satır listeyi bozmasın: kart adıyla görünür
+                    result.Add(new PackChoice { PackId = p.PackId, Name = p.Name, ItemCount = p.ItemCount, TotalMs = content == null ? 0 : (long?)content["durationMs"] ?? 0, Content = content ?? new JObject() });
+                    continue;
+                }
                 long total = 0;
                 var infos = new List<PackItemInfo>();
                 DataResult<Pack> full = _packs.GetPack(p.PackId);
@@ -101,6 +120,16 @@ namespace MyProject.UI.Editor
                 result.Add(new PackChoice { PackId = p.PackId, Name = p.Name, ItemCount = p.ItemCount, TotalMs = total, Items = infos });
             }
             return result;
+        }
+
+        public bool CanSaveCombos { get { return _packs.CanSaveCombos; } }
+
+        public bool ComboExists(string name) { return _packs.FindByName(name) != null; }
+
+        public DataResult<int> SaveCombo(string name, JObject content, bool overwrite)
+        {
+            DataResult<Pack> r = _packs.SaveCombo(name, content.ToString(Newtonsoft.Json.Formatting.None), overwrite);
+            return r.Success ? DataResult<int>.Ok(r.Data.PackId, r.Message) : DataResult<int>.Fail(r.Message);
         }
 
         public DataResult<JObject> GetPackPlacement(int packId)
@@ -136,12 +165,12 @@ namespace MyProject.UI.Editor
 
         public DataResult<EffectPreset> SaveItemAsPreset(EffectItem item, string name)
         {
-            if (item == null) return DataResult<EffectPreset>.Fail("Kaydedilecek efekt öğesi yok.");
+            if (item == null) return DataResult<EffectPreset>.Fail(UiText.T("bridge.noItem"));
             List<EffectDefinition> defs = _effects.GetEffects();
             EffectDefinition def = defs.FirstOrDefault(d => RefOf(d) == item.Effect);
             if (def == null)
-                return DataResult<EffectPreset>.Fail("'" + item.Effect + "' efekti kütüphanede bulunamadı. Silinmiş bir kullanıcı efekti olabilir; yerleşik efektler: "
-                    + string.Join(", ", defs.Where(d => d.UserId == null).Select(d => d.Code)) + ".");
+                return DataResult<EffectPreset>.Fail(UiText.F("bridge.effectMissing", item.Effect,
+                    string.Join(", ", defs.Where(d => d.UserId == null).Select(d => d.Code))));
 
             // Preset = efekt + parametre + zarf. Şiddet/karışım/tohum/başlangıç paket öğesinin alanıdır, presete girmez.
             var values = new JObject

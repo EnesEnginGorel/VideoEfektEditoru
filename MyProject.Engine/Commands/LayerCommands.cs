@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -53,14 +54,14 @@ namespace MyProject.Engine
             ClipItem clip = c.Doc.FindClip(id);
             if (clip == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Transform != null).Select(x => x.Id), "görüntülü klipler"), p + ".id");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noClipWithId", "'{0}' kimlikli klip bulunamadı.", id), Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Transform != null).Select(x => x.Id), Msg.T("engine.label.pictureClips", "görüntülü klipler")), p + ".id");
                 return;
             }
-            if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, "Ses klibinin ('" + id + "') görüntüsü yok: sığdırılamaz.", "sığdır/doldur video ve görüntü klibinde olur", p + ".id"); return; }
+            if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.audioClipHasNoPictureIt", "Ses klibinin ('{0}') görüntüsü yok: sığdırılamaz.", id), Msg.T("engine.layer.fitFillApplyToVideoAnd", "sığdır/doldur video ve görüntü klibinde olur"), p + ".id"); return; }
             MediaRef media = c.Doc.FindMedia(clip.Media);
             if (media == null || media.Width < 1 || media.Height < 1)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' klibinin medya boyutu bilinmiyor: sığdırılamaz.", "medyanın genişlik/yükseklik bilgisi havuzda olmalı (addMedia)", p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.theMediaSizeOfClipIs", "'{0}' klibinin medya boyutu bilinmiyor: sığdırılamaz.", id), Msg.T("engine.layer.theMediaWidthHeightMustBe", "medyanın genişlik/yükseklik bilgisi havuzda olmalı (addMedia)"), p + ".id");
                 return;
             }
             bool fill = (string)a["mode"] == "fill";
@@ -71,6 +72,7 @@ namespace MyProject.Engine
             clip.Transform.X = 0.5;
             clip.Transform.Y = 0.5;
             clip.Transform.RotationDeg = 0;
+            clip.Transform.AnchorX = clip.Transform.AnchorY = 0.5;   // odak ortada değilken "ortala + doldur" kenarda boşluk bırakırdı
         }
 
         /// <summary>
@@ -104,7 +106,7 @@ namespace MyProject.Engine
             ClipItem clip = c.Doc.FindClip(id);
             if (clip != null)
             {
-                if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, "Ses klibinin ('" + id + "') görüntüsü yok: animasyon uygulanamaz.", "animasyon video/görüntü klibinde ve yazıda olur", p + ".id"); return; }
+                if (clip.Transform == null) { c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.audioClipHasNoPictureAn", "Ses klibinin ('{0}') görüntüsü yok: animasyon uygulanamaz.", id), Msg.T("engine.layer.animationsApplyToVideoImageClips", "animasyon video/görüntü klibinde ve yazıda olur"), p + ".id"); return; }
                 owner = clip; t = clip.Transform; length = Timeline.ClipLengthMs(clip);
             }
             else
@@ -112,8 +114,8 @@ namespace MyProject.Engine
                 TextItem text = c.Doc.FindText(id);
                 if (text == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip ya da yazı bulunamadı.",
-                        Suggest.Hint(id, c.Doc.Tracks.SelectMany(tr => tr.Clips.Where(x => x.Transform != null).Select(x => x.Id).Concat(tr.Texts.Select(x => x.Id))), "animasyon uygulanabilen öğeler"), p + ".id");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.layer.noClipOrTextWithId", "'{0}' kimlikli klip ya da yazı bulunamadı.", id),
+                        Suggest.Hint(id, c.Doc.Tracks.SelectMany(tr => tr.Clips.Where(x => x.Transform != null).Select(x => x.Id).Concat(tr.Texts.Select(x => x.Id))), Msg.T("engine.label.animatableItems", "animasyon uygulanabilen öğeler")), p + ".id");
                     return;
                 }
                 owner = text; t = text.Transform; length = text.DurationMs;
@@ -124,12 +126,12 @@ namespace MyProject.Engine
             string kind = a["kind"] != null ? (string)a["kind"] : null;
             if (!kenBurns && kind == null)
             {
-                c.Err(ErrorCodes.MissingArg, "'" + preset + "' için 'kind' gerekir: in (giriş) ya da out (çıkış).", "örn. {\"id\":\"" + id + "\",\"preset\":\"" + preset + "\",\"kind\":\"in\"}", p + ".kind");
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.layer.needsKindInEntranceOrOut", "'{0}' için 'kind' gerekir: in (giriş) ya da out (çıkış).", preset), Msg.T("engine.layer.eGIdPresetKindIn", "örn. {{\"id\":\"{0}\",\"preset\":\"{1}\",\"kind\":\"in\"}}", id, preset), p + ".kind");
                 return;
             }
             if (kenBurns && kind != null)
             {
-                c.Err(ErrorCodes.InvalidValue, "kenBurns tüm klip boyunca sürer: 'kind' verilmez.", "kind'ı kaldırın (ya da giriş/çıkış için fade, zoomIn… kullanın)", p + ".kind");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.kenburnsLastsForTheWholeClip", "kenBurns tüm klip boyunca sürer: 'kind' verilmez."), Msg.T("engine.layer.removeKindOrUseFadeZoomin", "kind'ı kaldırın (ya da giriş/çıkış için fade, zoomIn… kullanın)"), p + ".kind");
                 return;
             }
             // C62: kenBurns'e özel 'amount' (yakınlaşma çarpanı) ve 'direction' (in|out)
@@ -138,8 +140,8 @@ namespace MyProject.Engine
             if (!kenBurns && (a["amount"] != null || a["direction"] != null))
             {
                 string field = a["amount"] != null ? "amount" : "direction";
-                c.Err(ErrorCodes.InvalidValue, "'" + field + "' yalnız kenBurns için kullanılır; '" + preset + "' giriş/çıkışı 'kind' ile belirlenir.",
-                    "kenBurns'te yakınlaşmayı amount (1,0–2,0), yönünü direction (in|out) verir", p + "." + field);
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.isOnlyUsedWithKenburnsThe", "'{0}' yalnız kenBurns için kullanılır; '{1}' giriş/çıkışı 'kind' ile belirlenir.", field, preset),
+                    Msg.T("engine.layer.inKenburnsAmount102", "kenBurns'te yakınlaşmayı amount (1,0–2,0), yönünü direction (in|out) verir"), p + "." + field);
                 return;
             }
             if (kenBurns && a["amount"] != null)
@@ -147,8 +149,7 @@ namespace MyProject.Engine
                 amount = CommandContext.Double(a, "amount");
                 if (double.IsNaN(amount) || amount < KenBurnsMinAmount || amount > KenBurnsMaxAmount)
                 {
-                    c.Err(ErrorCodes.OutOfRange, "'amount' " + KenBurnsMinAmount.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "–" + KenBurnsMaxAmount.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
-                        + " aralığında olmalı, verilen " + Suggest.Num(amount) + ".", "1,0 = yakınlaşma yok, 1,15 = varsayılan hafif yakınlaşma, 2,0 = iki kat", p + ".amount");
+                    c.Err(ErrorCodes.OutOfRange, Msg.T("engine.layer.amountMustBeInGot", "'amount' {0}–{1} aralığında olmalı, verilen {2}.", KenBurnsMinAmount.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), KenBurnsMaxAmount.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), Suggest.Num(amount)), Msg.T("engine.layer.v10NoZoom115", "1,0 = yakınlaşma yok, 1,15 = varsayılan hafif yakınlaşma, 2,0 = iki kat"), p + ".amount");
                     return;
                 }
             }
@@ -157,14 +158,14 @@ namespace MyProject.Engine
             if (kenBurns) dur = length;
             if (dur > length)
             {
-                c.Err(ErrorCodes.OutOfRange, "'durationMs' öğenin süresinden (" + length + " ms) uzun olamaz, verilen " + dur + ".", "geçerli aralık 1.." + length, p + ".durationMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.layer.durationmsCannotBeLongerThanThe", "'durationMs' öğenin süresinden ({0} ms) uzun olamaz, verilen {1}.", length, dur), Msg.T("engine.layer.validRange1", "geçerli aralık 1..{0}", length), p + ".durationMs");
                 return;
             }
             string ease = a["ease"] != null ? (string)a["ease"] : (kind == "out" ? "inCubic" : "outCubic");
             string easeErr;
             if (!MyProject.Effects.Easing.IsValid(ease, out easeErr))
             {
-                c.Err(ErrorCodes.InvalidValue, "Bilinmeyen eğri: '" + ease + "'.", Suggest.Hint(ease, MyProject.Effects.Easing.Names, "geçerli eğriler"), p + ".ease");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.unknownCurve", "Bilinmeyen eğri: '{0}'.", ease), Suggest.Hint(ease, MyProject.Effects.Easing.Names, Msg.T("engine.label.validCurves", "geçerli eğriler")), p + ".ease");
                 return;
             }
 
@@ -195,7 +196,7 @@ namespace MyProject.Engine
                 case "bounce": plans.Add(new Plan { Path = "transform.scale", Away = 0.01, Bounce = true }); break;
                 case "kenBurns": break;   // aşağıda ayrı
                 default:
-                    c.Err(ErrorCodes.InvalidValue, "Bilinmeyen hazır animasyon: '" + preset + "'.", Suggest.Hint(preset, Presets, "geçerli hazırlar"), p + ".preset");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.unknownReadyAnimation", "Bilinmeyen hazır animasyon: '{0}'.", preset), Suggest.Hint(preset, Presets, Msg.T("engine.label.validPresets", "geçerli hazırlar")), p + ".preset");
                     return;
             }
 
@@ -208,8 +209,8 @@ namespace MyProject.Engine
                 long lo = kenBurns ? 0 : from, hi = kenBurns ? length : to;
                 if (keys.Any(k => k.TMs >= lo && k.TMs <= hi))
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + path + "' alanında " + lo + ".." + hi + " ms aralığında zaten keyframe var (tMs: " + Animatable.KeysText(keys.Where(k => k.TMs >= lo && k.TMs <= hi)) + "): hazır animasyon onların üstüne yazmaz.",
-                        "önce temizleyin: {\"command\":\"clearKeyframes\",\"args\":{\"id\":\"" + id + "\",\"path\":\"" + path + "\"}} ya da animasyonu başka bir süreyle verin", p + ".preset");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.layer.alreadyHasKeyframesBetweenAndMs", "'{0}' alanında {1}..{2} ms aralığında zaten keyframe var (tMs: {3}): hazır animasyon onların üstüne yazmaz.", path, lo, hi, Animatable.KeysText(keys.Where(k => k.TMs >= lo && k.TMs <= hi))),
+                        Msg.T("engine.layer.clearThemFirstCommandClearkeyframesArgs", "önce temizleyin: {{\"command\":\"clearKeyframes\",\"args\":{{\"id\":\"{0}\",\"path\":\"{1}\"}}}} ya da animasyonu başka bir süreyle verin", id, path), p + ".preset");
                     return;
                 }
             }

@@ -16,8 +16,8 @@ namespace MyProject.Engine.Render
             EffectDescriptor descriptor = TransitionLibrary.Resolve(item.Transition);
             if (descriptor == null)
             {
-                errors.Add(new EngineError(ErrorCodes.UnknownEffect, item.Id + ": bilinmeyen geçiş '" + item.Transition + "'.",
-                    Suggest.Hint(item.Transition, TransitionLibrary.Codes, "geçerli geçişler"), path + ".transition"));
+                errors.Add(new EngineError(ErrorCodes.UnknownEffect, Msg.T("engine.render.unknownTransition", "{0}: bilinmeyen geçiş '{1}'.", item.Id, item.Transition),
+                    Suggest.Hint(item.Transition, TransitionLibrary.Codes, Msg.T("engine.label.validTransitions", "geçerli geçişler")), path + ".transition"));
                 return null;
             }
             curve = descriptor.Meta.TransitionCurve;
@@ -30,16 +30,16 @@ namespace MyProject.Engine.Render
             PresetParseResult parsed = PresetValues.TryParse(preset.ToString(Formatting.None), descriptor);
             if (!parsed.Success)
             {
-                errors.Add(new EngineError(ErrorCodes.InvalidValue, item.Id + ": parametreler geçersiz: " + string.Join("; ", parsed.Errors),
-                    "geçişin parametre aralıklarına bakın (katalog: transitions)", path + ".params"));
+                errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.render.invalidParameters", "{0}: parametreler geçersiz: {1}", item.Id, string.Join("; ", parsed.Errors)),
+                    Msg.T("engine.render.checkTheParameterRangesOfThe3", "geçişin parametre aralıklarına bakın (katalog: transitions)"), path + ".params"));
                 return null;
             }
 
             CachedEffect cached = cache.Get("transition:" + item.Transition, descriptor);
             if (cached.Effect == null)
             {
-                errors.Add(new EngineError(ErrorCodes.CompileError, item.Id + ": '" + item.Transition + "' geçişi derlenemedi: " + cached.ErrorText,
-                    "geçiş dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md §15)", path + ".transition"));
+                errors.Add(new EngineError(ErrorCodes.CompileError, Msg.T("engine.render.transitionCouldNotBeCompiled", "{0}: '{1}' geçişi derlenemedi: {2}", item.Id, item.Transition, cached.ErrorText),
+                    Msg.T("engine.render.fixTheLineInTheTransition", "geçiş dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md §15)"), path + ".transition"));
                 return null;
             }
 

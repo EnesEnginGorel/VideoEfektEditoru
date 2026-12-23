@@ -1,0 +1,46 @@
+/*{
+  "schemaVersion": 1,
+  "code": "cellglitch",
+  "name": "Kare hücre glitch",
+  "category": "Bozulma",
+  "description": "Vuruş anında görüntünün birkaç kare hücresi yerinden oynar, birkaç karede geri oturur; gerisi okunaklı kalır.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 66, "decayMs": 170, "curve": "exp" },
+  "styles": [
+    { "name": "Hafif", "params": { "cell": 56, "amount": 0.07, "shift": 24 } },
+    { "name": "Vuruş", "params": { "cell": 90, "amount": 0.2, "shift": 60 } },
+    { "name": "Küçük kırıntı", "params": { "cell": 34, "amount": 0.14, "shift": 30 } },
+    { "name": "Dağılma", "params": { "cell": 120, "amount": 0.45, "shift": 90 }, "envelope": { "holdMs": 100, "decayMs": 250 } }
+  ]
+}*/
+// KARE HÜCRE GLITCH. Gözle: ekran görünmez bir kareli kâğıt gibidir; her desen adımında hücrelerin birkaçı (varsayılan 100'de 7)
+// içindeki görüntüyle birlikte başka yere kayar. Kayma zarfla küçüldüğü için hücreler yerine "oturur".
+// blockglitch'ten farkı: o bütün satırı yana kaydırır, bu yalnız tek tek kareleri her yöne kaydırır → yüz okunur kalır.
+// Tek image.eval. Rastgelelik yalnız hash'ten: aynı tohum + zaman = aynı kare.
+uniform shader image;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uSeed;
+uniform float cell;     // @label "Hücre (px)" @unit px @min 12 @max 240 @default 56 @dice 40 130 @desc "Kare hücrenin kenar uzunluğu."
+uniform float amount;   // @label "Miktar" @min 0 @max 1 @default 0.07 @dice 0.06 0.3 @desc "Aynı anda oynayan hücrelerin payı; 0,1 = on hücreden biri."
+uniform float shift;    // @label "Kayma (px)" @unit px @min 0 @max 200 @default 24 @dice 20 80 @desc "Bir hücrenin gidebileceği en büyük uzaklık."
+uniform float speed;    // @label "Hız (desen/sn)" @min 1 @max 30 @default 15 @group advanced @dice 8 30 @desc "Saniyede kaç kez başka hücreler seçilir."
+
+half4 main(float2 p) {
+    float2 id = floor(p / cell);                                       // pikselin hücresi
+    float pat = floor(uTime * speed + 0.001);                          // kaçıncı desen
+    float2 key = id + float2(pat * 13.0, pat * 7.0 + fract(uSeed * 0.0137) * 977.0);
+    float h = hash12(floor(key));
+    if (h >= amount) return image.eval(p);                             // zar tutmadı: hücre yerinde
+    // Kayma yönü: tutan zar 0..miktar arasına eşit dağılır; büyütülüp katlanınca iki bağımsız sayı verir (−1..1).
+    // (İkinci bir hash çağrısı CPU'da 1080p'de ~15 ms daha tutardı.)
+    float h2 = h / max(amount, 0.001);
+    float2 dir = float2(h2, fract(h2 * 17.0)) * 2.0 - 1.0;
+    // sıfıra yakın kaymalar görünmez; her hücre en az %35 gitsin
+    dir = (0.35 + 0.65 * abs(dir)) * float2(dir.x < 0.0 ? -1.0 : 1.0, dir.y < 0.0 ? -1.0 : 1.0);
+    float2 q = p + dir * (shift * uEnv * uIntensity);
+    q = uResolution - abs(uResolution - abs(q));                         // kare dışı ayna: kenarda siyah kutu çıkmaz
+    return image.eval(clamp(q, float2(0.5), uResolution - 0.5));
+}

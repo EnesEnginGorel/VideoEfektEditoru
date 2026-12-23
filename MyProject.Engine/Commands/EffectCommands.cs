@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using MyProject.Effects;
@@ -25,8 +26,32 @@ namespace MyProject.Engine
         private static void WarnSaturated(CommandContext c, EffectDescriptor desc, string code, double intensity)
         {
             if (desc == null || intensity <= desc.IntensityMax) return;
-            c.Warnings.Add(IntensitySaturatedWarning + ": '" + desc.Meta.Name + "' (" + code + ") efektinde Güç en çok " + Suggest.Num(desc.IntensityMax) +
-                " (%" + Suggest.Num(Math.Round(desc.IntensityMax * 100)) + "); verilen " + Suggest.Num(intensity) + " bundan fazlasını göstermez. Daha güçlü etki için parametreleri artırın.");
+            c.Warnings.Add(Msg.T("engine.effect.intensityOfGoesUpToAt", "{0}: '{1}' ({2}) efektinde Güç en çok {3} (%{4}); verilen {5} bundan fazlasını göstermez. Daha güçlü etki için parametreleri artırın.", IntensitySaturatedWarning, Msg.Name("effect", code, desc.Meta.Name), code, Suggest.Num(desc.IntensityMax), Suggest.Num(Math.Round(desc.IntensityMax * 100)), Suggest.Num(intensity)));
+        }
+
+        // G80: verilen parametre şu anki seçimle görüntüyü değiştirmiyorsa söyle (komut uygulanır; hata değildir).
+        internal static void WarnInactive(CommandContext c, EffectDescriptor desc, EffectItem item, IEnumerable<string> names)
+        {
+            if (desc == null || item == null) return;
+            foreach (string name in names)
+            {
+                EffectParam p = desc.Params.FirstOrDefault(x => x.Name == name);
+                if (p == null || p.ShowIf == null) continue;
+                EffectParam ctrl = desc.Params.FirstOrDefault(x => x.Name == p.ShowIf.Param);
+                if (ctrl == null) continue;
+                string path = "params." + ctrl.Name;
+                // Kontrol eden parametre zamanla değişiyorsa: hiçbir anahtarında koşul sağlanmıyorsa uyar; modülatörlüyse bilinemez
+                if (item.Modulators.Any(m => m.Target == path)) continue;
+                List<Keyframe> keys;
+                bool met;
+                if (item.Animations.TryGetValue(path, out keys) && keys.Count > 0) met = keys.Any(k => p.ShowIf.IsMet(ctrl.Quantize(k.V)));
+                else
+                {
+                    JToken t = item.Params[ctrl.Name];
+                    met = p.ShowIf.IsMet(ctrl.Quantize(t != null ? Suggest.ToDouble(t) : ctrl.Default));
+                }
+                if (!met) c.Warnings.Add(ShowIf.Warning(desc, p, item.Effect));
+            }
         }
 
         // ---------------------------------------------------------------- Şemalar
@@ -70,12 +95,19 @@ namespace MyProject.Engine
             p["untilEnd"] = new JObject { ["type"] = "boolean", ["description"] = "true: efekt SONA kadar sürer: effects izindeki efekt PROJENİN sonuna, klip efekti KLİBİN sonuna kadar (tutma süresi kendiliğinden hesaplanır; proje/klip uzayınca ya da kısalınca uyar). Tüm videoyu kaplayan vinyet/gren ya da klip boyunca renk anahtarı için. false: bayrağı kaldırır." };
         }
 
+        /// <summary>G94: isteğe bağlı "layer":"free" (addEffect, placePack, placeCombo). Verilmezse eski davranış.</summary>
+        internal static JObject LayerSchema()
+        {
+            return S.Enum("İsteğe bağlı: \"free\" = efektler BOŞ bir katmana konur: videoların üstünde, yazıların altında, o sürede boş, kilitsiz ve görünür effects izi; yoksa oraya yeni iz açılır. " +
+                "Verilmezse ilk effects izi (oradaki efektlerle üst üste binebilir).", LayerPicker.Free);
+        }
+
         internal static JObject ItemProps(bool forAdd)
         {
             var p = new JObject
             {
                 ["effect"] = S.Str("Efekt kodu, ör. \"shake\" (kullanıcının efektleri \"user/<kod>\")."),
-                ["startMs"] = S.Int("Efektin başladığı an, milisaniye (medya varsa süreden küçük olmalı).", 0)
+                ["startMs"] = S.Int("Efektin başladığı an, milisaniye. Zaman çizgisindeki efektte zaman çizgisinin süresinden (son klip/yazı/üretici sonu ya da daha uzunsa tuval süresi; zaman çizgisi boşsa ana medyanın süresi) küçük olmalı; klibe bağlı efektte ('clip') klibin başına göredir ve klip süresinden küçük olmalı.", 0)
             };
             AddCommonFields(p);
             p["index"] = S.Int("Zincirdeki yer, 0 tabanlı (verilmezse sona eklenir).", 0);
@@ -83,7 +115,9 @@ namespace MyProject.Engine
             if (forAdd)
             {
                 p["track"] = S.Str("İsteğe bağlı: hangi effects izine (verilmezse ilk effects izi).");
+                p["layer"] = LayerSchema();
                 p["clip"] = S.Str("İsteğe bağlı: efekt yalnız bu klibe uygulanır (\"cl_1\"); startMs o zaman KLİBİN başına göredir.");
+                p["copyFrom"] = S.Str("İsteğe bağlı (çoğaltma): bu efekt öğesinin (\"fx_1\", aynı 'effect' olmalı) keyframe'leri, maskesi, karışım modu ve modülatörleri yeni öğeye kopyalanır.");
             }
             return p;
         }
@@ -124,17 +158,34 @@ namespace MyProject.Engine
             FrameRate rate;
             if (!FrameRate.TryParse(fpsText, out rate) || !rate.IsValid)
             {
-                c.Err(ErrorCodes.InvalidValue, "'fps' anlaşılamadı: \"" + fpsText + "\".", "kesir olarak verin: \"30/1\", \"30000/1001\", \"25/1\"", p + ".fps");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.couldNotReadFps", "'fps' anlaşılamadı: \"{0}\".", fpsText), Msg.T("engine.effect.giveItAsAFraction30", "kesir olarak verin: \"30/1\", \"30000/1001\", \"25/1\""), p + ".fps");
                 return;
             }
             string path = (string)a["path"];
             if (string.IsNullOrWhiteSpace(path))
             {
-                c.Err(ErrorCodes.InvalidValue, "'path' boş olamaz.", "video dosyasının yolunu verin", p + ".path");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.pathCannotBeEmpty", "'path' boş olamaz."), Msg.T("engine.effect.giveThePathOfTheVideo", "video dosyasının yolunu verin"), p + ".path");
+                return;
+            }
+            string sequenceFps = a["sequenceFps"] != null ? (string)a["sequenceFps"] : null;   // G83: ana medya PNG dizisiyse
+            FrameRate sequenceRate;
+            if (sequenceFps != null && (!FrameRate.TryParse(sequenceFps, out sequenceRate) || !sequenceRate.IsValid))
+            {
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.couldNotReadSequencefps", "'sequenceFps' anlaşılamadı: \"{0}\".", sequenceFps), Msg.T("engine.effect.giveItAsAFraction302", "kesir olarak verin: \"30/1\", \"24/1\""), p + ".sequenceFps");
                 return;
             }
             long duration = CommandContext.Long(a, "durationMs");
             string sourcePath = a["sourcePath"] != null && a["sourcePath"].Type == JTokenType.String ? (string)a["sourcePath"] : null;
+            MediaRef old = c.Doc.Media;
+            TempoSpec tempo = old != null ? old.Tempo : null;
+            // G106: süresi (en çok bir kare farkla) aynı olan dosya aynı dosyadır (kayıp video yeniden bağlandı): elle verilen tempo kalır.
+            // Başka uzunluktaki dosyada ilk vuruşun yeri tutmaz: düşer ve söylenir.
+            if (tempo != null && Math.Abs(old.DurationMs - duration) > Math.Ceiling(1000.0 * rate.Den / rate.Num))
+            {
+                c.Warnings.Add(Msg.T("engine.effect.tempoDroppedNewLength", "'{0}': yeni dosyanın süresi farklı ({1} → {2} ms), elle verilen tempo ({3} BPM) kaldırıldı; gerekirse setTempo ile yeniden verin.",
+                    old.Id, old.DurationMs, duration, tempo.Bpm.ToString("0.###", CultureInfo.InvariantCulture)));
+                tempo = null;
+            }
             c.Doc.Fps = rate.ToString();
             c.Doc.Media = new MediaRef
             {
@@ -142,25 +193,37 @@ namespace MyProject.Engine
                 SourcePath = string.IsNullOrWhiteSpace(sourcePath) ? null : sourcePath,
                 DurationMs = duration,
                 Width = (int)CommandContext.Long(a, "width"),
-                Height = (int)CommandContext.Long(a, "height")
+                Height = (int)CommandContext.Long(a, "height"),
+                HasAlpha = MyProject.Video.MediaImporter.IsAlphaWorkingCopy(path),   // G83
+                SequenceFps = sequenceFps,
+                Tempo = tempo
             };
             foreach (EffectItem i in c.Doc.AllItems().Where(i => i.StartMs >= duration))
-                c.Warnings.Add("'" + i.Id + "' efektinin başlangıcı (" + i.StartMs + " ms) yeni medya süresinin (" + duration + " ms) dışında kalıyor.");
+                c.Warnings.Add(Msg.T("engine.effect.theStartOfEffectMsIs", "'{0}' efektinin başlangıcı ({1} ms) yeni medya süresinin ({2} ms) dışında kalıyor.", i.Id, i.StartMs, duration));
         }
 
         public static void AddEffect(CommandContext c, JObject a, string p)
         {
             List<EffectItem> chain;
             ClipItem clip = null;
-            if (a["clip"] != null)
+            bool free = a["layer"] != null;   // G94: "free" (şema başka değer kabul etmez); iz, efektin süresi belli olunca seçilir
+            if (free && (a["clip"] != null || a["track"] != null))
             {
-                if (a["track"] != null) { c.Err(ErrorCodes.InvalidValue, "'clip' ile 'track' birlikte verilmez.", "klip efekti için yalnız 'clip', iz efekti için yalnız 'track'", p + ".track"); return; }
+                string other = a["clip"] != null ? "clip" : "track";
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.layerCannotBeCombined", "'layer' ile '{0}' birlikte verilmez.", other),
+                    Msg.T("engine.effect.layerOrExplicitTarget", "boş katmanı motor seçsin istiyorsanız yalnız \"layer\":\"free\"; yeri siz seçiyorsanız yalnız '{0}' verin", other), p + ".layer");
+                return;
+            }
+            if (free) chain = null;
+            else if (a["clip"] != null)
+            {
+                if (a["track"] != null) { c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.clipAndTrackCannotBeGiven", "'clip' ile 'track' birlikte verilmez."), Msg.T("engine.effect.onlyClipForAClipEffect", "klip efekti için yalnız 'clip', iz efekti için yalnız 'track'"), p + ".track"); return; }
                 string clipId = (string)a["clip"];
                 clip = c.Doc.FindClip(clipId);
                 if (clip == null || clip.Effects == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + clipId + "' kimlikli video/görüntü klibi bulunamadı.",
-                        Suggest.Hint(clipId, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Effects != null).Select(x => x.Id), "efekt alabilen klipler"), p + ".clip");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.noVideoImageClipWithId", "'{0}' kimlikli video/görüntü klibi bulunamadı.", clipId),
+                        Suggest.Hint(clipId, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Effects != null).Select(x => x.Id), Msg.T("engine.label.effectCapableClips", "efekt alabilen klipler")), p + ".clip");
                     return;
                 }
                 chain = clip.Effects;
@@ -171,8 +234,8 @@ namespace MyProject.Engine
                 Track t = c.Doc.FindTrack(trackId);
                 if (t == null || t.Kind != ProjectDocument.EffectsKind)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli effects izi bulunamadı.",
-                        Suggest.Hint(trackId, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.EffectsKind).Select(x => x.Id), "effects izleri"), p + ".track");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.noEffectsTrackWithId", "'{0}' kimlikli effects izi bulunamadı.", trackId),
+                        Suggest.Hint(trackId, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.EffectsKind).Select(x => x.Id), Msg.T("engine.label.effectsTracks", "effects izleri")), p + ".track");
                     return;
                 }
                 chain = t.Items;
@@ -189,37 +252,74 @@ namespace MyProject.Engine
                 chain = fxTrack.Items;
             }
 
-            int index = chain.Count;
-            if (a["index"] != null)
-            {
-                index = (int)CommandContext.Long(a, "index");
-                if (index > chain.Count)
-                {
-                    c.Err(ErrorCodes.OutOfRange, "'index' 0.." + chain.Count + " aralığında olmalı, verilen " + index + ".",
-                        "geçerli aralık 0.." + chain.Count + " (zincirde " + chain.Count + " efekt var)", p + ".index");
-                    return;
-                }
-            }
+            int index = 0;
+            if (!free && !ReadIndex(c, a, chain, p, out index)) return;
             long start = CommandContext.Long(a, "startMs");
-            if (clip != null)
-            {
-                long len = Timeline.ClipLengthMs(clip);
-                if (start >= len)
-                {
-                    c.Err(ErrorCodes.OutOfRange, "Klip efektinde 'startMs' klibin başına göredir ve klip süresinden (" + len + " ms) küçük olmalı, verilen " + start + ".",
-                        "geçerli aralık 0.." + (len - 1), p + ".startMs");
-                    return;
-                }
-            }
+            if (clip != null && !CheckInsideClip(c, clip, start, p + ".startMs")) return;
             EffectItem item = BuildItem(c, a, p, start, p + ".startMs", clip == null);
             if (item == null) return;
+            if (a["copyFrom"] != null && !CopyExtras(c, (string)a["copyFrom"], item, p + ".copyFrom")) return;
+            if (free)
+            {
+                chain = FreeTrackFor(c, new List<EffectItem> { item }).Items;
+                if (!ReadIndex(c, a, chain, p, out index)) return;
+            }
             item.Id = c.Doc.NextId("fx");
             chain.Insert(index, item);
             c.Created.Add(item.Id);
             if (a["intensity"] != null) WarnSaturated(c, c.Effects.Resolve(item.Effect), item.Effect, item.Intensity);   // G70
+            JObject setParams = a["params"] as JObject;
+            if (setParams != null) WarnInactive(c, c.Effects.Resolve(item.Effect), item, setParams.Properties().Select(x => x.Name));   // G80
+        }
+
+        /// <summary>'index' argümanı (zincirdeki yer); verilmediyse sona.</summary>
+        private static bool ReadIndex(CommandContext c, JObject a, List<EffectItem> chain, string p, out int index)
+        {
+            index = chain.Count;
+            if (a["index"] == null) return true;
+            index = (int)CommandContext.Long(a, "index");
+            if (index <= chain.Count) return true;
+            c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.indexMustBeIn0Got", "'index' 0..{0} aralığında olmalı, verilen {1}.", chain.Count, index),
+                Msg.T("engine.effect.validRange0TheChainHas", "geçerli aralık 0..{0} (zincirde {1} efekt var)", chain.Count, chain.Count), p + ".index");
+            return false;
+        }
+
+        /// <summary>"layer":"free": bu efektlerin (zamanları proje zamanı) birlikte sığdığı effects izi; gerekirse yeni iz açılır ve uyarıda yazılır.</summary>
+        private static Track FreeTrackFor(CommandContext c, List<EffectItem> items)
+        {
+            bool created;
+            Track track = LayerPicker.FreeEffectsTrack(c.Doc, new Track { Kind = ProjectDocument.EffectsKind, Items = items }, 0, out created);
+            if (created) LayerPicker.WarnNewTrack(c, track);
+            return track;
         }
 
         /// <summary>Efekt öğesini, klibi, yazıyı ya da grubu siler. Grup silinince İÇİNDEKİ öğeler de silinir (yalnız grubu çözmek için ungroup).</summary>
+        /// <summary>
+        /// addEffect.copyFrom: çoğaltılan efektin komut alanlarıyla taşınmayan parçaları (keyframe'ler, maske, karışım, modülatörler) derin
+        /// kopyayla yeni öğeye geçer. Keyframe zamanları öğenin kendi başına göre olduğu için kaydırma gerekmez.
+        /// </summary>
+        private static bool CopyExtras(CommandContext c, string sourceId, EffectItem item, string path)
+        {
+            EffectItem source = c.Doc.FindItem(sourceId);
+            if (source == null)
+            {
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.copyfromNoEffectItemWithId", "'copyFrom': '{0}' kimlikli efekt öğesi bulunamadı.", sourceId),
+                    Suggest.Hint(sourceId, c.Doc.AllEffectItems().Select(x => x.Id), Msg.T("engine.label.existingEffects", "mevcut efektler")), path);
+                return false;
+            }
+            if (source.Effect != item.Effect)
+            {
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.copyfromMustUseTheSameEffect", "'copyFrom' aynı efektten olmalı: '{0}' \"{1}\", eklenen \"{2}\".", sourceId, source.Effect, item.Effect),
+                    Msg.T("engine.effect.giveEffect", "\"effect\": \"{0}\" verin", source.Effect), path);
+                return false;
+            }
+            foreach (var kv in source.Animations) item.Animations[kv.Key] = kv.Value.Select(k => k.Clone()).ToList();
+            foreach (ModulatorSpec m in source.Modulators) item.Modulators.Add(m.Clone());
+            item.Mask = source.Mask != null ? source.Mask.Clone() : null;
+            item.Blend = source.Blend;
+            return true;
+        }
+
         public static void RemoveItem(CommandContext c, JObject a, string p)
         {
             string id = (string)a["id"];
@@ -231,9 +331,9 @@ namespace MyProject.Engine
                 return;
             }
             if (!RemoveOne(c.Doc, id))
-                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli öğe bulunamadı.",
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noItemWithId", "'{0}' kimlikli öğe bulunamadı.", id),
                     Suggest.Hint(id, c.Doc.AllEffectItems().Select(i => i.Id).Concat(c.Doc.Tracks.SelectMany(t => t.Clips).Select(x => x.Id))
-                        .Concat(c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id)).Concat(c.Doc.Groups.Select(g => g.Id)), "mevcut efekt öğeleri"), p + ".id");
+                        .Concat(c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id)).Concat(c.Doc.Groups.Select(g => g.Id)), Msg.T("engine.label.existingEffectItems", "mevcut efekt öğeleri")), p + ".id");
         }
 
         private static bool RemoveOne(ProjectDocument doc, string id)
@@ -269,14 +369,15 @@ namespace MyProject.Engine
             EffectParam param = desc.Params.FirstOrDefault(x => x.Name == name);
             if (param == null)
             {
-                c.Err(ErrorCodes.UnknownParam, "'" + item.Effect + "' efektinde '" + name + "' adlı parametre yok.",
-                    Suggest.Hint(name, desc.Params.Select(x => x.Name), "geçerli parametreler"), p + ".name");
+                c.Err(ErrorCodes.UnknownParam, Msg.T("engine.effect.effectHasNoParameterNamed", "'{0}' efektinde '{1}' adlı parametre yok.", item.Effect, name),
+                    Suggest.Hint(name, desc.Params.Select(x => x.Name), Msg.T("engine.label.validParameters", "geçerli parametreler")), p + ".name");
                 return;
             }
             JToken value = CoerceParam(c, param, a["value"], p + ".value");
             if (value == null) return;
             if (!TimelineCommands.NotAnimated(c, item, "params." + name, p + ".value")) return;
             item.Params[name] = value;
+            WarnInactive(c, desc, item, new[] { name });   // G80
         }
 
         public static void SetItem(CommandContext c, JObject a, string p)
@@ -286,14 +387,16 @@ namespace MyProject.Engine
             if (item == null) { ItemNotFound(c, id, p + ".id"); return; }
             if (!a.Properties().Any(x => x.Name != "id"))
             {
-                c.Err(ErrorCodes.MissingArg, "'setItem' için en az bir değiştirilecek alan gerekir.",
-                    "şunlardan en az birini verin: startMs, intensity, mix, blend, seed, label, envelope", p);
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.effect.setitemNeedsAtLeastOneField", "'setItem' için en az bir değiştirilecek alan gerekir."),
+                    Msg.T("engine.effect.giveAtLeastOneOfStartms", "şunlardan en az birini verin: startMs, intensity, mix, blend, seed, label, envelope"), p);
                 return;
             }
             if (a["startMs"] != null)
             {
                 long start = CommandContext.Long(a, "startMs");
-                if (!CheckInsideMedia(c, start, p + ".startMs", "startMs")) return;
+                // G86: klip efektinde startMs klibin başına göredir: addEffect ile aynı sınır (zaman çizgisi süresi değil, klip süresi)
+                ClipItem owner = c.Doc.Tracks.SelectMany(t => t.Clips).FirstOrDefault(k => k.Effects != null && k.Effects.Contains(item));
+                if (owner != null ? !CheckInsideClip(c, owner, start, p + ".startMs") : !CheckInsideMedia(c, start, p + ".startMs", "startMs")) return;
                 item.StartMs = start;
             }
             if (a["intensity"] != null)
@@ -351,13 +454,13 @@ namespace MyProject.Engine
             bool wantsUntilEnd = a["untilEnd"] != null && (bool)((JValue)a["untilEnd"]).Value;
             if (wantsUntilEnd && a["durationMs"] != null)
             {
-                c.Err(ErrorCodes.InvalidValue, "'durationMs' ile 'untilEnd' birlikte verilmez.", "ya sabit süre (durationMs) ya da sona kadar (untilEnd:true)", p + ".untilEnd");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.durationmsAndUntilendCannotBeGiven", "'durationMs' ile 'untilEnd' birlikte verilmez."), Msg.T("engine.effect.eitherAFixedLengthDurationmsOr", "ya sabit süre (durationMs) ya da sona kadar (untilEnd:true)"), p + ".untilEnd");
                 return false;
             }
             if ((wantsUntilEnd || a["durationMs"] != null) && given != null && given["holdMs"] != null)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + (wantsUntilEnd ? "untilEnd" : "durationMs") + "' ile 'envelope.holdMs' birlikte verilmez: tutma süresini bunlar belirler.",
-                    "envelope'tan holdMs'i çıkarın (attackMs/decayMs verilebilir)", p + ".envelope.holdMs");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.holdMsCannotBeCombined", "'{0}' ile 'envelope.holdMs' birlikte verilmez: tutma süresini bunlar belirler.", wantsUntilEnd ? "untilEnd" : "durationMs"),
+                    Msg.T("engine.effect.removeHoldmsFromEnvelopeAttackmsDecayms", "envelope'tan holdMs'i çıkarın (attackMs/decayMs verilebilir)"), p + ".envelope.holdMs");
                 return false;
             }
             if (wantsUntilEnd)
@@ -371,8 +474,8 @@ namespace MyProject.Engine
             long fixedPart = (long)env.AttackMs + env.DecayMs;
             if (duration < fixedPart || duration < 1 || duration > 60000)
             {
-                c.Err(ErrorCodes.OutOfRange, "durationMs " + duration + " geçersiz: attackMs (" + env.AttackMs + ") + decayMs (" + env.DecayMs + ") = " + fixedPart + " ms'den kısa olamaz, en çok 60000.",
-                    "geçerli aralık " + Math.Max(1, fixedPart) + ".." + 60000 + " ms (daha kısa istiyorsanız envelope.attackMs/decayMs'i de küçültün)", p + ".durationMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.durationmsIsInvalidItCannotBe", "durationMs {0} geçersiz: attackMs ({1}) + decayMs ({2}) = {3} ms'den kısa olamaz, en çok 60000.", duration, env.AttackMs, env.DecayMs, fixedPart),
+                    Msg.T("engine.effect.validRangeMsForShorterAlso", "geçerli aralık {0}..{1} ms (daha kısa istiyorsanız envelope.attackMs/decayMs'i de küçültün)", Math.Max(1, fixedPart), 60000), p + ".durationMs");
                 return false;
             }
             env.HoldMs = EnvelopeSpec.HoldToReach(duration, env.AttackMs, env.DecayMs);
@@ -388,8 +491,8 @@ namespace MyProject.Engine
             int to = (int)CommandContext.Long(a, "toIndex");
             if (to >= chain.Count)
             {
-                c.Err(ErrorCodes.OutOfRange, "'toIndex' 0.." + (chain.Count - 1) + " aralığında olmalı, verilen " + to + ".",
-                    "geçerli aralık 0.." + (chain.Count - 1) + " (zincirde " + chain.Count + " efekt var)", p + ".toIndex");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.toindexMustBeIn0Got", "'toIndex' 0..{0} aralığında olmalı, verilen {1}.", (chain.Count - 1), to),
+                    Msg.T("engine.effect.validRange0TheChainHas", "geçerli aralık 0..{0} (zincirde {1} efekt var)", (chain.Count - 1), chain.Count), p + ".toIndex");
                 return;
             }
             chain.Remove(item);
@@ -401,7 +504,8 @@ namespace MyProject.Engine
             long at = CommandContext.Long(a, "atMs");
             if (!CheckInsideMedia(c, at, p + ".atMs", "atMs")) return;
             int? packId = a["sourcePackId"] != null ? (int?)CommandContext.Long(a, "sourcePackId") : null;
-            Track track = c.Doc.EffectsTrack;
+            bool free = a["layer"] != null;   // G94: önce geçici bir katmanda toplanır, sonra hepsinin birlikte sığdığı ize konur
+            Track track = free ? new Track { Kind = ProjectDocument.EffectsKind } : c.Doc.EffectsTrack;
             var items = (JArray)a["items"];
             var placed = new List<string>();
             for (int i = 0; i < items.Count; i++)
@@ -417,6 +521,7 @@ namespace MyProject.Engine
                 c.Created.Add(item.Id);
                 placed.Add(item.Id);
             }
+            if (free) FreeTrackFor(c, track.Items).Items.AddRange(track.Items);
             // Kombo birlikte tutulsun: yerleştirilen öğeler bir grup olur (grup kimliği createdIds'e girmez: eski çağıranlar yalnız fx bekler)
             string label = a["label"] != null && ((string)a["label"]).Length > 0 ? (string)a["label"] : null;
             c.Doc.Groups.Add(new ItemGroup { Id = c.Doc.NextId("gr"), Label = label, Items = placed, SourcePackId = packId });
@@ -436,8 +541,8 @@ namespace MyProject.Engine
             Marker m = c.Doc.FindMarker(id);
             if (m == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli işaret bulunamadı.",
-                    Suggest.Hint(id, c.Doc.Markers.Select(x => x.Id), "mevcut işaretler"), p + ".id");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.noMarkerWithId", "'{0}' kimlikli işaret bulunamadı.", id),
+                    Suggest.Hint(id, c.Doc.Markers.Select(x => x.Id), Msg.T("engine.label.existingMarkers", "mevcut işaretler")), p + ".id");
                 return;
             }
             c.Doc.Markers.Remove(m);
@@ -481,7 +586,7 @@ namespace MyProject.Engine
         {
             EffectDescriptor d = c.Effects.Resolve(code);
             if (d != null) return d;
-            c.Err(ErrorCodes.UnknownEffect, "'" + code + "' adlı efekt bulunamadı.", Suggest.Hint(code, c.Effects.Codes, "geçerli efektler"), path);
+            c.Err(ErrorCodes.UnknownEffect, Msg.T("engine.effect.noEffectNamed", "'{0}' adlı efekt bulunamadı.", code), Suggest.Hint(code, c.Effects.Codes, Msg.T("engine.label.validEffects", "geçerli efektler")), path);
             return null;
         }
 
@@ -495,8 +600,8 @@ namespace MyProject.Engine
                     EffectParam param = desc.Params.FirstOrDefault(x => x.Name == prop.Name);
                     if (param == null)
                     {
-                        c.Err(ErrorCodes.UnknownParam, "'" + desc.Meta.Code + "' efektinde '" + prop.Name + "' adlı parametre yok.",
-                            Suggest.Hint(prop.Name, desc.Params.Select(x => x.Name), "geçerli parametreler"), path + "." + prop.Name);
+                        c.Err(ErrorCodes.UnknownParam, Msg.T("engine.effect.effectHasNoParameterNamed", "'{0}' efektinde '{1}' adlı parametre yok.", desc.Meta.Code, prop.Name),
+                            Suggest.Hint(prop.Name, desc.Params.Select(x => x.Name), Msg.T("engine.label.validParameters", "geçerli parametreler")), path + "." + prop.Name);
                         continue;
                     }
                     JToken v = CoerceParam(c, param, prop.Value, path + "." + prop.Name);
@@ -522,13 +627,13 @@ namespace MyProject.Engine
             {
                 if (value == null || value.Type != JTokenType.String)
                 {
-                    c.Err(ErrorCodes.BadType, "'" + param.Name + "' bir renk olmalı (metin), verilen " + Show(value) + ".", "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#FFE0A0\"", path);
+                    c.Err(ErrorCodes.BadType, Msg.T("engine.effect.mustBeAColorTextGot", "'{0}' bir renk olmalı (metin), verilen {1}.", param.Name, Show(value)), Msg.T("engine.effect.theColorMustBeRrggbbE", "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#FFE0A0\""), path);
                     return null;
                 }
                 string s = (string)value;
                 if (!ColorRegex.IsMatch(s))
                 {
-                    c.Err(ErrorCodes.InvalidColor, "'" + s + "' geçerli bir renk değil.", "renk \"#RRGGBB\" biçiminde olmalı (6 onaltılık hane), ör. \"#FFE0A0\"", path);
+                    c.Err(ErrorCodes.InvalidColor, Msg.T("engine.effect.isNotAValidColor", "'{0}' geçerli bir renk değil.", s), Msg.T("engine.effect.theColorMustBeRrggbb6", "renk \"#RRGGBB\" biçiminde olmalı (6 onaltılık hane), ör. \"#FFE0A0\""), path);
                     return null;
                 }
                 return new JValue(s.ToUpperInvariant());
@@ -541,8 +646,8 @@ namespace MyProject.Engine
                 int at = Array.FindIndex(param.Choices, o => string.Equals(o, optionName, StringComparison.OrdinalIgnoreCase));
                 if (at < 0)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + optionName + "', '" + param.Name + "' için geçerli bir seçenek değil.",
-                        "seçenekler: " + ChoiceText(param) + (Suggest.Closest(optionName, param.Choices) != null ? " — bunu mu demek istediniz: '" + Suggest.Closest(optionName, param.Choices) + "'?" : ""), path);
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.isNotAValidOptionFor", "'{0}', '{1}' için geçerli bir seçenek değil.", optionName, param.Name),
+                        Msg.Concat(Msg.T("engine.effect.options", "seçenekler: {0}", ChoiceText(param)), Suggest.Closest(optionName, param.Choices) != null ? Msg.T("engine.effect.dashDidYouMean", " — bunu mu demek istediniz: '{0}'?", Suggest.Closest(optionName, param.Choices)) : null), path);
                     return null;
                 }
                 return Suggest.NumToken(at);
@@ -550,30 +655,31 @@ namespace MyProject.Engine
 
             if (value == null || (value.Type != JTokenType.Integer && value.Type != JTokenType.Float))
             {
-                c.Err(ErrorCodes.BadType, "'" + param.Name + "' sayı olmalı, verilen " + Show(value) + ".",
-                    "geçerli aralık " + RangeText(param), path);
+                c.Err(ErrorCodes.BadType, Msg.T("engine.effect.mustBeANumberGot", "'{0}' sayı olmalı, verilen {1}.", param.Name, Show(value)),
+                    Msg.T("engine.args.validRange", "geçerli aralık {0}", RangeText(param)), path);
                 return null;
             }
             double v = Suggest.ToDouble(value);
             if (v < param.Min || v > param.Max)
             {
-                c.Err(ErrorCodes.OutOfRange, "'" + param.Name + "' " + Suggest.Num(param.Min) + ".." + Suggest.Num(param.Max) + " aralığında olmalı, verilen " + Suggest.Num(v) + ".",
-                    "geçerli aralık " + RangeText(param), path);
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.mustBeInGot", "'{0}' {1}..{2} aralığında olmalı, verilen {3}.", param.Name, Suggest.Num(param.Min), Suggest.Num(param.Max), Suggest.Num(v)),
+                    Msg.T("engine.args.validRange", "geçerli aralık {0}", RangeText(param)), path);
                 return null;
             }
             if (param.IsDiscrete && v != Math.Floor(v))
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + param.Name + "' tamsayı olmalı, verilen " + Suggest.Num(v) + ".",
-                    param.Choices != null ? "seçenekler: " + ChoiceText(param) : "geçerli aralık " + RangeText(param) + " (yalnız tamsayılar)", path);
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.mustBeAWholeNumberGot", "'{0}' tamsayı olmalı, verilen {1}.", param.Name, Suggest.Num(v)),
+                    param.Choices != null ? Msg.T("engine.effect.options", "seçenekler: {0}", ChoiceText(param)) : Msg.T("engine.effect.validRangeWholeOnly", "geçerli aralık {0} (yalnız tamsayılar)", RangeText(param)), path);
                 return null;
             }
             return Suggest.NumToken(v);
         }
 
-        private static string RangeText(EffectParam p)
+        private static MessageText RangeText(EffectParam p)
         {
-            if (p.Choices != null) return Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max) + " (seçim: " + ChoiceText(p) + ")";
-            return Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max) + (p.IsInt ? ", tamsayı" : "") + (p.Unit != null ? ", birim " + p.Unit : "");
+            string range = Suggest.Num(p.Min) + ".." + Suggest.Num(p.Max);
+            if (p.Choices != null) return Msg.T("engine.effect.rangeWithChoices", "{0} (seçim: {1})", range, ChoiceText(p));
+            return Msg.Concat(range, p.IsInt ? Msg.T("engine.effect.rangeWholeNumber", ", tamsayı") : null, p.Unit != null ? Msg.T("engine.effect.rangeUnit", ", birim {0}", p.Unit) : null);
         }
 
         /// <summary>"0=Kıvılcım, 1=Konfeti, ..." (LLM hem sırayı hem adı kullanabilir).</summary>
@@ -605,14 +711,14 @@ namespace MyProject.Engine
             string styleName = (string)a["style"];
             if (desc.Styles.Count == 0)
             {
-                c.Err(ErrorCodes.NotFound, "'" + item.Effect + "' efektinin hızlı stili yok.", "stili olan efektleri listEffects çıktısındaki 'styles' alanından görebilirsiniz", p + ".style");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.effectHasNoQuickStyles", "'{0}' efektinin hızlı stili yok.", item.Effect), Msg.T("engine.effect.effectsWithStylesAreListedIn", "stili olan efektleri listEffects çıktısındaki 'styles' alanından görebilirsiniz"), p + ".style");
                 return;
             }
             EffectStyle style = desc.Styles.FirstOrDefault(s => string.Equals(s.Name, styleName, StringComparison.OrdinalIgnoreCase));
             if (style == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + item.Effect + "' efektinde '" + styleName + "' adlı stil yok.",
-                    Suggest.Hint(styleName, desc.Styles.Select(s => s.Name), "geçerli stiller"), p + ".style");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.effectHasNoStyleNamed", "'{0}' efektinde '{1}' adlı stil yok.", item.Effect, styleName),
+                    Suggest.Hint(styleName, desc.Styles.Select(s => s.Name), Msg.T("engine.label.validStyleNames", "geçerli stiller")), p + ".style");
                 return;
             }
 
@@ -666,12 +772,12 @@ namespace MyProject.Engine
 
             Dictionary<string, double> rolled = ParamDice.Roll(desc, diceSeed);
             if (rolled.Count == 0)
-                c.Warnings.Add("'" + item.Effect + "' efektinin @dice işaretli parametresi yok; yalnız efekt tohumu (uSeed) yenilendi.");
+                c.Warnings.Add(Msg.T("engine.effect.effectHasNoDiceParameterOnly", "'{0}' efektinin @dice işaretli parametresi yok; yalnız efekt tohumu (uSeed) yenilendi.", item.Effect));
             foreach (KeyValuePair<string, double> kv in rolled)
             {
                 if (AnimPaths.IsAnimated(item, "params." + kv.Key))
                 {
-                    c.Warnings.Add("'" + kv.Key + "' keyframe'li olduğu için zar ona dokunmadı.");
+                    c.Warnings.Add(Msg.T("engine.effect.isKeyframedSoTheDiceLeft", "'{0}' keyframe'li olduğu için zar ona dokunmadı.", kv.Key));
                     continue;
                 }
                 item.Params[kv.Key] = Suggest.NumToken(kv.Value);
@@ -692,10 +798,10 @@ namespace MyProject.Engine
                 {
                     if (given[key] == null) continue;
                     string name = (string)given[key];
-                    string curveErr = EnvelopeSpec.CheckCurve(name);
+                    MessageText curveErr = Easing.Problem(name);
                     if (curveErr != null)
                     {
-                        c.Err(ErrorCodes.InvalidValue, "Zarf " + key + ": " + curveErr, Suggest.Hint(name, Easing.Names, "geçerli eğriler") + " (özel eğri: cubic-bezier(x1, y1, x2, y2); tam liste: listCurves)", path + "." + key);
+                        c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.envelope", "Zarf {0}: {1}", key, curveErr), Msg.Concat(Suggest.Hint(name, Easing.Names, Msg.T("engine.label.validCurves", "geçerli eğriler")), Msg.T("engine.common.customCurveFullList", " (özel eğri: cubic-bezier(x1, y1, x2, y2); tam liste: listCurves)")), path + "." + key);
                         return null;
                     }
                     if (key == "curve") env.Curve = name; else if (key == "attackCurve") env.AttackCurve = name; else env.HoldCurve = name;
@@ -705,7 +811,7 @@ namespace MyProject.Engine
                     double lv = CommandContext.Double(given, "holdEndLevel");
                     if (double.IsNaN(lv) || lv < 0.0 || lv > EnvelopeSpec.MaxValue)
                     {
-                        c.Err(ErrorCodes.OutOfRange, "Zarf holdEndLevel 0..1,25 aralığında olmalı, verilen " + Suggest.Num(lv) + ".", "geçerli aralık 0..1,25 (1 = düz tutma)", path + ".holdEndLevel");
+                        c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.envelopeHoldendlevelMustBeIn0", "Zarf holdEndLevel 0..1,25 aralığında olmalı, verilen {0}.", Suggest.Num(lv)), Msg.T("engine.effect.validRange01251", "geçerli aralık 0..1,25 (1 = düz tutma)"), path + ".holdEndLevel");
                         return null;
                     }
                     env.HoldEndLevel = lv;
@@ -717,10 +823,10 @@ namespace MyProject.Engine
                     if (gp["hz"] != null) pulse.Hz = CommandContext.Double(gp, "hz");
                     if (gp["depth"] != null) pulse.Depth = CommandContext.Double(gp, "depth");
                     if (gp["shape"] != null) pulse.Shape = (string)gp["shape"];
-                    string pe = pulse.Validate();
+                    MessageText pe = pulse.ValidateText();
                     if (pe != null)
                     {
-                        c.Err(ErrorCodes.OutOfRange, "Zarf holdPulse." + pe, "hz 0,5–15, depth 0–1, shape sine|square", path + ".holdPulse");
+                        c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.envelopeHoldpulse", "Zarf holdPulse.{0}", pe), Msg.T("engine.effect.hz0515Depth0", "hz 0,5–15, depth 0–1, shape sine|square"), path + ".holdPulse");
                         return null;
                     }
                     env.HoldPulse = pulse.Depth == 0.0 ? null : pulse;   // depth 0 = nabız yok
@@ -729,8 +835,8 @@ namespace MyProject.Engine
             long total = env.TotalMs;
             if (total < 1 || total > 60000)
             {
-                c.Err(ErrorCodes.OutOfRange, "Zarf süresi (attackMs + holdMs + decayMs) 1..60000 ms olmalı, verilen " + total + ".",
-                    "geçerli aralık 1..60000 ms; toplam süre efektin ne kadar yaşadığını belirler", path);
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.envelopeLengthAttackmsHoldmsDecaymsMust", "Zarf süresi (attackMs + holdMs + decayMs) 1..60000 ms olmalı, verilen {0}.", total),
+                    Msg.T("engine.effect.validRange160000MsThe", "geçerli aralık 1..60000 ms; toplam süre efektin ne kadar yaşadığını belirler"), path);
                 return null;
             }
             return env;
@@ -746,33 +852,30 @@ namespace MyProject.Engine
             };
         }
 
-        private static bool CheckInsideMedia(CommandContext c, long ms, string path, string name)
+        private static bool CheckInsideClip(CommandContext c, ClipItem clip, long start, string path)
+        {
+            long len = Timeline.ClipLengthMs(clip);
+            if (start < len) return true;
+            c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.startmsOfAClipEffectIs", "Klip efektinde 'startMs' klibin başına göredir ve klip süresinden ({0} ms) küçük olmalı, verilen {1}.", len, start),
+                Msg.T("engine.clipTime.validRange0", "geçerli aralık 0..{0}", (len - 1)), path);
+            return false;
+        }
+
+        internal static bool CheckInsideMedia(CommandContext c, long ms, string path, string name)
         {
             // G76: sınır ana medyanın değil ZAMAN ÇİZGİSİNİN süresidir (son klip/üretici/yazının sonu; videosuz projede tuval süresi).
             // Efekt öğeleri sınırı belirlemez (aksi halde efekt kendi sınırını uzatırdı). Zaman çizgisinde hiçbir şey yoksa eski davranış: ana medyanın süresi.
-            long end = 0;
-            foreach (Track t in c.Doc.Tracks)
-            {
-                foreach (ClipItem cl in t.Clips) end = Math.Max(end, Timeline.ClipEndMs(cl));
-                foreach (TextItem x in t.Texts) end = Math.Max(end, x.StartMs + x.DurationMs);
-            }
-            if (end == 0)
-            {
-                MediaRef m = c.Doc.Media;
-                if (m == null) return true;   // boş proje: eski davranış (sınır yok)
-                end = m.DurationMs;
-            }
-            else if (c.Doc.Canvas.DurationMs.HasValue) end = Math.Max(end, c.Doc.Canvas.DurationMs.Value);   // videosuz projenin tuval süresi
+            long end = Timeline.EffectStartLimitMs(c.Doc);
             if (ms < end) return true;
-            c.Err(ErrorCodes.OutOfRange, "'" + name + "' zaman çizgisinin süresinden (" + end + " ms) küçük olmalı, verilen " + ms + ".",
-                "geçerli aralık 0.." + (end - 1) + " (son klip/yazı/üretici " + end + " ms'de biter)", path);
+            c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.mustBeLessThanTheTimeline", "'{0}' zaman çizgisinin süresinden ({1} ms) küçük olmalı, verilen {2}.", name, end, ms),
+                Msg.T("engine.effect.validRange0TheLastClip", "geçerli aralık 0..{0} (son klip/yazı/üretici {1} ms'de biter)", (end - 1), end), path);
             return false;
         }
 
         private static void ItemNotFound(CommandContext c, string id, string path)
         {
-            c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli efekt öğesi bulunamadı.",
-                Suggest.Hint(id, c.Doc.AllEffectItems().Select(i => i.Id), "mevcut efekt öğeleri"), path);
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.effect.noEffectItemWithId", "'{0}' kimlikli efekt öğesi bulunamadı.", id),
+                Suggest.Hint(id, c.Doc.AllEffectItems().Select(i => i.Id), Msg.T("engine.label.existingEffectItems", "mevcut efekt öğeleri")), path);
         }
 
         private static string LabelOrNull(string s)

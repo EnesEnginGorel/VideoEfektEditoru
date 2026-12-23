@@ -11,6 +11,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- G108: uygulama veritabanını kendisi kurabilsin diye script'ler derlemeye gömülür (tek kaynak yine Database\*.sql) -->
+    <EmbeddedResource Include="..\Database\*.sql" LogicalName="MyProject.DAL.Database.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="System.Configuration" />
     <Reference Include="System.Data" />
   </ItemGroup>

@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using MyProject.Engine.Analysis;
+using MyProject.UI.Controls;
+using MyProject.UI.Theme;
 
 namespace MyProject.UI.Editor
 {
@@ -26,6 +29,45 @@ namespace MyProject.UI.Editor
             }
         }
 
+        private IList<long> _beatPlaces;
+
+        /// <summary>
+        /// G97 §C: vuruş panelinin gösterdiği yerler (ms): konacak ya da konmuş. Bütün katmanların üstünde sarı çizgi, cetvelde sarı nokta. null = yok.
+        /// </summary>
+        public IList<long> BeatPlaces
+        {
+            get { return _beatPlaces; }
+            set
+            {
+                if (value != null && value.Count == 0) value = null;
+                if (_beatPlaces == null && value == null || _beatPlaces != null && value != null && _beatPlaces.SequenceEqual(value)) return;
+                _beatPlaces = value;
+                if (!IsDisposed) Invalidate();
+            }
+        }
+
+        private void DrawBeatPlaces(Graphics g, int cw, bool header)
+        {
+            if (_beatPlaces == null) return;
+            int last = -2, dot = UiTheme.SmallGap * 2;
+            if (header) RoundRect.Smooth(g);
+            using (var brush = new SolidBrush(UiTheme.TimelineReach))
+                foreach (long ms in _beatPlaces)
+                {
+                    int x = XAtMs(ms);
+                    if (x < ContentLeft || x >= cw || x - last < 2) continue;
+                    last = x;
+                    if (!header) g.FillRectangle(brush, x, HeaderHeight, 1, CanvasHeight - HeaderHeight);   // DrawLine kenar yumuşatma açıkken 1 px kayıyordu
+                    else
+                    {
+                        int top = HeaderHeight - dot - UiTheme.SmallGap;   // cetvel içeriği başlığın altında kırpılır: nokta bütünüyle içeride kalsın
+                        g.FillRectangle(brush, x, top, 1, HeaderHeight - top);
+                        g.FillEllipse(brush, x + 0.5f - dot / 2f, top, dot, dot);
+                    }
+                }
+            if (header) g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
+        }
+
         /// <summary>İlk görünen vuruşun dizini (ikili arama): çizim yalnız görünen aralığı dolaşır, 600 vuruşta bile ucuz.</summary>
         private int FirstBeatAtOrAfter(long ms)
         {
@@ -45,7 +87,7 @@ namespace MyProject.UI.Editor
         /// </summary>
         private void DrawBeatLines(Graphics g, int cw, bool header)
         {
-            if (_beatLines == null || _beatTimes.Length == 0) return;
+            if (_beatLines == null || _beatTimes.Length == 0 || !header && _beatPlaces != null) return;   // sarı çizgiler varken içerikteki soluk kılavuzlar susar
             long first = _scrollMs - 1, last = _scrollMs + VisibleMs + 1;
             int i0 = FirstBeatAtOrAfter(first);
             int bottom = header ? HeaderHeight : CanvasHeight;

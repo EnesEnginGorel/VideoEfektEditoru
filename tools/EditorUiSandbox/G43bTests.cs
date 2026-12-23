@@ -50,20 +50,20 @@ namespace EditorUiSandbox
             Section("G43b/1) Araçlar oynatma satırında (G43-c'de ayrı şeritten taşındı), yazılı/simgeli düğmeler");
             EditorForm f = p.Form;
             G43Reset(p);
-            var inTransport = f.Transport.ToolSlot.Controls.OfType<EditStripButton>().ToList();
-            Check("araç yuvasında düğmeler var: " + string.Join(" · ", inTransport.Select(b => b.AccessibleName)),
-                new[] { "Böl", "Sil", "Medya ekle", "Keyframe ekle / kaldır" }.All(w => inTransport.Any(b => b.AccessibleName == w)));
+            var inTransport = f.Tools.Controls.OfType<EditStripButton>().ToList();
+            Check("zaman çizgisinin araç satırında düğmeler var (G98): " + string.Join(" · ", inTransport.Select(b => b.AccessibleName)),
+                new[] { "Böl", "Sil", "Keyframe ekle / kaldır" }.All(w => inTransport.Any(b => b.AccessibleName == w)));
             Check("üst araç çubuğunda araç düğmesi yok", !f.Toolbar.Controls.Cast<Control>().SelectMany(Descendants43).OfType<EditStripButton>().Any());
-            Check("birincil düğme sayısı artmadı: araç düğmelerinin hiçbiri birincil değil", inTransport.All(b => b.Kind != ButtonKind.Primary) && f.AudioButton.Kind != ButtonKind.Primary);
+            Check("birincil düğme sayısı artmadı: araç düğmelerinin hiçbiri birincil değil", inTransport.All(b => b.Kind != ButtonKind.Primary) && G98Audio(f).Kind != ButtonKind.Primary);
             var tip = (ToolTip)typeof(EditorForm).GetField("_toolTip", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(f);
             Check("ipuçlarında kısayol yazıyor: Böl → 'S', Sil → 'Del'", tip.GetToolTip(f.SplitButton).Contains("(S, Ctrl+B)") && tip.GetToolTip(f.DeleteButton).Contains("(Del)") && tip.GetToolTip(f.AddMediaButton).Contains("Ctrl+I"));
 
             // gerçek tık: Ses paneli açılıp kapanır, düğme basılı görünür
-            bool real = G42Click(f.AudioButton);
-            Check("Ses düğmesi paneli açtı" + (real ? " [gerçek fare]" : ""), Pump(() => f.MixerPanel.Visible, 1000) && f.AudioButton.Checked);
-            G42Click(f.AudioButton);
-            Check("ikinci tık paneli kapattı", Pump(() => !f.MixerPanel.Visible, 1000) && !f.AudioButton.Checked);
-            Check("bilerek-boz: Ses düğmesi birincil renkte değil (Kind Secondary)", f.AudioButton.Kind == ButtonKind.Secondary);
+            bool real = G42Click(G98Audio(f));
+            Check("Ses düğmesi paneli açtı" + (real ? " [gerçek fare]" : ""), Pump(() => f.MixerPanel.Visible, 1000) && G98Audio(f).Checked);
+            G42Click(G98Audio(f));
+            Check("ikinci tık paneli kapattı", Pump(() => !f.MixerPanel.Visible, 1000) && !G98Audio(f).Checked);
+            Check("bilerek-boz: Ses düğmesi birincil renkte değil (Kind Ghost)", G98Audio(f).Kind != ButtonKind.Primary);
 
             // Sığdır artık zaman çizgisinin yakınlaştırma çubuğunda (gerçek tık)
             p.Tl.PixelsPerSecond = 400;
@@ -454,18 +454,18 @@ namespace EditorUiSandbox
 
         private static void G43bTrackNames(G43Project p)
         {
-            Section("G43b/8) İz adları okunur: Video 1 / Müzik 1 / Yazı 1 / Efektler + küçük gri dosya adı");
+            Section("G43b/8) Katman adları okunur: Video 1, Video 2 / tekse Ses, Yazı, Efekt + küçük gri dosya adı");
             TimelineView tl = p.Tl;
             G43Reset(p);
             Track tA = p.S.Document.FindTrack(p.TrackA), tB = p.S.Document.FindTrack(p.TrackB), tAu = p.S.Document.FindTrack(p.TrackAudio), tT = p.S.Document.FindTrack(p.TrackText);
             Check("adlar türe göre sıra numarasıyla: " + tl.TrackName(tA) + ", " + tl.TrackName(tB) + ", " + tl.TrackName(tAu) + ", " + tl.TrackName(tT) + ", " + tl.TrackName(p.S.Document.EffectsTrack),
-                tl.TrackName(tA) == "Video 1" && tl.TrackName(tB) == "Video 2" && tl.TrackName(tAu) == "Müzik 1" && tl.TrackName(tT) == "Yazı 1" && tl.TrackName(p.S.Document.EffectsTrack) == "Efektler");
+                tl.TrackName(tA) == "Video 1" && tl.TrackName(tB) == "Video 2" && tl.TrackName(tAu) == "Ses" && tl.TrackName(tT) == "Yazı" && tl.TrackName(p.S.Document.EffectsTrack) == "Efekt");
             string fileA = tl.TrackSubtitle(tA), fileAu = tl.TrackSubtitle(tAu);
             Check("altındaki küçük gri yazı = dosya adı (video: " + fileA + ", müzik: " + fileAu + ")", fileA != null && fileA.Contains(".") && fileAu == Path.GetFileName(p.Wav));
             Check("yazı izinde alt yazı = metnin başı; efekt izinde yok", (tl.TrackSubtitle(tT) ?? "").StartsWith("Merhaba") && tl.TrackSubtitle(p.S.Document.EffectsTrack) == null);
             MethodInfo tip = typeof(TimelineView).GetMethod("TrackTip", BindingFlags.Instance | BindingFlags.NonPublic);
             string tipText = (string)tip.Invoke(tl, new object[] { tB });
-            Check("ipucunda okunur ad + tam dosya adı + iz kimliği (" + p.TrackB + ")", tipText.Contains("Video 2") && tipText.Contains(p.TrackB) && tipText.Contains(tl.TrackSubtitle(tB)));
+            Check("ipucunda okunur ad + tam dosya adı; iç kimlik (" + p.TrackB + ") YOK", tipText.Contains("Video 2") && !tipText.Contains(p.TrackB) && tipText.Contains(tl.TrackSubtitle(tB)));
             Must43(p.S.Execute("addTrack", new JObject { ["kind"] = "video" }), "addTrack video");
             Pump(() => false, 60);
             string third = p.S.Document.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Last().Id;

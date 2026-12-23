@@ -26,8 +26,8 @@ namespace MyProject.UI.Projects
             {
                 var text = new Label { Text = label, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
                 var box = new RoundInputBox { Dock = DockStyle.Top, Text = initial ?? string.Empty, MaxLength = maxLength, AccessibleName = label };
-                var ok = new RoundButton { Text = "Tamam", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var ok = new RoundButton { Text = UiText.T("common.ok"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
                 var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
@@ -55,16 +55,16 @@ namespace MyProject.UI.Projects
             {
                 var text = new Label
                 {
-                    Text = "'" + project.Name + "' Projelerim'den kaldırılsın mı?",
+                    Text = UiText.F("projects.confirmRemove", project.Name),
                     Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft
                 };
                 var withFile = new ToggleSwitch
                 {
-                    Text = "Proje dosyasını da Geri Dönüşüm Kutusu'na gönder",
+                    Text = UiText.T("projects.alsoRecycle"),
                     Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Enabled = fileExists, Checked = false
                 };
-                var delete = new RoundButton { Text = "Sil", Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var delete = new RoundButton { Text = UiText.T("common.delete"), Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 delete.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
                 var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };

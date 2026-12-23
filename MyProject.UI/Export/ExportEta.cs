@@ -21,7 +21,7 @@ namespace MyProject.UI.Export
         /// <summary>"01:12 kaldı" ya da erken aşamada "hesaplanıyor…".</summary>
         public string Text
         {
-            get { return Remaining.HasValue ? Format(Remaining.Value) + " kaldı" : "hesaplanıyor…"; }
+            get { return Remaining.HasValue ? UiText.F("export.etaLeft", Format(Remaining.Value)) : UiText.T("export.etaCalculating"); }
         }
 
         /// <summary>Yeni ölçümü ekler ve kalan süreyi döndürür (ilk %3'te null = hesaplanıyor).</summary>

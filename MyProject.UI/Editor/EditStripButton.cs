@@ -65,11 +65,17 @@ namespace MyProject.UI.Editor
         public bool Checked
         {
             get { return _checked; }
-            set { if (_checked == value) return; _checked = value; Invalidate(); }
+            set { if (_checked == value) return; _checked = value; if (Kind == ButtonKind.Ghost) RefreshImage(); Invalidate(); }
         }
 
         /// <summary>true: metin görünürken simge gizlenir (yalnız yazı), metin gizliyken simge görünür. Dar oynatma satırında yer kazandırır.</summary>
         public bool HideGlyphWithText { get { return _hideGlyphWithText; } set { _hideGlyphWithText = value; Invalidate(); } }
+
+        /// <summary>true: kesik çizgili çerçeve ("buraya ekle" düğmesi: + Video, görsel ya da ses ekle).</summary>
+        public bool Dashed { get; set; }
+
+        /// <summary>Çerçevesiz (Ghost) düğmede seçili durum vurgu rengi yazıyla gösterilir; ötekinde çerçeveyle.</summary>
+        private Color InkColor { get { return _checked && Kind == ButtonKind.Ghost ? UiTheme.Accent : UiTheme.Text; } }
 
         private bool GlyphShown { get { return _glyph.Length > 0 && !(_hideGlyphWithText && _showText && _label.Length > 0); } }
 
@@ -113,7 +119,7 @@ namespace MyProject.UI.Editor
             using (Graphics g = Graphics.FromImage(_glyphBmp))
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                using (var br = new SolidBrush(UiTheme.Text))
+                using (var br = new SolidBrush(InkColor))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                     g.DrawString(_glyph, font, br, new RectangleF(-2, 0, gw + 4, 16), sf);
             }
@@ -151,6 +157,24 @@ namespace MyProject.UI.Editor
             if (_splitMenu != null) _splitMenu.Show(this, new Point(0, Height));
         }
 
+        private const float KeyShapeSize = 10f;
+
+        /// <summary>
+        /// Anahtar işaretleri çizilir, yazılmaz: "◆", "◈", "◀" yazı tipinde "◇"den çok daha küçük çıkıyor, anahtar konan satırda işaret görünmez oluyordu.
+        /// Köşeler üstten saat yönünde; tanınmayan simgede null.
+        /// </summary>
+        private static PointF[] KeyShape(string glyph, RectangleF r)
+        {
+            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, h = r.Width * 0.38f;
+            switch (glyph)
+            {
+                case "◆": case "◇": case "◈": return new[] { new PointF(cx, r.Top), new PointF(r.Right, cy), new PointF(cx, r.Bottom), new PointF(r.Left, cy) };
+                case "◀": return new[] { new PointF(cx + h * 0.7f, cy - h), new PointF(cx + h * 0.7f, cy + h), new PointF(cx - h * 0.8f, cy) };
+                case "▶": return new[] { new PointF(cx - h * 0.7f, cy - h), new PointF(cx + h * 0.8f, cy), new PointF(cx - h * 0.7f, cy + h) };
+                default: return null;
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             _noText = true;
@@ -162,8 +186,18 @@ namespace MyProject.UI.Editor
             int arrow = _splitMenu != null ? ArrowWidth : 0;
             int cw = GlyphWidth() + (text ? (GlyphShown ? GlyphGap : 0) + TextWidth() : 0);
             int x = (Width - arrow - cw) / 2;
-            Color fore = Enabled ? UiTheme.Text : UiTheme.MutedText;
-            if (_glyphBmp != null && GlyphShown)
+            Color fore = Enabled ? InkColor : Kind == ButtonKind.Ghost ? UiTheme.Blend(UiTheme.MutedText, RoundRect.ParentBack(this), 0.45) : UiTheme.MutedText;
+            PointF[] shape = GlyphShown && _glyphIsText ? KeyShape(_glyph, new RectangleF(x + (GlyphWidth() - KeyShapeSize) / 2f, (Height - KeyShapeSize) / 2f, KeyShapeSize, KeyShapeSize)) : null;
+            if (shape != null)
+            {
+                System.Drawing.Drawing2D.SmoothingMode old = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                if (_glyph != "◇") using (var brush = new SolidBrush(fore)) g.FillPolygon(brush, _glyph == "◈" ? KeyShape("◆", new RectangleF(shape[3].X + 3, shape[0].Y + 3, KeyShapeSize - 6, KeyShapeSize - 6)) : shape);
+                if (_glyph == "◇" || _glyph == "◈") using (var pen = new Pen(fore, 1.2f)) g.DrawPolygon(pen, shape);
+                g.SmoothingMode = old;
+                x += GlyphWidth() + GlyphGap;
+            }
+            else if (_glyphBmp != null && GlyphShown)
             {
                 var dst = new Rectangle(x, (Height - 16) / 2, _glyphBmp.Width, 16);
                 if (Enabled) g.DrawImage(_glyphBmp, dst);
@@ -181,7 +215,13 @@ namespace MyProject.UI.Editor
             if (_splitMenu != null)
                 TextRenderer.DrawText(g, "▾", UiTheme.CaptionFont, new Rectangle(Width - ArrowWidth - 2, 0, ArrowWidth, Height), Enabled ? UiTheme.MutedText : UiTheme.Border,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            if (!_checked) return;
+            if (Dashed)
+            {
+                RoundRect.Smooth(g);
+                using (System.Drawing.Drawing2D.GraphicsPath path = RoundRect.Path(new RectangleF(2.5f, 2.5f, Width - 5, Height - 5), UiTheme.Radius))
+                using (var pen = new Pen(UiTheme.MutedText, 1f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash }) g.DrawPath(pen, path);
+            }
+            if (!_checked || Kind == ButtonKind.Ghost) return;
             RoundRect.Smooth(g);
             var body = new RectangleF(UiTheme.FocusRingWidth, UiTheme.FocusRingWidth, Width - 2 * UiTheme.FocusRingWidth, Height - 2 * UiTheme.FocusRingWidth);
             RoundRect.Stroke(g, body, UiTheme.Radius, UiTheme.Accent, UiTheme.FocusRingWidth + 1f);

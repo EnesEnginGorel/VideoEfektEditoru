@@ -117,9 +117,37 @@ namespace EditorUiSandbox
             return false;
         }
 
+        /// <summary>
+        /// G98 Aşama 2: denetçi ayarları sekmelere ayrıldı. Kullanıcının yaptığı gibi önce ayarın sekmesine GERÇEK tık, sonra kapalı bölümü aç
+        /// ("Gelişmiş", "Kırp", "Maske" kapalı başlar). Hedefin kendisi kartsa kart açılmaz.
+        /// </summary>
+        private static void G98Reveal(Control target)
+        {
+            for (Control p = target; p != null; p = p.Parent)
+            {
+                var tabbed = p as ITabbedInspector;
+                int tab = tabbed == null ? -1 : tabbed.TabIndexOf(target);
+                if (tab >= 0 && tabbed.TabBar.SelectedIndex != tab) G98Tab(tabbed.TabBar, tab);
+            }
+            for (Control p = target.Parent; p != null; p = p.Parent)
+            {
+                var card = p as CardPanel;
+                if (card != null && card.Collapsed) { card.Collapsed = false; Application.DoEvents(); }
+            }
+        }
+
+        /// <summary>Sekmeye gerçek tık.</summary>
+        private static void G98Tab(SegmentedTabs bar, int index)
+        {
+            Rectangle r = bar.PillRect(index);
+            G64Click(bar, r.X + r.Width / 2, r.Y + r.Height / 2);
+            Pump(() => false, 60);
+        }
+
         /// <summary>Hedef denetimi kaydırma alanında görünür yere getirir (üstten 60 px boşlukla).</summary>
         private static void BringIntoView(Panel scroll, Control target)
         {
+            G98Reveal(target);
             scroll.AutoScrollPosition = new Point(0, 0);
             Application.DoEvents();
             Rectangle view = scroll.RectangleToScreen(scroll.ClientRectangle);

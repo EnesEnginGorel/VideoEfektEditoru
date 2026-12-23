@@ -80,6 +80,23 @@ namespace MyProject.Engine
         }
 
         /// <summary>
+        /// Efektin (ve kombonun, işaretin) başlayabileceği sınır: startMs bundan KÜÇÜK olmalı. Son klip/yazının bitişi (videosuz projede tuval süresi);
+        /// zaman çizgisi boşsa ana medyanın süresi, o da yoksa sınırsız (long.MaxValue). Efekt öğeleri sınırı belirlemez (yoksa efekt kendi sınırını uzatırdı).
+        /// G94: tek ortak hesap; motorun denetimi, placeOnBeats, moveToLayer ve arayüz bunu kullanır.
+        /// </summary>
+        public static long EffectStartLimitMs(ProjectDocument doc)
+        {
+            long end = 0;
+            foreach (Track t in doc.Tracks)
+            {
+                foreach (ClipItem c in t.Clips) end = Math.Max(end, ClipEndMs(c));
+                foreach (TextItem x in t.Texts) end = Math.Max(end, x.StartMs + x.DurationMs);
+            }
+            if (end == 0) return doc.Media != null ? doc.Media.DurationMs : long.MaxValue;
+            return doc.Canvas.DurationMs.HasValue ? Math.Max(end, doc.Canvas.DurationMs.Value) : end;
+        }
+
+        /// <summary>
         /// İzdeki boş yerlerden 'requestedMs'e en yakın başlangıç (len süreli öğe sığacak). Dolu aralıklar [başlangıç, bitiş);
         /// 'ignoreId' (taşınan öğenin kendisi) sayılmaz.
         /// </summary>

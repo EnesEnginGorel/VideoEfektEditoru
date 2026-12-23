@@ -36,8 +36,8 @@ uniform float highlight;      // @label "Parlama" @min 0 @max 1 @default 0.2 @gr
 uniform float lightAngle;     // @label "Işık açısı (°)" @min 0 @max 90 @default 30 @group advanced @desc "Işığın geliş yönü; 0 karşıdan, 90 yalayarak."
 uniform float highlightSoft;  // @label "Parlama yayılımı" @min 0 @max 1 @default 0.3 @group advanced @desc "0: ince keskin çizgi; 1: geniş ışıltı."
 uniform float speed;          // @label "Akış hızı" @min -2 @max 2 @default 0 @group advanced @desc "Olukların zamanla kayması; 0 = sabit."
-uniform float waveAmplitude;  // @label "Dalga genliği" @min 0 @max 0.3 @default 0.06 @group advanced @desc "Yalnız Dalgalı biçimde: salınımın büyüklüğü."
-uniform float waveFrequency;  // @label "Dalga sıklığı" @min 0 @max 5 @default 1.5 @group advanced @desc "Yalnız Dalgalı biçimde: oluk boyunca salınım sayısı."
+uniform float waveAmplitude;  // @label "Dalga genliği" @min 0 @max 0.3 @default 0.06 @group advanced @showIf "shape=2" @desc "Yalnız Dalgalı biçimde: salınımın büyüklüğü."
+uniform float waveFrequency;  // @label "Dalga sıklığı" @min 0 @max 5 @default 1.5 @group advanced @showIf "shape=2" @desc "Yalnız Dalgalı biçimde: oluk boyunca salınım sayısı."
 
 // sin yaklaşımı: x (radyan) → −1..1; gerçek sin'den hızlı (en büyük hata ≈ 0,001)
 float sinA(float x) {

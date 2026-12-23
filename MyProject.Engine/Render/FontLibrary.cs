@@ -10,6 +10,7 @@ namespace MyProject.Engine.Render
     /// Yazı tipleri PROJEYLE GELİR (MyProject.Engine.dll'in içine gömülü, SIL OFL 1.1 lisanslı): sistem yazı tipi KULLANILMAZ.
     /// Neden: yazı tipi makineden makineye değişir; sistem yazı tipiyle "aynı belge = bayt bayt aynı kare" sözü tutmaz
     /// (başka bilgisayarda Arial farklı sürüm, Inter hiç yok). Gömülü dosya her yerde aynı glifleri verir.
+    /// Tek istisna (G82): gömülü tiplerde HİÇ olmayan harfler (Çince, emoji…) <see cref="GlyphFallback"/> ile sistemden alınır ve kullanıcı uyarılır.
     /// Tipler bir kez yüklenir ve süreç boyunca saklanır (SKTypeface'i dispose ETME: paylaşılıyor).
     /// </summary>
     public static class FontLibrary

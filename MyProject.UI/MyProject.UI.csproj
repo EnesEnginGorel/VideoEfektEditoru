@@ -93,6 +93,17 @@
     <!-- G22: preset / paket ekranı testleri iki temada ekran görüntüsü alır (UiTheme.SetTheme, UserSettings.PathOverride) -->
     <InternalsVisibleTo Include="PresetUiSandbox" />
     <InternalsVisibleTo Include="PackUiSandbox" />
+    <!-- G88: ana ekran testi -->
+    <InternalsVisibleTo Include="HomeUiSandbox" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- G85: arayüz metinleri (UiText) derlemeye gömülür -->
+    <EmbeddedResource Include="Localization\tr.json" LogicalName="MyProject.UI.Localization.tr.json" />
+    <EmbeddedResource Include="Localization\en.json" LogicalName="MyProject.UI.Localization.en.json" />
+    <!-- G86-2: efekt, parametre, stil ve kategori adlarının İngilizcesi. WithCulture=false: yoksa MSBuild addaki ".en."i kültür
+         sayıp dosyayı ana derleme yerine en\ uydu derlemesine koyar ve sözlük boş kalır. -->
+    <EmbeddedResource Include="Localization\effects.en.json" LogicalName="MyProject.UI.Localization.effects.en.json" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>

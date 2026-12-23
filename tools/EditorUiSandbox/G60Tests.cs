@@ -47,6 +47,7 @@ namespace EditorUiSandbox
 
             ItemInspector insp = form.Inspector;
             ModulationSection mod = insp.Modulation;
+            G98Reveal(mod);   // G98 Aşama 2: "Müzik" sekmesi
             const string amp = "params.amplitude";
             RoundButton connect = mod.ConnectButton(amp);
             Check("G60 efekt denetçisinde 'Modülasyon' bölümü ve genlik satırı var", mod.OwnerId == fxId && connect != null && mod.Targets.Contains("intensity") && mod.Targets.Contains("mix"));

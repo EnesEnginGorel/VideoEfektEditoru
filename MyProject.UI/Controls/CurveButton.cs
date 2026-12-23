@@ -44,7 +44,7 @@ namespace MyProject.UI.Controls
         [Browsable(false)]
         public string DisplayName
         {
-            get { return _curve.StartsWith("cubic-bezier", StringComparison.Ordinal) ? "Özel Bezier" : _curve; }
+            get { return _curve.StartsWith("cubic-bezier", StringComparison.Ordinal) ? UiText.T("curve.customBezier") : _curve; }
         }
 
         /// <summary>Kimin eğrisi (ör. "Yükseliş eğrisi"): erişilebilirlik adı ve ipucu başı.</summary>
@@ -53,9 +53,9 @@ namespace MyProject.UI.Controls
 
         private void UpdateTexts()
         {
-            string tip = (string.IsNullOrEmpty(Caption) ? "Eğri" : Caption) + ": " + _curve + " — " + MyProject.Effects.Easing.Describe(_curve) + " (tıkla: galeri)";
+            string tip = (string.IsNullOrEmpty(Caption) ? UiText.T("params.curve") : Caption) + ": " + _curve + " — " + EngineText.Of(MyProject.Effects.Easing.DescribeText(_curve)) + " " + UiText.T("curve.clickForGallery");
             _tip.SetToolTip(this, tip);
-            AccessibleName = (string.IsNullOrEmpty(Caption) ? "Eğri" : Caption) + " " + DisplayName;
+            AccessibleName = (string.IsNullOrEmpty(Caption) ? UiText.T("params.curve") : Caption) + " " + DisplayName;
         }
 
         public void ApplyTheme() { Invalidate(); }

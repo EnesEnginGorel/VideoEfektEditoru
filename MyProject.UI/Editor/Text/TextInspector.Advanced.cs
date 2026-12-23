@@ -10,8 +10,7 @@ using Newtonsoft.Json.Linq;
 
 namespace MyProject.UI.Editor
 {
-    // G71: "Gelişmiş" kartı — yazı stilinin kalan alanları (satır genişliği/aralığı, harf aralığı, gölge ve kutu ayrıntıları,
-    // giriş/çıkış eğrisi, vurgu kutusu) ve çizgi roman ayarları (dış hale, eğim). Hepsi setTextStyle yaması.
+    // G71: UiText.T("params.advanced") kartı — yazı stilinin kalan alanları (satır genişliği/aralığı, harf aralığı, gölge ve kutu ayrıntıları) ve çizgi roman ayarları (dış hale, eğim). Hepsi setTextStyle yaması.
     // Kural: bir alan varsayılan değerine getirilirse yamada null gider (alan belgeden silinir); böylece belge gereksiz alan taşımaz.
     public partial class TextInspector
     {
@@ -26,8 +25,8 @@ namespace MyProject.UI.Editor
         private readonly ScrubSlider _boxPadding = new ScrubSlider();
         private readonly ScrubSlider _boxRadius = new ScrubSlider();
         private readonly ToggleSwitch _boxPerLine = new ToggleSwitch();
-        private readonly CurveButton _inCurve = new CurveButton { Caption = "Giriş eğrisi" };
-        private readonly CurveButton _outCurve = new CurveButton { Caption = "Çıkış eğrisi" };
+        private readonly CurveButton _inCurve = new CurveButton { Caption = UiText.T("textInsp.introCurve") };
+        private readonly CurveButton _outCurve = new CurveButton { Caption = UiText.T("textInsp.outroCurve") };
         private readonly ToggleSwitch _hlBoxOn = new ToggleSwitch();
         private readonly ColorSwatch _hlBoxColor = new ColorSwatch();
         private readonly ScrubSlider _hlBoxOpacity = new ScrubSlider();
@@ -44,66 +43,68 @@ namespace MyProject.UI.Editor
 
         private Section BuildAdvanced()
         {
-            Slider(_maxWidth, "En geniş satır", "Satır bu genişliği (tuval genişliğinin yüzdesi) aşınca alta kayar.", 5, 100, 5, 0, "%", 90);
-            Slider(_lineHeight, "Satır aralığı", "Satırlar arasındaki uzaklık (1,15 = olağan).", 0.5, 3, 0.05, 2, "x", 1.15);
-            Slider(_spacing, "Harf aralığı", "Harflerin arasına eklenen (eksi: çıkarılan) boşluk.", -20, 200, 1, 0, "px", 0);
+            Slider(_maxWidth, UiText.T("textInsp.maxWidth"), UiText.T("textInsp.maxWidthTip"), 5, 100, 5, 0, "%", 90);
+            Slider(_lineHeight, UiText.T("textInsp.lineHeight"), UiText.T("textInsp.lineHeightTip"), 0.5, 3, 0.05, 2, "x", 1.15);
+            Slider(_spacing, UiText.T("textInsp.spacing"), UiText.T("textInsp.spacingTip"), -20, 200, 1, 0, "px", 0);
             _spacing.SoftMaximum = 60;
-            Slider(_shadowOpacity, "Gölge opaklığı", "Gölgenin koyuluğu.", 0, 100, 5, 0, "%", 60);
-            Slider(_shadowDx, "Gölge yatay kayma", "Gölge yazının ne kadar sağında (eksi: solunda) duracak.", -300, 300, 1, 0, "px", 0);
-            Slider(_shadowDy, "Gölge dikey kayma", "Gölge yazının ne kadar altında (eksi: üstünde) duracak.", -300, 300, 1, 0, "px", 4);
+            Slider(_shadowOpacity, UiText.T("textInsp.shadowOpacity"), UiText.T("textInsp.shadowOpacityTip"), 0, 100, 5, 0, "%", 60);
+            Slider(_shadowDx, UiText.T("textInsp.shadowDx"), UiText.T("textInsp.shadowDxTip"), -300, 300, 1, 0, "px", 0);
+            Slider(_shadowDy, UiText.T("textInsp.shadowDy"), UiText.T("textInsp.shadowDyTip"), -300, 300, 1, 0, "px", 4);
             _shadowDx.SoftMaximum = 60;
             _shadowDy.SoftMaximum = 60;
-            Slider(_boxPadding, "Kutu iç boşluğu", "Yazı ile kutunun kenarı arasındaki pay.", 0, 200, 1, 0, "px", 12);
-            Slider(_boxRadius, "Kutu köşesi", "Kutunun köşe yuvarlaklığı (0 = sivri).", 0, 200, 1, 0, "px", 8);
+            Slider(_boxPadding, UiText.T("textInsp.boxPadding"), UiText.T("textInsp.boxPaddingTip"), 0, 200, 1, 0, "px", 12);
+            Slider(_boxRadius, UiText.T("textInsp.boxRadius"), UiText.T("textInsp.boxRadiusTip"), 0, 200, 1, 0, "px", 8);
             _boxPadding.SoftMaximum = 60;
             _boxRadius.SoftMaximum = 60;
-            Slider(_hlBoxOpacity, "Vurgu kutusu koyuluğu", "Konuşulan kelimenin arkasındaki kutunun opaklığı.", 0, 100, 5, 0, "%", 70);
-            Slider(_haloWidth, "Hale kalınlığı", "Konturun dışındaki ikinci halkanın kalınlığı.", 0, 100, 1, 0, "px", 6);
+            Slider(_hlBoxOpacity, UiText.T("textInsp.hlBoxOpacity"), UiText.T("textInsp.hlBoxOpacityTip"), 0, 100, 5, 0, "%", 70);
+            Slider(_haloWidth, UiText.T("textInsp.haloWidth"), UiText.T("textInsp.haloWidthTip"), 0, 100, 1, 0, "px", 6);
             _haloWidth.SoftMaximum = 40;
-            Slider(_tilt, "Eğim (°)", "Stilin kendi eğimi (artı = saat yönü); öğenin döndürmesine eklenir.", -45, 45, 1, 0, "", 0);
+            Slider(_tilt, UiText.T("textInsp.tilt"), UiText.T("textInsp.tiltTip"), -45, 45, 1, 0, "", 0);
 
-            _shadowColor.AccessibleName = "Gölge rengi";
-            _boxColor.AccessibleName = "Kutu rengi";
-            _boxPerLine.AccessibleName = "Satır başına kutu";
-            _hlBoxOn.AccessibleName = "Vurgu kutusu aç/kapat";
-            _hlBoxColor.AccessibleName = "Vurgu kutusu rengi";
-            _haloOn.AccessibleName = "Dış hale aç/kapat";
-            _haloColor.AccessibleName = "Hale rengi";
-            _inCurve.AccessibleName = "Giriş eğrisi";
-            _outCurve.AccessibleName = "Çıkış eğrisi";
+            _shadowColor.AccessibleName = UiText.T("textInsp.shadowColor");
+            _boxColor.AccessibleName = UiText.T("textInsp.boxColor");
+            _boxPerLine.AccessibleName = UiText.T("textInsp.boxPerLine");
+            _hlBoxOn.AccessibleName = UiText.T("textInsp.hlBoxToggle");
+            _hlBoxColor.AccessibleName = UiText.T("textInsp.hlBoxColor");
+            _haloOn.AccessibleName = UiText.T("textInsp.haloToggle");
+            _haloColor.AccessibleName = UiText.T("textInsp.haloColor");
+            _inCurve.AccessibleName = UiText.T("textInsp.introCurve");
+            _outCurve.AccessibleName = UiText.T("textInsp.outroCurve");
 
             var rows = new List<Control>
             {
-                Line(_maxWidth), Line(_lineHeight), Line(_spacing),
-                Heading("Gölge ayrıntıları"),
-                new ParamRow("Gölge rengi", null, _shadowColor, UiTheme.ButtonWidth, null),
-                Line(_shadowOpacity), Line(_shadowDx), Line(_shadowDy),
-                Heading("Kutu ayrıntıları"),
-                new ParamRow("Kutu rengi", null, _boxColor, UiTheme.ButtonWidth, null),
-                Line(_boxPadding), Line(_boxRadius),
-                new ParamRow("Satır başına kutu", "Açık: her satırın kendi kutusu. Kapalı: bütün yazıya tek kutu.", _boxPerLine, ToggleWidth(), null),
-                Heading("Animasyon eğrileri"),
-                new ParamRow("Giriş eğrisi", "Giriş animasyonu hangi hızlanmayla oynasın (giriş seçiliyken).", _inCurve, 0, null),
-                new ParamRow("Çıkış eğrisi", "Çıkış animasyonu hangi hızlanmayla oynasın (çıkış seçiliyken).", _outCurve, 0, null),
-                Heading("Kelime vurgusu"),
-                new ParamRow("Vurgu kutusu", "Konuşulan kelimenin arkasına kutu (önce 'Kelimelere böl').", _hlBoxOn, ToggleWidth(), null),
-                new ParamRow("Vurgu kutusu rengi", null, _hlBoxColor, UiTheme.ButtonWidth, null),
-                Line(_hlBoxOpacity)
+                Line(_maxWidth, 30, 100, v => TopField("maxWidth", v / 100.0, 0.9)),
+                Line(_lineHeight, 0.8, 2, v => TopField("lineHeight", v, 1.15)),
+                Line(_spacing, -5, 30, v => TopField("letterSpacingPx", v, 0)),
+                Heading(UiText.T("textInsp.shadowDetails")),
+                new ParamRow(UiText.T("textInsp.shadowColor"), null, _shadowColor, UiTheme.ButtonWidth, null),
+                Line(_shadowOpacity, 0, 100, v => Sub("shadow", "opacity", v / 100.0, Same(v, 60))),
+                Line(_shadowDx, -30, 30, v => Sub("shadow", "dxPx", v, Same(v, 0))),
+                Line(_shadowDy, -30, 30, v => Sub("shadow", "dyPx", v, Same(v, 4))),
+                Heading(UiText.T("textInsp.boxDetails")),
+                new ParamRow(UiText.T("textInsp.boxColor"), null, _boxColor, UiTheme.ButtonWidth, null),
+                Line(_boxPadding, 0, 40, v => Sub("box", "paddingPx", v, Same(v, 12))),
+                Line(_boxRadius, 0, 40, v => Sub("box", "radiusPx", v, Same(v, 8))),
+                new ParamRow(UiText.T("textInsp.boxPerLine"), UiText.T("textInsp.boxPerLineTip"), _boxPerLine, ToggleWidth(), null)
             };
-            _comicRows.Add(Heading("Çizgi roman"));
-            _comicRows.Add(new ParamRow("Dış hale", "Siyah konturun dışına ikinci, açık renkli halka.", _haloOn, ToggleWidth(), null));
-            _comicRows.Add(new ParamRow("Hale rengi", null, _haloColor, UiTheme.ButtonWidth, null));
-            _comicRows.Add(Line(_haloWidth));
-            _comicRows.Add(Line(_tilt));
+            _comicRows.Add(Heading(UiText.T("textInsp.comic")));
+            _comicRows.Add(new ParamRow(UiText.T("textInsp.halo"), UiText.T("textInsp.haloTip"), _haloOn, ToggleWidth(), null));
+            _comicRows.Add(new ParamRow(UiText.T("textInsp.haloColor"), null, _haloColor, UiTheme.ButtonWidth, null));
+            _comicRows.Add(Line(_haloWidth, 0, 20, v => Sub("halo", "widthPx", v, Same(v, 6))));
+            _comicRows.Add(Line(_tilt, -15, 15, v => TopField("tiltDeg", v, 0)));
             // Çizgi roman satırları kartın en üstünde: stil seçiliyken açar açmaz görünsün ("Pop + titreme" yukarıdaki Giriş listesindedir)
             rows.InsertRange(0, _comicRows);
 
-            _advanced = NewSection("Gelişmiş", rows.ToArray());
+            _advanced = NewSection(UiText.T("params.advanced"), rows.ToArray());
             _advanced.Card.Collapsed = true;
             return _advanced;
         }
 
-        private static Control Line(ScrubSlider s) { return new ParamPanel.ScrubLine(s, null); }
+        /// <summary>Kaydırıcı satırı + G81 "Göster" düğmesi (min..max gezdirilir).</summary>
+        private Control Line(ScrubSlider s, double min, double max, Func<double, JObject> patch, Func<bool> canShow = null)
+        {
+            return new ParamPanel.ScrubLine(s, ShowStyle(s, min, max, patch, canShow));
+        }
 
         private static Label Heading(string text)
         {
@@ -309,7 +310,7 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- Test erişimcileri
 
-        /// <summary>"Gelişmiş" kartı (başta kapalı).</summary>
+        /// <summary>UiText.T("params.advanced") kartı (başta kapalı).</summary>
         public CardPanel AdvancedCard { get { return _advanced.Card; } }
         public ScrubSlider MaxWidthBox { get { return _maxWidth; } }
         public ScrubSlider LineHeightBox { get { return _lineHeight; } }

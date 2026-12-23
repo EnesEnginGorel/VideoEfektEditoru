@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,8 +39,8 @@ namespace MyProject.Engine.Analysis
         public static StructureQuery Query(AnalysisInput input, string mediaId)
         {
             var q = new StructureQuery();
-            string err;
-            AnalyzedMedia src = ProjectAnalysis.PickAudioSource(input.Media, mediaId, false, out err);
+            MessageText err;
+            AnalyzedMedia src = ProjectAnalysis.PickAudioSourceText(input.Media, mediaId, false, out err);
             if (src == null) { q.Error = new EngineError(AnalysisReports.NoAudioCode, err, "ses izli bir klip ekleyin; --media md_N ile medya seçin", mediaId ?? "media"); return q; }
             q.Source = src;
             MusicStructure st = src.Analysis.Structure;
@@ -61,7 +62,7 @@ namespace MyProject.Engine.Analysis
                     {
                         long a = Math.Max(s.StartMs, c.InMs), b = Math.Min(s.EndMs, c.OutMs);
                         if (b <= a) continue;
-                        long? ps = ProjectAnalysis.SourceToProjectMs(c, a), pe = ProjectAnalysis.SourceToProjectMs(c, b);
+                        long? ps = ProjectAnalysis.SourceToProjectMs(c, c.Reverse ? b : a), pe = ProjectAnalysis.SourceToProjectMs(c, c.Reverse ? a : b);
                         if (ps.HasValue && pe.HasValue && pe.Value > ps.Value)
                             q.Sections.Add(new MusicSection { StartMs = ps.Value, EndMs = pe.Value, Kind = s.Kind, Energy = s.Energy });
                     }

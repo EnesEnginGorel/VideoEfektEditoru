@@ -25,7 +25,8 @@ namespace McpSandbox
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly string[] ExpectedTools =
             { "list_commands", "list_effects", "list_curves", "list_text_styles", "new_project", "describe_project", "apply_commands", "render_frame", "check_effect", "export_video", "contact_sheet",
-              "analyze", "beats", "silence", "loudness", "lint", "moments", "key_color", "list_sfx" };   // G45: + 6 analiz aracı, G63: + key_color, G76: + list_sfx
+              "analyze", "beats", "silence", "loudness", "lint", "moments", "key_color", "list_sfx",
+              "list_music" };   // G45: + 6 analiz aracı, G63: + key_color, G76: + list_sfx, T5-1: + list_music
 
         private static int _failed;
         private static int _passed;
@@ -44,7 +45,7 @@ namespace McpSandbox
                 string exe = FindServerExe();
                 Check("vfxmcp.exe bulundu", File.Exists(exe), exe);
                 if (File.Exists(exe))
-                    using (var client = new McpClient(exe))
+                    using (var client = new McpClient(exe, Path.Combine(_dir, "cache")))
                         RunAll(client);
             }
             catch (Exception ex)
@@ -79,7 +80,7 @@ namespace McpSandbox
             JObject list = c.Request("tools/list", new JObject());
             var tools = (JArray)list.SelectToken("result.tools") ?? new JArray();
             var names = tools.Select(t => (string)t["name"]).ToList();
-            Check(ExpectedTools.Length + " araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments, G63: + key_color, G76: + list_sfx)", tools.Count == ExpectedTools.Length, tools.Count + ": " + string.Join(", ", names));
+            Check(ExpectedTools.Length + " araç (G44: + list_text_styles, G65: + contact_sheet, G45: + analyze, beats, silence, loudness, lint, moments, G63: + key_color, G76: + list_sfx, T5-1: + list_music)", tools.Count == ExpectedTools.Length, tools.Count + ": " + string.Join(", ", names));
             Check("araç adları beklenen", ExpectedTools.All(names.Contains), string.Join(", ", ExpectedTools.Except(names)));
             foreach (JToken t in tools)
             {
@@ -262,6 +263,11 @@ namespace McpSandbox
             RunG45(c);   // G45: analiz araçları (Program.G45.cs)
             RunG63(c);   // G63: key_color (Program.G63.cs)
             RunG59(c);   // G59: üretici katman (Program.G59.cs)
+            RunG106(c);   // G106: klip dosyası, medya silme, yazı bölme (Program.G106.cs)
+            RunG84(c);   // G84: vuruş birimi (Program.G84.cs)
+            RunG86(c);   // G86: kesim–vuruş raporu (Program.G86.cs)
+            RunT51(c);   // T5-1: kodla müzik (Program.T51.cs)
+            RunG89(c);   // G89: kombo bırakma (Program.G89.cs)
 
             Section("12b) G65: boş proje, takma adlı Batch, contact_sheet, kısmi render + preset");
             string eproj = Path.Combine(_dir, "bos.vfxproj");
@@ -461,7 +467,7 @@ namespace McpSandbox
         public readonly List<JObject> Notifications = new List<JObject>();
         public readonly List<JObject> Responses = new List<JObject>();
 
-        public McpClient(string exe)
+        public McpClient(string exe, string cacheRoot)
         {
             var psi = new ProcessStartInfo(exe)
             {
@@ -474,6 +480,8 @@ namespace McpSandbox
                 StandardErrorEncoding = new UTF8Encoding(false),
                 WorkingDirectory = Path.GetDirectoryName(exe)
             };
+            // Sunucu gerçek uygulama önbelleğine (%LOCALAPPDATA%) yazmasın: üretilen WAV ve çalışma kopyaları test klasörüne
+            psi.EnvironmentVariables["VFX_CACHE_DIR"] = cacheRoot;
             _process = Process.Start(psi);
             _job.Assign(_process);
             _process.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (_stderr) _stderr.AppendLine(e.Data); };

@@ -38,14 +38,16 @@ namespace SandboxShared
                 using (var screen = new Bitmap(form.Width, form.Height))
                 using (var printed = new Bitmap(form.Width, form.Height))
                 {
-                    using (var g = Graphics.FromImage(screen)) g.CopyFromScreen(form.Location, Point.Empty, form.Size);
+                    bool readable = true;
+                    try { using (var g = Graphics.FromImage(screen)) g.CopyFromScreen(form.Location, Point.Empty, form.Size); }
+                    catch (System.ComponentModel.Win32Exception) { readable = false; }   // ayrı (görünmeyen) masaüstünde ekran okunamaz → PrintWindow
                     using (var g = Graphics.FromImage(printed))
                     {
                         IntPtr hdc = g.GetHdc();
                         try { PrintWindow(form.Handle, hdc, PW_RENDERFULLCONTENT); }
                         finally { g.ReleaseHdc(hdc); }
                     }
-                    double diff = MeanDifference(screen, printed);
+                    double diff = readable ? MeanDifference(screen, printed) : 255;
                     bool screenOk = diff < 12;   // 0–255 ölçeğinde ortalama fark; aynı pencere ise ~0
                     (screenOk ? screen : printed).Save(pngPath, ImageFormat.Png);
                     return screenOk ? "CopyFromScreen (fark " + diff.ToString("0.0") + ")"

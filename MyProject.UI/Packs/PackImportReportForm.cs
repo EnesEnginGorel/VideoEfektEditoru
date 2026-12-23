@@ -14,7 +14,7 @@ namespace MyProject.UI.Packs
 
         public PackImportReportForm(PackImportReport report)
         {
-            Text = "İçe aktarma raporu";
+            Text = UiText.T("packs.importReport");
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -36,7 +36,7 @@ namespace MyProject.UI.Packs
             card.Controls.Add(_text);
             root.Controls.Add(card, 0, 0);
 
-            var ok = new RoundButton { Text = "Tamam", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, DialogResult = DialogResult.OK, Margin = Padding.Empty };
+            var ok = new RoundButton { Text = UiText.T("common.ok"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, DialogResult = DialogResult.OK, Margin = Padding.Empty };
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, UiTheme.Space3, 0, 0) };
             bar.Controls.Add(ok);
             root.Controls.Add(bar, 0, 1);

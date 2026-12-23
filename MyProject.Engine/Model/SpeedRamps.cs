@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -30,16 +31,19 @@ namespace MyProject.Engine
     public sealed class SpeedRamp
     {
         public string Code { get; private set; }
-        public string Name { get; private set; }
+        public string Name { get { return NameText.Text; } }
+        /// <summary>Ad ve açıklama, çeviri anahtarlı (G87).</summary>
+        public MessageText NameText { get; private set; }
+        public MessageText SummaryText { get; private set; }
         /// <summary>Kısa açıklama (hız değerleriyle).</summary>
-        public string Summary { get; private set; }
+        public string Summary { get { return SummaryText.Text; } }
         public IReadOnlyList<SpeedRampPoint> Points { get; private set; }
 
-        internal SpeedRamp(string code, string name, string summary, params SpeedRampPoint[] points)
+        internal SpeedRamp(string code, MessageText name, MessageText summary, params SpeedRampPoint[] points)
         {
             Code = code;
-            Name = name;
-            Summary = summary;
+            NameText = name;
+            SummaryText = summary;
             Points = points;
         }
 
@@ -92,19 +96,19 @@ namespace MyProject.Engine
 
         private static readonly SpeedRamp[] List =
         {
-            new SpeedRamp("slowFast", "Yavaşla → hızlan", "1× → 0,25× → 1×",
+            new SpeedRamp("slowFast", Msg.T("engine.ramp.slowFast", "Yavaşla → hızlan"), Msg.T("engine.ramp.slowFastSummary", "1× → 0,25× → 1×"),
                 new SpeedRampPoint(0.0, 1.0, "smooth"), new SpeedRampPoint(0.5, 0.25, "smooth"), new SpeedRampPoint(1.0, 1.0, "linear")),
-            new SpeedRamp("montage", "Montaj", "1× → 3× → 0,3× → 1×",
+            new SpeedRamp("montage", Msg.T("engine.ramp.montage", "Montaj"), Msg.T("engine.ramp.montageSummary", "1× → 3× → 0,3× → 1×"),
                 new SpeedRampPoint(0.0, 1.0, "smooth"), new SpeedRampPoint(0.28, 3.0, "smooth"), new SpeedRampPoint(0.65, 0.3, "smooth"),
                 new SpeedRampPoint(1.0, 1.0, "linear")),
-            new SpeedRamp("hero", "Kahraman", "1× → 0,2× (uzun tut) → 1×",
+            new SpeedRamp("hero", Msg.T("engine.ramp.hero", "Kahraman"), Msg.T("engine.ramp.heroSummary", "1× → 0,2× (uzun tut) → 1×"),
                 new SpeedRampPoint(0.0, 1.0, "smooth"), new SpeedRampPoint(0.2, 0.2, "linear"), new SpeedRampPoint(0.8, 0.2, "smooth"),
                 new SpeedRampPoint(1.0, 1.0, "linear")),
-            new SpeedRamp("flashForward", "Flaş ileri", "1× → 4× → 1×",
+            new SpeedRamp("flashForward", Msg.T("engine.ramp.flashForward", "Flaş ileri"), Msg.T("engine.ramp.flashForwardSummary", "1× → 4× → 1×"),
                 new SpeedRampPoint(0.0, 1.0, "inCubic"), new SpeedRampPoint(0.5, 4.0, "outCubic"), new SpeedRampPoint(1.0, 1.0, "linear")),
-            new SpeedRamp("slowStop", "Yavaşça dur", "1× → 0,15×",
+            new SpeedRamp("slowStop", Msg.T("engine.ramp.slowStop", "Yavaşça dur"), Msg.T("engine.ramp.slowStopSummary", "1× → 0,15×"),
                 new SpeedRampPoint(0.0, 1.0, "smooth"), new SpeedRampPoint(1.0, 0.15, "linear")),
-            new SpeedRamp("speedIn", "Hızlanarak gir", "0,3× → 1×",
+            new SpeedRamp("speedIn", Msg.T("engine.ramp.speedIn", "Hızlanarak gir"), Msg.T("engine.ramp.speedInSummary", "0,3× → 1×"),
                 new SpeedRampPoint(0.0, 0.3, "smooth"), new SpeedRampPoint(0.7, 1.0, "linear"), new SpeedRampPoint(1.0, 1.0, "linear"))
         };
 

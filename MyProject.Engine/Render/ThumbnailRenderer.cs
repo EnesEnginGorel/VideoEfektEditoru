@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -26,6 +27,8 @@ namespace MyProject.Engine.Render
         public int? Seed { get; set; }
         /// <summary>G59 (yalnız üretici, durağan resim): üreticinin hangi anı (ms); null = 1000.</summary>
         public long? AtMs { get; set; }
+        /// <summary>G89: doluysa kart bir KOMBO'dur (ComboContent): EffectRef/Values yok sayılır, bütün katmanları birlikte çizilir.</summary>
+        public JObject Combo { get; set; }
     }
 
     /// <summary>
@@ -53,6 +56,8 @@ namespace MyProject.Engine.Render
         public IList<byte[]> Frames { get; set; }
         /// <summary>Döngüde iki kare arası süre (ms); durağanda 0.</summary>
         public int FrameIntervalMs { get; set; }
+        /// <summary>G89 (kombo döngüsü): döngünün yalnız ilk kareleri; tamamı ayrı bir sonuçla gelir. Kart beklemeden oynamaya başlar.</summary>
+        public bool Partial { get; set; }
         /// <summary>null = başarılı; aksi halde Türkçe tek satır.</summary>
         public string Error { get; set; }
         /// <summary>Hata, istekteki kaynak videonun karesi okunamadığı için mi? (Çağıran örnek kareyle yeniden isteyebilir.)</summary>
@@ -70,7 +75,7 @@ namespace MyProject.Engine.Render
     /// Zaman: belge fps'i "1000/1" kurulur, yani KARE DİZİNİ = MİLİSANİYE. Zarfın tepe anını (attackMs) ve döngü karelerini
     /// tam ms'de isteyebiliriz; fps yuvarlaması karışmaz.
     /// </summary>
-    public sealed class ThumbnailRenderer : IDisposable
+    public sealed partial class ThumbnailRenderer : IDisposable
     {
         /// <summary>Örnek karelerde ve her istekte efekt tohumu: aynı preset = aynı küçük resim (belirlenimli).</summary>
         private const int FixedSeed = 1234;
@@ -146,6 +151,7 @@ namespace MyProject.Engine.Render
                 if (_stop) return;
                 if (!_pending.ContainsKey(key)) _order.Add(key);
                 _pending[key] = r;   // varsa yerine geçer: son kazanır
+                if (r.Loop) _loopWanted = r.Key;   // G89: sürmekte olan başka kombonun döngüsü bırakılır
                 Monitor.PulseAll(_gate);
             }
         }
@@ -191,7 +197,8 @@ namespace MyProject.Engine.Render
                         _pending.Remove(key);
                     }
 
-                    ThumbnailResult result = Render(req);
+                    ThumbnailResult result = req.Combo != null ? RenderCombo(req) : Render(req);
+                    if (result == null) continue;   // G89: yarıda bırakılan döngü (fare başka karta geçti)
                     Interlocked.Increment(ref _rendered);
                     RaiseReady(result);
                 }
@@ -200,6 +207,7 @@ namespace MyProject.Engine.Render
             {
                 // Renderer'ı kuran iş parçacığı bırakır (Skia nesneleri başka iş parçacığına geçmez)
                 if (_renderer != null) { try { _renderer.Dispose(); } catch (Exception) { } _renderer = null; }
+                if (_combos != null) { try { _combos.Dispose(); } catch (Exception) { } _combos = null; }   // G89
                 if (_generators != null) { try { _generators.Dispose(); } catch (Exception) { } _generators = null; }   // G59
             }
         }
@@ -230,7 +238,7 @@ namespace MyProject.Engine.Render
                 if (GeneratorLibrary.Resolve(_effects, req.EffectRef) != null) return RenderGenerator(req);   // G59: üretici (girdisiz, formülden)
                 if (_effects.Resolve(req.EffectRef) == null)
                     return Fail(req, "bilinmeyen efekt '" + req.EffectRef + "'. "
-                        + Suggest.Hint(req.EffectRef ?? string.Empty, _effects.Codes, "geçerli efektler"));
+                        + Suggest.Hint(req.EffectRef ?? string.Empty, _effects.Codes, Msg.T("engine.label.validEffects", "geçerli efektler")));
 
                 // Boş belge: fps 1000/1 → kare dizini = ms. Efekt addEffect ile gelir (parametre/zarf doğrulamasını komut yapar).
                 var session = new EditorSession(ProjectDocument.CreateEmpty(new FrameRate(1000, 1)), _effects, null, FixedSeed);

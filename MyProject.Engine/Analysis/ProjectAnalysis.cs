@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -14,8 +15,12 @@ namespace MyProject.Engine.Analysis
         public MediaRef Media { get; set; }
         public MediaAnalysis Analysis { get; set; }
         public bool FromCache { get; set; }
+        /// <summary>G99: otomatik bulunan tempo (elle tempo verildiyse <see cref="Analysis"/>.Bpm ondan farklıdır).</summary>
+        public double DetectedBpm { get; set; }
         /// <summary>Analiz alınamadıysa Türkçe neden (dosya yok, bozuk…); Analysis null.</summary>
-        public string Error { get; set; }
+        public string Error { get { return ErrorText == null ? null : ErrorText.Text; } set { ErrorText = value; } }
+        /// <summary>G87: <see cref="Error"/>, çeviri anahtarıyla.</summary>
+        public MessageText ErrorText { get; set; }
         /// <summary>Medya zaman çizgisinde ne kadar proje süresi kaplıyor (ms; klip uzunlukları toplamı) — kaynak seçimi için.</summary>
         public long CoverageMs { get; set; }
     }
@@ -28,6 +33,8 @@ namespace MyProject.Engine.Analysis
         public bool Downbeat { get; set; }
         public bool Accent { get; set; }
         public string MediaId { get; set; }
+        /// <summary>G84: vuruşun geldiği klip (yerel vuruş aralığı yalnız aynı klibin komşu vuruşlarından ölçülür).</summary>
+        public string ClipId { get; set; }
     }
 
     /// <summary>
@@ -55,10 +62,18 @@ namespace MyProject.Engine.Analysis
             var am = new AnalyzedMedia { Media = m, CoverageMs = coverageMs };
             if (string.IsNullOrEmpty(m.Path) || !File.Exists(m.Path))
             {
-                am.Error = "Medya dosyası bulunamadı: " + m.Path + " (" + m.Id + "). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.";
+                am.ErrorText = Msg.T("engine.analysis.mediaFileNotFound", "Medya dosyası bulunamadı: {0} ({1}). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.", m.Path, m.Id);
                 return am;
             }
-            if (cacheOnly)
+            if (m.Synth != null && Audio.Music.MusicCatalog.IsStyle(m.Synth.Kind))
+            {
+                // T5-1: kodla üretilen müzik — vuruş/bölüm KESİN bilinir; sesten tahmin edilmez (force da fark etmez, ffmpeg çalışmaz)
+                MessageText why;
+                am.Analysis = Audio.Music.MusicFiles.AnalysisOf(m, out why);
+                am.FromCache = am.Analysis != null;
+                if (am.Analysis == null) am.ErrorText = why;
+            }
+            else if (cacheOnly)
             {
                 am.Analysis = AnalysisCache.TryLoad(m.Path);
                 am.FromCache = am.Analysis != null;
@@ -75,9 +90,11 @@ namespace MyProject.Engine.Analysis
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (ex is InvalidOperationException || ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    am.Error = m.Id + " analiz edilemedi: " + ex.Message;
+                    am.ErrorText = Msg.T("engine.analysis.couldNotBeAnalyzedBecause", "{0} analiz edilemedi: {1}", m.Id, ex.Message);
                 }
             }
+            if (am.Analysis != null) am.DetectedBpm = am.Analysis.Bpm;
+            am.Analysis = ManualTempo.Apply(m, am.Analysis);   // G99: tempo elle verildiyse herkes düzeltilmiş ızgarayı görür
             if (am.CoverageMs < 0 && am.Analysis != null) am.CoverageMs = Math.Max(1, am.Analysis.SourceDurationMs);
             return am;
         }
@@ -98,21 +115,31 @@ namespace MyProject.Engine.Analysis
         /// </summary>
         public static AnalyzedMedia PickAudioSource(IList<AnalyzedMedia> all, string mediaId, bool beats, out string error)
         {
+            MessageText problem;
+            AnalyzedMedia picked = PickAudioSourceText(all, mediaId, beats, out problem);
+            error = problem == null ? null : problem.Text;
+            return picked;
+        }
+
+        /// <summary><see cref="PickAudioSource"/> ile aynı; hata çeviri anahtarlı (G87).</summary>
+        public static AnalyzedMedia PickAudioSourceText(IList<AnalyzedMedia> all, string mediaId, bool beats, out MessageText error)
+        {
             error = null;
             var usable = all.Where(a => a.Analysis != null && a.Analysis.HasAudio && a.CoverageMs > 0).ToList();
             if (mediaId != null)
             {
                 AnalyzedMedia chosen = all.FirstOrDefault(a => a.Media.Id == mediaId);
-                if (chosen == null) { error = "Projede '" + mediaId + "' kimlikli medya yok; geçerli kimlikler: " + string.Join(", ", all.Select(a => a.Media.Id)) + "."; return null; }
-                if (chosen.Analysis == null) { error = chosen.Error ?? (mediaId + " analiz edilemedi."); return null; }
-                if (!chosen.Analysis.HasAudio) { error = mediaId + " medyasında ses izi yok."; return null; }
+                if (chosen == null) { error = Msg.T("engine.analysis.noMediaWithIdValidIds", "Projede '{0}' kimlikli medya yok; geçerli kimlikler: {1}.", mediaId, string.Join(", ", all.Select(a => a.Media.Id))); return null; }
+                if (chosen.Analysis == null) { error = chosen.ErrorText ?? Msg.T("engine.analysis.couldNotBeAnalyzed", "{0} analiz edilemedi.", mediaId); return null; }
+                if (!chosen.Analysis.HasAudio) { error = Msg.T("engine.analysis.mediaHasNoAudioTrack", "{0} medyasında ses izi yok.", mediaId); return null; }
                 return chosen;
             }
             if (usable.Count == 0)
             {
-                string why = all.Count == 0 ? "Projede ses/video medyası yok." : "Projedeki hiçbir klibin ses izi yok ya da klipler zaman çizgisine konmamış.";
-                var errs = all.Where(a => a.Error != null).Select(a => a.Error).ToList();
-                error = why + (errs.Count > 0 ? " " + string.Join(" ", errs) : "");
+                MessageText why = all.Count == 0 ? Msg.T("engine.analysis.noAudioVideoMedia", "Projede ses/video medyası yok.")
+                    : Msg.T("engine.analysis.noClipHasAudio", "Projedeki hiçbir klibin ses izi yok ya da klipler zaman çizgisine konmamış.");
+                var errs = all.Where(a => a.Error != null).Select(a => a.ErrorText).ToList();
+                error = errs.Count > 0 ? Msg.Concat(why, " ", Msg.Join(" ", errs)) : why;
                 return null;
             }
             AnalyzedMedia best = usable.OrderByDescending(a => a.CoverageMs).ThenBy(a => a.Media.Id, StringComparer.Ordinal).First();
@@ -125,13 +152,15 @@ namespace MyProject.Engine.Analysis
             return best;
         }
 
-        /// <summary>Medyanın kaynak anını (ms) bir klipte proje anına çevirir; an klibin [inMs, outMs] dışındaysa null.</summary>
+        /// <summary>Medyanın kaynak anını (ms) bir klipte proje anına çevirir; an klibin [inMs, outMs] dışındaysa null.
+        /// Ters klipte kaynak outMs'den inMs'e oynar: büyük kaynak anı ÖNCE gelir (aralık dönüştürürken uçları sıralayın).</summary>
         public static long? SourceToProjectMs(ClipItem clip, double sourceMs)
         {
             if (clip.IsImage || sourceMs < clip.InMs - 1e-9 || sourceMs > clip.OutMs + 1e-9) return null;
             List<Keyframe> keys;
             clip.Animations.TryGetValue("speed", out keys);
-            double local = Animatable.SolveTime(clip.Speed, keys, sourceMs - clip.InMs);
+            double travelled = clip.Reverse ? clip.OutMs - sourceMs : sourceMs - clip.InMs;   // G86: klip başından beri kaynakta gidilen yol
+            double local = Animatable.SolveTime(clip.Speed, keys, travelled);
             if (double.IsInfinity(local) || double.IsNaN(local)) return null;
             return clip.StartMs + (long)Math.Round(local);
         }
@@ -144,27 +173,46 @@ namespace MyProject.Engine.Analysis
             return true;
         }
 
-        /// <summary>Medyanın vuruşları proje zamanında (klip başına, zaman sırasıyla; kırpılmış kısımdakiler atılır).</summary>
-        public static List<ProjectBeat> BeatsInProject(ProjectDocument doc, AnalyzedMedia source)
+        /// <summary>Medyanın vuruşları proje zamanında (zaman sırasıyla; kırpılmış kısımdakiler atılır). Klip tam vuruşta bölünmüşse aynı an
+        /// iki parçadan da gelir: bir kez sayılır (yoksa vuruş numaraları kayar ve efekt üst üste iki kez konur).</summary>
+        /// <param name="only">G84: doluysa yalnız bu klibin vuruşları ("beat:3@cl_4").</param>
+        public static List<ProjectBeat> BeatsInProject(ProjectDocument doc, AnalyzedMedia source, ClipItem only = null)
         {
             var result = new List<ProjectBeat>();
             if (source.Analysis == null) return result;
             foreach (Track t in doc.Tracks)
             {
                 if (!IsAudible(doc, t)) continue;
-                foreach (ClipItem c in t.Clips)
+                foreach (ClipItem c in t.Clips.OrderBy(x => x.StartMs))
                 {
-                    if (c.Media != source.Media.Id) continue;
+                    if (c.Media != source.Media.Id || (only != null && c != only)) continue;
                     foreach (BeatInfo b in source.Analysis.Beats)
                     {
                         long? at = SourceToProjectMs(c, b.AtMs);
                         if (!at.HasValue) continue;
-                        result.Add(new ProjectBeat { AtMs = at.Value, Strength = b.Strength, Downbeat = b.Downbeat, Accent = b.Accent, MediaId = source.Media.Id });
+                        result.Add(new ProjectBeat { AtMs = at.Value, Strength = b.Strength, Downbeat = b.Downbeat, Accent = b.Accent, MediaId = source.Media.Id, ClipId = c.Id });
                     }
                 }
             }
-            return result.OrderBy(b => b.AtMs).ToList();
+            var unique = new List<ProjectBeat>(result.Count);
+            foreach (ProjectBeat b in result.OrderBy(b => b.AtMs))   // kararlı sıralama: aynı anda sağdaki (sonra başlayan) klip sonda
+            {
+                ProjectBeat prev = unique.Count > 0 ? unique[unique.Count - 1] : null;
+                if (prev != null && b.AtMs - prev.AtMs <= SameBeatMs)
+                {
+                    // sağdaki klibin kopyası tutulur: sonraki aralık onun komşusuyla ölçülür
+                    b.Downbeat |= prev.Downbeat;
+                    b.Accent |= prev.Accent;
+                    unique[unique.Count - 1] = b;
+                    continue;
+                }
+                unique.Add(b);
+            }
+            return unique;
         }
+
+        /// <summary>Bundan yakın iki vuruş aynı vuruştur (bölme kesiminin ms yuvarlaması).</summary>
+        private const long SameBeatMs = 2;
 
         /// <summary>Medyanın sessizlikleri proje zamanında: her aralık klibin [inMs, outMs] aralığıyla kesişir.</summary>
         public static List<SilenceSpan> SilencesInProject(ProjectDocument doc, AnalyzedMedia source)
@@ -185,7 +233,7 @@ namespace MyProject.Engine.Analysis
                     {
                         long a = Math.Max(s.StartMs, c.InMs), b = Math.Min(s.EndMs, c.OutMs);
                         if (b <= a) continue;
-                        long? ps = SourceToProjectMs(c, a), pe = SourceToProjectMs(c, b);
+                        long? ps = SourceToProjectMs(c, c.Reverse ? b : a), pe = SourceToProjectMs(c, c.Reverse ? a : b);
                         if (ps.HasValue && pe.HasValue && pe.Value > ps.Value) result.Add(new SilenceSpan { StartMs = ps.Value, EndMs = pe.Value });
                     }
                 }

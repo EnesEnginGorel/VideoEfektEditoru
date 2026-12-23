@@ -1,0 +1,114 @@
+/*{
+  "schemaVersion": 1,
+  "code": "motionblur_smooth",
+  "name": "Yön bulanıklığı (pürüzsüz)",
+  "category": "Bozulma",
+  "description": "Kamera o yöne hızla kaymış gibi uzun, pürüzsüz bir iz bırakır; hayalet kopya yoktur, ışıklar lineer ışıkta yayılır. Savrulma ve vuruş anları için.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 100, "decayMs": 300, "curve": "exp" },
+  "styles": [
+    { "name": "Hafif hız", "params": { "blurLength": 45, "angleDeg": 0 } },
+    { "name": "Savrulma", "params": { "blurLength": 260, "angleDeg": 0 } },
+    { "name": "Dikey tokat", "params": { "blurLength": 160, "angleDeg": 90 } }
+  ]
+}*/
+// YÖN BULANIKLIĞI (PÜRÜZSÜZ) — ÇOK GEÇİŞLİ. Eski 'motionblur' (12 örnek: uzun izde basamaklar/kopyalar) aynen durur; bu yeni sürüm.
+// Gözle: keskin bir nokta, verilen yönde DÜZ ve kesintisiz bir çizgiye yayılır (iz, noktanın iki yanına eşit uzanır: görüntü kaymaz).
+// Nasıl: 216 eşit aralıklı kopyanın ortalaması, üç geçişte 6 × 6 × 6 okuma:
+//   'ince': 6 SIK adım (L/216) · 'orta': onun sonucunu 6 adımla (L/36) · 'iz': onu da 6 SEYREK adımla (L/6) ortalar → aralar tam
+//   dolar, tane/sapma deseni gerekmez; uzun izde ince çizgiler taraklanmaz.
+// Üçü de YARIM boyutlu dokuda (4 kat az piksel). İz çok kısaysa son geçiş kareyi tam çözünürlükte keskin bırakır.
+// Lineer ışık: ortalama kodlu sayıların KARESİ üzerinde alınır (gerçek ışık ≈ kodlu²) → parlak lambalar iz içinde sönüp griye dönmez.
+// Kare dışı AYNA gibi yansıtılır: siyah kenar ya da uzayan kenar pikseli olmaz.
+
+// ---- ortak yardımcı (her geçişe eklenir) ----
+float2 mbMirror(float2 q, float2 r) { return r - abs(r - abs(q)); }
+
+// @pass ince scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uPassScale;
+uniform float blurLength;   // @label "Uzunluk (px)" @unit px @min 0 @max 600 @default 140 @dice 40 300 @desc "Bulanıklık izinin toplam uzunluğu (1080p pikseli)."
+uniform float angleDeg;     // @label "Açı (°)" @min 0 @max 360 @default 0 @dice 0 360 @desc "Hareket yönü; 0 yatay, 90 dikey."
+
+half4 main(float2 p) {
+    float a = radians(angleDeg);
+    float2 st = float2(cos(a), sin(a)) * (blurLength * uEnv * uIntensity * uPassScale * (1.0 / 216.0));   // sık adım = L/216
+    float2 q = p - 2.5 * st;
+    half3 sum = half3(0.0);
+    for (int i = 0; i < 6; i++) {
+        half3 c = image.eval(mbMirror(q, uResolution)).rgb;
+        sum += c * c;                                  // lineer ışık
+        q += st;
+    }
+    return half4(sqrt(sum * (1.0 / 6.0)), 1.0);
+}
+
+// @pass orta scale=0.5 in=ince
+uniform shader ince;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uPassScale;
+uniform float blurLength;
+uniform float angleDeg;
+
+half4 main(float2 p) {
+    float a = radians(angleDeg);
+    float2 st = float2(cos(a), sin(a)) * (blurLength * uEnv * uIntensity * uPassScale * (1.0 / 36.0));     // orta adım = L/36
+    float2 q = p - 2.5 * st;
+    half3 sum = half3(0.0);
+    for (int i = 0; i < 6; i++) {
+        half3 c = ince.eval(mbMirror(q, uResolution)).rgb;
+        sum += c * c;
+        q += st;
+    }
+    return half4(sqrt(sum * (1.0 / 6.0)), 1.0);
+}
+
+// @pass iz scale=0.5 in=orta
+uniform shader orta;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uPassScale;
+uniform float blurLength;
+uniform float angleDeg;
+
+half4 main(float2 p) {
+    float a = radians(angleDeg);
+    float2 st = float2(cos(a), sin(a)) * (blurLength * uEnv * uIntensity * uPassScale * (1.0 / 6.0));      // seyrek adım = L/6
+    float2 q = p - 2.5 * st;
+    half3 sum = half3(0.0);
+    for (int i = 0; i < 6; i++) {
+        half3 c = orta.eval(mbMirror(q, uResolution)).rgb;
+        sum += c * c;
+        q += st;
+    }
+    return half4(sqrt(sum * (1.0 / 6.0)), 1.0);
+}
+
+// @pass final in=iz
+uniform shader image;
+uniform shader iz;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float blurLength;
+
+half4 main(float2 p) {
+    float len = blurLength * uEnv * uIntensity;                       // iz boyu (tam çözünürlük pikseli)
+    half w = half(smoothstep(2.0 * uScale, 8.0 * uScale, len));        // 0 = keskin, 1 = bulanık
+    half4 sharp = half4(0.0);
+    half4 soft = half4(0.0);
+    // 'if' içindeki tek turluk 'for': Skia CPU seçilmeyen okumayı ancak o zaman atlar
+    if (w < 1.0) {
+        for (int once = 0; once < 1; once++) { sharp = image.eval(p); }
+    }
+    if (w > 0.0) {
+        for (int once = 0; once < 1; once++) { soft = iz.eval(p); }
+    }
+    return mix(sharp, soft, w);
+}

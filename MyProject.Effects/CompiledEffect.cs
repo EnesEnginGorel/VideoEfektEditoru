@@ -168,14 +168,14 @@ namespace MyProject.Effects
         /// <summary>k. geçişin shader'ı; çağıran çizimden sonra dispose eder.</summary>
         internal SKShader BuildPass(int k)
         {
-            return _passes[k].Builder.Build();
+            return RuntimeBuild.Shader(_passes[k].Builder);
         }
 
         /// <summary>Çağıran, dönen shader'ı çizimden sonra dispose eder. Çok geçişlide SON geçiş (çocukları bağlanmış olmalı).</summary>
         internal SKShader Build()
         {
-            if (_passes != null) return _passes[_passes.Length - 1].Builder.Build();
-            return _builder.Build();
+            if (_passes != null) return RuntimeBuild.Shader(_passes[_passes.Length - 1].Builder);
+            return RuntimeBuild.Shader(_builder);
         }
 
         public void Dispose()

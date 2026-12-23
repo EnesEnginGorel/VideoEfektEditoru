@@ -48,19 +48,19 @@ namespace MyProject.UI.Packs
         public PackManagerView()
         {
             Dock = DockStyle.Fill;
-            Confirm = text => MessageBox.Show(this, text, "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
-            ChooseExportPath = AskExportPath;
-            ChooseImportPath = AskImportPath;
+            Confirm = text => MessageBox.Show(this, text, UiText.T("common.confirmTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            ChooseExportPath = name => PackFileDialogs.AskExportPath(this, name);
+            ChooseImportPath = () => PackFileDialogs.AskImportPath(this);
             ShowImportReport = report => { using (var dlg = new PackImportReportForm(report)) dlg.ShowDialog(this); };
-            ShowImportError = text => MessageBox.Show(this, UiTerms.Localize(text), "İçe aktarılamadı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowImportError = text => MessageBox.Show(this, UiTerms.Localize(text), UiText.T("packs.importFailedTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             BuildLayout();
             // .pkt.json dosyasını forma sürükleyip bırakmak = içe aktar
             AllowDrop = true;
-            DragEnter += (s, e) => e.Effect = DroppedPackFile(e.Data) != null ? DragDropEffects.Copy : DragDropEffects.None;
+            DragEnter += (s, e) => e.Effect = PackFileDialogs.DroppedPackFile(e.Data) != null ? DragDropEffects.Copy : DragDropEffects.None;
             DragDrop += (s, e) =>
             {
-                string path = DroppedPackFile(e.Data);
+                string path = PackFileDialogs.DroppedPackFile(e.Data);
                 if (path != null) BeginInvoke(new Action(() => ImportFile(path)));   // bırakma olayı bitsin, sonra rapor penceresi
             };
             _searchTimer.Tick += (s, e) => { _searchTimer.Stop(); ReloadList(); };
@@ -101,7 +101,7 @@ namespace MyProject.UI.Packs
             var p = SelectedPack();
             if (p == null) return Done(Result.Fail(UiTerms.PickComboToExport));
             string path = ChooseExportPath(PackExchangeService.SuggestedFileName(p.Name));
-            if (string.IsNullOrEmpty(path)) return Result.Fail("Dışa aktarma iptal edildi.");
+            if (string.IsNullOrEmpty(path)) return Result.Fail(UiText.T("packs.exportCancelled"));
             return Done(_exchange.ExportPackToFile(p.PackId, path));
         }
 
@@ -123,8 +123,8 @@ namespace MyProject.UI.Packs
             {
                 ReloadList("");
                 SelectById(r.Data.PackId);   // seçim değişince ayrıntı tablosu ve Dışa aktar düğmesi güncellenir
-                SetStatus("'" + r.Data.PackName + "' içe aktarıldı (" + r.Data.ItemCount + " öğe" +
-                          (r.Data.Renames.Count > 0 ? ", " + r.Data.Renames.Count + " yeniden adlandırma" : "") + ").");
+                SetStatus(UiText.F("packs.imported", r.Data.PackName, r.Data.ItemCount,
+                    r.Data.Renames.Count > 0 ? UiText.F("packs.importedRenames", r.Data.Renames.Count) : ""));
                 ShowImportReport(r.Data);
             }
             else
@@ -181,7 +181,7 @@ namespace MyProject.UI.Packs
         /// <summary>Kopya paket taslağı: öğeleriyle birlikte, ad "&lt;ad&gt; (kopya)"; tohumlar KOPYALANIR (aynı desen). Kayıt edit diyaloğunda olur.</summary>
         public static Pack BuildCopy(Pack source)
         {
-            var copy = new Pack { PackId = 0, Name = source.Name + " (kopya)", Description = source.Description };
+            var copy = new Pack { PackId = 0, Name = UiText.F("packs.copyName", source.Name), Description = source.Description };
             foreach (var it in source.Items)
             {
                 copy.Items.Add(new PackItem
@@ -203,7 +203,7 @@ namespace MyProject.UI.Packs
             if (p == null) return Result.Fail(UiTerms.PickComboFirst);
 
             if (!Confirm(UiTerms.ConfirmDeleteCombo(p.Name)))
-                return Result.Fail("Silme iptal edildi.");
+                return Result.Fail(UiText.T("presets.deleteCancelled"));
 
             var result = _service.DeletePack(p.PackId);
             SetStatus(result.Message);
@@ -226,23 +226,23 @@ namespace MyProject.UI.Packs
             _searchBox.Width = UiTheme.LabelWidth * 2;
             _searchBox.Margin = new Padding(0, 0, UiTheme.Space3, 0);
             _searchBox.AccessibleName = UiTerms.SearchCombo;
-            _searchLabel.Text = "Ara:"; _searchLabel.AutoSize = false; _searchLabel.Width = UiTheme.ButtonWidth / 2; _searchLabel.Height = UiTheme.ControlHeight;
+            _searchLabel.Text = UiText.T("presets.searchLabel"); _searchLabel.AutoSize = false; _searchLabel.Width = UiTheme.ButtonWidth / 2; _searchLabel.Height = UiTheme.ControlHeight;
             _searchLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft; _searchLabel.ForeColor = UiTheme.MutedText;
             top.Controls.Add(_searchLabel);
             top.Controls.Add(_searchBox);
-            top.Controls.Add(MakeButton("Yeni", ButtonKind.Primary, (s, e) => AddNew()));
-            top.Controls.Add(MakeButton("Düzenle", ButtonKind.Secondary, (s, e) => EditSelected()));
-            top.Controls.Add(MakeButton("Kopyala", ButtonKind.Secondary, (s, e) => CopySelected()));
-            top.Controls.Add(MakeButton("Sil", ButtonKind.Danger, (s, e) => DeleteSelected()));
-            top.Controls.Add(MakeButton("Yenile", ButtonKind.Ghost, (s, e) => ReloadList()));
+            top.Controls.Add(MakeButton(UiText.T("presets.new"), ButtonKind.Primary, (s, e) => AddNew()));
+            top.Controls.Add(MakeButton(UiText.T("presets.edit"), ButtonKind.Secondary, (s, e) => EditSelected()));
+            top.Controls.Add(MakeButton(UiText.T("presets.copy"), ButtonKind.Secondary, (s, e) => CopySelected()));
+            top.Controls.Add(MakeButton(UiText.T("common.delete"), ButtonKind.Danger, (s, e) => DeleteSelected()));
+            top.Controls.Add(MakeButton(UiText.T("presets.refresh"), ButtonKind.Ghost, (s, e) => ReloadList()));
             root.Controls.Add(top, 0, 0);
 
             // Paket listesi bir kartın içinde (tablo temada kalır); boş durum metni tablonun üstünde
             ConfigureReadOnlyGrid(_grid);
-            _grid.Columns.Add("name", "Ad");
-            _grid.Columns.Add("count", "Öğe sayısı");
-            _grid.Columns.Add("desc", "Açıklama");
-            _grid.Columns.Add("when", "Güncellenme");
+            _grid.Columns.Add("name", UiText.T("packs.name"));
+            _grid.Columns.Add("count", UiText.T("packs.itemCount"));
+            _grid.Columns.Add("desc", UiText.T("packs.description"));
+            _grid.Columns.Add("when", UiText.T("packs.updated"));
             _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) EditSelected(); };
 
             _emptyLabel.Text = UiTerms.NoComboYet;
@@ -257,8 +257,8 @@ namespace MyProject.UI.Packs
             var listCard = new CardPanel { HeaderText = UiTerms.MyCombos, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
             listCard.Controls.Add(_grid);
             // Kart başlığının sağında (sağdan sola): İçe aktar… · Dışa aktar… (üst şeritte yer yok; tek birincil kuralı)
-            _importButton = MakeButton("İçe aktar…", ButtonKind.Ghost, (s, e) => ImportWithDialog());
-            _exportButton = MakeButton("Dışa aktar…", ButtonKind.Secondary, (s, e) => ExportSelected());
+            _importButton = MakeButton(UiText.T("packs.import"), ButtonKind.Ghost, (s, e) => ImportWithDialog());
+            _exportButton = MakeButton(UiText.T("packs.export"), ButtonKind.Secondary, (s, e) => ExportSelected());
             _importButton.Margin = _exportButton.Margin = Padding.Empty;
             _exportButton.Enabled = false;
             listCard.AddHeaderAction(_importButton);
@@ -266,10 +266,10 @@ namespace MyProject.UI.Packs
             root.Controls.Add(listCard, 0, 1);
 
             ConfigureReadOnlyGrid(_detailGrid);
-            _detailGrid.Columns.Add("preset", "Ayar");
-            _detailGrid.Columns.Add("offset", "Gecikme (ms)");
-            _detailGrid.Columns.Add("intensity", "Şiddet");
-            _detailGrid.Columns.Add("mix", "Karışım");
+            _detailGrid.Columns.Add("preset", UiText.T("packs.preset"));
+            _detailGrid.Columns.Add("offset", UiText.T("packs.offset"));
+            _detailGrid.Columns.Add("intensity", UiText.T("packs.intensity"));
+            _detailGrid.Columns.Add("mix", UiText.T("packs.mix"));
             var detailCard = new CardPanel { HeaderText = UiTerms.SelectedComboItems, Dock = DockStyle.Fill };
             detailCard.Controls.Add(_detailGrid);
             root.Controls.Add(detailCard, 0, 2);
@@ -353,36 +353,6 @@ namespace MyProject.UI.Packs
             return r;
         }
 
-        private string AskExportPath(string suggestedName)
-        {
-            using (var dlg = new SaveFileDialog())
-            {
-                dlg.Title = UiTerms.ExportComboTitle;
-                dlg.Filter = UiTerms.ComboFileFilter + " (*" + PackExchangeService.FileExtension + ")|*" + PackExchangeService.FileExtension + "|Tüm dosyalar (*.*)|*.*";
-                dlg.FileName = suggestedName;
-                dlg.OverwritePrompt = true;
-                return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
-            }
-        }
-
-        private string AskImportPath()
-        {
-            using (var dlg = new OpenFileDialog())
-            {
-                dlg.Title = UiTerms.ImportComboTitle;
-                dlg.Filter = UiTerms.ComboFileFilter + " (*" + PackExchangeService.FileExtension + ")|*" + PackExchangeService.FileExtension + "|JSON (*.json)|*.json|Tüm dosyalar (*.*)|*.*";
-                return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
-            }
-        }
-
-        /// <summary>Sürüklenen veride tek bir .json dosyası varsa yolu; yoksa null.</summary>
-        private static string DroppedPackFile(IDataObject data)
-        {
-            var files = data == null ? null : data.GetData(DataFormats.FileDrop) as string[];
-            if (files == null || files.Length != 1) return null;
-            return files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? files[0] : null;
-        }
-
         private void AddNew()
         {
             using (var dlg = new PackEditForm())
@@ -422,7 +392,7 @@ namespace MyProject.UI.Packs
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SavedPack != null)
                 {
-                    SetStatus("Kopya kaydedildi.");
+                    SetStatus(UiText.T("presets.copySaved"));
                     ReloadList();
                     SelectById(dlg.SavedPack.PackId);
                 }

@@ -78,7 +78,7 @@ namespace EditorUiSandbox
             Check("kart adı yazılı: 'Çapraz geçiş' kartı var", tv.CardFor("fade") != null && tv.CardFor("fade").Title == "Çapraz geçiş");
             tv.SetSearch("savrul");
             Pump(() => false, 100);
-            Check("arama 'savrul' → yalnız whip", tv.VisibleCodes.SequenceEqual(new[] { "whip" }), string.Join(",", tv.VisibleCodes));
+            Check("arama 'savrul' → yalnız whip ve pürüzsüz sürümü", tv.VisibleCodes.OrderBy(c => c, StringComparer.Ordinal).SequenceEqual(new[] { "whip", "whip_smooth" }), string.Join(",", tv.VisibleCodes));
             tv.SetSearch("zzz");
             Pump(() => false, 100);
             Check("bilerek-boz: olmayan ada arama sonuç vermez", tv.VisibleCodes.Count == 0);
@@ -131,7 +131,7 @@ namespace EditorUiSandbox
             if (locked) Console.WriteLine("  BİLGİ  ekran kilitli/üstte başka pencere: fare mesajları pencereye doğrudan gitti (SendInput kullanılmadı); BM kilitsiz koşsun.");
             ContextMenuStrip menu = tl.BuildTransitionMenu(tr.Id);
             var names = menu.Items.OfType<ToolStripItem>().Select(i => i.Text).ToList();
-            Check("sağ tık menüsü: 'Geçişi değiştir…', 'Sil', 'Bu izdeki tüm kesmelere uygula'", names.Contains("Geçişi değiştir…") && names.Contains("Sil") && names.Contains("Bu izdeki tüm kesmelere uygula"), string.Join("|", names));
+            Check("sağ tık menüsü: 'Geçişi değiştir…', 'Sil', 'Bu katmandaki tüm kesmelere uygula'", names.Contains("Geçişi değiştir…") && names.Contains("Sil") && names.Contains("Bu katmandaki tüm kesmelere uygula"), string.Join("|", names));
             var change = (ToolStripMenuItem)menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Geçişi değiştir…");
             Check("'Geçişi değiştir…' alt menüsünde eski 14 geçiş eski sırasıyla başta (toplam ≥ 14), push işaretli", change.DropDownItems.Count >= 14 && change.DropDownItems.Cast<ToolStripItem>().Take(14).Select(i => i.Text).SequenceEqual(first14.Select(c => TransitionLibrary.Resolve(c).Meta.Name)) &&change.DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Checked && i.Text == "İtme"));
             change.DropDownItems.OfType<ToolStripMenuItem>().First(i => i.Text == "Çapraz geçiş").PerformClick();
@@ -161,9 +161,9 @@ namespace EditorUiSandbox
 
             // ---- 6) Hepsine uygula + sil + geri al
             menu = tl.BuildTransitionMenu(tr.Id);
-            menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Bu izdeki tüm kesmelere uygula").PerformClick();
+            menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Bu katmandaki tüm kesmelere uygula").PerformClick();
             Pump(() => false, 150);
-            Check("'Bu izdeki tüm kesmelere uygula' → setTransitionAll komutu", s.History.Last().Command == "setTransitionAll");
+            Check("'Bu katmandaki tüm kesmelere uygula' → setTransitionAll komutu", s.History.Last().Command == "setTransitionAll");
             menu = tl.BuildTransitionMenu(tr.Id);
             menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Sil").PerformClick();
             Pump(() => false, 150);

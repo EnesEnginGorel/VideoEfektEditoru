@@ -1,0 +1,108 @@
+### her vuruş
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12","fx_13","fx_14","fx_15","fx_16","fx_17","fx_18","fx_19","fx_20","fx_21","fx_22","fx_23","fx_24"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | batch · 1 komut (placeOnBeats)
+belge: 6a52cd06f641d217a4858f50 · 24 efekt · 0 grup
+### every 1
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12","fx_13","fx_14","fx_15","fx_16","fx_17","fx_18","fx_19","fx_20","fx_21","fx_22","fx_23","fx_24"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 24 efekt
+belge: dfe6706267a1c20c21d46823 · 24 efekt · 0 grup
+### every 2
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 12 efekt
+belge: 6286865aca93d5b44a5b4ceb · 12 efekt · 0 grup
+### every 4
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 6 efekt
+belge: 8ccd0599cd8ddc481e8ce61b · 6 efekt · 0 grup
+### accentsOnly
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 3 efekt
+belge: fe89616443a45d4d5eef05e6 · 3 efekt · 0 grup
+### minStrength
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 12 efekt
+belge: cecedd87c169958a1e949e6d · 12 efekt · 0 grup
+### aralık + ofset
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12","fx_13"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 13 efekt
+belge: f113f1cb180d2ba16d418438 · 13 efekt · 0 grup
+### güce göre + ayarlar
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 12 efekt
+belge: 30e8e4e2d021b3385f22d39a · 12 efekt · 0 grup
+### preset
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 6 efekt
+belge: 85c78daf6f5b766e54459150 · 6 efekt · 0 grup
+### preset klibe
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"NOT_FOUND","message":"'cl_9' kimlikli video/görüntü klibi bulunamadı.","hint":"efekt alabilen klipler: (hiç yok)","path":"args.clip"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### paket
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 6 kombo
+belge: 98f918529323610474e938e3 · 12 efekt · 6 grup
+### paket sonu taşar
+{"ok":false,"revision":2,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12","fx_13","fx_14","fx_15","fx_16","fx_17","fx_18","fx_19","fx_20","fx_21","fx_22","fx_23","fx_24","fx_25","fx_26","fx_27","fx_28","fx_29","fx_30","fx_31","fx_32","fx_33","fx_34","fx_35","fx_36","fx_37","fx_38","fx_39","fx_40","fx_41","fx_42","fx_43","fx_44","fx_45","fx_46","fx_47"],"warnings":[],"errors":[{"code":"OUT_OF_RANGE","message":"'startMs' zaman çizgisinin süresinden (12000 ms) küçük olmalı, verilen 12360.","hint":"geçerli aralık 0..11999 (son klip/yazı/üretici 12000 ms'de biter)","path":"args.pack.items[1].offsetMs"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### ofset sonu taşar
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12","fx_13","fx_14","fx_15","fx_16","fx_17","fx_18","fx_19","fx_20","fx_21","fx_22"],"warnings":["2 vuruş atlandı: video süresinin (12000 ms) dışında."],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 22 efekt
+belge: a6dc2093f5a3fa36e0cd84ea · 22 efekt · 0 grup
+### dolu yerler
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12","fx_13","fx_14","fx_15","fx_16","fx_17","fx_18","fx_19","fx_20","fx_21","fx_22","fx_23","fx_24"],"warnings":["6 vuruş atlandı: aynı efekt zaten orada (üst üste binerdi)."],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | batch · 2 komut (placeOnBeats, placeOnBeats)
+belge: 300b6bfa51efa51445c108e8 · 24 efekt · 0 grup
+### iki kez
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6","fx_7","fx_8","fx_9","fx_10","fx_11","fx_12"],"warnings":["12 vuruş atlandı: aynı efekt zaten orada (üst üste binerdi).","Hiçbir öğe konmadı; proje değişmedi."],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | batch · 2 komut (placeOnBeats, placeOnBeats)
+belge: c738c1bdc93457179b9e870c · 12 efekt · 0 grup
+### sona kadar
+{"ok":true,"revision":3,"createdIds":["fx_1","fx_2","fx_3","fx_4","fx_5","fx_6"],"warnings":[],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats · 6 efekt
+belge: cdd435f12de931d332cf0042 · 6 efekt · 0 grup
+### vuruş yok
+{"ok":true,"revision":3,"createdIds":[],"warnings":["Seçilen vuruş yok (filtreler çok sıkı, aralıkta vuruş yok ya da ses vuruşsuz); proje değişmedi."],"errors":[]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de | placeOnBeats
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### kilitli iz
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"TRACK_LOCKED","message":"'trk_1' izi kilitli: 'addEffect' onu değiştiremez.","hint":"önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"trk_1\",\"locked\":false}}","path":"batch[1].args"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### güven düşük
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"LOW_CONFIDENCE","message":"Vuruş güveni düşük (0.90 < 0.95): bu sesin düzenli vuruşu yok ya da belirsiz; bu vuruşlara efekt koymak müzikle uyumsuz çıkar.","hint":"sesi kontrol edin (vuruş var mı?); yine de koymak için minConfidence 0 verin","path":"args.minConfidence"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### mod yok
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"MISSING_ARG","message":"'placeOnBeats' için 'effect', 'pack' ya da 'preset'ten biri gerekir.","hint":"örn. {\"effect\":\"flash\",\"every\":2}","path":"args"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### iki mod
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"INVALID_VALUE","message":"'effect', 'pack' ve 'preset'ten yalnız BİRİ verilir.","hint":"örn. {\"effect\":\"flash\",\"every\":2}","path":"args"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### every 3
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"INVALID_VALUE","message":"'every' 1, 2 ya da 4 olmalı, verilen 3.","hint":"bunu mu demek istediniz: 2 (her ikinci vuruş) ya da 4 (her dördüncü / ölçü başı)?","path":"args.every"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### ters aralık
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"OUT_OF_RANGE","message":"'toMs' (1000) 'fromMs'ten (5000) büyük olmalı.","hint":"örn. fromMs 0, toMs 10000","path":"args.toMs"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### bilinmeyen efekt
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"UNKNOWN_EFFECT","message":"'flashh' adlı efekt bulunamadı.","hint":"bunu mu demek istediniz: 'flash'?","path":"args.effect"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### bilinmeyen parametre
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"UNKNOWN_PARAM","message":"'flash' efektinde 'yok' adlı parametre yok.","hint":"geçerli parametreler: strength, color, shape, cx, cy","path":"args.params.yok"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### bilinmeyen medya
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"NO_MEDIA","message":"Projede 'md_7' kimlikli medya yok; geçerli kimlikler: md_1.","hint":"önce analiz edin: vfxcli analyze proje.vfxproj (MCP: analyze aracı) ya da editörde ♪ Vuruşlar → Vuruşları bul; sonra komutu yeniden deneyin","path":"args.media"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 8feff6953139142fc2b80295 · 0 efekt · 0 grup
+### çok fazla vuruş
+{"ok":false,"revision":2,"createdIds":[],"warnings":[],"errors":[{"code":"OUT_OF_RANGE","message":"500 vuruş seçildi; tek komutta en çok 400 öğe konur.","hint":"every 2 deneyin, fromMs/toMs ile aralığı daraltın ya da minStrength/accentsOnly ile yalnız güçlü vuruşları seçin","path":"args.every"}]}
+geçmiş: addMedia | addClip · md_1 0,0 sn'de
+belge: 04a54060d0aa65614beada9d · 0 efekt · 0 grup

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Windows.Forms;
 using MyProject.Engine;
 
 namespace MyProject.UI.Editor
@@ -14,6 +15,7 @@ namespace MyProject.UI.Editor
         private int _contentHeight;
         private long _layoutRevision = -1;
         private ProjectDocument _layoutDoc;
+        private readonly Dictionary<string, int> _lanes = new Dictionary<string, int>(StringComparer.Ordinal);   // efekt → alt satır (0 = en üst)
 
         /// <summary>
         /// Satır bloklarını kurar. Sıra: ekranda ÜSTTEN aşağı = iz listesinin SONUNDAN başına (listenin sonu en üstte çizilir).
@@ -27,7 +29,11 @@ namespace MyProject.UI.Editor
             _layoutRevision = _session.Revision;
             _layoutDoc = doc;
             _rows.Clear();
+            _lanes.Clear();
             int y = 0;
+            _blankRows.Clear();
+            bool blank = doc.Tracks.All(TrackIsEmpty);
+            if (blank) y = AddBlankRow(doc, ProjectDocument.TextKind, y);
             if (doc.Camera.Animations.Count > 0)
             {
                 _rows.Add(new RowInfo { IsCamera = true, Index = 0, Top = 0, Height = CameraRowHeight, MainHeight = CameraRowHeight });
@@ -46,7 +52,8 @@ namespace MyProject.UI.Editor
                 switch (t.Kind)
                 {
                     case ProjectDocument.EffectsKind:
-                        row.Height = Math.Max(1, t.Items.Count) * LaneHeight;
+                        row.LaneCount = AssignLanes(t);
+                        row.Height = row.LaneCount * LaneHeight;
                         row.MainHeight = row.Height;
                         break;
                     case ProjectDocument.VideoKind:
@@ -66,7 +73,30 @@ namespace MyProject.UI.Editor
                 _rows.Add(row);
                 y += row.Height;
             }
-            _contentHeight = y;
+            if (blank)
+            {
+                y = AddBlankRow(doc, ProjectDocument.VideoKind, y);
+                y = AddBlankRow(doc, ProjectDocument.AudioKind, y);
+            }
+            _addRowTop = y;   // en altta "+ Katman ekle" (satır listesinde değil: üstüne öğe bırakılmaz)
+            _contentHeight = y + AddRowHeight;
+        }
+
+        /// <summary>İzdeki efektlere alt satır verir (hesap: <see cref="TimelineLayers.SubRows"/>) ve satır sayısını döndürür.</summary>
+        private int AssignLanes(Track t)
+        {
+            int[] sub = TimelineLayers.SubRows(t.Items.Select(e => new[] { e.StartMs, e.StartMs + (e.Envelope != null ? e.Envelope.TotalMs : 0) }).ToList());
+            int count = TimelineLayers.CountOf(sub);
+            for (int i = 0; i < sub.Length; i++) _lanes[t.Items[i].Id] = count - 1 - sub[i];   // hesap alttan sayar, çizim üstten
+            return count;
+        }
+
+        private ItemInfo EffectInfo(Track t, int index)
+        {
+            EnsureLayout();
+            int lane;
+            _lanes.TryGetValue(t.Items[index].Id, out lane);
+            return ItemInfo.ForEffect(t, index, t.Items[index], lane);
         }
 
         /// <summary>
@@ -82,14 +112,20 @@ namespace MyProject.UI.Editor
             return order;
         }
 
-        /// <summary>Video izinde dalga formu bölümü gerekir mi: en az bir klip sesi olabilen (görüntü değil, hasAudio=false değil) medyadan.</summary>
-        private static bool HasAudioPart(ProjectDocument doc, Track t)
+        /// <summary>
+        /// Video izinde dalga formu bölümü gerekir mi: en az bir klip sesi olabilen (görüntü değil, hasAudio=false değil) medyadan. Dalga formu
+        /// okunup dosyanın sessiz olduğu anlaşılınca bölüm kalkar (G98: yalnız "ses yok" yazan satır ses katmanını ekranın dışına itiyordu).
+        /// </summary>
+        private bool HasAudioPart(ProjectDocument doc, Track t)
         {
-            if (t.Clips.Count == 0) return true;   // boş video izi: eski görünümle aynı (şerit + ses bölümü)
+            if (t.Clips.Count == 0) return false;   // G98: boş izde ses bölümü yalnız yer kaplıyordu
             foreach (ClipItem c in t.Clips)
             {
                 MediaRef m = doc.FindMedia(c.Media);
-                if (m != null && m.Kind == MediaRef.VideoKind && m.HasAudio != false) return true;
+                if (m == null || m.Kind != MediaRef.VideoKind || m.HasAudio == false) continue;
+                MediaStripEntry entry = EntryOf(m);
+                bool silent = entry != null && !entry.Loading && entry.Error == null && entry.Wave != null && entry.Wave.Peaks.Length == 0;
+                if (!silent) return true;
             }
             return false;
         }
@@ -130,13 +166,21 @@ namespace MyProject.UI.Editor
             return row == null ? Rectangle.Empty : HeaderRect(row);
         }
 
-        /// <summary>Test için: iz başlığındaki düğmenin dikdörtgeni — part: "mute" | "solo" | "delete" (düğme bu izde yoksa Empty).</summary>
+        /// <summary>Test için: iz başlığındaki düğmenin dikdörtgeni — part: "mute" | "solo" | "lock" | "hide" | "add" | "delete" (düğme bu izde yoksa Empty).</summary>
         public Rectangle GetTrackButtonBounds(string trackId, string part)
         {
             Track t = _session == null ? null : _session.Document.FindTrack(trackId);
             RowInfo row = t == null ? null : RowOf(t);
             if (row == null) return Rectangle.Empty;
-            return HeaderButton(row, part == "mute" ? HeaderPart.Mute : part == "solo" ? HeaderPart.Solo : part == "lock" ? HeaderPart.Lock : part == "hide" ? HeaderPart.Hide : HeaderPart.Delete);
+            return HeaderButton(row, part == "mute" ? HeaderPart.Mute : part == "solo" ? HeaderPart.Solo : part == "lock" ? HeaderPart.Lock : part == "hide" ? HeaderPart.Hide : part == "add" ? HeaderPart.Add : HeaderPart.Delete);
+        }
+
+        /// <summary>Test için: başlıkta katman adının yeri.</summary>
+        public Rectangle GetTrackNameBounds(string trackId)
+        {
+            Track t = _session == null ? null : _session.Document.FindTrack(trackId);
+            RowInfo row = t == null ? null : RowOf(t);
+            return row == null ? Rectangle.Empty : HeaderName(row);
         }
 
         /// <summary>Test için: keyframe elmasının merkezi (denetim koordinatları); öğe/anahtar yoksa Point.Empty.</summary>
@@ -171,7 +215,7 @@ namespace MyProject.UI.Editor
             ProjectDocument doc = _session.Document;
             foreach (Track t in doc.Tracks)
             {
-                for (int i = 0; i < t.Items.Count; i++) if (t.Items[i].Id == id) return ItemInfo.ForEffect(t, i, t.Items[i]);
+                for (int i = 0; i < t.Items.Count; i++) if (t.Items[i].Id == id) return EffectInfo(t, i);
                 foreach (ClipItem c in t.Clips) if (c.Id == id) return ItemInfo.ForClip(doc, t, c);
                 foreach (TextItem x in t.Texts) if (x.Id == id) return ItemInfo.ForText(t, x);
             }
@@ -185,7 +229,7 @@ namespace MyProject.UI.Editor
             ProjectDocument doc = _session.Document;
             foreach (Track t in doc.Tracks)
             {
-                for (int i = 0; i < t.Items.Count; i++) yield return ItemInfo.ForEffect(t, i, t.Items[i]);
+                for (int i = 0; i < t.Items.Count; i++) yield return EffectInfo(t, i);
                 foreach (ClipItem c in t.Clips) yield return ItemInfo.ForClip(doc, t, c);
                 foreach (TextItem x in t.Texts) yield return ItemInfo.ForText(t, x);
             }
@@ -256,10 +300,12 @@ namespace MyProject.UI.Editor
             ProjectDocument doc = _session.Document;
             if (t.Kind == ProjectDocument.EffectsKind)
             {
-                int lane = (p.Y - AbsY(row.Top)) / LaneHeight;
-                if (lane < 0 || lane >= t.Items.Count) return null;
-                ItemInfo e = ItemInfo.ForEffect(t, lane, t.Items[lane]);
-                return BarRect(e).Contains(p) ? e : null;
+                for (int i = t.Items.Count - 1; i >= 0; i--)   // sonra çizilen (üstteki) önce
+                {
+                    ItemInfo e = EffectInfo(t, i);
+                    if (BarRect(e).Contains(p)) return e;
+                }
+                return null;
             }
             foreach (ClipItem c in t.Clips)
             {
@@ -292,45 +338,61 @@ namespace MyProject.UI.Editor
         }
 
         /// <summary>
-        /// Başlık düğmesinin dikdörtgeni (Sessiz, Solo, Sil, Kilit, Göz); düğme bu izde yoksa Empty. Sıra soldan sağa:
-        /// [Sessiz][Solo] (ya da boş izde [Sil]) [Kilit] [Göz]. Boş izin sesi/solosu anlamsız: yerine "Sil" görünür. Ses izinde Göz yok.
+        /// Başlık düğmesinin dikdörtgeni; düğme bu izde yoksa Empty. G98: hepsi adın sağında, TEK satırda ve sağa hizalı sabit sütunlarda:
+        /// [M][S] (boş izde yerine [Sil]) [Kilit] [Göz] [+]. Böylece aynı düğme her katmanda aynı x'te durur; ses izinde Göz sütunu boş kalır.
         /// </summary>
         private Rectangle HeaderButton(RowInfo row, HeaderPart part)
         {
             if (row.Track == null) return Rectangle.Empty;
             Track t = row.Track;
-            bool clipTrack = t.HasAudioSettings;
             bool empty = TrackIsEmpty(t);
             Rectangle h = HeaderRect(row);
-            int bh = UiTheme.Gap * 2 + UiTheme.SmallGap / 2;          // 20 px
-            int y = h.Y + Math.Min(h.Height, t.Kind == ProjectDocument.VideoKind ? VideoTrackHeight : t.Kind == ProjectDocument.AudioKind ? AudioLaneHeight : LaneHeight) - bh - UiTheme.SmallGap / 2;
-            int muteW = 40, soloW = 30, delW = 30, iconW = 22, gap = UiTheme.SmallGap;
-            int x = h.X + UiTheme.SmallGap * 2;
-            bool showMute = clipTrack && !empty;
-            bool showDel = empty && CanDeleteTrack(t);
+            int bar = t.Kind == ProjectDocument.VideoKind ? VideoTrackHeight : t.Kind == ProjectDocument.AudioKind ? AudioLaneHeight : LaneHeight;
+            int bh = UiTheme.Gap * 2 + UiTheme.SmallGap;          // 20 px
+            int y = h.Y + (Math.Min(h.Height, bar) - bh) / 2;
+            int step = HeaderIconWidth + 1;
+            int addX = h.Right - UiTheme.SmallGap * 2 - HeaderIconWidth;
+            int lockX = addX - 2 * step;                          // [Kilit][Göz][+]
             switch (part)
             {
-                case HeaderPart.Mute: return showMute ? new Rectangle(x, y, muteW, bh) : Rectangle.Empty;
-                case HeaderPart.Solo: return showMute ? new Rectangle(x + muteW + gap, y, soloW, bh) : Rectangle.Empty;
-                case HeaderPart.Delete: return showDel ? new Rectangle(x, y, delW, bh) : Rectangle.Empty;
+                case HeaderPart.Add: return new Rectangle(addX, y, HeaderIconWidth, bh);
+                case HeaderPart.Hide: return t.Kind == ProjectDocument.AudioKind ? Rectangle.Empty : new Rectangle(addX - step, y, HeaderIconWidth, bh);
+                case HeaderPart.Lock: return new Rectangle(lockX, y, HeaderIconWidth, bh);
+                case HeaderPart.Mute: return t.HasAudioSettings && !empty ? new Rectangle(lockX - 2 * step, y, HeaderIconWidth, bh) : Rectangle.Empty;
+                case HeaderPart.Solo: return t.HasAudioSettings && !empty ? new Rectangle(lockX - step, y, HeaderIconWidth, bh) : Rectangle.Empty;
+                case HeaderPart.Delete:
+                    if (!empty || !CanDeleteTrack(t)) return Rectangle.Empty;
+                    int w = Math.Max(2 * step - 1, TextRenderer.MeasureText(UiText.T("common.delete"), UiTheme.CaptionFont).Width);
+                    return new Rectangle(lockX - 1 - w, y, w, bh);
             }
-            int next = showMute ? x + muteW + gap + soloW + gap : showDel ? x + delW + gap : x;
-            if (t.Kind == ProjectDocument.TextKind || t.Kind == ProjectDocument.EffectsKind)
-            {
-                // alçak satırlar (yazı, efekt): ad + alt yazı iki satır yer tutar; Kilit/Göz sağ üst köşede
-                int top = h.Y + gap;
-                int hideX = h.Right - gap * 2 - iconW;
-                if (part == HeaderPart.Hide) return new Rectangle(hideX, top, iconW, bh);
-                if (part == HeaderPart.Lock) return new Rectangle(hideX - gap - iconW, top, iconW, bh);
-            }
-            if (part == HeaderPart.Lock) return new Rectangle(next, y, iconW, bh);
-            if (part == HeaderPart.Hide) return t.Kind == ProjectDocument.AudioKind ? Rectangle.Empty : new Rectangle(next + iconW + gap, y, iconW, bh);
             return Rectangle.Empty;
+        }
+
+        private const int HeaderIconWidth = 22;
+
+        /// <summary>Adın ve alt yazının bittiği yer: soldaki ilk düğmenin solu.</summary>
+        private int HeaderTextRight(RowInfo row)
+        {
+            int right = ContentLeft - UiTheme.SmallGap;
+            foreach (HeaderPart part in ButtonParts)
+            {
+                Rectangle r = HeaderButton(row, part);
+                if (!r.IsEmpty) right = Math.Min(right, r.Left - UiTheme.SmallGap);
+            }
+            return right;
+        }
+
+        /// <summary>Başlıkta katman adının yeri: düğmelerle aynı hizada, onlara değmeden.</summary>
+        private Rectangle HeaderName(RowInfo row)
+        {
+            Rectangle add = HeaderButton(row, HeaderPart.Add);
+            int line = UiTheme.RowHeight / 2 + 1;
+            return new Rectangle(UiTheme.Space3, add.Y + (add.Height - line) / 2, Math.Max(0, HeaderTextRight(row) - UiTheme.Space3), line);
         }
 
         private HeaderPart HeaderPartAt(RowInfo row, Point p)
         {
-            foreach (HeaderPart part in new[] { HeaderPart.Mute, HeaderPart.Solo, HeaderPart.Delete, HeaderPart.Lock, HeaderPart.Hide })
+            foreach (HeaderPart part in ButtonParts)
             {
                 Rectangle r = HeaderButton(row, part);
                 if (!r.IsEmpty && r.Contains(p)) return part;
@@ -353,18 +415,23 @@ namespace MyProject.UI.Editor
         public string TrackName(Track t)
         {
             if (_session == null || t == null) return "";
-            List<Track> same = _session.Document.Tracks.Where(x => x.Kind == t.Kind).ToList();
-            int n = same.IndexOf(t) + 1;
-            switch (t.Kind)
-            {
-                case ProjectDocument.VideoKind: return "Video " + n.ToString(CultureInfo.InvariantCulture);
-                case ProjectDocument.AudioKind: return "Müzik " + n.ToString(CultureInfo.InvariantCulture);
-                case ProjectDocument.TextKind: return "Yazı " + n.ToString(CultureInfo.InvariantCulture);
-                default: return same.Count > 1 ? "Efektler " + n.ToString(CultureInfo.InvariantCulture) : "Efektler";
-            }
+            // G97 §C: katmanda yalnız bir vuruş grubu varsa "Flaş ×12"
+            ItemGroup g = t.Kind == ProjectDocument.EffectsKind && t.Items.Count > 1 ? _session.Document.GroupOf(t.Items[0].Id) : null;
+            if (g != null && g.Recipe != null && t.Items.All(x => g.Items.Contains(x.Id)))
+                return UiText.F("timeline.layerBeatGroup", Beats.BeatRecipe.NameOf(_effects, g.Recipe.Args, g.Label), Beats.BeatRecipe.PlacesOf(_session.Document, g).Count);
+            return TrackName(_session.Document, t);
         }
 
-        /// <summary>Başlıkta adın altındaki küçük gri yazı: ilk klibin dosya adı (yazı izinde ilk yazı); efekt izinde yok (null).</summary>
+        /// <summary>Katman adının tek kaynağı (ses karıştırıcı da kullanır).</summary>
+        internal static string TrackName(ProjectDocument doc, Track t)
+        {
+            List<Track> same = doc.Tracks.Where(x => x.Kind == t.Kind).ToList();
+            string name = t.Kind == ProjectDocument.VideoKind ? UiText.T("timeline.layerVideo") : t.Kind == ProjectDocument.AudioKind ? UiText.T("timeline.layerAudio")
+                : t.Kind == ProjectDocument.TextKind ? UiText.T("timeline.layerText") : UiText.T("timeline.layerEffect");
+            return same.Count > 1 ? name + " " + (same.IndexOf(t) + 1).ToString(CultureInfo.InvariantCulture) : name;
+        }
+
+        /// <summary>Başlık ipucunda addan sonraki ayrıntı: ilk klibin dosya adı (yazı izinde ilk yazı); efekt izinde yok (null).</summary>
         public string TrackSubtitle(Track t)
         {
             if (_session == null || t == null || t.Kind == ProjectDocument.EffectsKind) return null;
@@ -379,12 +446,11 @@ namespace MyProject.UI.Editor
             return string.IsNullOrEmpty(m.Path) ? m.Id : System.IO.Path.GetFileName(m.SourcePath ?? m.Path);
         }
 
-        /// <summary>İz başlığının ipucu: okunur ad, tam dosya adı ve iz kimliği.</summary>
+        /// <summary>İz başlığının ipucu: okunur ad ve tam dosya adı.</summary>
         private string TrackTip(Track t)
         {
             string sub = TrackSubtitle(t);
-            return TrackName(t) + (sub != null ? " — " + sub : "") + " (iz kimliği: " + t.Id + ")\nSürükleyerek izin sırasını değiştirin"
-                + (t.Kind == ProjectDocument.AudioKind ? " (ses izleri yalnız ses bölümünde taşınır)." : " (üstteki iz alttakinin üstüne çizilir).");
+            return UiText.F("timeline.trackTip", TrackName(t), (sub != null ? " — " + sub : ""), (t.Kind == ProjectDocument.AudioKind ? UiText.T("timeline.audioTrackOrder") : UiText.T("timeline.videoTrackOrder")));
         }
 
         private static string Clip30(string text)
@@ -460,6 +526,12 @@ namespace MyProject.UI.Editor
             return null;
         }
 
+        private string AnimatedName(string id)
+        {
+            ItemInfo it = FindInfo(id);
+            return it == null ? id : ItemName(it);
+        }
+
         /// <summary>Elmasın ipucu: yol adları + değer + eğri.</summary>
         private string DescribeDiamond(DiamondRef d)
         {
@@ -470,9 +542,9 @@ namespace MyProject.UI.Editor
             {
                 Keyframe k = kv.Value.FirstOrDefault(x => x.TMs == d.TMs);
                 if (k == null) continue;
-                lines.Add(kv.Key + " = " + k.V.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " · eğri: " + k.Ease + " (sonraki parça)");
+                lines.Add(UiText.F("timeline.keyframeTipLine", kv.Key, k.V.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), k.Ease));
             }
-            return (d.OwnerId == CameraData.Id ? "Kamera" : d.OwnerId) + " · " + (d.TMs / 1000.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " sn\n" + string.Join("\n", lines);
+            return UiText.F("timeline.keyframeTip", (d.OwnerId == CameraData.Id ? UiText.T("timeline.camera") : AnimatedName(d.OwnerId)), (d.TMs / 1000.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture), string.Join("\n", lines));
         }
     }
 }

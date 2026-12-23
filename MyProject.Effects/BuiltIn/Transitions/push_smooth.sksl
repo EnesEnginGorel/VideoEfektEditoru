@@ -1,0 +1,168 @@
+/*{
+  "schemaVersion": 1,
+  "code": "push_smooth",
+  "name": "İtme (pürüzsüz)",
+  "category": "Geçiş",
+  "description": "Giren klip çıkanı üstel hızlanıp hızla durarak iter; ortada uzun, kopyasız hareket bulanıklığı ve hafif renk kayması.",
+  "kind": "transition",
+  "durationMs": 450,
+  "curve": "linear"
+}*/
+// PÜRÜZSÜZ İTME. Eski 'push' (hiç bulanıklık yok) yerine seçilebilecek yeni sürüm.
+// İki klip yan yana bir şerit gibi birlikte kayar. Kayma yolu üstel: yavaş başlar, ortada fırlar, hızla durur.
+//   x = ilk yarıda 2t, ikinci yarıda 2(1 − t);  e(x) = (2^(6x) − 1) / 63
+//   yol     = boy · (ilk yarıda e/2, sonra 1 − e/2)
+//   iz boyu = boy · bulanıklık · 2^(6(x − 1))     (hızla orantılı)
+// Ortada iki klibin dikişi bulanıklığın içinde kaybolur; çapraz geçiş yoktur. Şeridin uçları AYNA ile doldurulur.
+// Örnekleme: whip_smooth ile aynı (sabit sapma deseni, renk kayması ağırlıkla). Dikişe değmeyen piksel tek klip okur; dikişin
+// üstündeki piksel her örnekte iki klibi de okuyup birini seçer.
+// HIZ (T4-1): Skia CPU bir 'if' bloğunu ancak içinde döngü varsa (ve grupta o bloğa giren piksel yoksa) gerçekten atlar; düz 'if'
+// içindeki okumalar koşul sağlanmasa da hesaplanır (ölçüldü: 10 ms yerine 110–155 ms). Bu yüzden her örnek bloğu tek turluk bir
+// 'for (once)' içindedir. Örnekler döngüyle değil açık satırlarla yazılıdır (döngü içinde dönmek ≈ 1,5 kat pahalı).
+// Örnek sayısı izin PİKSEL boyuna bağlı: iz yoksa 1, 160 px'e kadar 8, daha uzunda 12.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float dir;       // @choice "Sağa|Sola|Aşağı|Yukarı" @label "Yön" @default 0 @desc "Şeridin kayma yönü; Sağa = klipler sağa kayar, giren klip soldan gelir."
+uniform float blurLen;   // @label "Bulanıklık" @min 0 @max 0.6 @default 0.25 @desc "Ortadaki hareket bulanıklığının uzunluğu, kare boyuna oranla."
+uniform float chroma;    // @label "Renk kayması" @min 0 @max 1 @default 0.35 @desc "Bulanık izin uçlarında kırmızı/mavi ayrışması; 0 = kapalı."
+
+half4 main(float2 p) {
+    float2 v = float2(1.0, 0.0);
+    if (dir > 2.5) v = float2(0.0, -1.0);
+    else if (dir > 1.5) v = float2(0.0, 1.0);
+    else if (dir > 0.5) v = float2(-1.0, 0.0);
+    float2 ax = abs(v);
+    float ext = dot(uResolution, ax);
+    float sg = v.x + v.y;
+    bool first = uProgress < 0.5;
+    float x = first ? uProgress * 2.0 : (1.0 - uProgress) * 2.0;
+    float e2 = exp2(6.0 * x);
+    float half_ = (e2 - 1.0) * (0.5 / 63.0);
+    float d = ext * (first ? half_ : 1.0 - half_);                    // kaç piksel kaydı
+    float L = ext * blurLen * e2 * (1.0 / 64.0);
+    float2 cross = p * (1.0 - ax);
+    float j = fract(dot(floor(p), float2(0.754877, 0.569840)) + uSeed * 0.381966);
+    bool fine = L > 160.0;                                            // uzun iz: 12 örnek
+    float stepA = L * (fine ? 0.083333333 : 0.125);
+    float at = dot(p, ax) - sg * d - L * 0.5 + j * stepA;             // çıkan klibin eksen koordinatında izin ilk örneği
+    float shiftB = sg * ext;                                          // giren klip şeritte bir kare boyu ötede
+    float last = at + L - stepA;
+    bool onlyFrom = at >= 0.0 && last < ext;                          // iz tamamen çıkan klipte
+    bool onlyTo = last < 0.0 || at >= ext;                            // iz tamamen giren klipte
+    half4 lo = half4(0.0);                                            // izin ilk yarısı
+    half4 hi = half4(0.0);                                            // ikinci yarı
+    if ((onlyFrom) && !fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += from.eval(cross + ax * at);
+            lo += from.eval(cross + ax * (at + stepA * 1.0));
+            lo += from.eval(cross + ax * (at + stepA * 2.0));
+            lo += from.eval(cross + ax * (at + stepA * 3.0));
+            hi += from.eval(cross + ax * (at + stepA * 4.0));
+            hi += from.eval(cross + ax * (at + stepA * 5.0));
+            hi += from.eval(cross + ax * (at + stepA * 6.0));
+            hi += from.eval(cross + ax * (at + stepA * 7.0));
+        }
+    }
+    if ((onlyFrom) && fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += from.eval(cross + ax * at);
+            lo += from.eval(cross + ax * (at + stepA * 1.0));
+            lo += from.eval(cross + ax * (at + stepA * 2.0));
+            lo += from.eval(cross + ax * (at + stepA * 3.0));
+            lo += from.eval(cross + ax * (at + stepA * 4.0));
+            lo += from.eval(cross + ax * (at + stepA * 5.0));
+            hi += from.eval(cross + ax * (at + stepA * 6.0));
+            hi += from.eval(cross + ax * (at + stepA * 7.0));
+            hi += from.eval(cross + ax * (at + stepA * 8.0));
+            hi += from.eval(cross + ax * (at + stepA * 9.0));
+            hi += from.eval(cross + ax * (at + stepA * 10.0));
+            hi += from.eval(cross + ax * (at + stepA * 11.0));
+        }
+    }
+    if ((onlyTo) && !fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += to.eval(cross + ax * (ext - abs(ext - abs(at + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 1.0) + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 2.0) + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 3.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 4.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 5.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 6.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 7.0) + shiftB))));
+        }
+    }
+    if ((onlyTo) && fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += to.eval(cross + ax * (ext - abs(ext - abs(at + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 1.0) + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 2.0) + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 3.0) + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 4.0) + shiftB))));
+            lo += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 5.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 6.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 7.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 8.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 9.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 10.0) + shiftB))));
+            hi += to.eval(cross + ax * (ext - abs(ext - abs((at + stepA * 11.0) + shiftB))));
+        }
+    }
+    if ((!onlyFrom && !onlyTo) && !fine) {
+        for (int once = 0; once < 1; once++) {
+            float t;
+            t = at;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 1.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 2.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 3.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 4.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 5.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 6.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 7.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+        }
+    }
+    if ((!onlyFrom && !onlyTo) && fine) {
+        for (int once = 0; once < 1; once++) {
+            float t;
+            t = at;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 1.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 2.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 3.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 4.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 5.0;
+            lo += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 6.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 7.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 8.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 9.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 10.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+            t = at + stepA * 11.0;
+            hi += (t >= 0.0 && t < ext) ? from.eval(cross + ax * t) : to.eval(cross + ax * (ext - abs(ext - abs(t + shiftB))));
+        }
+    }
+    // renk kayması: izin ön yarısında (hi) kırmızı, arka yarısında (lo) mavi ağır basar; ek okuma yok
+    half norm = fine ? half(1.0 / 12.0) : half(1.0 / 8.0);             // örnek sayısının tersi (iz yokken lo + hi = 8 × örnek)
+    half4 sum = (lo + hi) * norm;
+    half2 shiftRB = (hi.rb - lo.rb) * (norm * half(0.5 * chroma));
+    return half4(sum.r + shiftRB.x, sum.g, sum.b - shiftRB.y, 1.0);
+}

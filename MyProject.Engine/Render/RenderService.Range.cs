@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -32,23 +33,23 @@ namespace MyProject.Engine.Render
                 + durationMs.ToString(CultureInfo.InvariantCulture) + ", to > from)";
             if (from < 0)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "fromMs " + from + " eksi olamaz.", valid, "fromMs"));
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.export.frommsCannotBeNegative", "fromMs {0} eksi olamaz.", from), valid, "fromMs"));
                 return false;
             }
             if (from >= durationMs)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "fromMs " + from + " proje süresinin (" + durationMs + " ms) sonunda ya da ötesinde.", valid, "fromMs"));
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.export.frommsIsAtOrBeyondThe", "fromMs {0} proje süresinin ({1} ms) sonunda ya da ötesinde.", from, durationMs), valid, "fromMs"));
                 return false;
             }
             if (to <= from)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "toMs " + to + " fromMs'ten (" + from + ") büyük olmalı.", valid, "toMs"));
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.export.tomsMustBeGreaterThanFromms", "toMs {0} fromMs'ten ({1}) büyük olmalı.", to, from), valid, "toMs"));
                 return false;
             }
             if (to > durationMs)
             {
-                result.Warnings.Add(new EngineError("RANGE_CLAMPED", "toMs " + to + " proje süresini (" + durationMs + " ms) aşıyor; süreye kıstırıldı.",
-                    "sona kadar render için toMs'i hiç vermeyebilirsiniz", "toMs"));
+                result.Warnings.Add(new EngineError("RANGE_CLAMPED", Msg.T("engine.export.tomsExceedsTheProjectLengthMs", "toMs {0} proje süresini ({1} ms) aşıyor; süreye kıstırıldı.", to, durationMs),
+                    Msg.T("engine.export.toRenderToTheEndYou", "sona kadar render için toMs'i hiç vermeyebilirsiniz"), "toMs"));
                 to = durationMs;
             }
 
@@ -56,8 +57,8 @@ namespace MyProject.Engine.Render
             long end = Math.Min(fullFrames, TimeMap.FrameAtMs(fps, to));
             if (end <= first)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "[" + from + ", " + to + ") aralığına tek bir kare bile düşmüyor (kare hızı " + fps + ").",
-                    "aralığı en az bir kare süresi kadar açın; " + valid, "toMs"));
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.export.notASingleFrameFallsIn", "[{0}, {1}) aralığına tek bir kare bile düşmüyor (kare hızı {2}).", from, to, fps),
+                    Msg.T("engine.export.widenTheRangeToAtLeast", "aralığı en az bir kare süresi kadar açın; {0}", valid), "toMs"));
                 return false;
             }
             range = new ExportRange { FirstFrame = first, FrameCount = end - first, Partial = true };

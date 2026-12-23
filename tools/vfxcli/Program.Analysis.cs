@@ -68,6 +68,7 @@ namespace VfxCli
                     AnalysisInput input = OpenAnalysisInput(a, a.Flags.Contains("force"), false, cts.Token);
                     if (input == null) return 1;
                     JObject report = AnalysisReports.AnalyzeReport(input);
+                    if (a.Flags.Contains("score")) AnalysisReports.AddClipScores(report, input, a.Flags.Contains("force"), cts.Token);   // G86: an puanları
                     Console.Out.WriteLine(report.ToString(Formatting.Indented));
                     bool ok = (bool)report["ok"];
                     if (!ok) WriteErrorJsonToStderr(((JArray)report["errors"]).Select(e => new EngineError((string)e["code"], (string)e["message"], (string)e["hint"], (string)e["path"])));
@@ -87,6 +88,9 @@ namespace VfxCli
             if (a.Has("label") && !addMarkers) throw new UsageException("--label yalnız --add-markers ile kullanılır.", "örnek: vfxcli beats proje.vfxproj --add-markers --label vuruş");
             if (a.Has("offset-ms") && place == null) throw new UsageException("--offset-ms yalnız --place ile kullanılır.", "örnek: vfxcli beats proje.vfxproj --place flash --offset-ms -40");
             bool isProject = a.Positional[0].EndsWith(".vfxproj", StringComparison.OrdinalIgnoreCase);
+            bool cuts = a.Flags.Contains("cuts");   // G86: kesim–vuruş raporu (yalnız okur)
+            if (cuts && (addMarkers || place != null)) throw new UsageException("--cuts yalnız rapor verir; --add-markers/--place ile birlikte kullanılmaz.", "örnek: vfxcli beats proje.vfxproj --cuts");
+            if (cuts && !isProject) throw new UsageException("--cuts bir proje dosyası (.vfxproj) ister, verilen: " + a.Positional[0] + ".", "örnek: vfxcli beats proje.vfxproj --cuts");
             if ((addMarkers || place != null) && !isProject)
                 throw new UsageException("--add-markers ve --place bir proje dosyası (.vfxproj) ister, verilen: " + a.Positional[0] + ".", "örnek: vfxcli beats proje.vfxproj --place flash --every 2");
 
@@ -112,6 +116,8 @@ namespace VfxCli
                     if (q.Error != null) { WriteErrors(new List<EngineError> { q.Error }); WriteErrorJsonToStderr(new[] { q.Error }); return 1; }
                     if (q.LowConfidence)
                         Console.Error.WriteLine("UYARI: vuruş güveni düşük (" + q.Source.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + "): vuruşlar tahmindir.");
+
+                    if (cuts) return WriteCutReport(CutReport.Report(input, q), a.Flags.Contains("json"));
 
                     JObject report = AnalysisReports.BeatsReport(input, q);
                     if (!addMarkers && place == null)
@@ -156,6 +162,20 @@ namespace VfxCli
                 catch (OperationCanceledException) { return Cancelled(); }
                 finally { Console.CancelKeyPress -= h; }
             }
+        }
+
+        private static int WriteCutReport(JObject r, bool json)
+        {
+            if (json) { Console.Out.WriteLine(r.ToString(Formatting.Indented)); return 0; }
+            int count = (int)r["cutCount"];
+            Console.Out.WriteLine("Kesme: " + count + " (müzik dışında kalan " + r["outsideMusic"] + ")"
+                + (count == 0 ? "" : "; vuruşta (±" + r["thresholdMs"] + " ms): " + r["onBeatCount"] + " = %" + Math.Round((double)r["onBeatRatio"] * 100).ToString(CultureInfo.InvariantCulture)
+                    + "; medyan sapma " + ((double)r["medianMs"]).ToString("0.#", CultureInfo.InvariantCulture) + " ms (mutlak " + ((double)r["medianAbsMs"]).ToString("0.#", CultureInfo.InvariantCulture) + " ms)"));
+            foreach (JObject c in (JArray)r["cuts"])
+                Console.Out.WriteLine("  " + c["atMs"] + " ms  sapma " + ((long)c["deviationMs"]).ToString("+0;-0;0", CultureInfo.InvariantCulture) + " ms (vuruş " + c["beatMs"] + ")");
+            if (count > CutReport.WorstCount)
+                Console.Out.WriteLine("En kötü " + CutReport.WorstCount + ": " + string.Join(", ", ((JArray)r["worst"]).Select(c => c["atMs"] + " ms (" + ((long)c["deviationMs"]).ToString("+0;-0;0", CultureInfo.InvariantCulture) + ")")));
+            return 0;
         }
 
         // ---------------------------------------------------------------- silence

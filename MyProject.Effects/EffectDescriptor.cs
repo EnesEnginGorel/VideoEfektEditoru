@@ -55,7 +55,7 @@ namespace MyProject.Effects
         // @etiket + isteğe bağlı değer: "tırnaklı metin" ya da boşluksuz sözcük (sonraki @etiketi değer saymaz)
         private static readonly Regex TagRegex = new Regex("@(\\w+)(?:\\s+(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s@\"]+))?", RegexOptions.Compiled);
 
-        private static readonly string[] KnownTags = { "label", "min", "max", "default", "desc", "unit", "color", "choice", "int", "group", "dice" };
+        private static readonly string[] KnownTags = { "label", "min", "max", "default", "desc", "unit", "color", "choice", "int", "group", "dice", "showIf" };
         // @dice <min> <max>: iki sayı (TagRegex tek değer okuduğu için ayrı desen)
         private static readonly Regex DiceRegex = new Regex(@"@dice\s+([^\s@]+)\s+([^\s@]+)", RegexOptions.Compiled);
         private static readonly string[] KnownGroups = { "advanced" };
@@ -445,6 +445,8 @@ namespace MyProject.Effects
                 bare[name] = isBare;
                 list.Add(p);
             }
+            // G80: @showIf koşulları başka parametrelere başvurur → hepsi okunduktan sonra çözülür
+            ShowIf.Resolve(list, firstSeen.ToDictionary(kv => kv.Key, kv => kv.Value.Key), errors);
             return list;
         }
 
@@ -457,7 +459,7 @@ namespace MyProject.Effects
         /// <summary>İki parametre tanımı aynı mı (ad, tür, aralık, varsayılan, birim, seçenekler, grup, zar)?</summary>
         private static bool SameDefinition(EffectParam a, EffectParam b)
         {
-            if (a.Type != b.Type || a.Unit != b.Unit || a.Group != b.Group || a.IsInt != b.IsInt || a.HasDice != b.HasDice) return false;
+            if (a.Type != b.Type || a.Unit != b.Unit || a.Group != b.Group || a.IsInt != b.IsInt || a.HasDice != b.HasDice || a.ShowIfText != b.ShowIfText) return false;
             if (a.Label != b.Label || a.Description != b.Description) return false;
             if (a.Type == "color") return a.DefaultColor == b.DefaultColor;
             if (a.Min != b.Min || a.Max != b.Max || a.Default != b.Default || a.DiceMin != b.DiceMin || a.DiceMax != b.DiceMax) return false;
@@ -606,6 +608,13 @@ namespace MyProject.Effects
                 else p.Group = v;
             }
 
+            // @showIf "shape=1" (koşul sonradan, ShowIf.Resolve'da çözülür)
+            if (tags.TryGetValue("showIf", out v))
+            {
+                if (string.IsNullOrWhiteSpace(v)) errors.Add(prefix + "'" + name + "' için @showIf bir koşul bekler: @showIf \"shape=1\" (birden çok değer \"shape=1|2\", eşit değil \"angle!=0\").");
+                else p.ShowIfText = v;
+            }
+
             // @dice min max
             if (tags.ContainsKey("dice"))
             {
@@ -711,6 +720,7 @@ namespace MyProject.Effects
                 if (p.IsInt) po["isInt"] = true;
                 if (p.Group != null) po["group"] = p.Group;
                 if (p.HasDice) po["dice"] = new JArray(p.DiceMin, p.DiceMax);
+                if (p.ShowIf != null) po["showIf"] = p.ShowIf.Text;   // G80
                 arr.Add(po);
             }
             o["params"] = arr;

@@ -1,0 +1,41 @@
+﻿VİDEO EFEKT EDİTÖRÜ
+===================
+
+GEREKENLER
+- Windows 10 ya da 11, 64 bit
+- .NET Framework 4.8 (Windows 10 1903 ve sonrasında hazır gelir)
+- SQL Server (ücretsiz Express yeterli) ya da SQL Server Express LocalDB
+- Diskte yaklaşık 1 GB boş yer
+ffmpeg bu paketin içindedir, ayrıca kurulmaz.
+
+KURULUM
+1. Zip'i bir klasöre TAMAMEN çıkarın (ör. Belgeler\VideoEfektEditoru).
+   Zip'in içinden çalıştırmayın; "ffmpeg" klasörü exe'nin yanında kalmalı.
+2. Bilgisayarda SQL Server yoksa:
+   - microsoft.com/sql-server adresinden "SQL Server Express"i indirin.
+   - Kurulumda "Temel" (Basic) seçeneğini seçin ve bitmesini bekleyin.
+3. MyProject.UI.exe dosyasını açın.
+   - Windows "bilinmeyen yayımcı" uyarısı verirse: Ek bilgi > Yine de çalıştır
+     (program imzalı değildir).
+4. "İlk kurulum: veritabanı" penceresi gelirse "Kur"a basın.
+   Yalnız eksik veritabanı ve tablolar oluşturulur, var olan veri değişmez.
+5. "Hesaplarınız hazır" penceresindeki geçici parolaları not edin:
+   BİR KEZ gösterilir. İlk girişte yeni parola istenir.
+
+SORUN ÇIKARSA
+- "SQL Server bulunamadı": Windows'ta "Hizmetler"i açın, "SQL Server (...)"
+  hizmetini başlatın, pencerede "Yeniden dene"ye basın.
+- "Veritabanına erişim izni yok": SQL Server'ı kuran Windows hesabıyla açın.
+- "ffmpeg bulunamadı": zip eksik çıkarılmış; yeniden, tamamını çıkarın.
+- Sunucu adını elle vermek için MyProject.UI.exe.config dosyasında
+  "Server=localhost" yerine sunucunuzun adını yazın.
+  LocalDB için: Server=(localdb)\MSSQLLocalDB
+
+DOSYALARINIZ NEREDE
+- Hesaplar, presetler, proje listesi: SQL Server (SecureUserManagementDB)
+- Ayarlar ve e-posta kopyaları: %LOCALAPPDATA%\VideoEfektEditoru
+Program klasörünü silmek bunları silmez.
+
+LİSANSLAR
+"lisanslar" klasöründe. ffmpeg GPL v3 ile dağıtılır; lisansı ve kaynak kodunun
+adresi "ffmpeg" klasöründedir.

@@ -17,12 +17,12 @@ namespace MyProject.UI.Editor
         private readonly ShortcutMap _map;
         private readonly Panel _list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         private readonly Label _message = new Label { Dock = DockStyle.Fill, AutoSize = false };
-        private readonly RoundButton _yes = new RoundButton { Text = "Değiştir", Kind = ButtonKind.Secondary, Visible = false };
-        private readonly RoundButton _no = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Ghost, Visible = false };
-        private readonly RoundButton _resetAll = new RoundButton { Text = "Varsayılana dön", Kind = ButtonKind.Secondary };
-        private readonly RoundButton _close = new RoundButton { Text = "Kapat", Kind = ButtonKind.Secondary };
-        private readonly EditStripButton _wheelTime = new EditStripButton { Label = "Zamanda kaydır (varsayılan)" };
-        private readonly EditStripButton _wheelTracks = new EditStripButton { Label = "İzlerde kaydır" };
+        private readonly RoundButton _yes = new RoundButton { Text = UiText.T("shortcuts.change"), Kind = ButtonKind.Secondary, Visible = false };
+        private readonly RoundButton _no = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Ghost, Visible = false };
+        private readonly RoundButton _resetAll = new RoundButton { Text = UiText.T("shortcuts.resetAll"), Kind = ButtonKind.Secondary };
+        private readonly RoundButton _close = new RoundButton { Text = UiText.T("shortcuts.close"), Kind = ButtonKind.Secondary };
+        private readonly EditStripButton _wheelTime = new EditStripButton { Label = UiText.T("shortcuts.wheelTime") };
+        private readonly EditStripButton _wheelTracks = new EditStripButton { Label = UiText.T("shortcuts.wheelTracks") };
         private readonly Dictionary<string, Label> _keyLabels = new Dictionary<string, Label>();
         private readonly Dictionary<string, RoundButton> _changeButtons = new Dictionary<string, RoundButton>();
 
@@ -34,7 +34,7 @@ namespace MyProject.UI.Editor
         {
             if (map == null) throw new ArgumentNullException("map");
             _map = map;
-            Text = "Kısayollar";
+            Text = UiText.T("shortcuts.title");
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -46,8 +46,7 @@ namespace MyProject.UI.Editor
             var top = new Label
             {
                 Dock = DockStyle.Top, AutoSize = false, Height = UiTheme.RowHeight * 2, Padding = new Padding(UiTheme.Space3, UiTheme.Space2, UiTheme.Space3, 0),
-                Text = "Bir eylemin yanındaki \"Değiştir\"e basın, sonra yeni tuşa (ya da tuş birleşimine) basın. Esc vazgeçer. "
-                     + "Yakalamayı kapatmak için zaman çizgisinde Alt'a basılı tutun (sabittir)."
+                Text = UiText.T("shortcuts.intro")
             };
 
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight + UiTheme.Space3 * 2 + UiTheme.RowHeight, Padding = new Padding(UiTheme.Space3) };
@@ -61,7 +60,7 @@ namespace MyProject.UI.Editor
             buttons.Controls.AddRange(new Control[] { _resetAll, _yes, _no, _close });
             // Fare tekerleği: hangi yöne kaydırsın (Shift ile öteki yön). shortcuts.json'a "wheelMode" olarak yazılır.
             var wheelRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight + UiTheme.Space1, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            var wheelLabel = new Label { Text = "Fare tekerleği:", AutoSize = false, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+            var wheelLabel = new Label { Text = UiText.T("shortcuts.mouseWheel"), AutoSize = false, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
             _wheelTime.Size = new Size(_wheelTime.NaturalWidth(true) + UiTheme.Space2, UiTheme.ControlHeight);
             _wheelTracks.Size = new Size(_wheelTracks.NaturalWidth(true) + UiTheme.Space2, UiTheme.ControlHeight);
             wheelRow.Controls.AddRange(new Control[] { wheelLabel, _wheelTime, _wheelTracks });
@@ -100,7 +99,7 @@ namespace MyProject.UI.Editor
             {
                 var name = new Label { Text = a.Label, AutoSize = false, Left = UiTheme.Space3, Top = y, Width = keyX - UiTheme.Space3, Height = UiTheme.RowHeight, TextAlign = ContentAlignment.MiddleLeft };
                 var keys = new Label { Text = _map.Describe(a.Id), AutoSize = false, Left = keyX, Top = y, Width = btnX - keyX, Height = UiTheme.RowHeight, TextAlign = ContentAlignment.MiddleLeft, Font = UiTheme.MonoFont };
-                var change = new RoundButton { Text = "Değiştir", Kind = ButtonKind.Secondary, Left = btnX, Top = y, Width = UiTheme.ButtonWidth, Height = UiTheme.RowHeight, AccessibleName = a.Label + " kısayolunu değiştir" };
+                var change = new RoundButton { Text = UiText.T("shortcuts.change"), Kind = ButtonKind.Secondary, Left = btnX, Top = y, Width = UiTheme.ButtonWidth, Height = UiTheme.RowHeight, AccessibleName = UiText.F("shortcuts.changeName", a.Label) };
                 string id = a.Id;
                 change.Click += (s, e) => BeginCapture(id);
                 _keyLabels[a.Id] = keys;
@@ -135,15 +134,15 @@ namespace MyProject.UI.Editor
             _capturing = actionId;
             ShortcutAction a = ShortcutMap.Find(actionId);
             _message.ForeColor = UiTheme.Text;
-            _message.Text = "'" + (a == null ? actionId : a.Label) + "' için yeni tuşa basın… (Esc: vazgeç)";
-            foreach (KeyValuePair<string, RoundButton> kv in _changeButtons) kv.Value.Text = kv.Key == actionId ? "Tuşa basın…" : "Değiştir";
+            _message.Text = UiText.F("shortcuts.pressFor", (a == null ? actionId : a.Label));
+            foreach (KeyValuePair<string, RoundButton> kv in _changeButtons) kv.Value.Text = kv.Key == actionId ? UiText.T("shortcuts.pressKey") : UiText.T("shortcuts.change");
         }
 
         /// <summary>Tuş basıldı (gerçek klavye ProcessCmdKey'den gelir; test de bunu çağırabilir). İşlendiyse true.</summary>
         public bool PressKey(Keys keyData)
         {
             if (_capturing == null) return false;
-            if (keyData == Keys.Escape) { EndCapture("Vazgeçildi."); return true; }
+            if (keyData == Keys.Escape) { EndCapture(UiText.T("shortcuts.cancelled")); return true; }
             Keys code = keyData & Keys.KeyCode;
             if (code == Keys.ControlKey || code == Keys.ShiftKey || code == Keys.Menu) return true;   // yalnız değiştirici: birleşimin devamını bekle
             string why = ShortcutMap.CheckAssignable(keyData);
@@ -160,7 +159,7 @@ namespace MyProject.UI.Editor
                 _pendingAction = id;
                 _pendingKey = keyData;
                 _message.ForeColor = UiTheme.Warning;
-                _message.Text = ShortcutMap.Format(keyData) + " zaten '" + conflict.Label + "' için; değiştirilsin mi?";
+                _message.Text = UiText.F("shortcuts.conflict", ShortcutMap.Format(keyData), conflict.Label);
                 _yes.Visible = true;
                 _no.Visible = true;
             }
@@ -174,7 +173,7 @@ namespace MyProject.UI.Editor
             string id = _pendingAction;
             Keys key = _pendingKey;
             ClearConflict();
-            if (!yes) { EndCapture("Vazgeçildi; kısayol değişmedi."); return; }
+            if (!yes) { EndCapture(UiText.T("shortcuts.cancelledUnchanged")); return; }
             ShortcutAction conflict;
             if (_map.Assign(id, key, true, out conflict)) SaveAndReport(id, key);
         }
@@ -186,7 +185,7 @@ namespace MyProject.UI.Editor
             _map.ResetAll();
             string error;
             _message.ForeColor = UiTheme.Text;
-            _message.Text = _map.Save(out error) ? "Bütün kısayollar varsayılana döndü." : error;
+            _message.Text = _map.Save(out error) ? UiText.T("shortcuts.allReset") : error;
             if (error != null) _message.ForeColor = UiTheme.Danger;
         }
 
@@ -197,13 +196,13 @@ namespace MyProject.UI.Editor
             ShortcutAction a = ShortcutMap.Find(actionId);
             EndCapture(null);
             _message.ForeColor = ok ? UiTheme.Text : UiTheme.Danger;
-            _message.Text = ok ? "'" + a.Label + "' artık " + ShortcutMap.Format(key) + "." : error;
+            _message.Text = ok ? UiText.F("shortcuts.assigned", a.Label, ShortcutMap.Format(key)) : error;
         }
 
         private void EndCapture(string message)
         {
             _capturing = null;
-            foreach (RoundButton b in _changeButtons.Values) b.Text = "Değiştir";
+            foreach (RoundButton b in _changeButtons.Values) b.Text = UiText.T("shortcuts.change");
             if (message != null) { _message.ForeColor = UiTheme.Text; _message.Text = message; }
         }
 
@@ -224,7 +223,7 @@ namespace MyProject.UI.Editor
             string error;
             bool ok = _map.Save(out error);
             _message.ForeColor = ok ? UiTheme.Text : UiTheme.Danger;
-            _message.Text = ok ? (_map.WheelMode == "tracks" ? "Tekerlek artık izlerde kaydırır (Shift+tekerlek zamanda)." : "Tekerlek zamanda kaydırır (Shift+tekerlek izlerde).") : error;
+            _message.Text = ok ? (_map.WheelMode == "tracks" ? UiText.T("shortcuts.wheelTracksStatus") : UiText.T("shortcuts.wheelTimeStatus")) : error;
             RefreshWheelButtons();
         }
 

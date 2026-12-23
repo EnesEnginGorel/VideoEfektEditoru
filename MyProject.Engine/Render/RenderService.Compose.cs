@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -98,8 +99,8 @@ namespace MyProject.Engine.Render
             foreach (EngineError w in mix.Warnings) result.Warnings.Add(w);
             if (mix.Path == null)
             {
-                result.Warnings.Add(new EngineError(ErrorCodes.AudioNotExported, AudioNotExportedMessage + " " + mix.Error,
-                    "ffmpeg ve geçici klasör (" + System.IO.Path.GetTempPath() + ") yazılabilir mi kontrol edin", "tracks"));
+                result.Warnings.Add(new EngineError(ErrorCodes.AudioNotExported, Msg.T("engine.export.text", "{0} {1}", AudioNotExportedMessage, mix.Error),
+                    Msg.T("engine.export.checkThatFfmpegAndTheTemp", "ffmpeg ve geçici klasör ({0}) yazılabilir mi kontrol edin", System.IO.Path.GetTempPath()), "tracks"));
                 return null;
             }
             return mix.Path;
@@ -132,20 +133,20 @@ namespace MyProject.Engine.Render
             long duration = Timeline.ProjectDurationMs(doc);
             if (atMs < 0 || atMs >= duration)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "atMs " + atMs + " proje süresinin dışında.",
-                    duration > 0 ? "geçerli aralık 0.." + (duration - 1) + " ms" : "projede süresi olan bir klip yok; önce addClip ile klip ekleyin", "atMs"));
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.export.atmsIsOutsideTheProjectLength", "atMs {0} proje süresinin dışında.", atMs),
+                    duration > 0 ? Msg.T("engine.export.validAtMsRange", "geçerli aralık 0..{0} ms", duration - 1) : Msg.T("engine.export.noClipWithDuration", "projede süresi olan bir klip yok; önce addClip ile klip ekleyin"), "atMs"));
                 return result;
             }
 
             FrameRate fps;
             if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", doc.Fps), Msg.T("engine.clipTime.giveItAsAFraction30", "kesir olarak verin: \"30/1\""), "fps"));
                 return result;
             }
 
             FrameSize size = CanvasSize(doc, maxHeight);
-            long frame = TimeMap.FrameAtMs(fps, atMs);
+            long frame = FrameGrid.FrameWithin(fps, atMs, duration);   // son yarım karede dışa aktarmanın son karesi (ötesi siyah olurdu)
             result.FrameIndex = frame;
             result.Width = size.Width;
             result.Height = size.Height;
@@ -176,13 +177,13 @@ namespace MyProject.Engine.Render
             FrameRate fps;
             if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", doc.Fps), Msg.T("engine.clipTime.giveItAsAFraction30", "kesir olarak verin: \"30/1\""), "fps"));
                 return result;
             }
             long duration = Timeline.ProjectDurationMs(doc);
             if (duration <= 0)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.NoMedia, "Projenin süresi 0: dışa aktarılacak klip yok.", "önce addClip ile bir klip ekleyin", "tracks"));
+                result.Errors.Add(new EngineError(ErrorCodes.NoMedia, Msg.T("engine.export.theProjectLengthIs0There", "Projenin süresi 0: dışa aktarılacak klip yok."), Msg.T("engine.export.firstAddAClipWithAddclip", "önce addClip ile bir klip ekleyin"), "tracks"));
                 return result;
             }
 
@@ -201,8 +202,8 @@ namespace MyProject.Engine.Render
                 if (!prep.Ok)
                 {
                     result.PrepareErrors.AddRange(prep.Errors);
-                    result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Projedeki " + prep.Errors.Count + " hata yüzünden dışa aktarma yapılmadı.",
-                        "önce hataları düzeltin (PrepareErrors listesi: efekt hataları, eksik medya dosyaları)", "tracks"));
+                    result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, Msg.T("engine.export.exportWasNotDoneBecauseOf", "Projedeki {0} hata yüzünden dışa aktarma yapılmadı.", prep.Errors.Count),
+                        Msg.T("engine.export.fixTheErrorsFirstPrepareerrorsList", "önce hataları düzeltin (PrepareErrors listesi: efekt hataları, eksik medya dosyaları)"), "tracks"));
                     return result;
                 }
 
@@ -252,7 +253,7 @@ namespace MyProject.Engine.Render
                     if (comp.ReadErrors.Count > 0)
                     {
                         EngineError first = comp.ReadErrors[0];
-                        result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Dışa aktarma yarıda kaldı, çıktı kaydedilmedi. " + first.Message, first.Hint, first.Path));
+                        result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.export.exportStoppedPartWayTheOutput", "Dışa aktarma yarıda kaldı, çıktı kaydedilmedi. {0}", first.MessageText), first.HintText, first.Path));
                         return result;
                     }
                     foreach (EngineError w in comp.ReadWarnings) result.Warnings.Add(w);
@@ -263,7 +264,7 @@ namespace MyProject.Engine.Render
                     }
                     catch (InvalidOperationException ex)
                     {
-                        result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, ex.Message, "ffmpeg hata metnine bakın", "outputPath"));
+                        result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, ex.Message, Msg.T("engine.export.seeTheFfmpegErrorText", "ffmpeg hata metnine bakın"), "outputPath"));
                         return result;
                     }
                     result.FramesWritten = writer.FramesWritten;

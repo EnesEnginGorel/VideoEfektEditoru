@@ -16,7 +16,7 @@ namespace MyProject.UI.Presets
 
         public PresetManagerForm()
         {
-            Text = "Presetlerim";
+            Text = UiText.T("menu.presets");
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2);
             Controls.Add(_view);

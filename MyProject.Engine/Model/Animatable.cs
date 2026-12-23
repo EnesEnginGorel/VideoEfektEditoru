@@ -79,6 +79,26 @@ namespace MyProject.Engine
             return a.V + (b.V - a.V) * Progress(a.Ease, u);
         }
 
+        /// <summary>
+        /// G100: aynı hesap, ama anahtarların zamanı ayrı verilir (kareye oturmuş zamanlar, FrameGrid). times[i] = keys[i]'nin zamanı, azalmayan sırada;
+        /// iki anahtar aynı kareye oturduysa o kareden sonrası için sonuncusu geçerlidir.
+        /// </summary>
+        internal static double Evaluate(double baseValue, IList<Keyframe> keys, double[] times, double localMs)
+        {
+            if (keys == null || keys.Count == 0) return baseValue;
+            if (localMs <= times[0]) return keys[0].V;
+            int n = keys.Count;
+            if (localMs >= times[n - 1]) return keys[n - 1].V;
+            int lo = 0, hi = n - 2;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                if (times[mid] <= localMs) lo = mid; else hi = mid - 1;
+            }
+            double u = (localMs - times[lo]) / (times[lo + 1] - times[lo]);
+            return keys[lo].V + (keys[lo + 1].V - keys[lo].V) * Progress(keys[lo].Ease, u);
+        }
+
         /// <summary>Kolaylık: öğenin bir yolundaki değer (anahtar varsa onlardan, yoksa taban değer).</summary>
         public static double ValueAt(IAnimatable owner, string path, long localMs)
         {

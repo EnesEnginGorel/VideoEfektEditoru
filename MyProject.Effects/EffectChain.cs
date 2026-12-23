@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -31,7 +32,7 @@ namespace MyProject.Effects
         private readonly HashSet<CompiledEffect> _gpuVerified = new HashSet<CompiledEffect>();
         private readonly HashSet<string> _gpuBlendersVerified = new HashSet<string>();
         // G58 çok geçişli efekt: ara dokular (1/2, 1/4, 1/8 çözünürlük) zincirde bir HAVUZDA durur; kare başına yeniden ayrılmaz
-        private sealed class PassTex { public RenderTarget Target; public bool Used; }
+        private sealed class PassTex { public RenderTarget Target; public bool Used; public bool Claimed; }   // Claimed: bu efekt koşusunda en az bir geçiş kullandı
         private readonly List<PassTex> _passPool = new List<PassTex>();
         private int _poolW, _poolH;
         private readonly HashSet<KeyValuePair<CompiledEffect, int>> _gpuPassVerified = new HashSet<KeyValuePair<CompiledEffect, int>>();
@@ -287,7 +288,7 @@ namespace MyProject.Effects
                 _passPool.Clear();
                 _poolW = w; _poolH = h;
             }
-            foreach (PassTex t in _passPool) t.Used = false;
+            foreach (PassTex t in _passPool) { t.Used = false; t.Claimed = false; }
 
             int n = fx.PassCount;
             var outputs = new Dictionary<string, SKImage>();   // geçiş adı → çıktısı
@@ -341,18 +342,24 @@ namespace MyProject.Effects
 
         private PassTex AcquirePassTex(RenderTarget like, int pw, int ph)
         {
-            // sığan ölü dokular arasında EN BÜYÜĞÜ seçilir: küçük çıktı küçük yüzeye düşerse sonra gelen büyük çıktı yeni yüzey ister (bellek kare kare büyür).
-            // En büyüğünü seçmek ilk karedeki ve sonraki karelerdeki yerleşimi AYNI yapar: bellek ilk karede oturur, sonra değişmez.
+            // Her kare İLK karenin yerleşimini tekrarlamalı (bellek ilk karede oturur, sonra değişmez):
+            //  1) bu koşuda daha önce kullanılıp ölmüş dokulardan sığanların EN BÜYÜĞÜ,
+            //  2) yoksa önceki kareden kalan, henüz dokunulmamış TAM boyutlu doku (ilk karede tam bu anda ayrılan).
+            // Yalnız "en büyük ölü doku" seçilseydi, küçük bir İLK geçiş (glow 'area', 1/8) ikinci karede yarım boyutlu dokuyu kapar,
+            // ardından gelen yarım boyutlu geçiş yenisini ayırırdı.
             PassTex best = null;
             foreach (PassTex t in _passPool)
             {
                 if (t.Used || t.Target.IsGpu != like.IsGpu || t.Target.Width < pw || t.Target.Height < ph) continue;
+                if (!t.Claimed) continue;
                 // GPU'da alt bölge görüntüsü (SKImage.Subset) bağlam ister ve null döner: GPU'da yalnız TAM boyutlu ölü doku yeniden kullanılır
                 if (like.IsGpu && (t.Target.Width != pw || t.Target.Height != ph)) continue;
                 if (best == null || (long)t.Target.Width * t.Target.Height > (long)best.Target.Width * best.Target.Height) best = t;
             }
-            if (best != null) { best.Used = true; return best; }
-            var nt = new PassTex { Target = like.CreateSibling(pw, ph), Used = true };
+            if (best == null)
+                best = _passPool.FirstOrDefault(t => !t.Used && !t.Claimed && t.Target.IsGpu == like.IsGpu && t.Target.Width == pw && t.Target.Height == ph);
+            if (best != null) { best.Used = true; best.Claimed = true; return best; }
+            var nt = new PassTex { Target = like.CreateSibling(pw, ph), Used = true, Claimed = true };
             _passPool.Add(nt);
             return nt;
         }

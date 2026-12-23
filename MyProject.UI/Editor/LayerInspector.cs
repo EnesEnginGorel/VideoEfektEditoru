@@ -15,8 +15,9 @@ using Newtonsoft.Json.Linq;
 namespace MyProject.UI.Editor
 {
     /// <summary>
-    /// Katman denetçisi (G57-B): klip / foto / yazı / kamera seçilince sağ panelde görünür. Bölümler (kart):
-    /// Temel (konum, ölçek, dönme, opaklık, ayna, kırp, karışım modu, Sığdır / Doldur) · Hız ve ses · Maske · Animasyon (hazır giriş/çıkış, Ken Burns) · Kamera.
+    /// Katman denetçisi (G57-B): klip / foto / yazı / kamera seçilince sağ panelde görünür. Klipte sekmeler (G98 Aşama 2):
+    /// Görüntü (ölçek, konum, dönme, opaklık, sığdır, ayna, karışım, kırp, arka plan, maske) · Hız ve ses · Hareket (giriş/çıkış, Ken Burns, müzik) · Efektler.
+    /// Kamera ve ses klibi tek sayfadır. Yazıda bu denetçi TextInspector'ın içine gömülür (EmbedIn): bölümleri yazının Görünüm ve Hareket sekmelerinde çıkar.
     /// İŞ MANTIĞI YOK: her değişiklik bir EditorSession komutu. Değer yazma kuralı Engine'deki PropertyEdit'tir (tuvaldeki sürüklemeyle AYNI):
     /// alanda anahtar varsa kafadaki anahtar güncellenir; yoksa ve yolda başka anahtar varsa kafaya yeni anahtar eklenir; hiç anahtar yoksa
     /// (Otomatik keyframe kapalıyken) düz değer değişir. Her sayı satırında ◀ ◆ ▶: önceki/sonraki anahtara git ve kafadaki anahtarı ekle/sil.
@@ -24,67 +25,67 @@ namespace MyProject.UI.Editor
     /// G71: yalnız-ses klibinde iki kart (Ses: düzey ◆ + yumuşak giriş/çıkış · Hız); Kamera kartında sarsıntı satırları;
     /// Animasyon kartında eğri galerisi ve Ken Burns miktarı/yönü; ◆ düğmesine sağ tık = o alanın tüm anahtarlarını sil.
     /// </summary>
-    public class LayerInspector : UserControl
+    public class LayerInspector : UserControl, ITabbedInspector
     {
-        private const int GlyphButtonWidth = 24;
-        public const string RemoveBackgroundText = "Arka planı kaldır";
-        public const string AdjustBackgroundText = "Arka plan kaldırıldı — ayarla";
-        public const string NothingBelowText = "Altına video/foto koyun (Medya ekle) — saydam alan şu an siyah görünür.";
-        public const string BackgroundHelpText = "Yeşil/mavi perde, siyah ya da beyaz zemini saydam yapar (renk anahtarı).";
+        public static string RemoveBackgroundText { get { return UiText.T("layer.removeBg"); } }
+        public static string AdjustBackgroundText { get { return UiText.T("layer.adjustBg"); } }
+        public static string NothingBelowText { get { return UiText.T("layer.nothingBelow"); } }
+        public static string BackgroundHelpText { get { return UiText.T("layer.bgHelp"); } }
 
-        private static readonly string[] PresetLabels = { "Belir", "Kay ←", "Kay →", "Kay ↑", "Kay ↓", "Yakınlaş", "Uzaklaş", "Dön", "Zıpla" };
+        private static string[] PresetLabels { get { return new[] { UiText.T("layer.animFade"), UiText.T("layer.animSlideLeft"), UiText.T("layer.animSlideRight"), UiText.T("layer.animSlideUp"), UiText.T("layer.animSlideDown"), UiText.T("layer.animZoomIn"), UiText.T("layer.animZoomOut"), UiText.T("layer.animSpin"), UiText.T("layer.animBounce") }; } }
         private static readonly string[] PresetNames = { "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "zoomIn", "zoomOut", "spin", "bounce" };
         // G71: animasyon eğrisi listesi listCurves kataloğunun kendisi (motor yeni eğri eklerse burada da çıkar)
         private static readonly string[] EaseNames = Easing.Names.ToArray();
         private const string DefaultAnimEase = "outCubic";
         private const double DefaultKenBurnsAmount = 1.15;   // motorun varsayılanı: bu değerde 'amount' gönderilmez (çıktı eskisiyle aynı)
-        public const string ClearKeysText = "Bu alanın tüm anahtarlarını sil";
+        public static string ClearKeysText { get { return UiText.T("layer.clearKeys"); } }
 
         private readonly Label _emptyLabel = new Label();
         private readonly Panel _content = new Panel();
-        private readonly Label _title = new Label();
-        private readonly Panel _scroll = new Panel();
+        private readonly InspectorHeader _title = new InspectorHeader();
+        private string _titleText = "";
+        private readonly Panel _scroll = new SmoothScrollPanel();   // G98: ince kaydırma tutamağı
         private readonly ToolTip _tips = new ToolTip();
 
         private readonly List<Row> _rows = new List<Row>();
         private readonly List<Section> _sections = new List<Section>();
         private readonly HashSet<Control> _off = new HashSet<Control>();   // kendi görünürlük bayrağımız (Control.Visible üst gizliyken false döner)
         private readonly Dictionary<Control, int> _fullHeights = new Dictionary<Control, int>();   // G71: gizlenen satırların asıl yüksekliği
-        private Section _basic, _speed, _mask, _anim, _cameraSection, _textBasic, _modulation, _background;
+        private Section _crop4, _fx, _motionBlur, _anchor, _basic, _speed, _mask, _anim, _cameraSection, _textBasic, _modulation, _background;
         private readonly ModulationSection _modSection = new ModulationSection();   // G60: ölçek/döndürme/opaklık/konum için "Bağla ▾"
 
-        private readonly RoundComboBox _blend = new RoundComboBox();
+        private readonly RoundComboBox _blend = new RoundComboBox(), _textBlend = new RoundComboBox();   // yazınınki kendi bölümünde
         private readonly ToggleSwitch _flipH = new ToggleSwitch { Text = "" };
         private readonly ToggleSwitch _flipV = new ToggleSwitch { Text = "" };
-        private readonly RoundButton _fit = new RoundButton { Text = "Sığdır", Kind = ButtonKind.Secondary };
-        private readonly RoundButton _fill = new RoundButton { Text = "Doldur", Kind = ButtonKind.Secondary };
-        private readonly RoundButton _crop = new RoundButton { Text = "Kırp (C)", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _fit = new RoundButton { Text = UiText.T("layer.fit"), Kind = ButtonKind.Secondary };
+        private readonly RoundButton _fill = new RoundButton { Text = UiText.T("layer.fill"), Kind = ButtonKind.Secondary };
+        private readonly RoundButton _crop = new RoundButton { Text = UiText.T("layer.crop"), Kind = ButtonKind.Secondary };
         private readonly ScrubSlider _fadeIn = new ScrubSlider();
         private readonly ScrubSlider _fadeOut = new ScrubSlider();
-        // G68 klip zamanı: hız rampası, ters oynatma, kare dondurma ("Hız ve ses" kartında)
-        public const string RampButtonText = "Hız rampası ▾";
-        public const string RampRemoveText = "Rampayı kaldır";
-        public const string FreezeButtonText = "Kareyi dondur";
+        // G68 klip zamanı: hız rampası, ters oynatma, kare dondurma (UiText.T("layer.speedAudio") kartında)
+        public static string RampButtonText { get { return UiText.T("layer.rampButton"); } }
+        public static string RampRemoveText { get { return UiText.T("layer.rampRemove"); } }
+        public static string FreezeButtonText { get { return UiText.T("layer.freeze"); } }
         private readonly RoundButton _ramp = new RoundButton { Text = RampButtonText, Kind = ButtonKind.Secondary };
         private readonly RoundButton _rampRemove = new RoundButton { Text = RampRemoveText, Kind = ButtonKind.Secondary };
         private readonly Label _rampInfo = new Label();
         private readonly ToggleSwitch _reverse = new ToggleSwitch { Text = "" };
         private readonly NumberBox _freezeMs = new NumberBox();
         private readonly RoundButton _freeze = new RoundButton { Text = FreezeButtonText, Kind = ButtonKind.Secondary };
-        public static readonly string[] RampRangeLabels = { "Tüm klip", "Kafadan sonrası", "Kafaya kadar" };
+        public static string[] RampRangeLabels { get { return new[] { UiText.T("layer.rangeAll"), UiText.T("layer.rangeAfter"), UiText.T("layer.rangeBefore") }; } }
         private readonly RoundComboBox _rampRange = new RoundComboBox();
         private readonly ToggleSwitch _rampRipple = new ToggleSwitch { Text = "", Checked = true };
         private readonly RoundComboBox _maskShape = new RoundComboBox();
         private readonly ToggleSwitch _maskInvert = new ToggleSwitch { Text = "" };
-        private readonly RoundButton _maskEdit = new RoundButton { Text = "Maskeyi tuvalde düzenle", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _maskEdit = new RoundButton { Text = UiText.T("common.maskEdit"), Kind = ButtonKind.Secondary };
         private readonly RoundComboBox _inPreset = new RoundComboBox();
         private readonly RoundComboBox _outPreset = new RoundComboBox();
-        private readonly RoundButton _inApply = new RoundButton { Text = "Girişe uygula", Kind = ButtonKind.Secondary };
-        private readonly RoundButton _outApply = new RoundButton { Text = "Çıkışa uygula", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _inApply = new RoundButton { Text = UiText.T("layer.inApply"), Kind = ButtonKind.Secondary };
+        private readonly RoundButton _outApply = new RoundButton { Text = UiText.T("layer.outApply"), Kind = ButtonKind.Secondary };
         private readonly ScrubSlider _animMs = new ScrubSlider();
         private readonly RoundComboBox _animEase = new RoundComboBox();
-        private readonly RoundButton _kenBurns = new RoundButton { Text = "Ken Burns uygula", Kind = ButtonKind.Secondary };
-        private readonly CurveButton _animCurve = new CurveButton { Curve = DefaultAnimEase, Caption = "Animasyon eğrisi" };
+        private readonly RoundButton _kenBurns = new RoundButton { Text = UiText.T("layer.kenApply"), Kind = ButtonKind.Secondary };
+        private readonly CurveButton _animCurve = new CurveButton { Curve = DefaultAnimEase, Caption = UiText.T("layer.animCurve") };
         private string _animCurveName = DefaultAnimEase;   // galeriden "Özel Bezier" seçilince listede karşılığı olmaz: ad burada tutulur
         private readonly ScrubSlider _kenAmount = new ScrubSlider();
         private readonly SegmentedTabs _kenDirection = new SegmentedTabs();
@@ -96,17 +97,27 @@ namespace MyProject.UI.Editor
         // G71: kamera sarsıntı tohumu (keyframe'lenemez)
         private readonly NumberBox _shakeSeed = new NumberBox();
         private ContextMenuStrip _keyMenu;
-        private readonly RoundButton _cameraReset = new RoundButton { Text = "Kamerayı sıfırla", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _cameraReset = new RoundButton { Text = UiText.T("layer.cameraReset"), Kind = ButtonKind.Secondary };
         // G63: arka plan kaldırma (renk anahtarı). Düğme olayı EditorForm'a gider (tahmin arka planda, komut orada); burada iş mantığı yok.
         private readonly RoundButton _removeBg = new RoundButton { Text = RemoveBackgroundText, Kind = ButtonKind.Secondary };
         private readonly Label _bgInfo = new Label();
         private string _bgNote;   // EditorForm'un koyduğu geçici not (ör. "Kenarda baskın zemin rengi yok")
         // G59: üretici klip kartı: tür seçimi + "Üretici ayarları →" (parametreler ItemInspector'da açılır; olayı EditorForm karşılar)
-        public const string GeneratorSettingsText = "Üretici ayarları →";
+        public static string GeneratorSettingsText { get { return UiText.T("layer.generatorSettings"); } }
         private Section _generator;
         private readonly RoundComboBox _generatorBox = new RoundComboBox();
         private readonly RoundButton _generatorSettings = new RoundButton { Text = GeneratorSettingsText, Kind = ButtonKind.Secondary };
         private readonly List<string> _generatorCodes = new List<string>();
+
+        // G98 Aşama 2: sekmeler
+        public const string TabPicture = "goruntu", TabSpeed = "hiz", TabMotion = "hareket", TabEffects = "efektler";
+        private readonly InspectorTabs _tabs = new InspectorTabs(UiText.T("layer.tabsName"));
+        private readonly ClipEffectsSection _clipFx = new ClipEffectsSection();
+        // Hareket bulanıklığı ve odak noktası (motorda K1'den beri vardı, denetçide yeri yoktu)
+        private readonly ToggleSwitch _blurInherit = new ToggleSwitch { Text = "" };
+        private readonly ScrubSlider _blurAmount = new ScrubSlider(), _anchorX = new ScrubSlider(), _anchorY = new ScrubSlider();
+        private Panel _outer;          // yazı denetçisinin içindeyken onun kaydırma alanı
+        private string _page;          // gömülüyken gösterilecek sekme (yazının sekmesi belirler)
 
         private EditorSession _session;
         private IEffectSource _effects;
@@ -127,39 +138,45 @@ namespace MyProject.UI.Editor
 
         public LayerInspector()
         {
+            BackColor = UiTheme.Surface;   // sağ kartın yüzeyi (G98)
             UiTheme.Apply(this);
             HoverWheel.Register(this);
-            Padding = new Padding(UiTheme.Space1);
+            Padding = new Padding(UiTheme.Space2, UiTheme.Space1, UiTheme.Space1, 0);
 
-            _emptyLabel.Text = "Bir klip, foto ya da yazı seçin";
+            _emptyLabel.Text = UiText.T("layer.empty");
             _emptyLabel.Dock = DockStyle.Fill;
             _emptyLabel.ForeColor = UiTheme.MutedText;
             _emptyLabel.Padding = new Padding(UiTheme.Space2);
-
-            _title.Dock = DockStyle.Top;
-            _title.Height = UiTheme.ControlHeight;
-            _title.Font = UiTheme.HeaderFont;
-            _title.ForeColor = UiTheme.Text;
-            _title.TextAlign = ContentAlignment.MiddleLeft;
 
             _scroll.Dock = DockStyle.Fill;
             _scroll.AutoScroll = true;
             _content.Dock = DockStyle.Fill;
             _content.Controls.Add(_scroll);
+            _content.Controls.Add(_tabs.Host);
             _content.Controls.Add(_title);
             Controls.Add(_content);
             Controls.Add(_emptyLabel);
 
-            BuildGenerator();    // G59: üretici klipte "Üretici" kartı en üstte
-            BuildBackground();   // G63: "Arka plan" kartı en üstte (düğme kaydırmadan görünsün)
+            BuildGenerator();    // G59: üretici klipte UiText.T("layer.generator") kartı en üstte
             BuildBasic();
+            BuildBackground();   // G98: önce herkesin aradığı konum/boyut, hemen altında arka plan kaldırma
             BuildSpeed();
             BuildAudio();        // G71: yalnız-ses klibi
             BuildMask();
             BuildTextBasic();
             BuildAnimation();
             BuildCamera();
+            BuildMotionBlur();
             BuildModulation();
+            BuildClipEffects();
+            SetTab(TabPicture, _generator, _basic, _crop4, _background, _mask, _textBasic);
+            SetTab(TabSpeed, _speed, _audioSound, _audioSpeed);
+            SetTab(TabMotion, _anim, _motionBlur, _anchor, _modulation);
+            SetTab(TabEffects, _fx);
+            // Tek bölümlü sekmede başlığı sekmenin kendisi söyler
+            foreach (Section s in new[] { _basic, _speed, _fx }) { s.Card.ShowHeader = false; s.Card.Collapsible = false; }
+            foreach (Section s in new[] { _crop4, _mask }) s.Card.Collapsed = true;   // seyrek kullanılan: tek satır başlık
+            _tabs.Changed += (s, e) => { _sweeps.Stop(); _scroll.AutoScrollPosition = Point.Empty; LayoutSections(); };
             // Dock = Top: SON eklenen en üstte → görsel sıranın tersiyle
             for (int i = _sections.Count - 1; i >= 0; i--) _scroll.Controls.Add(_sections[i].Host);
             foreach (Section s in _sections) { Section sec = s; sec.Card.CollapsedChanged += (a, b) => LayoutSections(); }
@@ -171,12 +188,62 @@ namespace MyProject.UI.Editor
         // ---------------------------------------------------------------- Dış yüz
 
         public string ItemId { get { return _id; } }
-        public string TitleText { get { return _title.Text; } }
+        /// <summary>Başlıktaki metin: "Foto · 4,00 – 8,50 sn · Sahil.jpg" (iç kimlik yok, G98).</summary>
+        public string TitleText { get { return _titleText; } }
+        /// <summary>false: başlığı üstteki ortak alan gösterir (yazının sekmeli paneli).</summary>
+        public bool ShowTitle { get { return _title.Visible; } set { _title.Visible = value; } }
         public bool IsTextMode { get { return _kind == Kind.Text; } }
         public bool IsCameraMode { get { return _kind == Kind.Camera; } }
         public string EmptyText { get { return _emptyLabel.Visible ? _emptyLabel.Text : null; } }
-        public Panel ScrollHost { get { return _scroll; } }
-        public RoundComboBox BlendBox { get { return _blend; } }
+        /// <summary>Klibin küçük resmini veren işlev (form verir; resim formundur).</summary>
+        public Func<ClipItem, Bitmap> ThumbOf { get; set; }
+        internal InspectorHeader Header { get { return _title; } }
+        public Panel ScrollHost { get { return _outer ?? _scroll; } }
+        public RoundComboBox BlendBox { get { return _kind == Kind.Text ? _textBlend : _blend; } }
+        public SegmentedTabs TabBar { get { return _tabs.Bar; } }
+        public bool SelectTab(string key) { return _tabs.Select(key); }
+        /// <summary>Açık sekmenin anahtarı (TabPicture, TabSpeed, TabMotion, TabEffects).</summary>
+        public string CurrentTab { get { return _tabs.Current; } }
+        public int TabIndexOf(Control c)
+        {
+            for (; c != null; c = c.Parent)
+                foreach (Section s in _sections) if (ReferenceEquals(s.Host, c)) return _tabs.IndexOf(s.Tab);
+            return -1;
+        }
+        /// <summary>Bölüm kartının sekmesi (kart bu denetçinin değilse null).</summary>
+        internal string TabOf(CardPanel card)
+        {
+            Section s = _sections.FirstOrDefault(x => ReferenceEquals(x.Card, card));
+            return s == null ? null : s.Tab;
+        }
+        /// <summary>Klibin efektleri (Efektler sekmesi).</summary>
+        public ClipEffectsSection ClipEffects { get { return _clipFx; } }
+
+        /// <summary>Gömülü hâlin yüksekliği değişti.</summary>
+        public event EventHandler EmbeddedHeightChanged;
+
+        /// <summary>
+        /// Yazı denetçisinin içinde: kendi başlığı, sekmesi ve kaydırması yoktur; yüksekliği içeriği kadardır, hangi bölümlerin görüneceğini
+        /// yazının sekmesi (<see cref="Page"/>) söyler. Böylece bir sekmede iki ayrı kaydırma alanı olmaz.
+        /// </summary>
+        public void EmbedIn(Panel outer)
+        {
+            _outer = outer;
+            _title.Visible = false;
+            _scroll.AutoScroll = false;
+            Padding = Padding.Empty;
+            Dock = DockStyle.Top;
+        }
+
+        /// <summary>Gömülüyken gösterilen sekme (null = hiçbiri).</summary>
+        public string Page
+        {
+            get { return _page; }
+            set { if (_page == value) return; _page = value; LayoutSections(); }
+        }
+
+        /// <summary>Gömülüyken içeriğin yüksekliği.</summary>
+        public int EmbeddedHeight { get; private set; }
         public RoundButton FitButton { get { return _fit; } }
         public RoundButton FillButton { get { return _fill; } }
         public RoundButton CropButton { get { return _crop; } }
@@ -203,9 +270,9 @@ namespace MyProject.UI.Editor
         public ScrubSlider KenBurnsAmountBox { get { return _kenAmount; } }
         /// <summary>G71: Ken Burns yönü sekmesi (0 = içe, 1 = dışa).</summary>
         public SegmentedTabs KenBurnsDirectionTabs { get { return _kenDirection; } }
-        /// <summary>G71: ses klibi kartındaki "Yumuşak giriş (ms)".</summary>
+        /// <summary>G71: ses klibi kartındaki UiText.T("layer.softIn").</summary>
         public ScrubSlider AudioFadeInBox { get { return _audioFadeIn; } }
-        /// <summary>G71: ses klibi kartındaki "Yumuşak çıkış (ms)".</summary>
+        /// <summary>G71: ses klibi kartındaki UiText.T("layer.softOut").</summary>
         public ScrubSlider AudioFadeOutBox { get { return _audioFadeOut; } }
         /// <summary>G71: kamera sarsıntı tohumu kutusu.</summary>
         public NumberBox ShakeSeedBox { get { return _shakeSeed; } }
@@ -215,7 +282,7 @@ namespace MyProject.UI.Editor
         public bool IsAudioMode { get { return _kind == Kind.Audio; } }
         /// <summary>G63: "Arka planı kaldır" düğmesi (klibe colorkey zaten eklenmişse "Arka plan kaldırıldı — ayarla").</summary>
         public RoundButton RemoveBackgroundButton { get { return _removeBg; } }
-        /// <summary>G63: "Arka plan" kartındaki bilgi/uyarı satırı (görünmüyorsa null).</summary>
+        /// <summary>G63: UiText.T("layer.background") kartındaki bilgi/uyarı satırı (görünmüyorsa null).</summary>
         public bool BackgroundSectionShown { get { return _background != null && _background.Shown; } }
         public string BackgroundInfoText { get { return _background != null && _background.Shown ? _bgInfo.Text : null; } }
         /// <summary>G63: düğmeye basıldı (klip kimliği). EditorForm: efekti ekler ya da mevcut renk anahtarını seçer.</summary>
@@ -232,7 +299,7 @@ namespace MyProject.UI.Editor
         public RoundComboBox GeneratorBox { get { return _generatorBox; } }
         /// <summary>G59: "Üretici ayarları →" düğmesi.</summary>
         public RoundButton GeneratorSettingsButton { get { return _generatorSettings; } }
-        /// <summary>G59: "Üretici" kartı görünür mü (seçili klip üretici klibi).</summary>
+        /// <summary>G59: UiText.T("layer.generator") kartı görünür mü (seçili klip üretici klibi).</summary>
         public bool GeneratorSectionShown { get { return _generator != null && _generator.Shown; } }
         /// <summary>G59: "Üretici ayarları →" basıldı (üretici öğesinin kimliği). EditorForm parametreleri ItemInspector'da açar.</summary>
         public event Action<string> GeneratorSettingsRequested;
@@ -240,7 +307,7 @@ namespace MyProject.UI.Editor
         /// <summary>Bölümlerin başlıkları (görünenler, görsel sırayla).</summary>
         public IList<string> VisibleSectionTitles
         {
-            get { return _sections.Where(s => s.Shown && s != _modulation && s != _background).Select(s => s.Card.HeaderText).ToList(); }   // G63 "Arka plan" ve Modülasyon kartı eski bölüm listesini bozmaz: ayrı erişimci
+            get { return _sections.Where(s => s.Shown && s != _modulation && s != _background && s != _crop4 && s != _fx && s != _motionBlur && s != _anchor).Select(s => s.Card.HeaderText).ToList(); }   // G63 UiText.T("layer.background") ve Modülasyon kartı eski bölüm listesini bozmaz: ayrı erişimci
         }
 
         public CardPanel SectionCard(string title)
@@ -282,7 +349,7 @@ namespace MyProject.UI.Editor
         /// <summary>Seçili öğe değişti (klip cl_ / yazı tx_ / "camera"). Desteklenmeyen kimlik: boş durum.</summary>
         public void Bind(string id)
         {
-            if (id != _id) _bgNote = null;   // G63: başka klibe geçince eski klibin uyarı notu kalkar
+            if (id != _id) { _bgNote = null; _sweeps.Stop(); }   // G63: başka klibe geçince eski klibin uyarı notu kalkar
             _id = id;
             LoadFromDocument(true);
         }
@@ -310,7 +377,10 @@ namespace MyProject.UI.Editor
             public Panel Host;
             public readonly List<Control> Items = new List<Control>();   // görsel sırayla
             public bool Shown;
+            public string Tab;      // null = her sekmede
         }
+
+        private static void SetTab(string tab, params Section[] sections) { foreach (Section s in sections) s.Tab = tab; }
 
         private sealed class Row
         {
@@ -327,6 +397,7 @@ namespace MyProject.UI.Editor
             var s = new Section { Card = new CardPanel(), Host = new Panel() };
             s.Card.HeaderText = title;
             s.Card.Collapsible = true;
+            s.Card.Flat = true;
             s.Host.Dock = DockStyle.Top;
             s.Host.Padding = new Padding(0, 0, 0, UiTheme.Space2);
             s.Card.Dock = DockStyle.Fill;
@@ -341,20 +412,40 @@ namespace MyProject.UI.Editor
             for (int i = s.Items.Count - 1; i >= 0; i--) s.Card.Controls.Add(s.Items[i]);
         }
 
+        private struct SoftRange { public double Min, Max; }
+
+        /// <summary>
+        /// Çizginin gösterdiği olağan aralık (gösterim biriminde). Sınırlar değişmez: ölçek yine 2000 %'ye, dönme ±3600°'ye kadar yazılır ya da sürüklenir;
+        /// ama çizginin bütünü o aralığı gösterse 100 % en solda, konum hep ortada görünürdü.
+        /// </summary>
+        private static readonly Dictionary<string, SoftRange> SoftRanges = new Dictionary<string, SoftRange>
+        {
+            { "transform.scale", new SoftRange { Min = 0, Max = 300 } }, { "zoom", new SoftRange { Min = 0, Max = 300 } },
+            { "transform.x", new SoftRange { Min = 0, Max = 100 } }, { "transform.y", new SoftRange { Min = 0, Max = 100 } },
+            { "x", new SoftRange { Min = 0, Max = 100 } }, { "y", new SoftRange { Min = 0, Max = 100 } },
+            { "mask.x", new SoftRange { Min = 0, Max = 100 } }, { "mask.y", new SoftRange { Min = 0, Max = 100 } },
+            { "mask.w", new SoftRange { Min = 0, Max = 100 } }, { "mask.h", new SoftRange { Min = 0, Max = 100 } },
+            { "transform.rotationDeg", new SoftRange { Min = -180, Max = 180 } }, { "rotationDeg", new SoftRange { Min = -180, Max = 180 } },
+            { "volume", new SoftRange { Min = 0, Max = 200 } }, { "speed", new SoftRange { Min = 0, Max = 4 } }
+        };
+
         private Row AddRow(Section s, string path, string label, string description, double scale, double min, double max, double step, int decimals, string unit, double def)
         {
             var scrub = new ScrubSlider
             {
                 Label = label, Description = description, Minimum = min, Maximum = max, Step = step, Decimals = decimals, Unit = unit, DefaultValue = def
             };
+            SoftRange range;
+            if (SoftRanges.TryGetValue(path, out range)) { scrub.SoftMinimum = range.Min; scrub.SoftMaximum = range.Max; }
             var row = new Row { Path = path, Scale = scale, Scrub = scrub, Section = s };
-            row.Prev = new EditStripButton { Glyph = "◀", GlyphIsText = true, AccessibleName = label + ": önceki anahtar" };
-            row.Key = new EditStripButton { Glyph = "◇", GlyphIsText = true, AccessibleName = label + ": anahtar ekle / sil" };
-            row.Next = new EditStripButton { Glyph = "▶", GlyphIsText = true, AccessibleName = label + ": sonraki anahtar" };
-            _tips.SetToolTip(row.Prev, "Önceki anahtara git");
-            _tips.SetToolTip(row.Key, "Oynatma çizgisinde anahtar ekle / sil (dolu ◆ = burada anahtar var, ◈ = başka yerde var)");
-            _tips.SetToolTip(row.Next, "Sonraki anahtara git");
+            row.Prev = new EditStripButton { Glyph = "◀", GlyphIsText = true, AccessibleName = UiText.F("keyframe.prevName", label) };
+            row.Key = new EditStripButton { Glyph = "◇", GlyphIsText = true, AccessibleName = UiText.F("keyframe.toggleName", label) };
+            row.Next = new EditStripButton { Glyph = "▶", GlyphIsText = true, AccessibleName = UiText.F("keyframe.nextName", label) };
+            _tips.SetToolTip(row.Prev, UiText.T("keyframe.prevTip"));
+            _tips.SetToolTip(row.Key, UiText.T("layer.keyTip"));
+            _tips.SetToolTip(row.Next, UiText.T("keyframe.nextTip"));
             row.Line = new KeyLine(scrub, row.Prev, row.Key, row.Next);
+            if (ShowRanges.ContainsKey(path)) row.Line.SetSweep(_sweeps.Add(scrub, () => SweepFor(row)));
             _rows.Add(row);
             s.Items.Add(row.Line);
             return row;
@@ -362,32 +453,41 @@ namespace MyProject.UI.Editor
 
         private ParamRow AddLabeled(Section s, string label, string hint, Control editor, int editorWidth)
         {
-            var r = new ParamRow(label, hint, editor, editorWidth, null);
+            var r = new ParamRow(label, hint, editor, editor is ToggleSwitch ? TextInspector.ToggleWidth() : editorWidth, null);   // anahtar hep sağ kenarda
             s.Items.Add(r);
             return r;
         }
 
-        /// <summary>G59: üretici klip için "Üretici" kartı: tür seçimi + yazılı "Üretici ayarları →" düğmesi.</summary>
+        /// <summary>G59: üretici klip için UiText.T("layer.generator") kartı: tür seçimi + yazılı "Üretici ayarları →" düğmesi.</summary>
         private void BuildGenerator()
         {
-            _generator = NewSection("Üretici");
-            _generatorBox.AccessibleName = "Üretici türü";
-            AddLabeled(_generator, "Tür", "Katmanı hangi formülün çizeceği. Aynı adlı ayarlar korunur, uymayanlar varsayılana döner.", _generatorBox, 0);
-            _tips.SetToolTip(_generatorSettings, "Üreticinin renk, ölçek, hız gibi ayarları sağda açılır; \"← Klip ayarlarına dön\" ile buraya dönersiniz.");
+            _generator = NewSection(UiText.T("layer.generator"));
+            _generatorBox.AccessibleName = UiText.T("layer.generatorType");
+            AddLabeled(_generator, UiText.T("layer.type"), UiText.T("layer.generatorTypeTip"), _generatorBox, 0);
+            _tips.SetToolTip(_generatorSettings, UiText.T("layer.generatorSettingsTip"));
             _generator.Items.Add(new FlowRow(_generatorSettings));
             Seal(_generator);
         }
 
-        /// <summary>G63: klip/foto için "Arka plan" kartı: yazılı düğme + bilgi satırı.</summary>
+        /// <summary>G63: klip/foto için UiText.T("layer.background") kartı: yazılı düğme + bilgi satırı.</summary>
         private void BuildBackground()
         {
-            _background = NewSection("Arka plan");
+            _background = NewSection(UiText.T("layer.background"));
             _bgInfo.Dock = DockStyle.Top;
-            _bgInfo.Height = UiTheme.ControlHeight * 2;
             _bgInfo.ForeColor = UiTheme.MutedText;
             _bgInfo.Padding = new Padding(0, UiTheme.Space1, 0, 0);
             _bgInfo.Text = BackgroundHelpText;
-            _tips.SetToolTip(_removeBg, "Zemin rengini otomatik bulup klibe Renk Anahtarı efekti ekler (tek Geri Al adımı). Sonra Damlalık ve Tolerans ile ayarlayın.");
+            // Yükseklik yazıya göre: kısa ipucunun altında boşluk, uzunda kesik satır kalmasın
+            EventHandler fit = (s, e) =>
+            {
+                int h = TextRenderer.MeasureText(_bgInfo.Text, _bgInfo.Font, new Size(Math.Max(40, _bgInfo.Width), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height
+                        + _bgInfo.Padding.Vertical;
+                if (_bgInfo.Height != h) _bgInfo.Height = h;
+            };
+            _bgInfo.TextChanged += fit;
+            _bgInfo.SizeChanged += fit;
+            _bgInfo.FontChanged += fit;
+            _tips.SetToolTip(_removeBg, UiText.T("layer.removeBgTip"));
             _background.Items.Add(new FlowRow(_removeBg));
             _background.Items.Add(_bgInfo);
             Seal(_background);
@@ -395,62 +495,68 @@ namespace MyProject.UI.Editor
 
         private void BuildBasic()
         {
-            _basic = NewSection("Temel");
-            AddRow(_basic, "transform.x", "Konum X", "Klibin merkezinin yatay yeri (tuvale oranla, %).", 100, -200, 300, 1, 1, "%", 50);
-            AddRow(_basic, "transform.y", "Konum Y", "Klibin merkezinin dikey yeri (tuvale oranla, %).", 100, -200, 300, 1, 1, "%", 50);
-            AddRow(_basic, "transform.scale", "Ölçek", "100 % = tuvale sığacak boy.", 100, 1, 2000, 1, 0, "%", 100);
-            AddRow(_basic, "transform.rotationDeg", "Dönme", "Saat yönünde derece.", 1, -3600, 3600, 1, 1, "°", 0);
-            AddRow(_basic, "transform.opacity", "Opaklık", "100 % = tam görünür.", 100, 0, 100, 1, 0, "%", 100);
-            _flipH.AccessibleName = "Yatay ayna";
-            _flipV.AccessibleName = "Dikey ayna";
-            AddLabeled(_basic, "Ayna (yatay)", "Soldan sağa çevirir.", _flipH, 0);
-            AddLabeled(_basic, "Ayna (dikey)", "Yukarıdan aşağıya çevirir.", _flipV, 0);
-            _blend.AccessibleName = "Karışım modu";
-            foreach (string n in BlendModes.Names) _blend.Items.Add(BlendModes.Label(n));
-            AddLabeled(_basic, "Karışım modu", "Klibin altındaki görüntüyle nasıl birleşeceği: Normal örter; Ekran/Topla aydınlatır; Çarp karartır; Bindir/Yumuşak ışık kontrastı artırır.", _blend, 0);
+            _basic = NewSection(UiText.T("layer.basic"));
+            AddRow(_basic, "transform.scale", UiText.T("common.scale"), UiText.T("layer.scaleTip"), 100, 1, 2000, 1, 0, "%", 100);
+            AddRow(_basic, "transform.x", UiText.T("common.positionX"), UiText.T("layer.positionXTip"), 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_basic, "transform.y", UiText.T("common.positionY"), UiText.T("layer.positionYTip"), 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_basic, "transform.rotationDeg", UiText.T("layer.rotation"), UiText.T("layer.clockwiseTip"), 1, -3600, 3600, 1, 1, "°", 0);
+            AddRow(_basic, "transform.opacity", UiText.T("common.opacity"), UiText.T("layer.opacityTip"), 100, 0, 100, 1, 0, "%", 100);
             // Sığdır / Doldur yan yana
             var fitRow = new FlowRow(_fit, _fill);
-            _tips.SetToolTip(_fit, "Tuvale sığdır: tüm klip görünür, kenarlarda boşluk kalabilir (ölçek %100, ortalı)");
-            _tips.SetToolTip(_fill, "Tuvali doldur: tuval tamamen kaplanır, taşan kısım kesilir (ortalı)");
+            _tips.SetToolTip(_fit, UiText.T("layer.fitTip"));
+            _tips.SetToolTip(_fill, UiText.T("layer.fillTip"));
             _basic.Items.Add(fitRow);
-            AddRow(_basic, "transform.crop.l", "Kırp — sol", "Soldan kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
-            AddRow(_basic, "transform.crop.t", "Kırp — üst", "Üstten kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
-            AddRow(_basic, "transform.crop.r", "Kırp — sağ", "Sağdan kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
-            AddRow(_basic, "transform.crop.b", "Kırp — alt", "Alttan kesilen oran (%).", 100, 0, 95, 1, 0, "%", 0);
-            _tips.SetToolTip(_crop, "Kırp kipi: önizlemede kenar tutamaklarını sürükleyin (kısayol C). Tekrar basınca kapanır.");
-            _basic.Items.Add(new FlowRow(_crop));
+            _flipH.AccessibleName = UiText.T("layer.flipHName");
+            _flipV.AccessibleName = UiText.T("layer.flipVName");
+            AddLabeled(_basic, UiText.T("layer.flipH"), UiText.T("layer.flipHTip"), _flipH, 0);
+            AddLabeled(_basic, UiText.T("layer.flipV"), UiText.T("layer.flipVTip"), _flipV, 0);
+            foreach (RoundComboBox box in new[] { _blend, _textBlend })
+            {
+                box.AccessibleName = UiText.T("common.blendMode");
+                foreach (string n in BlendModes.Names) box.Items.Add(EffectText.Blend(n));
+            }
+            AddLabeled(_basic, UiText.T("common.blendMode"), UiText.T("layer.blendTip"), _blend, 0);
             Seal(_basic);
+
+            _crop4 = NewSection(UiText.T("layer.cropSection"));
+            AddRow(_crop4, "transform.crop.l", UiText.T("layer.cropL"), UiText.T("layer.cropLTip"), 100, 0, 95, 1, 0, "%", 0);
+            AddRow(_crop4, "transform.crop.t", UiText.T("layer.cropT"), UiText.T("layer.cropTTip"), 100, 0, 95, 1, 0, "%", 0);
+            AddRow(_crop4, "transform.crop.r", UiText.T("layer.cropR"), UiText.T("layer.cropRTip"), 100, 0, 95, 1, 0, "%", 0);
+            AddRow(_crop4, "transform.crop.b", UiText.T("layer.cropB"), UiText.T("layer.cropBTip"), 100, 0, 95, 1, 0, "%", 0);
+            _tips.SetToolTip(_crop, UiText.T("layer.cropModeTip"));
+            _crop4.Items.Add(new FlowRow(_crop));
+            Seal(_crop4);
         }
 
         private void BuildSpeed()
         {
-            _speed = NewSection("Hız ve ses");
-            AddRow(_speed, "speed", "Hız", "1 = normal, 2 = iki kat hızlı (0,1–10).", 1, 0.1, 10, 0.1, 2, "×", 1);
+            _speed = NewSection(UiText.T("layer.speedAudio"));
+            AddRow(_speed, "speed", UiText.T("common.speed"), UiText.T("layer.speedTip"), 1, 0.1, 10, 0.1, 2, "×", 1);
             BuildClipTime();   // G68
-            AddRow(_speed, "volume", "Ses", "100 % = orijinal ses; 0 = sessiz.", 100, 0, 400, 5, 0, "%", 100);
-            _fadeIn.Label = "Ses giriş sönmesi"; _fadeIn.Description = "Sesin sıfırdan yükselme süresi (ms)."; _fadeIn.Minimum = 0; _fadeIn.Maximum = 60000; _fadeIn.SoftMaximum = 5000; _fadeIn.IsInteger = true; _fadeIn.Step = 50; _fadeIn.Unit = "ms";
-            _fadeOut.Label = "Ses çıkış sönmesi"; _fadeOut.Description = "Sesin sıfıra inme süresi (ms)."; _fadeOut.Minimum = 0; _fadeOut.Maximum = 60000; _fadeOut.SoftMaximum = 5000; _fadeOut.IsInteger = true; _fadeOut.Step = 50; _fadeOut.Unit = "ms";
+            AddRow(_speed, "volume", UiText.T("layer.volume"), UiText.T("layer.volumeTip"), 100, 0, 400, 5, 0, "%", 100);
+            _fadeIn.Label = UiText.T("layer.audioFadeIn"); _fadeIn.Description = UiText.T("layer.audioFadeInTip"); _fadeIn.Minimum = 0; _fadeIn.Maximum = 60000; _fadeIn.SoftMaximum = 5000; _fadeIn.IsInteger = true; _fadeIn.Step = 50; _fadeIn.Unit = "ms";
+            _fadeOut.Label = UiText.T("layer.audioFadeOut"); _fadeOut.Description = UiText.T("layer.audioFadeOutTip"); _fadeOut.Minimum = 0; _fadeOut.Maximum = 60000; _fadeOut.SoftMaximum = 5000; _fadeOut.IsInteger = true; _fadeOut.Step = 50; _fadeOut.Unit = "ms";
             _speed.Items.Add(new ParamPanel.ScrubLine(_fadeIn, null));
             _speed.Items.Add(new ParamPanel.ScrubLine(_fadeOut, null));
             Seal(_speed);
         }
 
         /// <summary>
-        /// G71: yalnız-ses klibi (müzik, konuşma): "Ses" kartı (düzey ◆, yumuşak giriş/çıkış) ve "Hız" kartı. Dönüşüm, maske, animasyon yoktur.
+        /// G71: yalnız-ses klibi (müzik, konuşma): "Ses" kartı (düzey ◆, yumuşak giriş/çıkış) ve UiText.T("common.speed") kartı. Dönüşüm, maske, animasyon yoktur.
         /// Hız satırında ◀ ◆ ▶ yalnız klipte hız anahtarı varsa görünür: motor hızı değişen klipte sesi çalmaz, tek tıkla müzik susmasın.
         /// </summary>
         private void BuildAudio()
         {
-            _audioSound = NewSection("Ses");
-            AddRow(_audioSound, "volume", "Düzey", "100 % = orijinal ses; 0 = sessiz. ◆ ile iki ana farklı düzey koyarsanız ses aradaki sürede yavaşça değişir.", 100, 0, 400, 5, 0, "%", 100);
-            SoundFade(_audioFadeIn, "Yumuşak giriş (ms)", "Sesin başta sıfırdan yükselme süresi.");
-            SoundFade(_audioFadeOut, "Yumuşak çıkış (ms)", "Sesin sonda sıfıra inme süresi.");
+            _audioSound = NewSection(UiText.T("layer.audio"));
+            AddRow(_audioSound, "volume", UiText.T("layer.level"), UiText.T("layer.levelTip"), 100, 0, 400, 5, 0, "%", 100);
+            SoundFade(_audioFadeIn, UiText.T("layer.softIn"), UiText.T("layer.softInTip"));
+            SoundFade(_audioFadeOut, UiText.T("layer.softOut"), UiText.T("layer.softOutTip"));
             _audioSound.Items.Add(new ParamPanel.ScrubLine(_audioFadeIn, null));
             _audioSound.Items.Add(new ParamPanel.ScrubLine(_audioFadeOut, null));
             Seal(_audioSound);
 
-            _audioSpeed = NewSection("Hız");
-            AddRow(_audioSpeed, "speed", "Hız", "1 = normal, 2 = iki kat hızlı (0,1–10). Klibin süresi hıza göre uzar ya da kısalır.", 1, 0.1, 10, 0.1, 2, "×", 1);
+            _audioSpeed = NewSection(UiText.T("common.speed"));
+            AddRow(_audioSpeed, "speed", UiText.T("common.speed"), UiText.T("layer.speedRowTip"), 1, 0.1, 10, 0.1, 2, "×", 1);
             Seal(_audioSpeed);
         }
 
@@ -462,8 +568,8 @@ namespace MyProject.UI.Editor
         /// <summary>G68: hız rampası (hazır "yavaşla–hızlan" eğrileri), ters oynatma ve kare dondurma satırları.</summary>
         private void BuildClipTime()
         {
-            _tips.SetToolTip(_ramp, "Hazır hız eğrisi seçin (AMV'nin yavaşla–hızlan hareketi). Klibin süresi yeniden hesaplanır, sağındaki klipler kayar. Tek Geri Al adımı.");
-            _tips.SetToolTip(_rampRemove, "Hız anahtarlarını siler, klip normal hıza (1×) döner.");
+            _tips.SetToolTip(_ramp, UiText.T("layer.rampTip"));
+            _tips.SetToolTip(_rampRemove, UiText.T("layer.rampRemoveTip"));
             _speed.Items.Add(new FlowRow(_ramp, _rampRemove));
             _rampInfo.Dock = DockStyle.Top;
             _rampInfo.Height = UiTheme.ControlHeight;
@@ -472,20 +578,20 @@ namespace MyProject.UI.Editor
             _speed.Items.Add(_rampInfo);
             foreach (string label in RampRangeLabels) _rampRange.Items.Add(label);
             _rampRange.SelectedIndex = 0;
-            _rampRange.AccessibleName = "Rampa aralığı";
-            AddLabeled(_speed, "Rampa aralığı", "Rampanın klibin neresine uygulanacağı. Aralık seçilirse dışı sabit hızda kalır; sınır oynatma çizgisidir.", _rampRange, 0);
-            _rampRipple.AccessibleName = "Sağdakiler kaysın";
-            AddLabeled(_speed, "Sağdakiler kaysın", "Açık: klibin süresi değişince aynı izde sağdaki her şey o kadar kayar. Kapalı: yerinde kalır (üst üste binecekse işlem yapılmaz).", _rampRipple, 0);
-            _reverse.AccessibleName = "Ters oynat";
-            AddLabeled(_speed, "Ters oynat", "Klip sondan başa oynar (ses de ters). İlk seferde ters bir kopya arka planda hazırlanır.", _reverse, 0);
+            _rampRange.AccessibleName = UiText.T("layer.rampRange");
+            AddLabeled(_speed, UiText.T("layer.rampRange"), UiText.T("layer.rampRangeTip"), _rampRange, 0);
+            _rampRipple.AccessibleName = UiText.T("layer.ripple");
+            AddLabeled(_speed, UiText.T("layer.ripple"), UiText.T("layer.rippleTip"), _rampRipple, 0);
+            _reverse.AccessibleName = UiText.T("layer.reverse");
+            AddLabeled(_speed, UiText.T("layer.reverse"), UiText.T("layer.reverseTip"), _reverse, 0);
             _freezeMs.Minimum = 100;
             _freezeMs.Maximum = 10000;
             _freezeMs.Increment = 100;
             _freezeMs.Unit = "ms";
             _freezeMs.Value = 1000;
-            _freezeMs.AccessibleName = "Dondurma süresi";
-            AddLabeled(_speed, "Dondurma süresi", "Donmuş karenin ekranda kalacağı süre.", _freezeMs, UiTheme.ButtonWidth + UiTheme.Space5);
-            _tips.SetToolTip(_freeze, "Oynatma çizgisindeki kareyi dondurur: klip orada bölünür, araya donmuş parça girer, sağdakiler kayar. Tek Geri Al adımı.");
+            _freezeMs.AccessibleName = UiText.T("layer.freezeTime");
+            AddLabeled(_speed, UiText.T("layer.freezeTime"), UiText.T("layer.freezeTimeTip"), _freezeMs, UiTheme.ButtonWidth + UiTheme.Space5);
+            _tips.SetToolTip(_freeze, UiText.T("layer.freezeTip"));
             _speed.Items.Add(new FlowRow(_freeze));
         }
 
@@ -495,15 +601,15 @@ namespace MyProject.UI.Editor
         public RoundButton RampRemoveButton { get { return _rampRemove; } }
         /// <summary>G68: rampa durum satırının metni.</summary>
         public string RampInfoText { get { return _rampInfo.Text; } }
-        /// <summary>G68: "Ters oynat" anahtarı.</summary>
+        /// <summary>G68: UiText.T("layer.reverse") anahtarı.</summary>
         public ToggleSwitch ReverseSwitch { get { return _reverse; } }
         /// <summary>G68: dondurma süresi kutusu (ms).</summary>
         public NumberBox FreezeMsBox { get { return _freezeMs; } }
         /// <summary>G68: "Kareyi dondur" düğmesi.</summary>
         public RoundButton FreezeButton { get { return _freeze; } }
-        /// <summary>G68: "Rampa aralığı" kutusu (Tüm klip · Kafadan sonrası · Kafaya kadar).</summary>
+        /// <summary>G68: UiText.T("layer.rampRange") kutusu (Tüm klip · Kafadan sonrası · Kafaya kadar).</summary>
         public RoundComboBox RampRangeBox { get { return _rampRange; } }
-        /// <summary>G68: "Sağdakiler kaysın" anahtarı (varsayılan açık).</summary>
+        /// <summary>G68: UiText.T("layer.ripple") anahtarı (varsayılan açık).</summary>
         public ToggleSwitch RampRippleSwitch { get { return _rampRipple; } }
         /// <summary>G68: açık rampa menüsü (test tıklaması için; kapalıysa null).</summary>
         public ContextMenuStrip OpenRampMenu { get; private set; }
@@ -517,7 +623,7 @@ namespace MyProject.UI.Editor
             foreach (SpeedRamp r in SpeedRamps.All)
             {
                 SpeedRamp ramp = r;
-                var item = new ToolStripMenuItem(ramp.Name + "   (" + ramp.Summary + ")") { Image = RampImage(ramp, menu.ImageScalingSize) };
+                var item = new ToolStripMenuItem(EngineText.Of(ramp.NameText) + "   (" + EngineText.Of(ramp.SummaryText) + ")") { Image = RampImage(ramp, menu.ImageScalingSize) };
                 item.Click += (s, e) => ApplyRamp(ramp.Code);
                 menu.Items.Add(item);
             }
@@ -565,7 +671,7 @@ namespace MyProject.UI.Editor
             menu.Show(_ramp, new Point(0, _ramp.Height));
         }
 
-        /// <summary>G68: rampayı "Rampa aralığı" seçimine göre seçili klibe uygular ("none" = kaldır).</summary>
+        /// <summary>G68: rampayı UiText.T("layer.rampRange") seçimine göre seçili klibe uygular ("none" = kaldır).</summary>
         public void ApplyRamp(string code)
         {
             SpeedRamp ramp = SpeedRamps.Find(code);
@@ -579,19 +685,19 @@ namespace MyProject.UI.Editor
                 long at = _playhead(), end = MyProject.Engine.Timeline.ClipEndMs(clip);
                 if (at <= clip.StartMs || at >= end)
                 {
-                    _report("\"" + RampRangeLabels[_rampRange.SelectedIndex] + "\" için oynatma çizgisini klibin içine getirin (" + Seconds(clip.StartMs) + "–" + Seconds(end) + " sn; şu an " + Seconds(at) + " sn).", true);
+                    _report(UiText.F("layer.rangeNeedsPlayhead", RampRangeLabels[_rampRange.SelectedIndex], Seconds(clip.StartMs), Seconds(end), Seconds(at)), true);
                     return;
                 }
                 args[_rampRange.SelectedIndex == 1 ? "fromMs" : "toMs"] = at;
-                where = " " + RampRangeLabels[_rampRange.SelectedIndex].ToLower(CultureInfo.GetCultureInfo("tr-TR")) + " (" + Seconds(at) + " sn)";
+                where = " " + RampRangeLabels[_rampRange.SelectedIndex].ToLower(UiText.Culture) + " (" + UiText.F("common.seconds", Seconds(at)) + ")";
             }
             RunClipTime("applySpeedRamp", args,
-                ramp == null ? "Hız rampası kaldırıldı (1×)." : "Hız rampası uygulandı: " + ramp.Name + " (" + ramp.Summary + ")" + where + ".");
+                ramp == null ? UiText.T("layer.rampRemoved") : UiText.F("layer.rampApplied", EngineText.Of(ramp.NameText), EngineText.Of(ramp.SummaryText), where));
         }
 
         private void SendReverse()
         {
-            RunClipTime("setClip", new JObject { ["id"] = _id, ["reverse"] = _reverse.Checked }, _reverse.Checked ? "Klip ters oynuyor." : "Klip düz oynuyor.");
+            RunClipTime("setClip", new JObject { ["id"] = _id, ["reverse"] = _reverse.Checked }, _reverse.Checked ? UiText.T("layer.reversed") : UiText.T("layer.forward"));
         }
 
         private void SendFreeze()
@@ -601,17 +707,17 @@ namespace MyProject.UI.Editor
             long at = _playhead(), end = MyProject.Engine.Timeline.ClipEndMs(clip);
             if (at <= clip.StartMs || at >= end)
             {
-                _report("Kareyi dondurmak için oynatma çizgisini klibin içine getirin (" + Seconds(clip.StartMs) + "–" + Seconds(end) + " sn; şu an " + Seconds(at) + " sn).", true);
+                _report(UiText.F("layer.freezeNeedsPlayhead", Seconds(clip.StartMs), Seconds(end), Seconds(at)), true);
                 return;
             }
             long duration = (long)_freezeMs.Value;
             RunClipTime("freezeFrame", new JObject { ["id"] = _id, ["atMs"] = at, ["durationMs"] = duration },
-                Seconds(at) + " sn'deki kare " + Seconds(duration) + " sn donduruldu (sağdaki klipler kaydı).");
+                UiText.F("layer.frozen", Seconds(at), Seconds(duration)));
         }
 
         private static string Seconds(long ms)
         {
-            return (ms / 1000.0).ToString("0.0##", CultureInfo.InvariantCulture).Replace('.', ',');
+            return UiText.Number(ms / 1000.0, "0.0##");
         }
 
         /// <summary>Komutu çalıştırır; hatayı ya da başarı iletisini (varsa motorun uyarısıyla) durum satırına yazar.</summary>
@@ -623,7 +729,7 @@ namespace MyProject.UI.Editor
             try { r = _session.Execute(command, args); }
             finally { _executing = false; }
             if (!r.Ok) { _report(EffectListView.ErrorText(r), true); BeginInvokeSafe(() => LoadFromDocument(false)); return; }
-            _report(r.Warnings.Count > 0 ? okText + " " + r.Warnings[r.Warnings.Count - 1] : okText, false);
+            _report(r.Warnings.Count > 0 ? okText + " " + EngineText.Warnings(r)[r.Warnings.Count - 1] : okText, false);
             LoadFromDocument(false);
         }
 
@@ -635,89 +741,158 @@ namespace MyProject.UI.Editor
             bool keyed = clip.Animations.TryGetValue("speed", out keys) && keys.Count > 0;
             _rampRemove.Enabled = keyed;
             _rampInfo.Text = keyed
-                ? "Hız değişiyor: " + keys.Min(k => k.V).ToString("0.##", CultureInfo.GetCultureInfo("tr-TR")) + "× – " + keys.Max(k => k.V).ToString("0.##", CultureInfo.GetCultureInfo("tr-TR")) + "× (rampada ses çalınmaz)"
-                : "Sabit hız (rampa yok).";
+                ? UiText.F("layer.speedVaries", UiText.Number(keys.Min(k => k.V), "0.##"), UiText.Number(keys.Max(k => k.V), "0.##"))
+                : UiText.T("layer.speedConstant");
         }
 
         private void BuildMask()
         {
-            _mask = NewSection("Maske");
-            _maskShape.AccessibleName = "Maske şekli";
-            _maskShape.Items.Add("Yok");
-            _maskShape.Items.Add("Dikdörtgen");
-            _maskShape.Items.Add("Elips");
-            AddLabeled(_mask, "Şekil", "Klibi yalnız bu bölgede göstermek için maske.", _maskShape, 0);
-            AddRow(_mask, "mask.x", "Maske X", "Maske merkezinin yatay yeri (klibin kutusuna oranla, %).", 100, -200, 300, 1, 1, "%", 50);
-            AddRow(_mask, "mask.y", "Maske Y", "Maske merkezinin dikey yeri (%).", 100, -200, 300, 1, 1, "%", 50);
-            AddRow(_mask, "mask.w", "Maske genişlik", "Maske genişliği (%).", 100, 0, 400, 1, 0, "%", 100);
-            AddRow(_mask, "mask.h", "Maske yükseklik", "Maske yüksekliği (%).", 100, 0, 400, 1, 0, "%", 100);
-            AddRow(_mask, "mask.feather", "Yumuşaklık", "Kenarın yumuşaklığı (kutu yüksekliğine oranla, %; en çok 50).", 100, 0, 50, 1, 0, "%", 0);
-            _maskInvert.AccessibleName = "Maskeyi ters çevir";
-            AddLabeled(_mask, "Ters", "Açık: klip maskenin DIŞINDA görünür.", _maskInvert, 0);
-            _tips.SetToolTip(_maskEdit, "Önizlemede maske çerçevesini taşıyın / boyutlandırın, dış topuzla yumuşaklığı ayarlayın. Tekrar basınca kapanır.");
+            _mask = NewSection(UiText.T("common.mask"));
+            _maskShape.AccessibleName = UiText.T("common.maskShape");
+            _maskShape.Items.Add(UiText.T("common.none"));
+            _maskShape.Items.Add(UiText.T("common.rectangle"));
+            _maskShape.Items.Add(UiText.T("common.ellipse"));
+            AddLabeled(_mask, UiText.T("common.shape"), UiText.T("layer.maskShapeTip"), _maskShape, 0);
+            AddRow(_mask, "mask.x", UiText.T("common.maskX"), UiText.T("layer.maskXTip"), 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_mask, "mask.y", UiText.T("common.maskY"), UiText.T("common.maskYTip"), 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_mask, "mask.w", UiText.T("common.maskWidth"), UiText.T("common.maskWidthTip"), 100, 0, 400, 1, 0, "%", 100);
+            AddRow(_mask, "mask.h", UiText.T("common.maskHeight"), UiText.T("common.maskHeightTip"), 100, 0, 400, 1, 0, "%", 100);
+            AddRow(_mask, "mask.feather", UiText.T("common.feather"), UiText.T("common.featherTip"), 100, 0, 50, 1, 0, "%", 0);
+            _maskInvert.AccessibleName = UiText.T("common.maskInvertName");
+            AddLabeled(_mask, UiText.T("common.invert"), UiText.T("layer.maskInvertTip"), _maskInvert, 0);
+            _tips.SetToolTip(_maskEdit, UiText.T("layer.maskEditTip"));
             _mask.Items.Add(new FlowRow(_maskEdit));
             Seal(_mask);
         }
 
         private void BuildAnimation()
         {
-            _anim = NewSection("Animasyon");
+            _anim = NewSection(UiText.T("common.animation"));
             foreach (string l in PresetLabels) { _inPreset.Items.Add(l); _outPreset.Items.Add(l); }
             _inPreset.SelectedIndex = 0;
             _outPreset.SelectedIndex = 0;
-            _inPreset.AccessibleName = "Giriş animasyonu";
-            _outPreset.AccessibleName = "Çıkış animasyonu";
-            _animMs.Label = "Süre"; _animMs.Description = "Giriş / çıkış animasyonunun süresi (ms)."; _animMs.Minimum = 50; _animMs.Maximum = 10000; _animMs.SoftMaximum = 3000;
+            _inPreset.AccessibleName = UiText.T("common.introAnimation");
+            _outPreset.AccessibleName = UiText.T("common.outroAnimation");
+            _animMs.Label = UiText.T("common.duration"); _animMs.Description = UiText.T("layer.animMsTip"); _animMs.Minimum = 50; _animMs.Maximum = 10000; _animMs.SoftMaximum = 3000;
             _animMs.IsInteger = true; _animMs.Step = 50; _animMs.Unit = "ms"; _animMs.DefaultValue = 500; _animMs.Value = 500;
             // G71: seçenekler eğri kataloğunun tamamı; ekranda galeri düğmesi durur, liste (AnimEaseBox) onunla eş tutulan veri yüzüdür
             foreach (string n in EaseNames) _animEase.Items.Add(n);
             _animEase.SelectedIndex = Math.Max(0, Array.IndexOf(EaseNames, DefaultAnimEase));
-            _animEase.AccessibleName = "Animasyon eğrisi listesi";
-            AddLabeled(_anim, "Giriş", "Klibin başında oynar.", _inPreset, 0);
+            _animEase.AccessibleName = UiText.T("layer.animCurveList");
+            AddLabeled(_anim, UiText.T("common.intro"), UiText.T("layer.introTip"), _inPreset, 0);
             _anim.Items.Add(new FlowRow(_inApply));
-            AddLabeled(_anim, "Çıkış", "Klibin sonuna doğru oynar.", _outPreset, 0);
+            AddLabeled(_anim, UiText.T("common.outro"), UiText.T("layer.outroTip"), _outPreset, 0);
             _anim.Items.Add(new FlowRow(_outApply));
             _anim.Items.Add(new ParamPanel.ScrubLine(_animMs, null));
-            AddLabeled(_anim, "Eğri", "Hareketin hızlanma biçimi. Tıklayınca bütün eğriler resimleriyle açılır.", _animCurve, 0);
-            _kenAmount.Label = "Miktar"; _kenAmount.Description = "Ken Burns: ne kadar yakınlaşılacağı (1 = hiç, 1,15 = hafif, 2 = iki kat).";
+            AddLabeled(_anim, UiText.T("layer.curve"), UiText.T("layer.curveTip"), _animCurve, 0);
+            _kenAmount.Label = UiText.T("common.amount"); _kenAmount.Description = UiText.T("layer.kenAmountTip");
             _kenAmount.Minimum = 1.0; _kenAmount.Maximum = 2.0; _kenAmount.Step = 0.05; _kenAmount.Decimals = 2; _kenAmount.Unit = "×";
             _kenAmount.DefaultValue = DefaultKenBurnsAmount; _kenAmount.Value = DefaultKenBurnsAmount;
             _kenAmountLine = new ParamPanel.ScrubLine(_kenAmount, null);
             _anim.Items.Add(_kenAmountLine);
-            _kenDirection.Items.Add("İçe");
-            _kenDirection.Items.Add("Dışa");
+            _kenDirection.Items.Add(UiText.T("layer.kenIn"));
+            _kenDirection.Items.Add(UiText.T("layer.kenOut"));
             _kenDirection.SelectedIndex = 0;
-            _kenDirection.AccessibleName = "Ken Burns yönü";
-            _kenDirectionLine = AddLabeled(_anim, "Yön", "İçe: giderek yakınlaşır. Dışa: yakından başlar, uzaklaşır.", _kenDirection, 0);
-            _tips.SetToolTip(_kenBurns, "Tüm klip boyunca yavaşça yakınlaşır (ya da uzaklaşır) ve hafifçe kayar (foto için). Sıradan keyframe üretir; sonra elle düzenlenebilir.");
+            _kenDirection.AccessibleName = UiText.T("layer.kenDirectionName");
+            _kenDirectionLine = AddLabeled(_anim, UiText.T("layer.direction"), UiText.T("layer.directionTip"), _kenDirection, 0);
+            _tips.SetToolTip(_kenBurns, UiText.T("layer.kenTip"));
             _anim.Items.Add(new FlowRow(_kenBurns));
             Seal(_anim);
         }
 
+        /// <summary>
+        /// Hareket bulanıklığı: öğe yer değiştirir, büyür ya da dönerken gerçek kameradaki gibi iz bırakır; duran öğede görünmez. "Proje ayarını kullan" açıkken
+        /// öğenin kendi değeri yoktur. Odak noktası: ölçek ve dönmenin sabit tuttuğu nokta (klibin kendi içinde; 50 % / 50 % = orta).
+        /// </summary>
+        private void BuildMotionBlur()
+        {
+            _motionBlur = NewSection(UiText.T("layer.motionBlur"));
+            _blurAmount.Label = UiText.T("common.amount"); _blurAmount.Description = UiText.T("layer.motionBlurTip");
+            _blurAmount.Minimum = 0; _blurAmount.Maximum = 100; _blurAmount.IsInteger = true; _blurAmount.Step = 5; _blurAmount.Unit = "%"; _blurAmount.DefaultValue = 0;
+            _motionBlur.Items.Add(new ParamPanel.ScrubLine(_blurAmount, null));
+            _blurInherit.AccessibleName = UiText.T("layer.motionBlurInherit");
+            AddLabeled(_motionBlur, UiText.T("layer.motionBlurInherit"), UiText.T("layer.motionBlurInheritTip"), _blurInherit, 0);
+            Seal(_motionBlur);
+
+            _anchor = NewSection(UiText.T("layer.anchor"));
+            foreach (ScrubSlider s in new[] { _anchorX, _anchorY })
+            {
+                s.Label = s == _anchorX ? UiText.T("layer.anchorX") : UiText.T("layer.anchorY"); s.Description = UiText.T("layer.anchorTip");
+                s.Minimum = 0; s.Maximum = 100; s.IsInteger = true; s.Step = 5; s.Unit = "%"; s.DefaultValue = 50;
+                _anchor.Items.Add(new ParamPanel.ScrubLine(s, null));
+            }
+            Seal(_anchor);
+            _anchor.Card.Collapsed = true;
+
+            _blurAmount.ValueChanged += (s, e) => { if (!_loading) RunSimple("setMotionBlur", new JObject { ["id"] = _id, ["amount"] = _blurAmount.Value / 100.0 }); };
+            _blurInherit.CheckedChanged += (s, e) =>
+            {
+                if (_loading) return;
+                if (_blurInherit.Checked) RunSimple("setMotionBlur", new JObject { ["id"] = _id, ["inherit"] = true });
+                else RunSimple("setMotionBlur", new JObject { ["id"] = _id, ["amount"] = _blurAmount.Value / 100.0 });   // görünen değer öğenin kendi değeri olur
+            };
+            _anchorX.ValueChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["anchorX"] = _anchorX.Value / 100.0 }); };
+            _anchorY.ValueChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["anchorY"] = _anchorY.Value / 100.0 }); };
+        }
+
+        public ScrubSlider MotionBlurBox { get { return _blurAmount; } }
+        public ToggleSwitch MotionBlurInheritSwitch { get { return _blurInherit; } }
+        public ScrubSlider AnchorXBox { get { return _anchorX; } }
+        public ScrubSlider AnchorYBox { get { return _anchorY; } }
+
         private void BuildCamera()
         {
-            _cameraSection = NewSection("Kamera");
-            AddRow(_cameraSection, "x", "Kamera X", "Bakılan noktanın yatay yeri (tuvale oranla, %).", 100, -200, 300, 1, 1, "%", 50);
-            AddRow(_cameraSection, "y", "Kamera Y", "Bakılan noktanın dikey yeri (%).", 100, -200, 300, 1, 1, "%", 50);
-            AddRow(_cameraSection, "zoom", "Yakınlaştırma", "100 % = olduğu gibi.", 100, 10, 2000, 5, 0, "%", 100);
-            AddRow(_cameraSection, "rotationDeg", "Kamera dönmesi", "Saat yönünde derece.", 1, -3600, 3600, 1, 1, "°", 0);
+            _cameraSection = NewSection(UiText.T("common.camera"));
+            AddRow(_cameraSection, "x", UiText.T("layer.cameraX"), UiText.T("layer.cameraXTip"), 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_cameraSection, "y", UiText.T("layer.cameraY"), UiText.T("layer.cameraYTip"), 100, -200, 300, 1, 1, "%", 50);
+            AddRow(_cameraSection, "zoom", UiText.T("common.zoom"), UiText.T("layer.zoomTip"), 100, 10, 2000, 5, 0, "%", 100);
+            AddRow(_cameraSection, "rotationDeg", UiText.T("layer.cameraRotation"), UiText.T("layer.clockwiseTip"), 1, -3600, 3600, 1, 1, "°", 0);
             // G71: sarsıntı (deprem/darbe titremesi). Genlik 0 iken görüntü hiç sarsılmaz.
-            AddRow(_cameraSection, "shake.amp", "Sarsıntı genliği", "Görüntünün ne kadar uzağa titreyeceği (tuvalin kısa kenarına oran, %). 0 = sarsıntı yok. Kenar açılmasın diye görüntü hafifçe yakınlaşır.",
+            AddRow(_cameraSection, "shake.amp", UiText.T("layer.shakeAmp"), UiText.T("layer.shakeAmpTip"),
                 100, 0, 100, 0.5, 1, "%", 0).Scrub.SoftMaximum = 20;
-            AddRow(_cameraSection, "shake.freq", "Sarsıntı sıklığı (Hz)", "Saniyede kaç kez yön değiştireceği: düşük = yalpalama, yüksek = titreme (0–60).",
+            AddRow(_cameraSection, "shake.freq", UiText.T("layer.shakeFreq"), UiText.T("layer.shakeFreqTip"),
                 1, 0, 60, 0.5, 1, "Hz", 8).Scrub.SoftMaximum = 30;
-            _shakeSeed.Minimum = 0; _shakeSeed.Maximum = 16777215; _shakeSeed.Increment = 1; _shakeSeed.AccessibleName = "Sarsıntı tohumu";
-            AddLabeled(_cameraSection, "Sarsıntı tohumu", "Titremenin deseni: aynı tohum hep aynı hareketi verir, başka sayı başka hareket.", _shakeSeed, UiTheme.ButtonWidth + UiTheme.Space5);
+            _shakeSeed.Minimum = 0; _shakeSeed.Maximum = 16777215; _shakeSeed.Increment = 1; _shakeSeed.AccessibleName = UiText.T("layer.shakeSeed");
+            AddLabeled(_cameraSection, UiText.T("layer.shakeSeed"), UiText.T("layer.shakeSeedTip"), _shakeSeed, UiTheme.ButtonWidth + UiTheme.Space5);
             _cameraSection.Items.Add(new FlowRow(_cameraReset));
             Seal(_cameraSection);
         }
 
         private void BuildModulation()
         {
-            _modulation = NewSection("Modülasyon (müziğe bağla)");
+            _modulation = NewSection(UiText.T("common.modulationMusic"));
             _modulation.Items.Add(_modSection);
             Seal(_modulation);
             _modSection.ContentHeightChanged += (s, e) => LayoutSections();
+        }
+
+        private void BuildClipEffects()
+        {
+            _fx = NewSection(UiText.T("layer.tabEffects"));
+            _fx.Items.Add(_clipFx);
+            Seal(_fx);
+            _clipFx.SizeChanged += (s, e) => { if (_fx.Shown) LayoutSections(); };
+        }
+
+        /// <summary>Seçilen öğenin sekmeleri: fotoda ve üreticide hız yok; kamera ve ses klibi tek sayfa.</summary>
+        private void SetTabs(Kind kind)
+        {
+            var tabs = new List<KeyValuePair<string, string>>();
+            if (kind == Kind.Clip || kind == Kind.Image || kind == Kind.Generator)
+            {
+                tabs.Add(InspectorTabs.Tab(TabPicture, UiText.T("layer.tabPicture")));
+                if (kind == Kind.Clip) tabs.Add(InspectorTabs.Tab(TabSpeed, UiText.T("layer.speedAudio")));
+                tabs.Add(InspectorTabs.Tab(TabMotion, UiText.T("layer.tabMotion")));
+                tabs.Add(InspectorTabs.Tab(TabEffects, UiText.T("layer.tabEffects")));
+            }
+            _tabs.Set(tabs.ToArray());
+        }
+
+        /// <summary>Bölüm açık sekmede mi? Sekmesiz seçimde (kamera, ses) hepsi görünür.</summary>
+        private bool OnPage(Section s)
+        {
+            if (_outer != null) return s.Tab == _page;
+            return _tabs.Current == null || s.Tab == _tabs.Current;
         }
 
         /// <summary>G60 "Modülasyon" bölümü (test/tanı).</summary>
@@ -726,10 +901,11 @@ namespace MyProject.UI.Editor
         /// <summary>Yazıda yalnız eksik olanlar: opaklık + karışım modu (konum/ölçek/dönme TextInspector'da). Aynı satırlar ayrı bir bölümde.</summary>
         private void BuildTextBasic()
         {
-            _textBasic = NewSection("Karışım ve saydamlık");
+            _textBasic = NewSection(UiText.T("layer.blendOpacity"));
             // Yazıda opaklık için ikinci bir satır; "transform.opacity" yolunu temel bölümdeki satır da kullanır — burada AYRI satır, aynı yol
-            Row r = AddRow(_textBasic, "transform.opacity", "Opaklık", "100 % = tam görünür.", 100, 0, 100, 1, 0, "%", 100);
+            Row r = AddRow(_textBasic, "transform.opacity", UiText.T("common.opacity"), UiText.T("layer.opacityTip"), 100, 0, 100, 1, 0, "%", 100);
             r.Section = _textBasic;
+            AddLabeled(_textBasic, UiText.T("common.blendMode"), UiText.T("layer.blendTip"), _textBlend, 0);
             Seal(_textBasic);
         }
 
@@ -759,7 +935,11 @@ namespace MyProject.UI.Editor
                 _animCurve.Curve = _animCurveName;
             };
             _animCurve.Click += (s, e) => ShowCurveGallery();
-            _blend.SelectedIndexChanged += (s, e) => { if (!_loading && _blend.SelectedIndex >= 0) SendBlend(BlendModes.Names[_blend.SelectedIndex]); };
+            foreach (RoundComboBox b in new[] { _blend, _textBlend })
+            {
+                RoundComboBox box = b;
+                box.SelectedIndexChanged += (s, e) => { if (!_loading && box.SelectedIndex >= 0) SendBlend(BlendModes.Names[box.SelectedIndex]); };
+            }
             _flipH.CheckedChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["flipH"] = _flipH.Checked }); };
             _flipV.CheckedChanged += (s, e) => { if (!_loading) RunSimple("setTransform", new JObject { ["id"] = _id, ["flipV"] = _flipV.Checked }); };
             _fit.Click += (s, e) => RunSimple("fitClip", new JObject { ["id"] = _id, ["mode"] = "fit" });
@@ -897,13 +1077,71 @@ namespace MyProject.UI.Editor
         private void SendValue(Row row)
         {
             if (_id == null) return;
-            double v = row.Scrub.Value / row.Scale;
             bool autoKey = _gizmo != null && _gizmo.AutoKeyframe;
-            JArray cmds = PropertyEdit.Build(_session.Document, _effects, _id, row.Path, v, _playhead(), autoKey);
+            RunGesture(ValueCommands(_session.Document, _id, row.Path, row.Scrub.Value / row.Scale, _playhead(), autoKey));
+        }
+
+        /// <summary>Bir alanı v (belge birimi) yapan komutlar: kaydırıcı da "Göster" de bunu kullanır.</summary>
+        private JArray ValueCommands(ProjectDocument doc, string id, string path, double v, long playheadMs, bool autoKey)
+        {
+            JArray cmds = PropertyEdit.Build(doc, _effects, id, path, v, playheadMs, autoKey);
             // G71: sarsıntının düz (anahtarsız) değeri setCamera'da iç içe "shake" nesnesidir (PropertyEdit yalnız x/y/zoom/dönme için düz yazar)
-            if (row.Path.StartsWith("shake.", StringComparison.Ordinal) && !autoKey && !PropertyEdit.HasKeys(_session.Document, _id, row.Path))
-                cmds = new JArray { Command("setCamera", new JObject { ["shake"] = new JObject { [row.Path.Substring("shake.".Length)] = v } }) };
-            RunGesture(cmds);
+            if (path.StartsWith("shake.", StringComparison.Ordinal) && !autoKey && !PropertyEdit.HasKeys(doc, id, path))
+                cmds = new JArray { Command("setCamera", new JObject { ["shake"] = new JObject { [path.Substring("shake.".Length)] = v } }) };
+            return cmds;
+        }
+
+        // ---------------------------------------------------------------- G81: "Göster"
+
+        /// <summary>
+        /// "Göster" aralıkları (ekrandaki birimle). Kaydırıcının bütün aralığı değil, etkinin görünür kaldığı kısım:
+        /// ör. konum −200..300 gezseydi klip çoğu an ekranın dışında kalırdı. Listede olmayan alanda (ses, hız) düğme yok:
+        /// biri görüntüde bir şey göstermez, öteki klibin süresini değiştirir.
+        /// </summary>
+        private static readonly Dictionary<string, double[]> ShowRanges = new Dictionary<string, double[]>(StringComparer.Ordinal)
+        {
+            { "transform.x", new[] { 30.0, 70.0 } },           // sola ↔ sağa kayar
+            { "transform.y", new[] { 30.0, 70.0 } },           // yukarı ↔ aşağı kayar
+            { "transform.scale", new[] { 50.0, 150.0 } },      // küçülür ↔ büyür
+            { "transform.rotationDeg", new[] { -30.0, 30.0 } },// iki yana yatar
+            { "transform.opacity", new[] { 0.0, 100.0 } },     // kaybolur ↔ belirir
+            { "transform.crop.l", new[] { 0.0, 40.0 } },       // soldan kesilip açılır
+            { "transform.crop.t", new[] { 0.0, 40.0 } },
+            { "transform.crop.r", new[] { 0.0, 40.0 } },
+            { "transform.crop.b", new[] { 0.0, 40.0 } },
+            { "mask.x", new[] { 25.0, 75.0 } },                // görünen pencere kayar
+            { "mask.y", new[] { 25.0, 75.0 } },
+            { "mask.w", new[] { 20.0, 100.0 } },               // görünen pencere daralıp genişler
+            { "mask.h", new[] { 20.0, 100.0 } },
+            { "mask.feather", new[] { 0.0, 30.0 } },           // kenar keskin ↔ yumuşak
+            { "x", new[] { 35.0, 65.0 } },                     // kamera sağa/sola bakar
+            { "y", new[] { 35.0, 65.0 } },
+            { "zoom", new[] { 100.0, 200.0 } },                // yaklaşır ↔ uzaklaşır
+            { "rotationDeg", new[] { -15.0, 15.0 } },
+            { "shake.amp", new[] { 0.0, 8.0 } },               // sarsıntı yok ↔ güçlü
+            { "shake.freq", new[] { 1.0, 30.0 } },             // yalpalama ↔ titreme (genlik 0 ise görünmez)
+        };
+
+        private readonly SliderSweeps _sweeps = new SliderSweeps();
+
+        /// <summary>"Göster" süpürmesi (EditorForm verir; denetçiler tek örneği paylaşır).</summary>
+        public void AttachSweep(ParamSweep sweep) { _sweeps.Attach(sweep); }
+
+        /// <summary>Bir alanın "Göster" düğmesi (yoksa null). Test için.</summary>
+        public IconButton SweepButton(string path)
+        {
+            Row r = FindRow(path);
+            return r == null ? null : _sweeps.ButtonFor(r.Scrub);
+        }
+
+        private SweepTarget SweepFor(Row row)
+        {
+            double[] range;
+            if (_id == null || _session == null || !ShowRanges.TryGetValue(row.Path, out range)) return null;
+            string id = _id;
+            return SweepTarget.Commands(_effects, id, row.Path, range[0], range[1],
+                (doc, v, head) => ValueCommands(doc, id, row.Path, v / row.Scale, head, false),
+                (doc, now) => SweepTarget.MoveIntoItem(doc, id, now));
         }
 
         private void RunGesture(JArray cmds)
@@ -948,7 +1186,7 @@ namespace MyProject.UI.Editor
             try { r = _session.Execute("setGenerator", new JObject { ["clip"] = _id, ["generator"] = _generatorCodes[i] }); }
             finally { _executing = false; }
             if (!r.Ok) { _report(EffectListView.ErrorText(r), true); BeginInvokeSafe(() => LoadFromDocument(false)); return; }
-            _report(r.Warnings.Count > 0 ? r.Warnings[0] : "Üretici türü: " + _generatorBox.Items[i] + ".", false);
+            _report(r.Warnings.Count > 0 ? EngineText.Warnings(r)[0] : UiText.F("layer.generatorChanged", _generatorBox.Items[i]), false);
             LoadFromDocument(false);
         }
 
@@ -965,7 +1203,7 @@ namespace MyProject.UI.Editor
                     _generatorCodes.Clear();
                     _generatorCodes.AddRange(codes);
                     _generatorBox.Items.Clear();
-                    foreach (string code in codes) _generatorBox.Items.Add(GeneratorLibrary.Resolve(_effects, code).Meta.Name);
+                    foreach (string code in codes) _generatorBox.Items.Add(EffectText.Name(GeneratorLibrary.Resolve(_effects, code)));
                 }
                 _generatorBox.SelectedIndex = _generatorCodes.IndexOf(clip.Generator.Effect);
             }
@@ -1056,10 +1294,10 @@ namespace MyProject.UI.Editor
         {
             IAnimatable o = Owner;
             List<Keyframe> keys;
-            if (o == null || !o.Animations.TryGetValue(row.Path, out keys) || keys.Count == 0) { _report("Bu alanda keyframe yok: ◆ ile ekleyin.", false); return; }
+            if (o == null || !o.Animations.TryGetValue(row.Path, out keys) || keys.Count == 0) { _report(UiText.T("common.noKeyframe"), false); return; }
             long local = LocalMs();
             Keyframe target = next ? keys.FirstOrDefault(k => k.TMs > local) : keys.LastOrDefault(k => k.TMs < local);
-            if (target == null) { _report(next ? "Sonraki keyframe yok." : "Önceki keyframe yok.", false); return; }
+            if (target == null) { _report(next ? UiText.T("common.noNextKeyframe") : UiText.T("common.noPrevKeyframe"), false); return; }
             _seek(_session.Document.OriginOf(o) + target.TMs);
         }
 
@@ -1096,6 +1334,7 @@ namespace MyProject.UI.Editor
         private void ShowEmpty()
         {
             _kind = Kind.None;
+            _clipFx.Bind(null, null, null);
             _content.Visible = false;
             _emptyLabel.Visible = true;
         }
@@ -1105,47 +1344,61 @@ namespace MyProject.UI.Editor
             if (_session == null) return;
             ProjectDocument doc = _session.Document;
             Kind kind = Kind.None;
-            string title = "";
-            if (_id == CameraData.Id) { kind = Kind.Camera; title = "Kamera"; }
+            string name = "", caption = "";
+            if (_id == CameraData.Id) { kind = Kind.Camera; name = UiText.T("common.camera"); caption = UiText.T("layer.cameraCaption"); }
             else if (_id != null)
             {
                 ClipItem clip = doc.FindClip(_id);
                 TextItem text = clip == null ? doc.FindText(_id) : null;
+                Func<string, string> range = what => InspectorHeader.Range(what, clip.StartMs, MyProject.Engine.Timeline.ClipEndMs(clip));
+                name = InspectorHeader.ClipName(doc, clip);
                 if (clip != null && clip.Generator != null)
                 {
                     kind = Kind.Generator;   // G59: medya, hız ve ses alanları yok
                     EffectDescriptor d = GeneratorLibrary.Resolve(_effects, clip.Generator.Effect);
-                    title = _id + " · Üretici · " + (d != null ? d.Meta.Name : clip.Generator.Effect);
+                    name = d != null ? EffectText.Name(d) : clip.Generator.Effect;
+                    caption = range(UiText.T("layer.generator"));
                     LoadGeneratorBox(clip);
                 }
                 else if (clip != null && clip.Transform != null)
                 {
-                    MediaRef media = doc.FindMedia(clip.Media);
                     kind = clip.IsImage ? Kind.Image : Kind.Clip;
-                    string what = clip.FreezeAtMs.HasValue ? "Donmuş kare" : clip.IsImage ? "Foto" : clip.Reverse ? "Klip (ters)" : "Klip";   // G68
-                    title = _id + " · " + what + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
+                    caption = range(clip.FreezeAtMs.HasValue ? UiText.T("layer.whatFrozen") : clip.IsImage ? UiText.T("layer.whatPhoto") : clip.Reverse ? UiText.T("layer.whatReversed") : UiText.T("layer.whatClip"));   // G68
                 }
                 else if (clip != null)
                 {
-                    MediaRef media = doc.FindMedia(clip.Media);
                     kind = Kind.Audio;   // G71: dönüşümü olmayan klip = yalnız ses
-                    title = _id + " · Ses klibi" + (clip.Reverse ? " (ters)" : "") + (media != null ? " · " + System.IO.Path.GetFileName(media.Path) : "");
+                    caption = range(clip.Reverse ? UiText.T("layer.audioClipReversed") : UiText.T("layer.audioClip"));
                 }
-                else if (text != null) { kind = Kind.Text; title = _id + " · Yazı: katman ayarları"; }
+                else if (text != null) { kind = Kind.Text; name = text.Text; caption = UiText.T("shell.text"); }
             }
             if (kind == Kind.None) { ShowEmpty(); return; }
 
             _kind = kind;
             _emptyLabel.Visible = false;
             _content.Visible = true;
-            _title.Text = title;
-            if (selectionChanged) _scroll.AutoScrollPosition = new Point(0, 0);
+            _title.SetContent(name, caption, Color.Empty);
+            string thumbClip = kind == Kind.Clip || kind == Kind.Image ? _id : null;
+            if (selectionChanged || !_title.HasThumb)
+                _title.SetThumb(thumbClip == null || ThumbOf == null ? (Func<Bitmap>)null : () =>
+                {
+                    ClipItem c = _session == null ? null : _session.Document.FindClip(thumbClip);
+                    return c == null ? null : ThumbOf(c);
+                });
+            _titleText = caption + " · " + name;
+            if (selectionChanged)
+            {
+                _scroll.AutoScrollPosition = new Point(0, 0);
+                // Önceki denetçi gizlenirken odak bu panele geçip onu aşağı kaydırabiliyor: yerleşim bitince yeniden başa
+                if (IsHandleCreated) BeginInvoke(new Action(() => { if (!IsDisposed) _scroll.AutoScrollPosition = Point.Empty; }));
+            }
 
             // hangi bölümler görünür
             bool clipLike = kind == Kind.Clip || kind == Kind.Image || kind == Kind.Generator;
             _generator.Shown = kind == Kind.Generator;
             _background.Shown = clipLike && kind != Kind.Generator;   // üreticide arka plan kaldırma yok
-            _basic.Shown = clipLike;
+            _basic.Shown = _crop4.Shown = _fx.Shown = _anchor.Shown = clipLike;
+            _motionBlur.Shown = clipLike || kind == Kind.Text;
             _speed.Shown = kind == Kind.Clip;
             _mask.Shown = clipLike;
             _audioSound.Shown = kind == Kind.Audio;
@@ -1159,7 +1412,8 @@ namespace MyProject.UI.Editor
                 _modSection.Attach(_session, _effects, _playhead, _report);
                 if (_modSection.OwnerId == _id) _modSection.Reload(); else _modSection.Bind(_id);
             }
-            foreach (Section s in _sections) s.Host.Visible = s.Shown;
+            SetTabs(kind);
+            if (_fx.Shown) _clipFx.Bind(_session, _effects, _id);
             SetRowShown(_kenAmountLine, clipLike);
             SetRowShown(_kenDirectionLine, clipLike);
 
@@ -1222,9 +1476,17 @@ namespace MyProject.UI.Editor
                 TextItem text = owner as TextItem;
                 string blend = clip != null ? clip.Blend : text != null ? text.Blend : BlendModes.Normal;
                 int bi = Array.IndexOf(BlendModes.Names, blend ?? BlendModes.Normal);
-                _blend.SelectedIndex = bi < 0 ? 0 : bi;
+                (text != null ? _textBlend : _blend).SelectedIndex = bi < 0 ? 0 : bi;
+                if (_motionBlur.Shown)
+                {
+                    double? own = clip != null ? clip.MotionBlur : text != null ? text.MotionBlur : null;
+                    _blurInherit.Checked = !own.HasValue;
+                    if (!_blurAmount.IsDragging && !_blurAmount.IsEditing) _blurAmount.Value = (own ?? _session.Document.Canvas.MotionBlur ?? 0) * 100;
+                }
                 if (clip != null && clip.Transform != null)
                 {
+                    if (!_anchorX.IsDragging && !_anchorX.IsEditing) _anchorX.Value = clip.Transform.AnchorX * 100;
+                    if (!_anchorY.IsDragging && !_anchorY.IsEditing) _anchorY.Value = clip.Transform.AnchorY * 100;
                     _flipH.Checked = clip.Transform.FlipH;
                     _flipV.Checked = clip.Transform.FlipV;
                     if (!_fadeIn.IsDragging) _fadeIn.Value = clip.FadeInMs;
@@ -1251,7 +1513,7 @@ namespace MyProject.UI.Editor
         }
 
         /// <summary>
-        /// G63: "Arka plan" kartının metinleri belgeden: klipte colorkey varsa düğme "Arka plan kaldırıldı — ayarla"; efektin aktif olduğu
+        /// G63: UiText.T("layer.background") kartının metinleri belgeden: klipte colorkey varsa düğme "Arka plan kaldırıldı — ayarla"; efektin aktif olduğu
         /// aralıkta klibin ALTINDA başka video/foto yoksa bilgi satırı "Altına video/foto koyun…" der (saydam alan siyah görünür).
         /// </summary>
         private void UpdateBackgroundCard()
@@ -1264,7 +1526,7 @@ namespace MyProject.UI.Editor
             if (key != null && !HasVisualBelow(clip))
                 text = (_bgNote != null ? _bgNote + " " : "") + NothingBelowText;
             else if (_bgNote != null) text = _bgNote;
-            else text = key != null ? "Zemin saydam. Damlalık, Tolerans ve Kenar yumuşaklığı renk anahtarının ayarlarındadır." : BackgroundHelpText;
+            else text = key != null ? UiText.T("layer.keyedBgHint") : BackgroundHelpText;
             if (_bgInfo.Text != text) _bgInfo.Text = text;
         }
 
@@ -1305,6 +1567,7 @@ namespace MyProject.UI.Editor
                 bool here = any && keys.Any(k => k.TMs == local);
                 r.Key.Glyph = here ? "◆" : (any ? "◈" : "◇");
                 r.Key.Checked = here;
+                r.Line.Keyed = any;
                 r.Prev.Enabled = any && keys.Any(k => k.TMs < local);
                 r.Next.Enabled = any && keys.Any(k => k.TMs > local);
             }
@@ -1313,8 +1576,8 @@ namespace MyProject.UI.Editor
         private void SyncModeButtons()
         {
             if (_gizmo == null) return;
-            _crop.Text = _gizmo.Mode == GizmoMode.Crop ? "Kırpmayı bitir (C)" : "Kırp (C)";
-            _maskEdit.Text = _gizmo.Mode == GizmoMode.Mask ? "Maske düzenlemeyi bitir" : "Maskeyi tuvalde düzenle";
+            _crop.Text = _gizmo.Mode == GizmoMode.Crop ? UiText.T("layer.cropEnd") : UiText.T("layer.crop");
+            _maskEdit.Text = _gizmo.Mode == GizmoMode.Mask ? UiText.T("common.maskEditEnd") : UiText.T("common.maskEdit");
         }
 
         // ---------------------------------------------------------------- Yerleşim
@@ -1324,17 +1587,20 @@ namespace MyProject.UI.Editor
             int total = 0;
             foreach (Section s in _sections)
             {
-                if (!s.Shown) { s.Host.Visible = false; continue; }
+                if (!s.Shown || !OnPage(s)) { s.Host.Visible = false; continue; }
                 s.Host.Visible = true;
                 int content = 0;
                 foreach (Control c in s.Items) if (!_off.Contains(c)) content += c.Height;
-                int h = (s.Card.Collapsed ? s.Card.HeaderHeight + UiTheme.Space1 : s.Card.Padding.Vertical + content) + s.Host.Padding.Vertical;
+                int h = (s.Card.Collapsed ? s.Card.HeaderHeight : s.Card.Padding.Vertical + content) + s.Host.Padding.Vertical;
                 if (s.Host.Height != h) s.Host.Height = h;
                 total += h;
                 DockOrder.Keep(s.Card, s.Items);   // D9: ilk kez gösterilen gizli satır (ör. maske satırları) sırayı bozmasın
             }
-            DockOrder.Keep(_scroll, _sections.ConvertAll(s => (Control)s.Host));   // aynı kusur kartlarda: ses klibinde "Hız" "Ses"in üstüne çıkıyordu
-            _scroll.AutoScrollMinSize = new Size(0, total);
+            DockOrder.Keep(_scroll, _sections.ConvertAll(s => (Control)s.Host));   // aynı kusur kartlarda: ses klibinde UiText.T("common.speed") "Ses"in üstüne çıkıyordu
+            if (_outer == null) { _scroll.AutoScrollMinSize = new Size(0, total); return; }
+            EmbeddedHeight = total;
+            var h2 = EmbeddedHeightChanged;
+            if (h2 != null) h2(this, EventArgs.Empty);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -1361,7 +1627,7 @@ namespace MyProject.UI.Editor
         {
             private readonly ScrubSlider _scrub;
             private readonly EditStripButton[] _buttons;
-            private bool _showButtons = true;
+            private bool _showButtons = true, _keyed;
 
             /// <summary>G71: false iken düğmeler gizlenir ve kaydırma alanı satırın tamamını kaplar.</summary>
             public bool ShowButtons
@@ -1371,33 +1637,58 @@ namespace MyProject.UI.Editor
                 {
                     if (_showButtons == value) return;
                     _showButtons = value;
-                    foreach (EditStripButton b in _buttons) b.Visible = value;
-                    PerformLayout();
-                    Invalidate();
+                    SyncButtons();
                 }
             }
 
+            /// <summary>G98: ‹ › yalnız bu ayarın anahtarı varken görünür (yokken gidecek yer yok): satır sadeleşir.</summary>
+            public bool Keyed
+            {
+                get { return _keyed; }
+                set { if (_keyed == value) return; _keyed = value; SyncButtons(); }
+            }
+
+            private bool Shown(EditStripButton b) { return _showButtons && (_keyed || b == _buttons[1]); }
+
+            private void SyncButtons()
+            {
+                foreach (EditStripButton b in _buttons) b.Visible = Shown(b);
+                PerformLayout();
+                Invalidate();
+            }
+
+            /// <param name="buttons">◀, ◆, ▶ (bu sırayla).</param>
             public KeyLine(ScrubSlider scrub, params EditStripButton[] buttons)
             {
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
                 _scrub = scrub;
                 _buttons = buttons;
                 Dock = DockStyle.Top;
-                Height = UiTheme.ScrubHeight + UiTheme.Space2;
+                scrub.Stacked = true;
+                Height = UiTheme.ScrubStackedHeight + UiTheme.Space2;
                 AccessibleName = scrub.Label;
+                foreach (EditStripButton b in buttons) { ScrubSide.Style(b); Controls.Add(b); }   // önce eklenen üstte: düğmeler kaydırıcının üst satırında durur
                 Controls.Add(scrub);
-                foreach (EditStripButton b in buttons) { b.Width = GlyphButtonWidth; b.Height = UiTheme.ControlHeight - UiTheme.Space1 * 2; b.TabStop = false; Controls.Add(b); }
+                SyncButtons();
             }
 
             public void ApplyTheme() { Invalidate(); }
 
+            private Control _sweep;
+
+            /// <summary>G81: kaydırıcı ile ◀ ◆ ▶ arasına "Göster" (▷) düğmesi koyar.</summary>
+            public void SetSweep(Control sweep)
+            {
+                _sweep = sweep;
+                if (sweep != null) { Controls.Add(sweep); sweep.BringToFront(); }
+                PerformLayout();
+            }
+
             protected override void OnLayout(LayoutEventArgs levent)
             {
                 base.OnLayout(levent);
-                int side = _buttons.Length * (GlyphButtonWidth + 1);
-                _scrub.SetBounds(0, 0, Math.Max(0, _showButtons ? Width - side - UiTheme.Space1 : Width), UiTheme.ScrubHeight);
-                int x = Width - side;
-                foreach (EditStripButton b in _buttons) { b.Location = new Point(x, (UiTheme.ScrubHeight - b.Height) / 2); x += GlyphButtonWidth + 1; }
+                _scrub.SetBounds(0, 0, Width, UiTheme.ScrubStackedHeight);
+                ScrubSide.Arrange(_scrub, _sweep, Shown(_buttons[1]) ? _buttons[1] : null, _buttons[0], _buttons[2], _keyed);
             }
 
             protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(RoundRect.ParentBack(this)); }

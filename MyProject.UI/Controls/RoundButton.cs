@@ -6,8 +6,9 @@ using MyProject.UI.Theme;
 
 namespace MyProject.UI.Controls
 {
-    /// <summary>Düğmenin rolü: Primary = ekrandaki tek ana eylem (en çok bir tane), Secondary = sıradan, Ghost = çerçevesiz, Danger = silme gibi.</summary>
-    public enum ButtonKind { Primary, Secondary, Ghost, Danger }
+    /// <summary>Düğmenin rolü: Primary = ekrandaki tek ana eylem (en çok bir tane), Secondary = sıradan, Ghost = çerçevesiz, Danger = silme gibi,
+    /// Strong = bir panelin kendi son adımı ("Koy (12 yer)"): seçili çip gibi yazı renginde dolu, vurgu rengi kullanmaz.</summary>
+    public enum ButtonKind { Primary, Secondary, Ghost, Danger, Strong }
 
     /// <summary>
     /// Yuvarlak köşeli, düz (gölgesiz) modern düğme. Durumlar: normal / üstünde / basılı (%10 koyu) / devre dışı (%40 görünür) /
@@ -42,6 +43,26 @@ namespace MyProject.UI.Controls
         {
             get { return _kind; }
             set { if (_kind == value) return; _kind = value; Invalidate(); }
+        }
+
+        private bool _quiet;
+
+        /// <summary>G98: yazı soluk çizilir: düğme eylem değil DURUM bildirir ("Kaydedildi"). Yalnız Ghost ile kullanılır.</summary>
+        [DefaultValue(false)]
+        public bool Quiet
+        {
+            get { return _quiet; }
+            set { if (_quiet == value) return; _quiet = value; Invalidate(); }
+        }
+
+        private string _leadingGlyph = string.Empty;
+
+        /// <summary>G88: yazının solundaki simge (simge yazı tipinden glif); yazıyla aynı renkte çizilir. Boş = yalnız yazı.</summary>
+        [DefaultValue("")]
+        public string LeadingGlyph
+        {
+            get { return _leadingGlyph; }
+            set { _leadingGlyph = value ?? string.Empty; Invalidate(); }
         }
 
         /// <summary>Klavye odağı halkasını odak olmadan da göster (galeri/test görüntüsü için).</summary>
@@ -159,6 +180,10 @@ namespace MyProject.UI.Controls
                     fill = active && _pressed ? UiTheme.Darken(UiTheme.Accent, UiTheme.PressedDarken) : active && _hover ? UiTheme.AccentHover : UiTheme.Accent;
                     text = UiTheme.AccentText;
                     break;
+                case ButtonKind.Strong:
+                    fill = active && _pressed ? UiTheme.Blend(UiTheme.Text, UiTheme.Surface, 0.25) : active && _hover ? UiTheme.Blend(UiTheme.Text, UiTheme.Surface, 0.12) : UiTheme.Text;
+                    text = UiTheme.Surface;
+                    break;
                 case ButtonKind.Danger:
                     fill = active && _pressed ? UiTheme.Darken(UiTheme.Danger, UiTheme.PressedDarken)
                          : active && _hover ? UiTheme.Blend(UiTheme.Danger, UiTheme.Text, 0.2) : UiTheme.Danger;
@@ -166,7 +191,7 @@ namespace MyProject.UI.Controls
                     break;
                 case ButtonKind.Ghost:
                     fill = active && _pressed ? UiTheme.Darken(UiTheme.SurfaceHover, UiTheme.PressedDarken) : active && _hover ? UiTheme.SurfaceHover : Color.Transparent;
-                    text = UiTheme.Text;
+                    text = _quiet ? UiTheme.MutedText : UiTheme.Text;
                     break;
                 default:
                     fill = active && _pressed ? UiTheme.Darken(UiTheme.SurfaceHover, UiTheme.PressedDarken) : active && _hover ? UiTheme.SurfaceHover : UiTheme.SurfaceRaised;
@@ -180,6 +205,19 @@ namespace MyProject.UI.Controls
         {
             Image icon = Image;
             string label = Text ?? string.Empty;
+            if (_leadingGlyph.Length > 0)
+            {
+                // Simge + yazı birlikte ortalanır: simgenin yeri ayrılır, yazı kalan alana aşağıdaki kuralla çizilir
+                int glyphW = UiTheme.Space4;
+                int textWidth = TextRenderer.MeasureText(g, label, Font, new Size(int.MaxValue, body.Height), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+                int used = Math.Min(body.Width - 2 * UiTheme.Space2, glyphW + UiTheme.IconGap + textWidth);
+                int start = body.Left + (body.Width - used) / 2;
+                TextRenderer.DrawText(g, _leadingGlyph, UiTheme.IconFont(UiTheme.IconGlyphSize), new Rectangle(start, body.Top, glyphW, body.Height), textColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, label, Font, new Rectangle(start + glyphW + UiTheme.IconGap, body.Top, used - glyphW - UiTheme.IconGap, body.Height), textColor,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+                return;
+            }
             var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
 
             int iconW = icon == null ? 0 : icon.Width;

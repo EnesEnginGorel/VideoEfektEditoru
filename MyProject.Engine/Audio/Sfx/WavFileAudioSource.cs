@@ -27,7 +27,7 @@ namespace MyProject.Engine.Audio.Sfx
             }
         }
 
-        private static float[] ReadPcm16Stereo(string path)
+        internal static float[] ReadPcm16Stereo(string path)
         {
             byte[] b = File.ReadAllBytes(path);
             if (b.Length < 44 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F') throw new InvalidDataException("RIFF/WAV değil.");

@@ -23,13 +23,13 @@ namespace MyProject.UI.Projects
     /// </summary>
     public class NewProjectDialog : Form
     {
-        private readonly RoundInputBox _name = new RoundInputBox { AccessibleName = "Proje adı", MaxLength = 200 };
-        private readonly RoundInputBox _dir = new RoundInputBox { AccessibleName = "Kayıt klasörü", ReadOnly = true };
-        private readonly RoundButton _change = new RoundButton { Text = "Değiştir…", Kind = ButtonKind.Secondary };
-        private readonly SegmentedTabs _canvas = new SegmentedTabs { AccessibleName = "Tuval" };
+        private readonly RoundInputBox _name = new RoundInputBox { AccessibleName = UiText.T("projects.name"), MaxLength = 200 };
+        private readonly RoundInputBox _dir = new RoundInputBox { AccessibleName = UiText.T("projects.saveFolder"), ReadOnly = true };
+        private readonly RoundButton _change = new RoundButton { Text = UiText.T("projects.changeFolder"), Kind = ButtonKind.Secondary };
+        private readonly SegmentedTabs _canvas = new SegmentedTabs { AccessibleName = UiText.T("projects.canvas") };
         private readonly Label _error = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleLeft };
-        private readonly RoundButton _create = new RoundButton { Text = "Oluştur", Kind = ButtonKind.Primary };
-        private readonly RoundButton _cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary };
+        private readonly RoundButton _create = new RoundButton { Text = UiText.T("projects.create"), Kind = ButtonKind.Primary };
+        private readonly RoundButton _cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary };
 
         /// <summary>(ad, klasör) → sonuç. Testte sahte verilir.</summary>
         public Func<string, string, Result> Validator { get; set; }
@@ -40,7 +40,7 @@ namespace MyProject.UI.Projects
         {
             Validator = validator;
             PickFolder = DefaultPick;
-            Text = "Yeni proje";
+            Text = UiText.T("projects.newProject");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
@@ -84,11 +84,11 @@ namespace MyProject.UI.Projects
             Controls.Add(_error);
             Controls.Add(bar);
             Controls.Add(_canvas);
-            Controls.Add(Caption("Tuval (çıktı oranı)"));
+            Controls.Add(Caption(UiText.T("projects.canvasCaption")));
             Controls.Add(dirRow);
-            Controls.Add(Caption("Kayıt yeri"));
+            Controls.Add(Caption(UiText.T("projects.saveLocation")));
             Controls.Add(_name);
-            Controls.Add(Caption("Proje adı"));
+            Controls.Add(Caption(UiText.T("projects.name")));
 
             _create.Click += (s, e) => TryCreate();
             _cancel.Click += (s, e) => DialogResult = DialogResult.Cancel;
@@ -137,7 +137,7 @@ namespace MyProject.UI.Projects
 
         private string DefaultPick(string start)
         {
-            using (var dlg = new FolderBrowserDialog { Description = "Projelerin kaydedileceği klasör", SelectedPath = start ?? string.Empty })
+            using (var dlg = new FolderBrowserDialog { Description = UiText.T("projects.pickFolder"), SelectedPath = start ?? string.Empty })
                 return dlg.ShowDialog(this) == DialogResult.OK ? dlg.SelectedPath : null;
         }
 
@@ -147,10 +147,11 @@ namespace MyProject.UI.Projects
         }
 
         /// <summary>Pencereyi açar; Oluştur → seçim (klasör hatırlanır), Vazgeç/Esc → null.</summary>
-        public static NewProjectChoice Ask(IWin32Window owner, ProjectService service)
+        public static NewProjectChoice Ask(IWin32Window owner, ProjectService service, int canvasIndex = 0)
         {
             using (var dlg = new NewProjectDialog(service.SuggestFreeName(ProjectCreator.AutoName(DateTime.Now)), ProjectCreator.DefaultDirectory(), service.ValidateNewProject))
             {
+                dlg.CanvasIndex = canvasIndex;   // ana ekranda seçilen oran hazır gelir
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
                 if (string.IsNullOrEmpty(ProjectCreator.DirectoryOverride)) UserSettings.SaveLastProjectDirectory(dlg.Choice.Directory);
                 return dlg.Choice;

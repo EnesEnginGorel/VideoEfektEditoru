@@ -13,6 +13,7 @@ namespace MyProject.UI
         public ResetPasswordForm(string initialToken = "")
         {
             InitializeComponent();
+            ApplyTexts();
             _resetService = new PasswordResetService();
 
             if (!string.IsNullOrWhiteSpace(initialToken))
@@ -39,7 +40,7 @@ namespace MyProject.UI
 
             if (string.IsNullOrWhiteSpace(token))
             {
-                MessageHelper.Warning("Lütfen sıfırlama güvenlik token'ını giriniz.");
+                MessageHelper.Warning(UiText.T("reset.enterToken"));
                 txtToken.Focus();
                 return;
             }
@@ -51,7 +52,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Parola sıfırlanırken beklenmeyen bir hata oluştu. Lütfen tekrar deneyin; sorun sürerse yöneticinize bildirin.\n\nAyrıntı: " + ex.Message);
+                MessageHelper.Error(UiText.F("reset.unexpected", ex.Message));
                 return;
             }
 
@@ -61,7 +62,7 @@ namespace MyProject.UI
                 return;
             }
 
-            MessageHelper.Info("Parolanız başarıyla sıfırlandı. Yeni parolanızla giriş yapabilirsiniz.");
+            MessageHelper.Info(UiText.T("reset.done"));
             this.DialogResult = DialogResult.OK;
             this.Close();
         }
@@ -70,6 +71,19 @@ namespace MyProject.UI
         {
             this.DialogResult = DialogResult.Cancel;
             this.Close();
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("reset.title");
+            lblToken.Text = UiText.T("reset.token");
+            lblNewPass.Text = UiText.T("account.newPassword");
+            lblNewConfirm.Text = UiText.T("account.newPasswordAgain");
+            chkShowPasswords.Text = UiText.T("account.showPasswords");
+            lblPolicy.Text = UiText.T("account.policy");
+            btnReset.Text = UiText.T("reset.save");
+            btnCancel.Text = UiText.T("account.cancel");
         }
     }
 }

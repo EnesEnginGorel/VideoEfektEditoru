@@ -26,7 +26,7 @@ namespace MyProject.Video.Analysis
         public const double WeightOnset = 0.45, WeightContrast = 0.25, WeightRms = 0.20, WeightBass = 0.10;
 
         /// <summary>Analiz sürümü; algoritma değişince artırılır (önbellekteki analysis.json bununla eşleşmezse yeniden hesaplanır).</summary>
-        public const int Version = 5;   // 2: G60 — 10 ms adımlı ses düzeyi zarfları (levels); 3: G73 — senkopta dolu ızgara, tempo değişiminde bölüm bölüm ızgara; 4: G75 — saf C# sessizlik/LUFS; 5: G77 — bölümler ve drop'lar
+        public const int Version = 6;   // 2: G60 — 10 ms adımlı ses düzeyi zarfları (levels); 3: G73 — senkopta dolu ızgara, tempo değişiminde bölüm bölüm ızgara; 4: G75 — saf C# sessizlik/LUFS; 5: G77 — bölümler ve drop'lar; 6: G99 — senkopta göreli doluluk ölçütü
 
         public static AudioAnalysisResult Analyze(string path, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken))
         {
@@ -75,6 +75,25 @@ namespace MyProject.Video.Analysis
             result.Structure = MusicStructureAnalyzer.Analyze(result);   // G77: bölümler + drop'lar (vuruşlar ve zarflar hazır olunca)
             if (progress != null) progress.Report(1.0);
             return result;
+        }
+
+        /// <summary>
+        /// Bellekteki sesten (48 kHz, araya geçmeli stereo) yalnız düzey zarflarını üretir: vuruşları zaten KESİN bilinen ses için
+        /// (kodla üretilen müzik); dosya analizindekiyle aynı hesap.
+        /// </summary>
+        public static LevelEnvelope LevelsOf(float[] interleavedStereo)
+        {
+            if (interleavedStereo == null) throw new ArgumentNullException("interleavedStereo");
+            var fx = new FrameFeatures();
+            var mono = new float[SampleRate];
+            int total = interleavedStereo.Length / 2;
+            for (int at = 0; at < total; at += mono.Length)
+            {
+                int n = Math.Min(mono.Length, total - at);
+                for (int i = 0; i < n; i++) mono[i] = (interleavedStereo[(at + i) * 2] + interleavedStereo[(at + i) * 2 + 1]) * 0.5f;
+                fx.Push(mono, n);
+            }
+            return BuildLevels(fx, (long)Math.Round(total * 1000.0 / SampleRate));
         }
 
         /// <summary>Öznitelikleri onset → tempo → vuruş listesine çevirir.</summary>

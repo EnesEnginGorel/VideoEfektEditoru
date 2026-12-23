@@ -129,7 +129,10 @@ namespace MyProject.Effects
                 if (image == null) throw new GpuException("GPU yüzeyinin görüntüsü alınamadı.");
                 return image;
             }
-            return SKImage.FromPixels(_bitmap.PeekPixels());
+            // Pixmap'i biz tutar ve biz bırakırız: FromPixels yalnız ham adresini kullanır, nesneyi canlı tutmaz.
+            // (G89: önlem; 0xC0000374 / AccessViolation çökmesinin asıl nedeni ve düzeltmesi: RuntimeBuild.)
+            using (SKPixmap pm = _bitmap.PeekPixels())
+                return SKImage.FromPixels(pm);
         }
 
         /// <summary>Çizim kapsamı: using ile kullanılır. CPU'da yeni SKCanvas (dispose edilir), GPU'da yüzeyin tuvali (durumu geri sarılır).</summary>
@@ -207,7 +210,8 @@ namespace MyProject.Effects
             }
             using (var canvas = new SKCanvas(_bitmap))
             using (var paint = new SKPaint { BlendMode = SKBlendMode.Src })
-            using (SKImage img = SKImage.FromPixels(source.PeekPixels()))
+            using (SKPixmap pm = source.PeekPixels())
+            using (SKImage img = SKImage.FromPixels(pm))
                 canvas.DrawImage(img, 0, 0, paint);
         }
 

@@ -22,78 +22,57 @@ namespace EngineSandbox
 
         private static int Main()
         {
+            if (Environment.GetCommandLineArgs().Contains(GcChildArg)) return GcChild();   // G89: çocuk süreç, çıktı klasörüne dokunmaz
             MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006)
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             _outDir = Path.Combine(Path.GetTempPath(), "EngineSandbox");
             if (Directory.Exists(_outDir)) Directory.Delete(_outDir, true);
             Directory.CreateDirectory(_outDir);
 
+            // G87: Türkçe çıktı dökümünü al ve çık (karşılaştırma tabanı; değişiklikten önce üretildi)
+            string dump = Environment.GetEnvironmentVariable("G87_DUMP");
+            if (!string.IsNullOrEmpty(dump)) { File.WriteAllText(dump, G87Dump(), new System.Text.UTF8Encoding(false)); return 0; }
+            string dump95 = Environment.GetEnvironmentVariable("G95_DUMP");   // G95: "layer"sız placeOnBeats tabanı
+            if (!string.IsNullOrEmpty(dump95)) { File.WriteAllText(dump95, G95LegacyDump(), new System.Text.UTF8Encoding(false)); return 0; }
+
             try
             {
-                T01_TimeMap();
-                T02_JsonRoundTrip();
-                T03_CommandList();
-                T04_AddEffectDefaults();
-                T05_Errors();
-                T06_PlacePack();
-                T07_Batch();
-                T08_UndoRedo();
-                T09_Coalescing();
-                T10_HistoryLimit();
-                T11_MoveItem();
-                T12_Describe();
-                T13_Ids();
-                T14_Save();
-                T15_Snapshot();
-                T16_LlmScenario();
-                T17_Catalog();
-                T18_ResultJson();
-                T19_Performance();
-                T20_SourcePathAndReplace();
-                T21_MigrationV1();
-                T22_Animatable();
-                T23_SpeedIntegral();
-                T24_ClipCommands();
-                T25_KeyframeAndMisc();
-                T26_Determinism();
-                T27_ActiveAt();
-                T28_BreakOnPurpose();
-                T29_G50Curves();
-                T30_G50Commands();
-                T31_G50bHold();
-                T_G42_Mixer();
-                T_G42_Track();
-                T_G57_Commands();
-                T_G43_Commands();
-                T_G43b_Commands();
-                T_G43c_Commands();
-                T_G44_Commands();
-                T_G57B_Commands();
-                T_G65();
-                T_G45();
-                T_G64();
-                T_G46();
-                T_G60();
-                T_G53();
-                T_G67();
-                T_G67b();
-                T_G63();
-                T_G59();
-                T_G63b();
-                T_G68();
-                T_G69();
-                T_G70();
-                T_G71();
-                T_G72();
-                T_G74();
-                T_G76();
-                T_G77();
+                if (Environment.GetCommandLineArgs().Contains("--g89")) { T_G89(); T_G89Gc(); return Summary(); }   // yalnız G89 (geliştirirken)
+                if (Environment.GetCommandLineArgs().Contains("--g94")) { T_G94(); return Summary(); }   // yalnız G94
+                if (Environment.GetCommandLineArgs().Contains("--g95")) { T_G95(); return Summary(); }   // yalnız G95
+                if (Environment.GetCommandLineArgs().Contains("--g99")) { T_G99(); return Summary(); }   // yalnız G99
+                if (Environment.GetCommandLineArgs().Contains("--g106")) { T_G106(); return Summary(); }   // yalnız G106
+                if (Environment.GetCommandLineArgs().Contains("--g109")) { T_G109(); return Summary(); }   // yalnız G109
+                if (Environment.GetCommandLineArgs().Contains("--g101")) { T_G101(); return Summary(); }   // yalnız G101
+                var all = new Action[]
+                {
+                    T01_TimeMap, T02_JsonRoundTrip, T03_CommandList, T04_AddEffectDefaults, T05_Errors, T06_PlacePack, T07_Batch, T08_UndoRedo,
+                    T09_Coalescing, T10_HistoryLimit, T11_MoveItem, T12_Describe, T13_Ids, T14_Save, T15_Snapshot, T16_LlmScenario,
+                    T17_Catalog, T18_ResultJson, T19_Performance, T20_SourcePathAndReplace, T21_MigrationV1, T22_Animatable, T23_SpeedIntegral, T24_ClipCommands,
+                    T25_KeyframeAndMisc, T26_Determinism, T27_ActiveAt, T28_BreakOnPurpose, T29_G50Curves, T30_G50Commands, T31_G50bHold, T_G42_Mixer,
+                    T_G42_Track, T_G57_Commands, T_G43_Commands, T_G43b_Commands, T_G43c_Commands, T_G44_Commands, T_G57B_Commands, T_G65,
+                    T_G45, T_G64, T_G46, T_G60, T_G53, T_G67, T_G67b, T_G63,
+                    T_G59, T_G63b, T_G68, T_G69, T_G70, T_G71, T_G72, T_G74,
+                    T_G76, T_G77, T_G82, T_G83, T_G84, T_G80, T_G86, T_G81,
+                    T_G87, T_T51, T_G89, T_G89Gc, T_G101, T_G94, T_G95, T_G99,
+                    T_G106, T_G109
+                };
+                // --bolum=2/3: listenin ikinci üçte biri (parçalar ayrı TEMP ile aynı anda koşulabilir). Argümansız: hepsi, sırayla.
+                string part = Environment.GetCommandLineArgs().FirstOrDefault(x => x.StartsWith("--bolum=", StringComparison.Ordinal));
+                int[] of = part == null ? new[] { 1, 1 } : part.Substring(8).Split('/').Select(int.Parse).ToArray();
+                if (part != null) Directory.CreateDirectory(_g45Dir = _g46Dir = Path.Combine(_outDir, "ortak"));   // tam koşuda bunu T_G45/T_G46 kurar, sonrakiler kullanır
+                for (int i = all.Length * (of[0] - 1) / of[1]; i < all.Length * of[0] / of[1]; i++) all[i]();
             }
             catch (Exception ex)
             {
                 Check("beklenmeyen istisna", false, ex.ToString());
             }
 
+            return Summary();
+        }
+
+        private static int Summary()
+        {
             Console.WriteLine();
             if (_failed == 0) { Console.WriteLine("TÜM KONTROLLER GEÇTİ (" + _passed + ")"); return 0; }
             Console.WriteLine(_failed + " KONTROL KALDI (" + _passed + " geçti)");

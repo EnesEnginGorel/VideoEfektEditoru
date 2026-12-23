@@ -14,6 +14,8 @@ namespace MyProject.Effects
         /// <summary>in | out | inOut | classic | custom</summary>
         public string Kind { get; set; }
         public string Description { get; set; }
+        /// <summary><see cref="Description"/>, çeviri anahtarlı (G87).</summary>
+        public MessageText DescriptionText { get; set; }
     }
 
     /// <summary>
@@ -181,7 +183,7 @@ namespace MyProject.Effects
             foreach (string n in ClassicNames)
             {
                 NameList.Add(n);
-                Infos.Add(new EasingInfo { Name = n, Family = "classic", Kind = "classic", Description = ClassicDescription(n) });
+                Infos.Add(new EasingInfo { Name = n, Family = "classic", Kind = "classic", Description = ClassicDescription(n).Text, DescriptionText = ClassicDescription(n) });
             }
             foreach (string f in FamilyNames)
             {
@@ -190,7 +192,7 @@ namespace MyProject.Effects
                 {
                     string n = kind + cap;
                     NameList.Add(n);
-                    Infos.Add(new EasingInfo { Name = n, Family = f, Kind = kind, Description = FamilyDescription(f, kind) });
+                    Infos.Add(new EasingInfo { Name = n, Family = f, Kind = kind, Description = FamilyDescription(f, kind).Text, DescriptionText = FamilyDescription(f, kind) });
                 }
             }
         }
@@ -227,70 +229,84 @@ namespace MyProject.Effects
 
         public static bool IsValid(string name, out string error)
         {
-            error = null;
-            if (name != null && Table.ContainsKey(name)) return true;
+            MessageText why = Problem(name);
+            error = why == null ? null : why.Text;
+            return why == null;
+        }
+
+        /// <summary>Eğri adı geçerliyse null, değilse açıklaması (çeviri anahtarıyla).</summary>
+        public static MessageText Problem(string name)
+        {
+            if (name != null && Table.ContainsKey(name)) return null;
             if (name != null && name.TrimStart().StartsWith("cubic-bezier", StringComparison.Ordinal))
             {
-                CubicBezier b = CubicBezier.TryGet(name, out error);
-                return b != null;
+                MessageText error;
+                return CubicBezier.TryParse(name, out error) != null ? null : error;
             }
             string guess = name == null ? null : TextHelp.Closest(name, NameList);
-            error = "bilinmeyen eğri '" + name + "'." + (guess != null ? " Bunu mu demek istediniz: " + guess + "?" : "") +
-                    " Geçerli adlar: " + string.Join(", ", NameList) + "; ya da özel eğri: cubic-bezier(0.25, 0.1, 0.25, 1)";
-            return false;
+            return Msg.Concat(
+                Msg.T("engine.curve.unknownCurve", "bilinmeyen eğri '{0}'.", name),
+                guess != null ? Msg.T("engine.curve.didYouMean", " Bunu mu demek istediniz: {0}?", guess) : null,
+                Msg.T("engine.curve.validNames", " Geçerli adlar: {0}; ya da özel eğri: cubic-bezier(0.25, 0.1, 0.25, 1)", string.Join(", ", NameList)));
         }
 
         /// <summary>Eğrinin Türkçe tek cümlelik "gözle ne yapar" açıklaması (özel Bezier için genel bir cümle).</summary>
         public static string Describe(string name)
         {
+            return DescribeText(name).Text;
+        }
+
+        /// <summary><see cref="Describe"/>, çeviri anahtarlı (G87).</summary>
+        public static MessageText DescribeText(string name)
+        {
             if (name != null)
             {
-                foreach (EasingInfo i in Infos) if (i.Name == name) return i.Description;
+                foreach (EasingInfo i in Infos) if (i.Name == name) return i.DescriptionText;
             }
             string err;
             if (name != null && CubicBezier.TryGet(name, out err) != null)
-                return "Özel Bezier eğrisi: iki tutamağın çektiği yolu izler (CSS cubic-bezier ile aynı).";
-            return "Bilinmeyen eğri.";
+                return Msg.T("engine.curve.describeBezier", "Özel Bezier eğrisi: iki tutamağın çektiği yolu izler (CSS cubic-bezier ile aynı).");
+            return Msg.T("engine.curve.describeUnknown", "Bilinmeyen eğri.");
         }
 
-        private static string ClassicDescription(string n)
+        private static MessageText ClassicDescription(string n)
         {
             switch (n)
             {
-                case "linear": return "Sabit hızla ilerler; ne ivmelenir ne yavaşlar.";
-                case "smooth": return "Yavaş kalkar, ortada hızlanır, yavaş oturur (smoothstep); orta noktada tam 0,5.";
-                case "exp": return "Hızlı başlar, hedefe yaklaştıkça uzun bir kuyrukla yavaşlar (darbe/sönüm hissi).";
-                case "bounce": return "Hedefe giderken iki kez geri seker (eski sönüm eğrisi); Penner outBounce'tan farklıdır.";
-                default: return "Parça boyunca eski değerde durur, sonda birden atlar (basamak).";
+                case "linear": return Msg.T("engine.curve.linear", "Sabit hızla ilerler; ne ivmelenir ne yavaşlar.");
+                case "smooth": return Msg.T("engine.curve.smooth", "Yavaş kalkar, ortada hızlanır, yavaş oturur (smoothstep); orta noktada tam 0,5.");
+                case "exp": return Msg.T("engine.curve.exp", "Hızlı başlar, hedefe yaklaştıkça uzun bir kuyrukla yavaşlar (darbe/sönüm hissi).");
+                case "bounce": return Msg.T("engine.curve.bounceClassic", "Hedefe giderken iki kez geri seker (eski sönüm eğrisi); Penner outBounce'tan farklıdır.");
+                default: return Msg.T("engine.curve.step", "Parça boyunca eski değerde durur, sonda birden atlar (basamak).");
             }
         }
 
-        private static string FamilyDescription(string family, string kind)
+        private static MessageText FamilyDescription(string family, string kind)
         {
-            string how = kind == "in" ? "yavaş başlar, sona doğru hızlanır"
-                       : kind == "out" ? "hızlı başlar, sona doğru yavaşlar"
-                       : "yavaş başlar, ortada hızlanır, yavaş biter";
+            MessageText how = kind == "in" ? Msg.T("engine.curve.howIn", "yavaş başlar, sona doğru hızlanır")
+                       : kind == "out" ? Msg.T("engine.curve.howOut", "hızlı başlar, sona doğru yavaşlar")
+                       : Msg.T("engine.curve.howInOut", "yavaş başlar, ortada hızlanır, yavaş biter");
             switch (family)
             {
-                case "sine": return "Sinüs dalgası: çok yumuşak " + how + ".";
-                case "quad": return "İkinci derece (u²): hafifçe " + how + ".";
-                case "cubic": return "Üçüncü derece (u³): belirgin biçimde " + how + ".";
-                case "quart": return "Dördüncü derece (u⁴): sert biçimde " + how + ".";
-                case "quint": return "Beşinci derece (u⁵): çok sert biçimde " + how + ".";
-                case "expo": return "Üstel (2'nin kuvveti): uçlardan biri neredeyse durağan, öteki fırlar — " + how + ".";
-                case "circ": return "Çeyrek daire: " + how + "; dik bir köşeyle.";
+                case "sine": return Msg.T("engine.curve.sine", "Sinüs dalgası: çok yumuşak {0}.", how);
+                case "quad": return Msg.T("engine.curve.quad", "İkinci derece (u²): hafifçe {0}.", how);
+                case "cubic": return Msg.T("engine.curve.cubic", "Üçüncü derece (u³): belirgin biçimde {0}.", how);
+                case "quart": return Msg.T("engine.curve.quart", "Dördüncü derece (u⁴): sert biçimde {0}.", how);
+                case "quint": return Msg.T("engine.curve.quint", "Beşinci derece (u⁵): çok sert biçimde {0}.", how);
+                case "expo": return Msg.T("engine.curve.expo", "Üstel (2'nin kuvveti): uçlardan biri neredeyse durağan, öteki fırlar — {0}.", how);
+                case "circ": return Msg.T("engine.curve.circ", "Çeyrek daire: {0}; dik bir köşeyle.", how);
                 case "back":
-                    return kind == "in" ? "Başlamadan önce biraz geri çekilir (yay gerer), sonra fırlar."
-                         : kind == "out" ? "Hedefi yaklaşık %10 aşıp geri döner (yaylı kapı gibi)."
-                         : "Önce geri çekilir, hedefi aşar, sonra yerine oturur.";
+                    return kind == "in" ? Msg.T("engine.curve.backIn", "Başlamadan önce biraz geri çekilir (yay gerer), sonra fırlar.")
+                         : kind == "out" ? Msg.T("engine.curve.backOut", "Hedefi yaklaşık %10 aşıp geri döner (yaylı kapı gibi).")
+                         : Msg.T("engine.curve.backInOut", "Önce geri çekilir, hedefi aşar, sonra yerine oturur.");
                 case "elastic":
-                    return kind == "in" ? "Lastik gerer gibi küçük salınımlarla başlar, sonra fırlar."
-                         : kind == "out" ? "Hedefi aşıp lastik gibi salınarak sönerek oturur."
-                         : "Başta ve sonda salınır, ortada hızla geçer.";
+                    return kind == "in" ? Msg.T("engine.curve.elasticIn", "Lastik gerer gibi küçük salınımlarla başlar, sonra fırlar.")
+                         : kind == "out" ? Msg.T("engine.curve.elasticOut", "Hedefi aşıp lastik gibi salınarak sönerek oturur.")
+                         : Msg.T("engine.curve.elasticInOut", "Başta ve sonda salınır, ortada hızla geçer.");
                 default:
-                    return kind == "in" ? "Top zıplamadan önce küçük sekmelerle başlar, sonra iner."
-                         : kind == "out" ? "Hedefe düşüp üç kez zıplayarak durur (top gibi)."
-                         : "Başta ve sonda sekerek, ortada hızla geçer.";
+                    return kind == "in" ? Msg.T("engine.curve.bounceIn", "Top zıplamadan önce küçük sekmelerle başlar, sonra iner.")
+                         : kind == "out" ? Msg.T("engine.curve.bounceOut", "Hedefe düşüp üç kez zıplayarak durur (top gibi).")
+                         : Msg.T("engine.curve.bounceInOut", "Başta ve sonda sekerek, ortada hızla geçer.");
             }
         }
     }

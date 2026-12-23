@@ -12,15 +12,15 @@ using Newtonsoft.Json.Linq;
 namespace MyProject.UI.Editor
 {
     /// <summary>
-    /// G70: efekt denetçisinin "Maske" kartı — LayerInspector'daki klip maskesi kartıyla aynı içerik: Şekil (Yok / Dikdörtgen / Elips), Ters,
+    /// G70: efekt denetçisinin UiText.T("common.mask") kartı — LayerInspector'daki klip maskesi kartıyla aynı içerik: Şekil (Yok / Dikdörtgen / Elips), Ters,
     /// "Maskeyi tuvalde düzenle" ve maske varken X / Y / genişlik / yükseklik / yumuşaklık satırları (◀ ◆ ▶, mask.* yolları).
     /// Maske = efektin YALNIZ o bölgede görünmesi (Ters: bölgenin dışında). İş mantığı yok: her değişiklik bir EditorSession komutudur
     /// (setMask / setKeyframe / removeKeyframe; değer yazma kuralı PropertyEdit).
     /// </summary>
     public sealed class MaskCard : UserControl
     {
-        public const string EditText = "Maskeyi tuvalde düzenle";
-        public const string EndEditText = "Maske düzenlemeyi bitir";
+        public static string EditText { get { return UiText.T("common.maskEdit"); } }
+        public static string EndEditText { get { return UiText.T("common.maskEditEnd"); } }
 
         private sealed class Field
         {
@@ -59,24 +59,25 @@ namespace MyProject.UI.Editor
             Dock = DockStyle.Top;
             Padding = new Padding(0, 0, 0, UiTheme.Space2);
 
-            _card.HeaderText = "Maske";
-            _card.Collapsible = true;
+            _card.HeaderText = UiText.T("common.mask");
+            _card.Flat = true;          // G98 Aşama 2: "Bölge" sekmesi zaten başlık
+            _card.ShowHeader = false;
             _card.Dock = DockStyle.Fill;
 
-            _shape.AccessibleName = "Maske şekli";
-            _shape.Items.Add("Yok");
-            _shape.Items.Add("Dikdörtgen");
-            _shape.Items.Add("Elips");
-            _items.Add(new ParamRow("Şekil", "Efekti yalnız bu bölgede göstermek için maske (Yok = bütün görüntü).", _shape, 0, null));
-            AddField("mask.x", "Maske X", "Maske merkezinin yatay yeri (efektin alanına oranla, %).", 100, -200, 300, 1, 1, 50);
-            AddField("mask.y", "Maske Y", "Maske merkezinin dikey yeri (%).", 100, -200, 300, 1, 1, 50);
-            AddField("mask.w", "Maske genişlik", "Maske genişliği (%).", 100, 0, 400, 1, 0, 60);
-            AddField("mask.h", "Maske yükseklik", "Maske yüksekliği (%).", 100, 0, 400, 1, 0, 60);
-            AddField("mask.feather", "Yumuşaklık", "Kenarın yumuşaklığı (kutu yüksekliğine oranla, %; en çok 50).", 100, 0, 50, 1, 0, 0);
-            _invert.AccessibleName = "Maskeyi ters çevir";
-            _invertRow = new ParamRow("Ters", "Açık: efekt maskenin DIŞINDA görünür.", _invert, _invert.Width, null);
+            _shape.AccessibleName = UiText.T("common.maskShape");
+            _shape.Items.Add(UiText.T("common.none"));
+            _shape.Items.Add(UiText.T("common.rectangle"));
+            _shape.Items.Add(UiText.T("common.ellipse"));
+            _items.Add(new ParamRow(UiText.T("common.shape"), UiText.T("mask.shapeTip"), _shape, 0, null));
+            AddField("mask.x", UiText.T("common.maskX"), UiText.T("mask.xTip"), 100, -200, 300, 1, 1, 50);
+            AddField("mask.y", UiText.T("common.maskY"), UiText.T("common.maskYTip"), 100, -200, 300, 1, 1, 50);
+            AddField("mask.w", UiText.T("common.maskWidth"), UiText.T("common.maskWidthTip"), 100, 0, 400, 1, 0, 60);
+            AddField("mask.h", UiText.T("common.maskHeight"), UiText.T("common.maskHeightTip"), 100, 0, 400, 1, 0, 60);
+            AddField("mask.feather", UiText.T("common.feather"), UiText.T("common.featherTip"), 100, 0, 50, 1, 0, 0);
+            _invert.AccessibleName = UiText.T("common.maskInvertName");
+            _invertRow = new ParamRow(UiText.T("common.invert"), UiText.T("mask.invertTip"), _invert, _invert.Width, null);
             _items.Add(_invertRow);
-            _tips.SetToolTip(_edit, "Önizlemede maske çerçevesini taşıyın / boyutlandırın, dış topuzla yumuşaklığı ayarlayın. Tekrar basınca kapanır (Esc).");
+            _tips.SetToolTip(_edit, UiText.T("mask.editTip"));
             _edit.Dock = DockStyle.Top;
             _edit.Height = UiTheme.ControlHeight;
             _editRow.Dock = DockStyle.Top;
@@ -103,6 +104,7 @@ namespace MyProject.UI.Editor
             scrub.ValueCommitted += (s, e) => { _gesture = null; };
             scrub.ValueChanged += (s, e) => { if (!_loading) SendValue(f); };
             f.Row.KeyButton.Click += (s, e) => ToggleKey(f);
+            f.Row.ClearKeysRequested += (s, e) => { if (Item != null) Run(new JArray(Cmd("clearKeyframes", new JObject { ["id"] = _id, ["path"] = f.Path })), NewGesture()); };
             f.Row.PrevButton.Click += (s, e) => GoToKey(f, false);
             f.Row.NextButton.Click += (s, e) => GoToKey(f, true);
             _fields.Add(f);
@@ -178,7 +180,7 @@ namespace MyProject.UI.Editor
             }
             finally { _loading = false; }
             bool resized = false;
-            foreach (Field f in _fields) resized |= f.Row.SetState(KeyframeState.Of(item, f.Path, LocalMs(item)));
+            foreach (Field f in _fields) f.Row.SetState(KeyframeState.Of(item, f.Path, LocalMs(item)));
             SyncEditButton();
             if (had != _hasMask) { ApplyRowVisibility(); resized = true; }
             DockOrder.Keep(_card, _items);
@@ -265,7 +267,7 @@ namespace MyProject.UI.Editor
             if (item == null || !item.Animations.TryGetValue(f.Path, out keys)) return;
             long local = LocalMs(item);
             Keyframe target = next ? keys.FirstOrDefault(k => k.TMs > local) : keys.LastOrDefault(k => k.TMs < local);
-            if (target == null) { _report(next ? "Sonraki keyframe yok." : "Önceki keyframe yok.", false); return; }
+            if (target == null) { _report(next ? UiText.T("common.noNextKeyframe") : UiText.T("common.noPrevKeyframe"), false); return; }
             _seek(_session.Document.OriginOf(item) + target.TMs);
             Reload();
         }
@@ -309,13 +311,13 @@ namespace MyProject.UI.Editor
         {
             GizmoController g = Gizmo;
             EffectItem item = Item;
-            if (g == null) { _report("Tuval düzenleme yalnız editör penceresinde çalışır.", true); return; }
+            if (g == null) { _report(UiText.T("mask.editorOnly"), true); return; }
             if (item == null || item.Mask == null) return;
-            if (Editing) { g.EndMaskEdit(); _report("Maske düzenleme kapandı.", false); }
+            if (Editing) { g.EndMaskEdit(); _report(UiText.T("mask.editClosed"), false); }
             else
             {
                 g.EditMask(_id);
-                _report("Maske düzenleme: önizlemede çerçeveyi sürükleyin (köşe = boyut, dış topuz = yumuşaklık). Bitirmek için düğmeye basın ya da Esc.", false);
+                _report(UiText.T("mask.editStarted"), false);
             }
             SyncEditButton();
         }
@@ -344,7 +346,7 @@ namespace MyProject.UI.Editor
             if (Visible) DockOrder.Keep(_card, _items);
         }
 
-        /// <summary>Maske yokken sayı satırları ve "Ters" yer tutmaz.</summary>
+        /// <summary>Maske yokken sayı satırları ve UiText.T("common.invert") yer tutmaz.</summary>
         private bool Counted(Control c)
         {
             return _hasMask || !(c is KeyframeRow || ReferenceEquals(c, _invertRow));

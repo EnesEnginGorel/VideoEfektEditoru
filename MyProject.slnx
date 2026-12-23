@@ -11,6 +11,7 @@
     <Project Path="tools/EngineSandbox/EngineSandbox.csproj" />
     <Project Path="tools/ExportUiSandbox/ExportUiSandbox.csproj" />
     <Project Path="tools/GpuBench/GpuBench.csproj" />
+    <Project Path="tools/HomeUiSandbox/HomeUiSandbox.csproj" />
     <Project Path="tools/LibrarySandbox/LibrarySandbox.csproj" />
     <Project Path="tools/McpSandbox/McpSandbox.csproj" />
     <Project Path="tools/PackUiSandbox/PackUiSandbox.csproj" />

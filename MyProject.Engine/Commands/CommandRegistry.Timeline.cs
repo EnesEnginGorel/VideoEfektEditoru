@@ -13,7 +13,7 @@ namespace MyProject.Engine
         private static void AddTimelineCommands()
         {
             Add("addMedia",
-                "Medya havuzuna dosya ekler (video, ses ya da görüntü). Süre ve boyutu çağıran verir (ffprobe / MediaImporter). Zaman çizgisine koymaz: ardından addClip. Kimlik (md_N) sonuçta döner.",
+                "Medya havuzuna dosya ekler (video, ses ya da görüntü). Süre ve boyutu çağıran verir (ffprobe / MediaImporter). Zaman çizgisine koymaz: ardından addClip. Kimlik (md_N) sonuçta döner. PNG dizisi (şeffaf animasyon) için {\"path\":\"…/kare_0001.png\",\"sequence\":true,\"fps\":30}: süre/boyut verilmez, komut diziyi kendisi çevirir.",
                 S.Obj(new JObject
                 {
                     ["path"] = S.Str("Dosyanın yolu (editörde çalışma kopyası)."),
@@ -22,7 +22,9 @@ namespace MyProject.Engine
                     ["durationMs"] = S.Int("Süre, ms (video ve seste zorunlu).", 1),
                     ["width"] = S.Int("Genişlik, piksel (video ve görüntüde zorunlu; döndürme uygulanmış).", 2),
                     ["height"] = S.Int("Yükseklik, piksel (video ve görüntüde zorunlu).", 2),
-                    ["hasAudio"] = new JObject { ["type"] = "boolean", ["description"] = "Videoda ses var mı (bilinmiyorsa vermeyin)." }
+                    ["hasAudio"] = new JObject { ["type"] = "boolean", ["description"] = "Videoda ses var mı (bilinmiyorsa vermeyin)." },
+                    ["sequence"] = BoolSchema("true: 'path' bir PNG dizisinin karesi (kare_0001.png, kare_0002.png …). Dizi ilk numaradan ilk deliğe kadar alınır; şeffaflık korunur."),
+                    ["fps"] = S.Any("Yalnız sequence=true iken: dizinin kare hızı, 1–240 (30, 12.5 ya da \"30000/1001\"). Varsayılan 30.")
                 }, new[] { "path" }, null),
                 TimelineCommands.AddMedia, null);
 
@@ -64,13 +66,31 @@ namespace MyProject.Engine
                 a => a["id"] != null ? "trimClip|" + (string)a["id"] : null);
 
             Add("splitAt",
-                "Klibi zaman çizgisindeki atMs anında ikiye böler: sol parça eski kimliği korur, sağ parça yeni kimlik alır (sonuçta döner). Keyframe'ler ve klip efektleri zamana göre bölünür/kopyalanır.",
+                "Klibi ya da yazıyı zaman çizgisindeki atMs anında ikiye böler: sol parça eski kimliği korur, sağ parça yeni kimlik alır (sonuçta döner). Keyframe'ler ve klip efektleri zamana göre bölünür/kopyalanır. " +
+                "Yazıda giriş animasyonu solda, çıkış animasyonu sağda kalır; kelime zamanları kendi parçasına gider (kesime denk gelen kelime solda kalır).",
                 S.Obj(new JObject
                 {
-                    ["id"] = S.Str("Klip kimliği."),
-                    ["atMs"] = S.Int("Kesim anı, zaman çizgisinde ms (klibin içinde olmalı).", 1)
+                    ["id"] = S.Str("Klip ya da yazı kimliği, ör. \"cl_1\", \"tx_1\"."),
+                    ["atMs"] = S.Int("Kesim anı, zaman çizgisinde ms (klibin ya da yazının içinde olmalı).", 1)
                 }, new[] { "id", "atMs" }, null),
                 TimelineCommands.SplitAt, null);
+
+            Add("replaceClipMedia",
+                "Klibin DOSYASINI değiştirir; klip aynı klip olarak kalır: kimlik, yer, geçiş, efekt, keyframe, dönüşüm, grup korunur. Ekrandaki süre elden geldiğince aynıdır; yeni dosya kısaysa klip kısalır, " +
+                "arkasındakiler kaymaz (kısalan klibin sonundaki geçiş ve dışında kalan klip efekti kalkar). Görüntüye geçince hız, ters oynatma ve ses ayarı düşer. Eski dosya havuzda kalır (removeMedia ile çıkarılır). " +
+                "Yeni dosyayı önce addMedia ile havuza ekleyin. Sonuçta \"replacedClips\": eski ve yeni süre. Tek geri al adımı.",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Klip kimliği, ör. \"cl_1\"."),
+                    ["media"] = S.Str("Yeni medyanın kimliği, ör. \"md_3\"."),
+                    ["keepRange"] = BoolSchema("true: kaynak aralığı (inMs/outMs) korunur; aynı videonun başka kopyası verildiğinde. false (varsayılan): yeni dosya başından oynar.")
+                }, new[] { "id", "media" }, null),
+                ClipMediaCommands.Replace, null);
+
+            Add("removeMedia",
+                "Hiçbir klipte kullanılmayan medyayı havuzdan çıkarır; diskteki dosyaya dokunmaz. Kullanılıyorsa hata, hangi kliplerde olduğu yazar. Kimliği bir daha kullanılmaz.",
+                S.Obj(new JObject { ["id"] = S.Str("Medya kimliği, ör. \"md_2\".") }, new[] { "id" }, null),
+                ClipMediaCommands.Remove, null);
 
             Add("setClip",
                 "Klibin hızını, ses düzeyini ve ses yumuşak giriş/çıkışını değiştirir. Hız klibin zaman çizgisindeki süresini değiştirir ((out−in)/hız).",
@@ -87,7 +107,7 @@ namespace MyProject.Engine
                 a => a["id"] != null ? "setClip|" + (string)a["id"] : null);
 
             Add("setTransform",
-                "Video/görüntü klibinin ya da yazının tuvaldeki yerini değiştirir: x,y (merkez, 0–1), scale (1 = tuvale sığar), rotationDeg, opacity; klipte ayrıca flipH, flipV, crop. Verilmeyenler değişmez.",
+                "Video/görüntü klibinin ya da yazının tuvaldeki yerini değiştirir: x,y (merkez, 0–1), scale (1 = tuvale sığar), rotationDeg, opacity; klipte ayrıca flipH, flipV, crop, anchorX/anchorY (ölçek ve dönmenin çevresinde olduğu odak noktası, ör. yüz). Verilmeyenler değişmez.",
                 S.Obj(new JObject
                 {
                     ["id"] = S.Str("Klip ya da yazı kimliği."),
@@ -95,6 +115,8 @@ namespace MyProject.Engine
                     ["y"] = TimelineCommands.Range("Merkezin dikey yeri, tuvale oran", "transform.y"),
                     ["scale"] = TimelineCommands.Range("Boyut çarpanı", "transform.scale"),
                     ["rotationDeg"] = TimelineCommands.Range("Dönme, derece (saat yönü)", "transform.rotationDeg"),
+                    ["anchorX"] = S.Num("Yalnız klip: odak noktasının yatay yeri, klibin kendi içinde (0 = sol, 0.5 = orta, 1 = sağ). Ölçek ve dönme değişirken bu nokta yerinde kalır.", 0, 1),
+                    ["anchorY"] = S.Num("Yalnız klip: odak noktasının dikey yeri, klibin kendi içinde (0 = üst, 0.5 = orta, 1 = alt).", 0, 1),
                     ["flipH"] = new JObject { ["type"] = "boolean", ["description"] = "Yatay aynala." },
                     ["flipV"] = new JObject { ["type"] = "boolean", ["description"] = "Dikey aynala." },
                     ["opacity"] = TimelineCommands.Range("Opaklık", "transform.opacity"),
@@ -132,6 +154,18 @@ namespace MyProject.Engine
                 TimelineCommands.SetCamera,
                 a => "setCamera");
 
+            Add("setMotionBlur",
+                "Hareket bulanıklığı: x, y, ölçek ya da dönme (kamerada zoom ve sarsıntı da) keyframe/modülatörle değişirken görüntü gerçek kameradaki gibi iz bırakır; durunca kendiliğinden keskinleşir, ayrı bulanıklık efekti gerekmez. " +
+                "'id' yoksa bütün projenin varsayılanı; 'id' verilirse o klip, yazı ya da kamera kendi değeriyle ezer. Hareket etmeyen öğede etkisi yoktur.",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Klip (cl_), yazı (tx_) ya da \"camera\". Verilmezse projenin varsayılanı."),
+                    ["amount"] = S.Num("Deklanşörün açık kaldığı pay: 0 = yok, 0.5 = film (180°), 1 = en uzun iz (360°).", 0, 1),
+                    ["inherit"] = BoolSchema("true: öğenin kendi değeri silinir, projenin varsayılanı geçerli olur ('amount' yerine).")
+                }, null, null),
+                TimelineCommands.SetMotionBlur,
+                a => a["amount"] != null ? "setMotionBlur|" + (string)a["id"] : null);
+
             Add("setMask",
                 "Efekt öğesine ya da video/görüntü klibine maske koyar (yalnız o bölgeye uygulanır) ya da null ile kaldırır. Şekiller: rect, ellipse. Maske değişince eski mask.* keyframe'leri silinir.",
                 S.Obj(new JObject
@@ -153,6 +187,22 @@ namespace MyProject.Engine
                 }, new[] { "id", "path", "tMs", "v" }, null),
                 TimelineCommands.SetKeyframe,
                 a => a["id"] != null && a["path"] != null && a["tMs"] != null ? "setKeyframe|" + (string)a["id"] + "|" + (string)a["path"] + "|" + a["tMs"].ToString() : null);
+
+            Add("setKeyframes",
+                "Bir öğeye tek komutta birçok zaman anahtarı koyar (vuruşta zoom dizisi, kayarak giriş gibi). Anahtarlar farklı alanlarda olabilir; aynı alan ve anda anahtar varsa değişir, ötekiler kalır. " +
+                "Hepsi ya da hiçbiri uygulanır, tek geri al adımıdır; hatalar hangi anahtarda olduğunu yazar (keys[3].v). Kurallar setKeyframe ile aynı.",
+                S.Obj(new JObject
+                {
+                    ["id"] = S.Str("Öğe kimliği (fx_/cl_/tx_) ya da \"camera\"."),
+                    ["keys"] = S.Arr(S.Obj(new JObject
+                    {
+                        ["path"] = S.Str("Alan yolu, ör. \"transform.scale\"."),
+                        ["tMs"] = S.Int("Anahtarın anı, öğenin başına göre ms.", 0),
+                        ["v"] = S.Num("O andaki değer (alanın aralığında)."),
+                        ["ease"] = S.Str("Sonraki parçanın eğrisi (varsayılan linear). Adlar setKeyframe'deki gibi.")
+                    }, new[] { "path", "tMs", "v" }, null), "Anahtarlar, ör. [{\"path\":\"transform.scale\",\"tMs\":0,\"v\":1.4,\"ease\":\"outExpo\"},{\"path\":\"transform.scale\",\"tMs\":300,\"v\":1}]", 1)
+                }, new[] { "id", "keys" }, null),
+                TimelineCommands.SetKeyframes, null);
 
             Add("removeKeyframe",
                 "Bir anahtarı siler. Son anahtar silinince alan düz sayıya döner (o anahtarın değeriyle).",
@@ -217,7 +267,11 @@ namespace MyProject.Engine
 
             Add("addTrack",
                 "Boş iz ekler. Video izi son video izinin hemen üstüne, diğerleri en üste konur (iz listesi ALTTAN ÜSTE çizim sırasıdır; effects izi kendinden önceki her şeye uygulanır). Kimlik döner.",
-                S.Obj(new JObject { ["kind"] = S.Enum("İz türü.", ProjectDocument.TrackKinds) }, new[] { "kind" }, null),
+                S.Obj(new JObject
+                {
+                    ["kind"] = S.Enum("İz türü.", ProjectDocument.TrackKinds),
+                    ["index"] = S.Int("İsteğe bağlı: iz listesindeki yeri (0 = en alt, iz sayısı = en üst). Verilmezse yukarıdaki kural.", 0)
+                }, new[] { "kind" }, null),
                 TimelineCommands.AddTrack, null);
 
             Add("setTrack",
@@ -259,6 +313,14 @@ namespace MyProject.Engine
                     ["index"] = S.Int("Yeni sıra, 0 tabanlı.", 0)
                 }, new[] { "id", "index" }, null),
                 TimelineCommands.MoveTrack, null);
+
+            Add("moveToLayer",
+                "Öğeleri (iz efekti, klip, yazı, ses) başka katmana taşır; isteğe bağlı zamanda da kaydırır. Hedef olarak track, newTrackAt, direction'dan TAM BİRİ verilir. " +
+                "Yer doluysa öğe reddedilmez: hemen yanına aynı türde yeni iz açılır. Hiçbir öğe silinmez ya da kısalmaz; keyframe, maske, modülatör, grup ve kimlik aynen kalır. " +
+                "Aynı izden gelen öğeler birlikte kalır, seçilenlerin alt/üst sırası korunur. Boşalan iz kalkar (son effects/video izi, kilitli, gizli ya da ses ayarı değişmiş iz kalır). " +
+                "Efekt yalnız altındaki katmanları etkiler: videonun üstüne alınca onu da etkiler, altına alınca etkilemez. createdIds: açılan izler. Tek geri al adımı.",
+                S.Obj(MoveToLayerCommand.Props(), new[] { "ids" }, null),
+                MoveToLayerCommand.Apply, null);
         }
 
         /// <summary>

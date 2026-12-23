@@ -12,6 +12,13 @@ Temel kurallar:
 - Sayılar JSON sayısıdır (ondalık nokta: `0.5`, asla `0,5`). Metinler UTF-8.
 - En çok **2 MB**, en çok **200 öğe**.
 
+İki tür kombo dosyası vardır; uygulama ikisini de okur:
+
+| Tür | `schemaVersion` | İçerik | Ne zaman |
+|---|---|---|---|
+| Preset listesi | `1` | `items` (aşağıdaki örnek) | Eski tür kombo; biçimi hiç değişmedi |
+| Zaman çizgisinden kaydedilen | `2` | `content` ([aşağıda](#content--zaman-çizgisinden-kaydedilen-kombo-schemaversion-2)) | Efekt + yazı + ses efekti; keyframe, maske, karışım, modülatör dahil |
+
 ## Örnek dosya
 
 Bu örnek testte gerçekten içe aktarılır (`tools\LibrarySandbox`), yani her zaman geçerlidir.
@@ -75,12 +82,13 @@ Aynı preset iki öğede geçiyor ("Örnek Sert Shake"): içe aktarmada **tek** 
 
 | Alan | Zorunlu | Tür / değer | Açıklama |
 |---|---|---|---|
-| `schemaVersion` | evet | tamsayı, `1` | Biçim sürümü. Büyükse "desteklenmeyen sürüm" hatası. |
+| `schemaVersion` | evet | tamsayı, `1` (`items`) ya da `2` (`content`) | Biçim sürümü. Büyükse "desteklenmeyen sürüm" hatası. |
 | `kind` | evet | `"vfxpack"` | Dosya türü. Başka değer → hata. |
 | `exportedAtUtc` | hayır | metin, ISO 8601 UTC | Bilgi amaçlı; içe aktarmada okunmaz. |
 | `app` | hayır | metin | Bilgi amaçlı (`"Video Efekt Editörü"`). |
 | `pack` | evet | nesne | Paket adı ve açıklaması. |
-| `items` | evet | dizi, 1–200 öğe | Paketin öğeleri. |
+| `items` | `content` yoksa | dizi, 1–200 öğe | Preset listesi kombosunun öğeleri. |
+| `content` | `items` yoksa | nesne | Zaman çizgisinden kaydedilen kombonun içeriği. `items` ile birlikte verilmez. |
 | `effects` | hayır | dizi | Gömülü kullanıcı efektleri. Yalnız yerleşik efekt kullanan pakette boş ya da hiç yok. |
 
 ### `pack`
@@ -137,6 +145,53 @@ Kullanıcı efekti çakışmaları:
 - Aynı `code` + **farklı metin** → efekt `<code>_2` olarak eklenir (o da doluysa `_3`…; o adda birebir aynısı varsa o kullanılır).
   Efektin üst bilgisindeki `code` da yeni koda çevrilir ve bu paketteki presetlerin başvurusu `user/<code>_2` olur.
 
+## `content` — zaman çizgisinden kaydedilen kombo (schemaVersion 2)
+
+Seçilen öğelerin tamamı tek nesnedir. Aynı nesne veritabanında `Packs.ContentJson` sütununda durur ve motorun `placeCombo` komutuna aynen verilir
+(vfxcli ve MCP de kullanır). Kod: `MyProject.Engine\Combo\ComboContent.cs`.
+
+```json
+{
+  "schemaVersion": 2, "kind": "vfxpack",
+  "pack": { "name": "Sert darbe", "description": "" },
+  "content": {
+    "schemaVersion": 1,
+    "durationMs": 900,
+    "lanes": [ { "kind": "effects" }, { "kind": "text" }, { "kind": "audio" } ],
+    "items": [
+      { "type": "effect", "lane": 0, "effect": "shake", "startMs": 0, "seed": 42, "intensity": 1, "mix": 1,
+        "params": { "amplitude": { "keys": [ { "tMs": 0, "v": 60 }, { "tMs": 500, "v": 5 } ] }, "frequency": 14 },
+        "envelope": { "attackMs": 40, "holdMs": 200, "decayMs": 500, "curve": "exp" } },
+      { "type": "text", "lane": 1, "text": "DARBE", "startMs": 50, "durationMs": 850,
+        "transform": { "x": 0.5, "y": 0.5, "scale": 1, "rotationDeg": 0, "opacity": 1 }, "style": { "sizePx": 200 } },
+      { "type": "sfx", "lane": 2, "startMs": 0, "inMs": 0, "outMs": 600, "volume": 0.8,
+        "synth": { "kind": "impact", "params": { "durationMs": 600 }, "seed": 7 } }
+    ]
+  },
+  "effects": []
+}
+```
+
+| Alan | Zorunlu | Açıklama |
+|---|---|---|
+| `schemaVersion` | evet | İçeriğin kendi sürümü: `1`. Daha büyükse reddedilir. |
+| `durationMs` | hayır | Bilgi: kombonun süresi ("sona kadar" süren efekt sayılmaz). |
+| `lanes` | evet | Katmanlar, **alttan üste**: `effects`, `text`, `audio`. Yazının efektin altında mı üstünde mi olduğunu bu sıra taşır; bırakırken korunur. `effects` katmanı şart değildir: yalnız yazıdan ya da ses efektinden kombo olur (G109). |
+| `items` | evet | 1–200 öğe. Efektlerde dizideki sıra = zincir sırası. |
+| `items[i].type` | evet | `effect`, `text` ya da `sfx`. Bilinmeyen tür **uyarıyla atlanır**: sonraki sürümlerin türleri (video yeri, geçiş) bu sürümde komboyu bozmaz. |
+| `items[i].lane` | evet | `lanes` içindeki sıra; türü uymalı (effect→effects, text→text, sfx→audio). |
+| `items[i].startMs` | evet | Kombonun başına göre, tamsayı ms, 0–600000. |
+
+- Öğenin öteki alanları **proje dosyasıyla aynıdır** (`docs\PROJE_BICIMI.md`; piksel değerleri 1080p referanslı). Efektte `envelope` zorunludur. `id`, `sourcePackId` ve `media` yazılmaz.
+- `sfx` = kodla üretilen ses efekti: dosya değil **tarif** (`synth`: tür + ayar + tohum). Başka bilgisayarda bayt bayt aynı ses üretilir.
+- Vuruş/ses modülatöründe `media` yazılmaz: bırakılan projenin ilk sesi kullanılır.
+- Alınmayanlar: video/fotoğraf/üretici klibi, geçiş, müzik, kullanıcının kendi ses dosyası.
+- Kombonun kullandığı kullanıcı efektleri dışa aktarırken `effects` dizisine gömülür; içe aktarırken yeniden adlandırılırsa içerikteki başvuru da değişir.
+- Hata yolları `content.` ile başlar: `content.items[0].params.amount.keys[1].v`.
+
+**Bırakma** (`placeCombo {"atMs":2000,"label":"Sert darbe","content":{…}}`): zamanlar kaymaz; dolu ize denk gelen parça boş ya da yeni ize gider; öğeler tek grup olur;
+tek geri al adımı. Artık bulunmayan efekt atlanır ve uyarıda adı yazar, kalanı bırakılır.
+
 ## İçe aktarma nasıl çalışır
 
 1. **Önce hepsi doğrulanır**: kök alanlar, paket, her gömülü efekt (`EffectDescriptor.Parse` + `EffectCompiler.Compile`),
@@ -158,7 +213,8 @@ Her hata `alan yolu: ne yanlış + geçerli değer/aralık (+ "Bunu mu demek ist
 |---|---|---|
 | *(boş)* | dosya 2 MB'den büyük | `Dosya çok büyük: 2.40 MB; paket dosyası en çok 2 MB olabilir.` |
 | *(boş)* | JSON bozuk | `JSON geçersiz (satır 3, sütun 7): ...` |
-| `schemaVersion` | eksik / tamsayı değil / büyük | `2 desteklenmeyen sürüm; bu uygulama en çok 1 okur.` |
+| `schemaVersion` | eksik / tamsayı değil / büyük | `3 desteklenmeyen sürüm; bu uygulama en çok 2 okur.` |
+| `items` | `content` ile birlikte verilmiş | `"content" varken "items" verilmez; dosyada ikisinden yalnız biri olur.` |
 | `kind` | yanlış tür | `"vfxpak" geçersiz; "vfxpack" olmalı. Bunu mu demek istediniz: 'vfxpack'?` |
 | `pack.name` | eksik / boş / 100'den uzun | `eksik; boş olmayan metin olmalı.` |
 | `items` | eksik / boş / 200'den fazla | `boş; paket en az 1 öğe içermelidir.` |

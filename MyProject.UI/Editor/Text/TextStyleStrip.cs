@@ -22,10 +22,10 @@ namespace MyProject.UI.Editor
         public TextStyleStrip()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            AccessibleName = "Hazır yazı stilleri";
+            AccessibleName = UiText.T("textInsp.textStyles");
             foreach (TextStyles.Preset p in TextStyles.All)
             {
-                var card = new StyleCard(p.Name);
+                var card = new StyleCard(p.Name, EffectText.TextStyle(p.Name));
                 string name = p.Name;
                 card.Click += (o, e) => { var h = StyleRequested; if (h != null) h(this, new StyleRequestedEventArgs(name)); };
                 _cards.Add(card);

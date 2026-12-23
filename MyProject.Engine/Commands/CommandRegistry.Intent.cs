@@ -12,7 +12,8 @@ namespace MyProject.Engine
                 "NİYET KOMUTU (önce bunu seçin): müziğin vuruşlarına efekt/paket koyar: \"her 2 vuruşa flaş\" = {\"effect\":\"flash\",\"every\":2}. " +
                 "Vuruşlar analiz önbelleğinden okunur (yoksa hata: önce analiz). Efekt vuruştan offsetMs (varsayılan -40) kadar önce başlar, böylece darbenin tepesi vuruşa denk gelir. " +
                 "every 1|2|4 (4 = yalnız ölçü başları), accentsOnly, minStrength ile seçilir; fromMs/toMs aralık; intensityByStrength güçlü vuruşa daha şiddetli. " +
-                "Tek komutta en çok 400 öğe (aşarsa hata + öneri). Aynı efektin zaten olduğu vuruş atlanır (uyarı). Atomik, TEK geri al adımı; yeni efekt kimlikleri createdIds'te.",
+                "Tek komutta en çok 400 öğe (aşarsa hata + öneri). Aynı efektin zaten olduğu vuruş atlanır (uyarı). Atomik, TEK geri al adımı; yeni efekt kimlikleri createdIds'te. " +
+                "layer:\"free\" (önerilir): hepsi tek grup ve tek katman olur; sonradan {\"replaceGroup\":\"gr_3\",\"every\":4} ile yeniden dizilir. dryRun:true koymadan önce yerleri gösterir (sonuçta beatPlans).",
                 S.Obj(IntentCommands.PlaceProps(), null, null),
                 IntentCommands.PlaceOnBeats, null);
 

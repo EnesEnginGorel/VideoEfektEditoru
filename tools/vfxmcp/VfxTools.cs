@@ -104,6 +104,16 @@ namespace VfxMcp
             },
             new ToolDef
             {
+                Name = "list_music",
+                Description = "KODLA üretilen arka plan müziğinin (telifsiz, örnek ses dosyası yok) kataloğu: tarzlar (phonk, trap), tempo aralıkları ve varsayılanları, ayarlar "
+                    + "(bpm, key, durationMs, energy, seed) ve bölüm sırası (giriş → yükseliş → drop → ara → drop → çıkış, hepsi ölçü başında). "
+                    + "Parça addMusic komutuyla apply_commands üzerinden eklenir; vuruş, bölüm ve drop anları kesin bilinir (analyze gerekmez); vfxcli ile aynı katalog.",
+                InputSchema = Schema(new JObject()),
+                ReadOnly = true,
+                Run = ListMusic
+            },
+            new ToolDef
+            {
                 Name = "new_project",
                 Description = "Videoyu içe aktarır (çalışma kopyasına çevirir, önbellekli) ve efektsiz yeni bir proje dosyası (.vfxproj) yazar. "
                     + "Sonuç videonun boyutunu, kare hızını (kesir) ve süresini (ms) verir. "
@@ -143,7 +153,7 @@ namespace VfxMcp
                 Name = "apply_commands",
                 Description = "Projeye komut uygular ve dosyayı kaydeder. 'commands' tek komut {\"command\":\"addEffect\",\"args\":{\"effect\":\"shake\",\"startMs\":3000}} "
                     + "ya da bunların dizisidir. Dizi ATOMİKTİR: biri hatalıysa hiçbiri uygulanmaz ve dosya DEĞİŞMEZ. Komut adları ve argümanları list_commands'ta. "
-                    + "Zaman milisaniye tamsayı; yeni öğe kimlikleri createdIds'te döner. dryRun=true yalnız dener, kaydetmez. "
+                    + "Zaman milisaniye tamsayı (müziğe göre: \"beat:3.5\", \"bar:4\", süre \"beats:2\"; önce analyze); yeni öğe kimlikleri createdIds'te döner. dryRun=true yalnız dener, kaydetmez. "
                     + "Büyük işler için önce NİYET komutlarını seç (tek atomik adım): placeOnBeats (her vuruşa efekt/paket), alignToBeats (vuruşa hizala), cutSilences (sessizliği kes; kesmeden önce dryRun), setPlatform (reels/tiktok/shorts/youtube/square/portrait45 + güvenli alan). Bunlar önce analiz ister.",
                 InputSchema = Schema(new JObject
                 {
@@ -249,6 +259,12 @@ namespace VfxMcp
         {
             JObject o = CommandRegistry.ListSfx();
             return Success(o, ((JArray)o["kinds"]).Count + " ses efekti türü.");
+        }
+
+        private static ToolOutput ListMusic(ToolArgs a, IProgress<double> progress, CancellationToken ct)
+        {
+            JObject o = CommandRegistry.ListMusic();
+            return Success(o, ((JArray)o["styles"]).Count + " müzik tarzı.");
         }
 
         private static ToolOutput ListEffects(ToolArgs a, IProgress<double> progress, CancellationToken ct)
@@ -586,6 +602,7 @@ namespace VfxMcp
                     po["default"] = p.Default;
                     if (p.Unit != null) po["unit"] = p.Unit;
                 }
+                if (p.ShowIf != null) po["showIf"] = p.ShowIf.Text;   // G80
                 ps.Add(po);
             }
             o["params"] = ps;
@@ -594,6 +611,7 @@ namespace VfxMcp
             o["weight"] = r.Weight;
             o["weightText"] = r.WeightText;
             o["passCount"] = r.PassCount;   // G67
+            if (r.Warnings.Count > 0) o["warnings"] = new JArray(r.Warnings);   // G80
             return new ToolOutput { Ok = true, Json = o, Summary = "Efekt geçerli: " + r.Descriptor.Meta.Code + " (" + r.Weight + ")." };
         }
 

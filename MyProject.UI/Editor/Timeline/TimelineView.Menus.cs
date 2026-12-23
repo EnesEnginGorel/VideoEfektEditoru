@@ -54,6 +54,10 @@ namespace MyProject.UI.Editor
         private void ShowHeaderMenu(Point at) { ShowMenu(BuildHeaderMenu(at), at); }
         private void ShowEmptyMenu(Point at) { ShowMenu(BuildEmptyMenu(at), at); }
 
+        /// <summary>"Değiştir…": klibin dosyası değişsin (dosya seçimi ve içe aktarma formda).</summary>
+        public event Action<string> ReplaceRequested;
+        public static string ReplaceText { get { return UiText.T("menu.replaceMedia"); } }
+
         /// <summary>Öğeye sağ tık menüsü (test de madde listesini okur; gösterilmez).</summary>
         public ContextMenuStrip BuildItemMenu(string id)
         {
@@ -65,36 +69,41 @@ namespace MyProject.UI.Editor
             bool audible = clip && it.Kind != ItemKind.ImageClip;
             bool locked = it != null && it.Track.Locked;
             ToolStripItemCollection m = menu.Items;
-            Item(m, "Kes", ShortcutMap.Cut, () => CutSelection(), !locked);
-            Item(m, "Kopyala", ShortcutMap.Copy, () => CopySelection());
-            Item(m, "Yapıştır (kafaya)", ShortcutMap.Paste, () => PasteAtPlayhead(), ClipboardCount > 0);
+            Item(m, UiText.T("menu.cut"), ShortcutMap.Cut, () => CutSelection(), !locked);
+            Item(m, UiText.T("menu.copy"), ShortcutMap.Copy, () => CopySelection());
+            Item(m, UiText.T("menu.pasteAtPlayhead"), ShortcutMap.Paste, () => PasteAtPlayhead(), ClipboardCount > 0);
             m.Add(new ToolStripSeparator());
-            Item(m, "Böl", ShortcutMap.Split, () => SplitSelectedAtPlayhead(), clip && !locked);
-            Item(m, "Solu sil (kafanın solunu at)", ShortcutMap.TrimStart, () => TrimToPlayhead(true), !locked);
-            Item(m, "Sağı sil (kafanın sağını at)", ShortcutMap.TrimEnd, () => TrimToPlayhead(false), !locked);
+            if (clip && it.Clip.Generator == null) Item(m, ReplaceText, null, () => { var h = ReplaceRequested; if (h != null) h(id); }, !locked);   // G97 §B
+            Item(m, UiText.T("menu.split"), ShortcutMap.Split, () => SplitSelectedAtPlayhead(), it != null && it.Kind != ItemKind.Effect && !locked);
+            Item(m, UiText.T("menu.deleteLeft"), ShortcutMap.TrimStart, () => TrimToPlayhead(true), !locked);
+            Item(m, UiText.T("menu.deleteRight"), ShortcutMap.TrimEnd, () => TrimToPlayhead(false), !locked);
             m.Add(new ToolStripSeparator());
-            Item(m, "Sil", ShortcutMap.Delete, () => { if (_selected.Count > 1 && IsSelected(id)) DeleteSelection(); else DeleteItem(id); }, !locked);
-            Item(m, "Dalgalı sil", ShortcutMap.RippleDelete, () => { if (!IsSelected(id)) SetSelection(new[] { id }); RippleDeleteSelection(); }, !locked);
+            Item(m, UiText.T("common.delete"), ShortcutMap.Delete, () => { if (_selected.Count > 1 && IsSelected(id)) DeleteSelection(); else DeleteItem(id); }, !locked);
+            Item(m, UiText.T("menu.rippleDelete"), ShortcutMap.RippleDelete, () => { if (!IsSelected(id)) SetSelection(new[] { id }); RippleDeleteSelection(); }, !locked);
             m.Add(new ToolStripSeparator());
-            Item(m, _keyframeAtPlayheadIsSet(it) ? "Keyframe kaldır" : "Keyframe ekle", ShortcutMap.ToggleKeyframe, () => ToggleKeyframeAtPlayhead());
-            var speed = new ToolStripMenuItem("Hız") { Enabled = clip && it.Kind != ItemKind.ImageClip && !locked };
+            Item(m, _keyframeAtPlayheadIsSet(it) ? UiText.T("menu.removeKeyframe") : UiText.T("menu.addKeyframe"), ShortcutMap.ToggleKeyframe, () => ToggleKeyframeAtPlayhead());
+            var speed = new ToolStripMenuItem(UiText.T("timeline.speed")) { Enabled = clip && it.Kind != ItemKind.ImageClip && !locked };
             foreach (double sp in new[] { 0.5, 1.0, 1.5, 2.0 })
             {
                 double v = sp;
                 Item(speed.DropDownItems, v.ToString("0.#", CultureInfo.InvariantCulture) + "×", null, () => SetSpeedOfSelection(v));
             }
             m.Add(speed);
-            if (videoClip) Item(m, "Sesi ayır", null, () => DetachAudio(id), !locked);
-            if (videoClip) Item(m, "Kareyi dondur", null, () => FreezeAtPlayhead(id), !locked);   // G68
+            if (videoClip) Item(m, UiText.T("menu.detachAudio"), null, () => DetachAudio(id), !locked);
+            if (videoClip) Item(m, UiText.T("menu.freezeFrame"), null, () => FreezeAtPlayhead(id), !locked);   // G68
             // G68: temalı menüde onay sütunu yok: açık olan durum yazıda "✓" ile görünür
-            if (clip && it.Kind != ItemKind.ImageClip) Item(m, it.Clip.Reverse ? "Ters oynat ✓" : "Ters oynat", null, () => ToggleReverseSelection(id), !locked).Checked = it.Clip.Reverse;
-            Item(m, "Sessize al / sesi aç", null, () => ToggleMuteSelection(), audible && !locked);
-            Item(m, "Çoğalt", ShortcutMap.Duplicate, () => { if (_selected.Count > 1 && IsSelected(id)) DuplicateSelection(); else DuplicateItem(id); }, !locked);
+            if (clip && it.Kind != ItemKind.ImageClip) Item(m, it.Clip.Reverse ? UiText.T("menu.reverseChecked") : UiText.T("menu.reverse"), null, () => ToggleReverseSelection(id), !locked).Checked = it.Clip.Reverse;
+            Item(m, UiText.T("menu.toggleMute"), null, () => ToggleMuteSelection(), audible && !locked);
+            Item(m, UiText.T("menu.duplicate"), ShortcutMap.Duplicate, () => { if (_selected.Count > 1 && IsSelected(id)) DuplicateSelection(); else DuplicateItem(id); }, !locked);
+            m.Add(new ToolStripSeparator());
+            Item(m, UiText.T("timeline.layerUp"), ShortcutMap.LayerUp, () => MoveSelectionOneLayer(true), CanMoveLayer(true));   // G96
+            Item(m, UiText.T("timeline.layerDown"), ShortcutMap.LayerDown, () => MoveSelectionOneLayer(false), CanMoveLayer(false));
             m.Add(new ToolStripSeparator());
             bool canGroup = _selected.Count >= 2 && _selected.All(x => _session.Document.GroupOf(x) == null);
-            Item(m, "Kombo yap", ShortcutMap.Group, () => GroupSelected(), canGroup);
-            Item(m, "Kombodan çıkar", ShortcutMap.Ungroup, () => UngroupSelected(), _selected.Any(x => _session.Document.GroupOf(x) != null));
-            Item(m, "Oynatma kafasına taşı", null, () => MoveItemToPlayhead(id), !locked);
+            Item(m, UiText.T("menu.group"), ShortcutMap.Group, () => GroupSelected(), canGroup);
+            Item(m, UiText.T("menu.ungroup"), ShortcutMap.Ungroup, () => UngroupSelected(), _selected.Any(x => _session.Document.GroupOf(x) != null));
+            Item(m, UiText.T("combo.menuSave"), ShortcutMap.SaveCombo, () => RequestSaveCombo());   // G89
+            Item(m, UiText.T("menu.moveToPlayhead"), null, () => MoveItemToPlayhead(id), !locked);
             return menu;
         }
 
@@ -109,20 +118,25 @@ namespace MyProject.UI.Editor
         public ContextMenuStrip BuildEmptyMenu(Point at)
         {
             ContextMenuStrip menu = NewMenu();
-            Item(menu.Items, "Yapıştır (kafaya)", ShortcutMap.Paste, () => PasteAtPlayhead(), ClipboardCount > 0);
-            Item(menu.Items, "Boşluğu kapat (kafadaki boşluk)", ShortcutMap.CloseGap, () => CloseGapAtPlayhead());
+            Item(menu.Items, UiText.T("menu.pasteAtPlayhead"), ShortcutMap.Paste, () => PasteAtPlayhead(), ClipboardCount > 0);
+            Item(menu.Items, UiText.T("menu.closeGap"), ShortcutMap.CloseGap, () => CloseGapAtPlayhead());
             AddTrackSubmenu(menu.Items);
             return menu;
         }
 
         private void AddTrackSubmenu(ToolStripItemCollection items)
         {
-            var add = new ToolStripMenuItem("İz ekle");
-            Item(add.DropDownItems, "Video izi", null, () => Send("addTrack", new JObject { ["kind"] = "video" }, "Video izi eklendi."));
-            Item(add.DropDownItems, "Ses izi", null, () => Send("addTrack", new JObject { ["kind"] = "audio" }, "Ses izi eklendi."));
-            Item(add.DropDownItems, "Yazı izi", null, () => Send("addTrack", new JObject { ["kind"] = "text" }, "Yazı izi eklendi."));
-            Item(add.DropDownItems, "Efekt izi", null, () => Send("addTrack", new JObject { ["kind"] = "effects" }, "Efekt izi eklendi."));
+            var add = new ToolStripMenuItem(UiText.T("menu.addTrack"));
+            AddLayerItems(add.DropDownItems);
             items.Add(add);
+        }
+
+        private void AddLayerItems(ToolStripItemCollection items)
+        {
+            Item(items, UiText.T("menu.videoTrack"), null, () => Send("addTrack", new JObject { ["kind"] = "video" }, UiText.T("menu.videoTrackAdded")));
+            Item(items, UiText.T("menu.audioTrack"), null, () => Send("addTrack", new JObject { ["kind"] = "audio" }, UiText.T("menu.audioTrackAdded")));
+            Item(items, UiText.T("menu.textTrack"), null, () => Send("addTrack", new JObject { ["kind"] = "text" }, UiText.T("menu.textTrackAdded")));
+            Item(items, UiText.T("menu.effectTrack"), null, () => Send("addTrack", new JObject { ["kind"] = "effects" }, UiText.T("menu.effectTrackAdded")));
         }
 
         /// <summary>İz başlığına sağ tık menüsü: Kilitle · Gizle · Sessiz · Solo · İz ekle ▸ · Bu boş izi sil.</summary>
@@ -134,10 +148,10 @@ namespace MyProject.UI.Editor
             if (t != null)
             {
                 string id = t.Id;
-                Item(menu.Items, t.Locked ? "Kilidi aç" : "Kilitle", null, () => SetTrackLocked(id, !t.Locked));
-                Item(menu.Items, t.Hidden ? "Göster" : "Gizle", null, () => SetTrackHidden(id, !t.Hidden), t.Kind != ProjectDocument.AudioKind);
-                Item(menu.Items, t.Muted ? "Sesi aç" : "Sessiz", null, () => Send("setTrack", new JObject { ["id"] = id, ["muted"] = !t.Muted }, id + (t.Muted ? " sesi açıldı." : " sessize alındı.")), t.HasAudioSettings);
-                Item(menu.Items, t.Solo ? "Solodan çık" : "Solo", null, () => Send("setTrack", new JObject { ["id"] = id, ["solo"] = !t.Solo }, id + (t.Solo ? " solodan çıktı." : " solo.")), t.HasAudioSettings);
+                Item(menu.Items, t.Locked ? UiText.T("menu.unlock") : UiText.T("menu.lock"), null, () => SetTrackLocked(id, !t.Locked));
+                Item(menu.Items, t.Hidden ? UiText.T("menu.show") : UiText.T("menu.hide"), null, () => SetTrackHidden(id, !t.Hidden), t.Kind != ProjectDocument.AudioKind);
+                Item(menu.Items, t.Muted ? UiText.T("menu.unmute") : UiText.T("timeline.silent"), null, () => Send("setTrack", new JObject { ["id"] = id, ["muted"] = !t.Muted }, t.Muted ? UiText.F("timeline.unmuted", TrackName(t)) : UiText.F("timeline.muted", TrackName(t))), t.HasAudioSettings);
+                Item(menu.Items, t.Solo ? UiText.T("menu.unsolo") : UiText.T("timeline.solo"), null, () => Send("setTrack", new JObject { ["id"] = id, ["solo"] = !t.Solo }, t.Solo ? UiText.F("timeline.unsoloed", TrackName(t)) : UiText.F("timeline.soloed", TrackName(t))), t.HasAudioSettings);
                 menu.Items.Add(new ToolStripSeparator());
             }
             AddTrackSubmenu(menu.Items);
@@ -145,7 +159,7 @@ namespace MyProject.UI.Editor
             {
                 string id = t.Id;
                 menu.Items.Add(new ToolStripSeparator());
-                Item(menu.Items, "Bu boş izi sil", null, () => RemoveTrack(id));
+                Item(menu.Items, UiText.T("menu.deleteEmptyTrack"), null, () => RemoveTrack(id));
             }
             return menu;
         }
@@ -162,8 +176,8 @@ namespace MyProject.UI.Editor
                 ItemInfo it = FindInfo(id);
                 if (it != null && it.Clip != null && !it.Clip.IsImage) cmds.Add(Cmd("setClip", new JObject { ["id"] = id, ["speed"] = speed }));
             }
-            if (cmds.Count == 0) { Report("Hız için video ya da ses klibi seçin (görüntü klibinin hızı yok).", true); return false; }
-            return SendBatch(cmds, cmds.Count + " klibin hızı " + speed.ToString("0.##", CultureInfo.InvariantCulture) + "× oldu.");
+            if (cmds.Count == 0) { Report(UiText.T("timeline.speedNeedsClip"), true); return false; }
+            return SendBatch(cmds, UiText.F("timeline.speedSet", cmds.Count, speed.ToString("0.##", CultureInfo.InvariantCulture)));
         }
 
         /// <summary>Sessize al: ses 0'a iner (eski düzey hatırlanır); sessizdeyse hatırlanan düzeye (yoksa 1) döner. Seçili video/ses klipleri, tek Batch.</summary>
@@ -184,8 +198,8 @@ namespace MyProject.UI.Editor
                     cmds.Add(Cmd("setClip", new JObject { ["id"] = id, ["volume"] = back }));
                 }
             }
-            if (cmds.Count == 0) { Report("Sessize almak için video ya da ses klibi seçin.", true); return false; }
-            return SendBatch(cmds, cmds.Count + " klibin sesi değişti (sessize alma açılıp kapanır).");
+            if (cmds.Count == 0) { Report(UiText.T("timeline.muteNeedsClip"), true); return false; }
+            return SendBatch(cmds, UiText.F("timeline.muteToggled", cmds.Count));
         }
     }
 }

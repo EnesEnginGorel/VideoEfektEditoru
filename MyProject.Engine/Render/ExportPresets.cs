@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -42,8 +43,8 @@ namespace MyProject.Engine.Render
         public static bool CheckCrf(int crf, List<EngineError> errors)
         {
             if (crf >= 0 && crf <= 51) return true;
-            errors.Add(new EngineError(ErrorCodes.OutOfRange, "crf " + crf.ToString(CultureInfo.InvariantCulture) + " geçersiz.",
-                "geçerli aralık 0–51 (0 = kayıpsız, 18 = varsayılan, görsel olarak kayıpsıza yakın; 23 = x264 varsayılanı; büyük = daha küçük ama kötü dosya)", "crf"));
+            errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.export.crfIsInvalid", "crf {0} geçersiz.", crf.ToString(CultureInfo.InvariantCulture)),
+                Msg.T("engine.export.validRange0510Lossless", "geçerli aralık 0–51 (0 = kayıpsız, 18 = varsayılan, görsel olarak kayıpsıza yakın; 23 = x264 varsayılanı; büyük = daha küçük ama kötü dosya)"), "crf"));
             return false;
         }
 
@@ -60,8 +61,8 @@ namespace MyProject.Engine.Render
                 if (p == null)
                 {
                     string near = Names.OrderBy(n => Distance(preset.ToLowerInvariant(), n)).First();
-                    errors.Add(new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen preset: '" + preset + "'.",
-                        "geçerli presetler: " + string.Join(", ", Names) + "; bunu mu demek istediniz: '" + near + "'?", "preset"));
+                    errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.export.unknownPreset", "Bilinmeyen preset: '{0}'.", preset),
+                        Msg.T("engine.export.validPresetsDidYouMean", "geçerli presetler: {0}; bunu mu demek istediniz: '{1}'?", string.Join(", ", Names), near), "preset"));
                     return false;
                 }
             }

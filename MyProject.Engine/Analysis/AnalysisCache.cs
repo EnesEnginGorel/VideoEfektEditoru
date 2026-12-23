@@ -31,15 +31,15 @@ namespace MyProject.Engine.Analysis
             return a.SourceSizeBytes == size && a.SourceModifiedUnixMs == modified ? a : null;
         }
 
-        /// <summary>Önbelleği kullanır (force değilse); yoksa hesaplar ve yazar. isVideo: sahne kesmeleri de bulunsun.</summary>
+        /// <summary>
+        /// Önbelleği kullanır (force değilse); yoksa hesaplar ve yazar. isVideo: sahne kesmeleri de bulunsun.
+        /// Kesin analiz (<see cref="MediaAnalysis.Exact"/>: kodla üretilen müzik) dosya değişmediyse force ile de EZİLMEZ.
+        /// </summary>
         public static MediaAnalysis GetOrCompute(string mediaPath, bool isVideo, bool force, out bool fromCache, IProgress<double> progress = null, CancellationToken ct = default(CancellationToken), IMediaBackend media = null)
         {
-            if (!force)
-            {
-                MediaAnalysis cached = TryLoad(mediaPath);
-                // video istendi ama önbellekte video bölümü yoksa (ses olarak analiz edilmişti) yeniden hesapla
-                if (cached != null && (!isVideo || cached.HasVideo)) { fromCache = true; return cached; }
-            }
+            MediaAnalysis cached = TryLoad(mediaPath);
+            // video istendi ama önbellekte video bölümü yoksa (ses olarak analiz edilmişti) yeniden hesapla
+            if (cached != null && (!force || cached.Exact) && (!isVideo || cached.HasVideo)) { fromCache = true; return cached; }
             fromCache = false;
             MediaAnalysis a = Compute(mediaPath, isVideo, progress, ct, media);
             Save(mediaPath, a);
@@ -115,6 +115,16 @@ namespace MyProject.Engine.Analysis
                 catch (InvalidDataException) { }
             }
             return a;
+        }
+
+        /// <summary>Kaynak dosyanın parmak izini (boyut, değişiklik zamanı) analize yazıp kaydeder: analizi hesaplamadan BİLEN üretici için.</summary>
+        public static void SaveFor(string mediaPath, MediaAnalysis a)
+        {
+            long size, modified;
+            Fingerprint(mediaPath, out size, out modified);
+            a.SourceSizeBytes = size;
+            a.SourceModifiedUnixMs = modified;
+            Save(mediaPath, a);
         }
 
         /// <summary>.part → doğrula → taşı. Yazılamazsa (salt okunur klasör) istisna: analiz yine de bellekte kullanılabilir, çağıran yakalar.</summary>

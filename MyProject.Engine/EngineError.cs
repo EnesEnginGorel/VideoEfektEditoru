@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using MyProject.Effects;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
@@ -39,19 +41,38 @@ namespace MyProject.Engine
     /// <summary>Makinece okunur hata: ne yanlış (Message) + nasıl düzelir (Hint) + nerede (Path).</summary>
     public sealed class EngineError
     {
+        private string _message;
+        private string _hint;
+        private MessageText _messageText;
+        private MessageText _hintText;
+
         public string Code { get; set; }
-        public string Message { get; set; }
-        public string Hint { get; set; }
+        /// <summary>Türkçe ileti. Yeniden atanırsa çeviri anahtarı düşer (eski anahtar yeni metni anlatmaz).</summary>
+        public string Message { get { return _message; } set { _message = value; _messageText = null; } }
+        public string Hint { get { return _hint; } set { _hint = value; _hintText = null; } }
         /// <summary>Hatalı yer: "args.params.amplitude", "batch[2].args.startMs".</summary>
         public string Path { get; set; }
 
+        // G87: arayüz çevirisi için. JSON'a YAZILMAZ (vfxcli ve MCP çıktısı değişmez).
+        /// <summary>İletinin sözlük anahtarı; null = anahtarsız.</summary>
+        public string MessageKey { get { return _messageText == null ? null : _messageText.Key; } }
+        public IReadOnlyList<object> Args { get { return _messageText == null ? null : _messageText.Args; } }
+        public string HintKey { get { return _hintText == null ? null : _hintText.Key; } }
+        public IReadOnlyList<object> HintArgs { get { return _hintText == null ? null : _hintText.Args; } }
+        /// <summary>İleti, anahtarı ve değerleriyle (başka bir iletinin içine gömmek için de).</summary>
+        public MessageText MessageText { get { return _messageText ?? _message; } }
+        public MessageText HintText { get { return _hintText ?? _hint; } }
+
         public EngineError() { }
 
-        public EngineError(string code, string message, string hint, string path)
+        /// <summary>Düz metin de verilebilir (örtük dönüşüm; o zaman anahtarsızdır).</summary>
+        public EngineError(string code, MessageText message, MessageText hint, string path)
         {
             Code = code;
-            Message = message;
-            Hint = hint;
+            _messageText = message;
+            _message = message == null ? null : message.Text;
+            _hintText = hint;
+            _hint = hint == null ? null : hint.Text;
             Path = path;
         }
 

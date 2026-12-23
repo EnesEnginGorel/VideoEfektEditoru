@@ -12,6 +12,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- G86: yalnız bu testin kendi ffmpeg çocuklarını saymak için (Win32_Process.ParentProcessId) -->
+    <Reference Include="System.Management" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- G73: tohumlu sentetik müzik üretici (vuruş bulmanın "doğru cevaplı" test parçaları) -->
     <Compile Include="..\Shared\SynthMusic.cs" Link="SynthMusic.cs" />
   </ItemGroup>

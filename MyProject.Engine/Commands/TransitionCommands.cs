@@ -72,8 +72,8 @@ namespace MyProject.Engine
             if (track.Transitions.Any(x => x.FromClip == from.Id && x.ToClip == to.Id))
             {
                 TransitionItem ex = track.Transitions.First(x => x.FromClip == from.Id && x.ToClip == to.Id);
-                c.Err(ErrorCodes.InvalidValue, "'" + from.Id + "' ile '" + to.Id + "' arasında zaten bir geçiş var: '" + ex.Id + "' (" + ex.Transition + ").",
-                    "değiştirmek için setTransition {\"id\":\"" + ex.Id + "\", …}, kaldırmak için removeTransition", p);
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.transition.thereIsAlreadyATransitionBetween", "'{0}' ile '{1}' arasında zaten bir geçiş var: '{2}' ({3}).", from.Id, to.Id, ex.Id, ex.Transition),
+                    Msg.T("engine.transition.toChangeItSettransitionIdTo", "değiştirmek için setTransition {{\"id\":\"{0}\", …}}, kaldırmak için removeTransition", ex.Id), p);
                 return;
             }
             string code = (string)a["transition"];
@@ -116,12 +116,12 @@ namespace MyProject.Engine
             bool byTime = a["track"] != null || a["atMs"] != null;
             if (byClips && byTime)
             {
-                c.Err(ErrorCodes.InvalidValue, "'fromClip/toClip' ile 'track/atMs' birlikte verilmez.", "ya klip çiftini (fromClip, toClip) ya da iz + kesme anını (track, atMs) verin", p);
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.transition.fromclipToclipAndTrackAtmsCannot", "'fromClip/toClip' ile 'track/atMs' birlikte verilmez."), Msg.T("engine.transition.giveEitherTheClipPairFromclip", "ya klip çiftini (fromClip, toClip) ya da iz + kesme anını (track, atMs) verin"), p);
                 return false;
             }
             if (!byClips && !byTime)
             {
-                c.Err(ErrorCodes.MissingArg, "Geçişin yeri belli değil.", "{\"fromClip\":\"cl_1\",\"toClip\":\"cl_2\"} ya da {\"track\":\"trk_v1\",\"atMs\":3000} verin", p);
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.transition.thePlaceOfTheTransitionIs", "Geçişin yeri belli değil."), Msg.T("engine.transition.giveFromclipCl1ToclipCl", "{\"fromClip\":\"cl_1\",\"toClip\":\"cl_2\"} ya da {\"track\":\"trk_v1\",\"atMs\":3000} verin"), p);
                 return false;
             }
             if (byClips)
@@ -141,7 +141,7 @@ namespace MyProject.Engine
                     if (track == null) track = tt;
                     else if (tt != track)
                     {
-                        c.Err(ErrorCodes.InvalidValue, "'" + fid + "' ve '" + tid + "' farklı izlerde (" + track.Id + ", " + tt.Id + "); geçiş aynı izdeki komşu klipler arasında olur.", "iki klibi aynı ize taşıyın", p);
+                        c.Err(ErrorCodes.InvalidValue, Msg.T("engine.transition.andAreOnDifferentTracksA", "'{0}' ve '{1}' farklı izlerde ({2}, {3}); geçiş aynı izdeki komşu klipler arasında olur.", fid, tid, track.Id, tt.Id), Msg.T("engine.transition.moveBothClipsToTheSame", "iki klibi aynı ize taşıyın"), p);
                         return false;
                     }
                 }
@@ -160,8 +160,8 @@ namespace MyProject.Engine
                 }
                 else if (!TransitionRules.AreAdjacent(from, to))
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + from.Id + "' (" + Timeline.ClipEndMs(from) + " ms'de bitiyor) ile '" + to.Id + "' (" + to.StartMs + " ms'de başlıyor) bitişik değil; geçiş yalnız kesme noktasında (bir klip biterken ötekinin başladığı yerde) olur.",
-                        CutsHint(track) + " Klipleri bitişik hale getirmek için moveClip kullanın.", p);
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.transition.endsAtMsAndStartsAt", "'{0}' ({1} ms'de bitiyor) ile '{2}' ({3} ms'de başlıyor) bitişik değil; geçiş yalnız kesme noktasında (bir klip biterken ötekinin başladığı yerde) olur.", from.Id, Timeline.ClipEndMs(from), to.Id, to.StartMs),
+                        Msg.T("engine.transition.useMoveclipToMakeTheClips", "{0} Klipleri bitişik hale getirmek için moveClip kullanın.", CutsHint(track)), p);
                     return false;
                 }
                 return true;
@@ -170,14 +170,14 @@ namespace MyProject.Engine
             // track + atMs
             if (a["track"] == null || a["atMs"] == null)
             {
-                c.Err(ErrorCodes.MissingArg, "'track' ve 'atMs' birlikte verilmeli.", "örn. {\"track\":\"trk_v1\",\"atMs\":3000}", p);
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.transition.trackAndAtmsMustBeGiven", "'track' ve 'atMs' birlikte verilmeli."), Msg.T("engine.transition.eGTrackTrkV1Atms", "örn. {\"track\":\"trk_v1\",\"atMs\":3000}"), p);
                 return false;
             }
             string trackId = (string)a["track"];
             track = c.Doc.FindTrack(trackId);
             if (track == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli iz bulunamadı.", Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), "video izleri"), p + ".track");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId), Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), Msg.T("engine.label.videoTracks", "video izleri")), p + ".track");
                 return false;
             }
             if (!CheckVideoTrack(c, track, p + ".track")) return false;
@@ -202,7 +202,7 @@ namespace MyProject.Engine
         private static bool CheckVideoTrack(CommandContext c, Track track, string p)
         {
             if (track.Kind == ProjectDocument.VideoKind) return true;
-            c.Err(ErrorCodes.InvalidValue, "'" + track.Id + "' bir " + track.Kind + " izi; geçiş yalnız video izindeki klipler arasında olur.", "video izi seçin" + (string.Join(", ", c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id)) is string vt && vt.Length > 0 ? ": " + vt : ""), p);
+            c.Err(ErrorCodes.InvalidValue, Msg.T("engine.transition.isATrackTransitionsOnlyGo", "'{0}' bir {1} izi; geçiş yalnız video izindeki klipler arasında olur.", track.Id, track.Kind), Msg.T("engine.transition.pickAVideoTrack", "video izi seçin{0}", (string.Join(", ", c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id)) is string vt && vt.Length > 0 ? ": " + vt : "")), p);
             return false;
         }
 
@@ -215,13 +215,13 @@ namespace MyProject.Engine
 
         private static void NoCut(CommandContext c, Track track, string message, string path)
         {
-            c.Err(ErrorCodes.NotFound, message + ".", CutsHint(track), path);
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.transition.text", "{0}.", message), CutsHint(track), path);
         }
 
         private static void ClipNotFound(CommandContext c, string id, string path)
         {
-            c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip bulunamadı.",
-                Suggest.Hint(id, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).SelectMany(t => t.Clips).Select(x => x.Id), "video klipleri"), path);
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noClipWithId", "'{0}' kimlikli klip bulunamadı.", id),
+                Suggest.Hint(id, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).SelectMany(t => t.Clips).Select(x => x.Id), Msg.T("engine.label.videoClips", "video klipleri")), path);
         }
 
         // ---------------------------------------------------------------- setTransition / removeTransition
@@ -234,7 +234,7 @@ namespace MyProject.Engine
             if (tr == null) { TransitionNotFound(c, id, p + ".id"); return; }
             if (a["transition"] == null && a["durationMs"] == null && a["params"] == null && a["align"] == null)
             {
-                c.Err(ErrorCodes.MissingArg, "'setTransition' için en az bir alan gerekir.", "transition, durationMs, params ya da align verin", p);
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.transition.settransitionNeedsAtLeastOneField", "'setTransition' için en az bir alan gerekir."), Msg.T("engine.transition.giveTransitionDurationmsParamsOrAlign", "transition, durationMs, params ya da align verin"), p);
                 return;
             }
             int errsBefore = c.Errors.Count;
@@ -266,8 +266,8 @@ namespace MyProject.Engine
 
         private static void TransitionNotFound(CommandContext c, string id, string path)
         {
-            c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli geçiş bulunamadı.",
-                TransitionRules.All(c.Doc).Any() ? Suggest.Hint(id, TransitionRules.All(c.Doc).Select(x => x.Id), "mevcut geçişler") : "belgede hiç geçiş yok (önce addTransition)", path);
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noTransitionWithId", "'{0}' kimlikli geçiş bulunamadı.", id),
+                TransitionRules.All(c.Doc).Any() ? Suggest.Hint(id, TransitionRules.All(c.Doc).Select(x => x.Id), Msg.T("engine.label.existingTransitions", "mevcut geçişler")) : Msg.T("engine.transition.noTransitionsInDocument", "belgede hiç geçiş yok (önce addTransition)"), path);
         }
 
         // ---------------------------------------------------------------- setTransitionAll
@@ -278,7 +278,7 @@ namespace MyProject.Engine
             Track track = c.Doc.FindTrack(trackId);
             if (track == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli iz bulunamadı.", Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), "video izleri"), p + ".track");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId), Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), Msg.T("engine.label.videoTracks", "video izleri")), p + ".track");
                 return;
             }
             if (!CheckVideoTrack(c, track, p + ".track")) return;
@@ -294,7 +294,7 @@ namespace MyProject.Engine
             var cuts = TransitionRules.Cuts(track);
             if (cuts.Count == 0)
             {
-                c.Err(ErrorCodes.NotFound, "'" + track.Id + "' izinde kesme (bitişik klip çifti) yok; uygulanacak yer yok.", CutsHint(track), p + ".track");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.transition.trackHasNoCutPairOf", "'{0}' izinde kesme (bitişik klip çifti) yok; uygulanacak yer yok.", track.Id), CutsHint(track), p + ".track");
                 return;
             }
             foreach (var k in cuts)
@@ -314,7 +314,7 @@ namespace MyProject.Engine
             // izdeki sıra zamana göre olsun (belge okunur kalsın)
             track.Transitions = track.Transitions.OrderBy(x => track.Clips.First(cl => cl.Id == x.FromClip).StartMs).ToList();
             foreach (TransitionWindow w in TransitionRules.Windows(track))
-                if (w.Shortened) c.Warnings.Add("Geçiş '" + w.Item.Id + "' kısa klipler yüzünden " + w.Item.DurationMs + " ms yerine " + w.DurationMs + " ms uygulanacak.");
+                if (w.Shortened) c.Warnings.Add(Msg.T("engine.transition.transitionWillBeAppliedAsMs", "Geçiş '{0}' kısa klipler yüzünden {1} ms yerine {2} ms uygulanacak.", w.Item.Id, w.Item.DurationMs, w.DurationMs));
         }
 
         // ---------------------------------------------------------------- Ortak
@@ -323,7 +323,7 @@ namespace MyProject.Engine
         {
             EffectDescriptor d = TransitionLibrary.Resolve(code);
             if (d != null) return d;
-            c.Err(ErrorCodes.UnknownEffect, "'" + code + "' adlı geçiş bulunamadı.", Suggest.Hint(code, TransitionLibrary.Codes, "geçerli geçişler"), path);
+            c.Err(ErrorCodes.UnknownEffect, Msg.T("engine.intent.thereIsNoTransitionNamed", "'{0}' adlı geçiş bulunamadı.", code), Suggest.Hint(code, TransitionLibrary.Codes, Msg.T("engine.label.validTransitions", "geçerli geçişler")), path);
             return null;
         }
 
@@ -331,7 +331,7 @@ namespace MyProject.Engine
         {
             TransitionWindow w = TransitionRules.Window(track, tr);
             if (w != null && w.Shortened)
-                c.Warnings.Add("Geçiş '" + tr.Id + "' kısa klipler yüzünden " + tr.DurationMs + " ms yerine " + w.DurationMs + " ms uygulanacak (klipler kesmenin iki yanında yeterince uzun değil).");
+                c.Warnings.Add(Msg.T("engine.transition.transitionWillBeAppliedAsMs2", "Geçiş '{0}' kısa klipler yüzünden {1} ms yerine {2} ms uygulanacak (klipler kesmenin iki yanında yeterince uzun değil).", tr.Id, tr.DurationMs, w.DurationMs));
         }
 
         /// <summary>Eksiksiz parametre nesnesi: verilenler doğrulanır; eksikler existing'den, o da yoksa geçişin varsayılanından gelir. Sıra geçişteki sıradır.</summary>
@@ -344,8 +344,8 @@ namespace MyProject.Engine
                     EffectParam param = desc.Params.FirstOrDefault(x => x.Name == prop.Name);
                     if (param == null)
                     {
-                        c.Err(ErrorCodes.UnknownParam, "'" + desc.Meta.Code + "' geçişinde '" + prop.Name + "' adlı parametre yok.",
-                            desc.Params.Count == 0 ? "bu geçişin parametresi yok" : Suggest.Hint(prop.Name, desc.Params.Select(x => x.Name), "geçerli parametreler"), path + "." + prop.Name);
+                        c.Err(ErrorCodes.UnknownParam, Msg.T("engine.transition.transitionHasNoParameterNamed", "'{0}' geçişinde '{1}' adlı parametre yok.", desc.Meta.Code, prop.Name),
+                            desc.Params.Count == 0 ? Msg.T("engine.transition.hasNoParameters", "bu geçişin parametresi yok") : Suggest.Hint(prop.Name, desc.Params.Select(x => x.Name), Msg.T("engine.label.validParameters", "geçerli parametreler")), path + "." + prop.Name);
                         continue;
                     }
                     JToken v = Coerce(c, param, prop.Value, path + "." + prop.Name);
@@ -369,9 +369,9 @@ namespace MyProject.Engine
         {
             if (param.Type == "color")
             {
-                if (value == null || value.Type != JTokenType.String) { c.Err(ErrorCodes.BadType, "'" + param.Name + "' bir renk olmalı (metin), verilen " + Show(value) + ".", "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#FFE0A0\"", path); return null; }
+                if (value == null || value.Type != JTokenType.String) { c.Err(ErrorCodes.BadType, Msg.T("engine.effect.mustBeAColorTextGot", "'{0}' bir renk olmalı (metin), verilen {1}.", param.Name, Show(value)), Msg.T("engine.effect.theColorMustBeRrggbbE", "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#FFE0A0\""), path); return null; }
                 string s = (string)value;
-                if (!ColorRegex.IsMatch(s)) { c.Err(ErrorCodes.InvalidColor, "'" + s + "' geçerli bir renk değil.", "renk \"#RRGGBB\" biçiminde olmalı (6 onaltılık hane), ör. \"#FFE0A0\"", path); return null; }
+                if (!ColorRegex.IsMatch(s)) { c.Err(ErrorCodes.InvalidColor, Msg.T("engine.effect.isNotAValidColor", "'{0}' geçerli bir renk değil.", s), Msg.T("engine.effect.theColorMustBeRrggbb6", "renk \"#RRGGBB\" biçiminde olmalı (6 onaltılık hane), ör. \"#FFE0A0\""), path); return null; }
                 return new JValue(s.ToUpperInvariant());
             }
             if (param.Choices != null && value != null && value.Type == JTokenType.String)
@@ -381,26 +381,26 @@ namespace MyProject.Engine
                 if (at < 0)
                 {
                     string guess = Suggest.Closest(name, param.Choices);
-                    c.Err(ErrorCodes.InvalidValue, "'" + name + "', '" + param.Name + "' için geçerli bir seçenek değil.",
-                        "seçenekler: " + string.Join(", ", param.Choices.Select((o, i) => i + "=" + o)) + (guess != null ? " — bunu mu demek istediniz: '" + guess + "'?" : ""), path);
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.isNotAValidOptionFor", "'{0}', '{1}' için geçerli bir seçenek değil.", name, param.Name),
+                        Msg.Concat(Msg.T("engine.effect.options", "seçenekler: {0}", string.Join(", ", param.Choices.Select((o, i) => i + "=" + o))), guess != null ? Msg.T("engine.effect.dashDidYouMean", " — bunu mu demek istediniz: '{0}'?", guess) : null), path);
                     return null;
                 }
                 return Suggest.NumToken(at);
             }
             if (value == null || (value.Type != JTokenType.Integer && value.Type != JTokenType.Float))
             {
-                c.Err(ErrorCodes.BadType, "'" + param.Name + "' sayı olmalı, verilen " + Show(value) + ".", "geçerli aralık " + Suggest.Num(param.Min) + ".." + Suggest.Num(param.Max), path);
+                c.Err(ErrorCodes.BadType, Msg.T("engine.effect.mustBeANumberGot", "'{0}' sayı olmalı, verilen {1}.", param.Name, Show(value)), Msg.T("engine.timeline.validRange", "geçerli aralık {0}..{1}", Suggest.Num(param.Min), Suggest.Num(param.Max)), path);
                 return null;
             }
             double v = Suggest.ToDouble(value);
             if (v < param.Min || v > param.Max)
             {
-                c.Err(ErrorCodes.OutOfRange, "'" + param.Name + "' " + Suggest.Num(param.Min) + ".." + Suggest.Num(param.Max) + " aralığında olmalı, verilen " + Suggest.Num(v) + ".", "geçerli aralık " + Suggest.Num(param.Min) + ".." + Suggest.Num(param.Max), path);
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.effect.mustBeInGot", "'{0}' {1}..{2} aralığında olmalı, verilen {3}.", param.Name, Suggest.Num(param.Min), Suggest.Num(param.Max), Suggest.Num(v)), Msg.T("engine.timeline.validRange", "geçerli aralık {0}..{1}", Suggest.Num(param.Min), Suggest.Num(param.Max)), path);
                 return null;
             }
             if (param.IsDiscrete && v != Math.Floor(v))
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + param.Name + "' tamsayı olmalı, verilen " + Suggest.Num(v) + ".", param.Choices != null ? "seçenekler: " + string.Join(", ", param.Choices.Select((o, i) => i + "=" + o)) : "yalnız tamsayılar", path);
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.effect.mustBeAWholeNumberGot", "'{0}' tamsayı olmalı, verilen {1}.", param.Name, Suggest.Num(v)), param.Choices != null ? Msg.T("engine.effect.options", "seçenekler: {0}", string.Join(", ", param.Choices.Select((o, i) => i + "=" + o))) : Msg.T("engine.transition.wholeNumbersOnly", "yalnız tamsayılar"), path);
                 return null;
             }
             return Suggest.NumToken(v);

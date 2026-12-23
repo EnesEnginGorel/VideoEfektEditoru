@@ -14,7 +14,7 @@ namespace EffectsSandbox
     /// </summary>
     internal static partial class Program
     {
-        private static readonly string[] G59Codes = { "gradient", "meshgrad", "pattern", "noise", "plasma", "aurora", "lensflare", "solid" };
+        private static readonly string[] G59Codes = { "gradient", "meshgrad", "pattern", "noise", "plasma", "aurora", "lensflare", "solid", "bokehkure" };
 
         private static void StepG59All()
         {
@@ -78,10 +78,10 @@ namespace EffectsSandbox
         private static void G59Format()
         {
             IReadOnlyList<BuiltInEffect> all = BuiltInGenerators.LoadAll();
-            Check("G59: 8 yerleşik üretici bu sırayla yüklendi: " + string.Join(", ", all.Select(e => e.Code)), all.Select(e => e.Code).SequenceEqual(G59Codes));
+            Check("G59: 9 yerleşik üretici bu sırayla yüklendi: " + string.Join(", ", all.Select(e => e.Code)), all.Select(e => e.Code).SequenceEqual(G59Codes));
             Check("G59: hepsinde kind = generator, kategori Üretici, parametre açıklamaları dolu, zarf sentetik (klip boyunca)",
                 all.All(e => e.Descriptor.IsGenerator && !e.Descriptor.IsTransition && e.Descriptor.Meta.Category == "Üretici" && e.Descriptor.Params.All(p => !string.IsNullOrWhiteSpace(p.Description)) && e.Descriptor.Meta.Envelope != null));
-            Check("G59: varsayılan karışım: aurora ve lensflare screen, öteki altısı normal",
+            Check("G59: varsayılan karışım: aurora ve lensflare screen, öteki yedisi normal",
                 all.All(e => e.Descriptor.Meta.Blend == (e.Code == "aurora" || e.Code == "lensflare" ? "screen" : "normal")));
             Check("G59: gradient ve lensflare nokta tutamaklı (merkez / ışık kaynağı)",
                 G59D("gradient").Handles.Count == 1 && G59D("gradient").Handles[0].Kind == EffectHandle.Point && G59D("lensflare").Handles.Count == 1 && G59D("lensflare").Handles[0].X == "sourceX");
@@ -204,12 +204,12 @@ namespace EffectsSandbox
             byte[] plasma = G59Render(G59D("plasma"), 640, 360);
             Check("plasma: 3 palet farklı", Enumerable.Range(0, 3).Select(k => Sha(G59Render(G59D("plasma"), 640, 360, "{\"palette\":" + k + "}"))).Distinct().Count() == 3 && G59Spread(plasma) > 60);
             bool opaque = true;
-            foreach (string code in G59Codes)
+            foreach (string code in G59Codes.Where(c => c != "bokehkure"))   // bokehkure bilerek şeffaf zeminli (T4-1)
             {
                 byte[] f = G59Render(G59D(code), 320, 180);
                 for (int i = 3; i < f.Length; i += 4) if (f[i] != 255) { opaque = false; break; }
             }
-            Check("G59: 8 üreticinin çıktısı opak (alfa 255)", opaque);
+            Check("G59: bokehkure dışındaki 8 üreticinin çıktısı opak (alfa 255)", opaque);
         }
 
         private static bool G59Same(byte[] f, int w, int x1, int y1, int x2, int y2) { return G59Hex(f, w, x1, y1) == G59Hex(f, w, x2, y2); }
@@ -235,7 +235,7 @@ namespace EffectsSandbox
         private static void G59Determinism()
         {
             var different = new List<string>();
-            foreach (string code in G59Codes)
+            foreach (string code in G59Codes.Where(c => c != "bokehkure"))   // bokehkure bilerek şeffaf zeminli (T4-1)
                 if (Sha(G59Render(G59D(code), 640, 360, null, 1.7, 99)) != Sha(G59Render(G59D(code), 640, 360, null, 1.7, 99))) different.Add(code);
             Check("G59: 8 üretici, ayrı derlemelerle iki kez bayt aynı", different.Count == 0, string.Join(",", different));
             foreach (var pair in new[] { new[] { "meshgrad", "{\"speed\":1}" }, new[] { "noise", "{\"speed\":1}" }, new[] { "plasma", "{\"speed\":1}" }, new[] { "aurora", "{\"speed\":1}" }, new[] { "gradient", "{\"spin\":90}" }, new[] { "pattern", "{\"speed\":50}" } })
@@ -252,7 +252,7 @@ namespace EffectsSandbox
 
         private static void G59Resolution()
         {
-            foreach (string code in G59Codes)
+            foreach (string code in G59Codes.Where(c => c != "bokehkure"))   // bokehkure bilerek şeffaf zeminli (T4-1)
             {
                 var variants = new List<string> { null };
                 if (code == "pattern") variants.AddRange(new[] { "{\"kind\":1}", "{\"kind\":4}", "{\"kind\":7}" });

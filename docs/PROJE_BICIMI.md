@@ -16,7 +16,7 @@ kimliğiyle (`fx_1`, `cl_2`) başvurulur ve **kimlik asla yeniden verilmez** (si
 | `media` | Medya havuzu (dizi). Klipler ona kimlikle (`md_1`) başvurur |
 | `camera` | Tüm tuvale uygulanan dönüşüm |
 | `tracks` | İzler, **alttan üste çizim sırasıyla** |
-| `groups` | Kombo grupları (yalnız kimlik listesi) |
+| `groups` | Kombo ve vuruş grupları (kimlik listesi; vuruş grubunda ayrıca `recipe`, bkz. "G95") |
 | `markers` | `{ id, atMs, label }` |
 | `idCounters` | Önek → verilmiş en son numara (`fx mk md cl tx gr trk`). Elle düzenlenmiş dosyada geride kalmışsa açılışta yükseltilir |
 
@@ -62,12 +62,16 @@ C# tarafı: JSON'da her iz türü `items` taşır; C#'ta `Track.Items` (effects,
   **Yalnız varsayılandan farklıysa yazılır** (eski belge aç-kaydet bayt bayt aynı). Başka izde verilirse belge açılmaz (hata + geçerli türler). Komut: `setTrack`.
 - **İz kilidi ve gizleme** (`locked`, `hidden`; G43-c; bool, **yalnız true iken JSON'a yazılır**). `locked` her iz türünde: kilitli izdeki öğeyi (klip, yazı, efekt, klip içi efekt) DEĞİŞTİREN her komut (`moveClip`, `trimClip`, `splitAt`, `removeItem`, `setClip`, `setTransform`, `setMask`, keyframe komutları, `setText`, `setItem`, `addClip/addText/addEffect` ile o ize ekleme…) `TRACK_LOCKED` hatası verir (ipucunda kilidi açan komut; Batch'te hepsi geri döner); okuma, seçim, `setTrack`, `moveTrack`, `removeTrack`, işaret komutları serbest. `hidden` yalnız görüntü izlerinde (video, yazı, efekt; ses izinde hata): gizli iz önizlemede ve dışa aktarmada ÇİZİLMEZ, sesi etkilenmez.
 - **`effects` (klip içinde)**: yalnız o klibe uygulanan efektler; aynı `EffectItem` biçimi, `fx` sayacını paylaşır; `startMs`'leri **klibin başına göredir** (klip taşınınca efektler de gider).
-- **`transform`**: `x,y` merkezin tuvaldeki yeri (0–1), `scale` 1 = tuvale sığacak boy, `rotationDeg` saat yönü, `opacity` 0–1, `crop` kenarlardan kesilen oran (`l+r < 1`, `t+b < 1`). Yazıda `flipH/flipV/crop` yok.
+- **`transform`**: `x,y` merkezin tuvaldeki yeri (0–1), `scale` 1 = tuvale sığacak boy, `rotationDeg` saat yönü, `opacity` 0–1, `crop` kenarlardan kesilen oran (`l+r < 1`, `t+b < 1`). `anchorX/anchorY` (G101; 0–1, klibin kendi içinde, varsayılan 0,5 ve **yalnız farklıysa yazılır**, keyframe YOK) odak noktasıdır: ölçek ve dönme onun çevresinde olur (ör. zoom'da yüz yerinde kalır).
+  Odak, klip `scale 1` ve dönmesizken tuvalde nerede duruyorsa orada kalır; `x,y` yine bütün klibi taşır. En-boy oranı tuvalden farklı bir görseli `fitClip` ile doldurup odağı kaydırırsan görsel de kayar: kenarda boşluk kalırsa `x,y` ile düzelt (`fitClip` odağı ortaya alır).
+  Yazıda `flipH/flipV/crop/anchor` yok.
 - **Yazı** (`TextItem`, G44): `text` düz metin (`{…}` yer tutucuları olduğu gibi saklanır); stil şeması, kelime kelime altyazı ve hazır stiller aşağıdaki "Yazı (G44)" bölümünde.
 - **Maske** (efekt öğesinde ya da klipte): `{ "shape": "rect|ellipse", "x", "y", "w", "h", "feather", "invert" }`, hepsi 0–1 (`feather` 0–0,5). `invert: true` = bölgenin dışına uygula.
   Bilinmeyen şekil (`path`, `fourier` henüz yok) → hata + geçerli şekiller.
 - **Kamera**: `x,y` bakılan nokta, `zoom` 1 = olduğu gibi (0,1–20), `rotationDeg`, `shake { amp (tuvalin kısa kenarına oran), freq (Hz), seed }`.
-- **Grup**: kombo bırakıldığında öğeleri birlikte tutar; **yalnız kimlik listesidir**, öğeler yerinde durur. Bir öğe en fazla bir grupta. `placePack` yerleştirdiği öğeleri `sourcePackId` ile grup yapar.
+- **Hareket bulanıklığı** (`motionBlur`, G101; 0–1, isteğe bağlı): klipte, yazıda ve kamerada; `canvas.motionBlur` bütün projenin varsayılanı. Öğede yazılı değer varsayılanı ezer (`0` = bu öğede kapalı); hiçbiri yoksa kapalıdır.
+  **Yalnız verildiyse yazılır** (eski proje bayt bayt aynı). Komut: `setMotionBlur`. Nasıl çizildiği: "8. Çizim".
+- **Grup**: kombo bırakıldığında öğeleri birlikte tutar; **yalnız kimlik listesidir**, öğeler yerinde durur. Bir öğe en fazla bir grupta. `placePack` yerleştirdiği öğeleri `sourcePackId` ile grup yapar. Vuruşlara konan grup isteğe bağlı `recipe` taşır ("G95").
   Klip bölününce sağ parça aynı gruba girer.
 
 ### Yazı (G44)
@@ -98,7 +102,7 @@ Piksel değerleri **1080p referanslıdır** (tuval yüksekliğine ölçeklenir).
 
 **`words`** (isteğe bağlı, kelime kelime altyazı): `[{ "text": "Merhaba", "startMs": 0, "durationMs": 400 }, …]` — zamanlar ÖĞENİN BAŞINA göre, **artan, örtüşmeyen** ve öğe süresi içinde
 (bozuk liste → belge açılmaz, hangi kelime olduğu söylenir). Varsa ekranda `text` yerine kelimeler dizilir (aynı satır kaydırma kuralı). Etkin kelime = `startMs ≤ t < startMs + durationMs`;
-vurgu kelimenin `startMs` karesinde başlar (0 kare gecikme). `words` yalnız varsa yazılır. Yazının metni `setText` ile değişirse kelime listesi silinir (uyarı verir).
+vurgu kelimenin `startMs` karesinde başlar (0 kare gecikme). `words` yalnız varsa yazılır. Yazının metni `setText` ile değişirse kelime listesi silinir (uyarı verir). Tek kelimeyi düzeltmek için `setWord text`: ana metindeki o kelime de düzelir, zamanlar ve satır sonları kalır (G109).
 
 **Hazır stiller** (`applyTextStyle`; liste: `listTextStyles` / `vfxcli text-styles` / MCP `list_text_styles`): **Altyazı** (Inter kalın 54, beyaz, siyah kontur 4), **Başlık** (Anton 120, büyük harf, gölge, belirir/söner),
 **Kelime vurgusu** (Inter kalın 72, etkin kelime #FFD400 ve ×1,15, gelecek kelimeler %50, wordPop), **Kutulu** (Noto kalın 48, %70 siyah kutu, köşe 12), **Neon** (Bebas 110, #7DF9FF + aynı renkte bulanık gölge), **Alt bant** (sol hizalı Inter 44, yarı saydam tek kutu, aşağıdan kayar).
@@ -160,8 +164,17 @@ Kaynak zamanı: `inMs + ∫₀^(t − startMs) speed(τ) dτ`. Doğrusal ve `ste
 Hız aralığı **0,1–10** (geri sarma yok). Klip, kaynak `outMs`'e ulaştığı anda biter: hız 1→3 doğrusal 1000 ms ise ilk 1000 ms'de (1+3)/2·1000 = 2000 ms kaynak tüketilir.
 
 ## 5. Sorgular (`Timeline`, saf fonksiyonlar)
-`ActiveAt(doc, ms)` (etkin klipler iz sırasıyla + yerel/kaynak zamanları, etkin efektler, yazılar) · `SourceMs(clip, ms)` · `ClipEndMs(clip)` · `ProjectDurationMs(doc)`.
+`ActiveAt(doc, ms)` (etkin klipler iz sırasıyla + yerel/kaynak zamanları, etkin efektler, yazılar; ms düzeyinde sorgudur, çizim aşağıdaki kare ızgarasını kullanır) · `SourceMs(clip, ms)` · `ClipEndMs(clip)` · `ProjectDurationMs(doc)`.
 Kare ↔ ms çevirisi yalnız `TimeMap` ile.
+
+### Tamsayı ms, kare ızgarası (G100: `FrameGrid`)
+Belgede zaman tamsayı ms'dir; 30 fps'te kareler 0; 33,33; 66,67; 100… ms'dedir. Çizim her öğeyi **en yakın kareye oturtur**; belgedeki ms değişmez.
+- Efekt, klip efekti, klip ve yazının **başı ve sonu** en yakın kareye oturur (yarım karede yukarı). Aynı ms'yi paylaşan uç uca iki öğe aynı kareye oturur: arada boş ya da çift kare olmaz.
+- Süresi 0'dan büyük efekt **en az bir karede** görünür. "2. karede tek kare" 30 fps'te `startMs` 67 (66 da olur), süre 33. Yarım kareden kısa kalan klip/yazı karesini uzun komşusundan alır; komşunun da tek karesi varsa görünmez.
+- **Yerel zaman** (zarf, keyframe, kaynak) oturan başlangıçtan sayılır: ilk karede tam 0. Zarfın tepesi ilk karede kaybolmaz.
+- **Keyframe** ve modülatörün **vuruş** anları da en yakın kareye oturur (`"step"` anahtarı bir kare geç kalmaz). Hız ve ses düzeyi anahtarları oturtulmaz; ses örnek hassasiyetindedir.
+- **Geçiş** penceresi, kesme anının oturduğu kadar kayar: ortası kliplerin değiştiği karede kalır.
+- `frame`, `contact-sheet`, önizleme ve dışa aktarma aynı kareyi verir. Son yarım karedeki bir an, projenin son karesini gösterir.
 
 ## 6. v1 → v2 yükseltme (otomatik)
 v1 dosyaları açılırken `ProjectMigrations.Steps[1]` çalışır:
@@ -179,26 +192,31 @@ Güncel liste ve şema: `vfxcli commands`. Yeni komutlar:
 | Komut | Örnek |
 |---|---|
 | `addMedia` | `{"path":"C:\\v\\a.mp4","durationMs":10000,"width":1920,"height":1080}` → `md_N` |
+| `removeMedia` | `{"id":"md_2"}` — hiçbir klipte kullanılmayan medyayı havuzdan çıkarır, dosyaya dokunmaz; kullanılıyorsa hangi kliplerde olduğunu söyleyip reddeder (G106) |
 | `addClip` | `{"media":"md_1","startMs":0,"inMs":1000,"outMs":9000}` (`track` yoksa yeni iz) → `cl_N` |
 | `moveClip` | `{"id":"cl_2","startMs":5000}` (binerse OVERLAP + en yakın boş yer) |
 | `trimClip` | `{"id":"cl_2","outMs":6000}` · baş kırpmada `{"id":"cl_2","inMs":1000,"keepContentAnimation":true}` (G43-b): klibin keyframe'leri ve klip içi efektleri kaynak içeriğe göre yerinde kalır (yerel zamanları Δkaynak/hız kadar −kayar; 0'ın soluna düşenler `splitAt` kuralıyla sınırda tek anahtara iner, tümüyle kırpılan klip efekti silinir, sınırı aşanın kalan kısmı 0'dan başlar; sola uzatmada +kayar). Varsayılan `false` = eski davranış (anahtarlar dokunulmaz). Hızı anahtarlı klipte hata. `startMs`'i çağıran ayrıca `moveClip` ile kaydırır |
-| `splitAt` | `{"id":"cl_1","atMs":3000}` — sol eski kimlik, sağ yeni kimlik |
+| `splitAt` | `{"id":"cl_1","atMs":3000}` · yazıda `{"id":"tx_1","atMs":1500}` (G106) — sol eski kimlik, sağ yeni kimlik |
+| `replaceClipMedia` | `{"id":"cl_1","media":"md_3"}` · aynı videonun başka kopyasıysa `"keepRange":true` — klibin dosyasını yerinde değiştirir; kurallar: "G106" |
 | `removeItem` | `{"id":"cl_2"}` (efekt, klip, yazı, grup) |
 | `setClip` | `{"id":"cl_1","speed":2,"volume":0.6,"fadeInMs":200}` |
-| `setTransform` | `{"id":"cl_1","scale":0.5,"opacity":0.8,"crop":{"l":0.1}}` |
+| `setTransform` | `{"id":"cl_1","scale":0.5,"opacity":0.8,"crop":{"l":0.1}}` · odak: `{"id":"cl_1","anchorX":0.5,"anchorY":0.3}` (G101) |
 | `setCanvas` | `{"aspect":"9:16"}` (1080×1920; `16:9`, `1:1` 1080×1080, `4:5` 1080×1350) ya da `{"width":1080,"height":1920,"background":"#112233"}` (çift sayı) |
 | `setCamera` | `{"zoom":1.5,"shake":{"amp":0.02,"freq":10,"seed":3}}` |
+| `setMotionBlur` | `{"amount":0.5}` (bütün proje) · `{"id":"cl_1","amount":0.8}` (klip, yazı ya da `camera`; varsayılanı ezer) · `{"id":"cl_1","inherit":true}` (kendi değerini sil) (G101) |
 | `setMask` | `{"id":"fx_1","mask":{"shape":"ellipse","x":0.5,"y":0.5,"w":0.4,"h":0.4,"feather":0.1}}` ya da `"mask":null` |
 | `setKeyframe` | `{"id":"fx_1","path":"params.amplitude","tMs":300,"v":60,"ease":"exp"}` (geçersiz yol → UNKNOWN_PATH + geçerli yollar) |
+| `setKeyframes` | `{"id":"cl_1","keys":[{"path":"transform.scale","tMs":0,"v":1.4,"ease":"outExpo"},{"path":"transform.scale","tMs":300,"v":1}]}` — tek komutta birçok anahtar (alanlar farklı olabilir); hepsi ya da hiçbiri, tek geri al (G101) |
 | `removeKeyframe` / `clearKeyframes` | `{"id":"fx_1","path":"params.amplitude","tMs":300}` / `{"id":"fx_1","path":"params.amplitude"}` |
 | `addText` / `setText` | `{"text":"Merhaba","startMs":0,"durationMs":2000}` / `{"id":"tx_1","text":"Selam"}` |
 | `setTextStyle` | `{"id":"tx_1","style":{"color":"#FFD400","stroke":{"widthPx":6}}}` — stili BİRLEŞTİRİR (iç içe nesneler alan alan; değer `null` = alan varsayılana döner); doğrulanır; kaydırıcı sürüklemesi tek geri al adımı (G44) |
 | `applyTextStyle` | `{"id":"tx_1","style":"Altyazı"}` — hazır stil, öğenin stilini TÜMÜYLE değiştirir (yanlış ad → NOT_FOUND + öneri) (G44) |
 | `splitWords` | `{"id":"tx_1","mode":"even"}` — metni kelimelere böler, süreyi kesintisiz dağıtır (`even` eşit, `chars` harf sayısıyla orantılı; toplam süre korunur) (G44) |
-| `setWord` | `{"id":"tx_1","index":2,"startMs":900,"durationMs":300,"text":"güzel"}` — kelime zamanı/yazısı (öğenin başına göre; örtüşme/taşma reddedilir) (G44) |
+| `setWord` | `{"id":"tx_1","index":2,"startMs":900,"durationMs":300,"text":"güzel"}` — kelime zamanı/yazısı (öğenin başına göre; örtüşme/taşma reddedilir). `text` öğenin ana metnini de düzeltir; içindeki boşluk bölünmez boşluk olur; ana metin kelime listesiyle örtüşmüyorsa yalnız kelime değişir (G44, G109) |
 | `importSrt` | `{"path":"C:\\a.srt","track":"trk_t1","style":{"sizePx":48},"words":"even"}` — her altyazı bir yazı öğesi, tek geri al adımı; UTF-8 (BOM'lu/BOM'suz), `00:00:01,500` (virgül/nokta), bozuk satırda satır numarası; örtüşenin bitişi kısaltılır; `track` yoksa yeni yazı izi (G44) |
 | `groupItems` / `ungroup` | `{"ids":["fx_1","tx_1"],"label":"kombo"}` / `{"id":"gr_1"}` |
-| `addTrack` / `moveTrack` | `{"kind":"audio"}` / `{"id":"trk_a3","index":0}` (0 = en alt) |
+| `addTrack` / `moveTrack` | `{"kind":"audio"}` / `{"id":"trk_a3","index":0}` (0 = en alt). `addTrack` da isteğe bağlı `index` alır (0..iz sayısı); verilmezse video son video izinin üstüne, ötekiler en üste (G94) |
+| `moveToLayer` | `{"ids":["fx_1"],"direction":"up"}` · `{"ids":["cl_2"],"track":"trk_v3","deltaMs":500}` · `{"ids":["gr_1"],"newTrackAt":2}` — öğeyi başka katmana taşır; kurallar: "G94: katmanlar" |
 | `setTrack` | `{"id":"trk_a1","volume":0.6,"muted":false,"solo":true}` — iz ses ayarı (yalnız video/ses izi; verilmeyen alan değişmez; `volume` sürüklemesi tek geri al adımı). G43-c: `{"id":"trk_v1","locked":true,"hidden":true}` — kilit (her tür) ve gizleme (ses izi hariç) |
 | `removeTrack` | `{"id":"trk_a2"}` — YALNIZ boş iz silinir (doluysa hata + "önce removeItem"); belgedeki son efekt izi silinmez (G43) |
 | `moveKeyframe` | `{"id":"cl_2","fromMs":600,"toMs":800}` — anahtarı zamanda taşır, değer ve eğri korunur; `path` verilmezse o andaki BÜTÜN yollar (zaman çizgisindeki elmas); hedefte aynı yolda anahtar varsa hata; kamerada proje başından (G43) |
@@ -209,6 +227,9 @@ Klip `atMs`'te ikiye bölünür (kesim zaman çizgisi anıdır; kaynakta kesim =
 - **Klip efektleri**: tümüyle solda kalan solda, tümüyle sağda kalan sağda (başlangıcı kaydırılır, kimliği korunur); kesimi aşan efekt İKİ parçaya konur (sağdaki yeni `fx_N`, zarf kalan süreye göre).
 - Sol parçanın `fadeOutMs`'i sağa geçer, sağın `fadeInMs`'i 0 olur; maske, dönüşüm, ses düzeyi kopyalanır; klip bir gruptaysa sağ parça da gruba girer.
 - Toplam süre korunur.
+- **Yazı (G106):** sağ parça yeni `tx_N` alır; stil, karışım, dönüşüm, hareket bulanıklığı ve modülatörler iki parçada da vardır, keyframe ve grup kuralı kliptekiyle aynıdır.
+  - Kesim anında yazı sönüp yeniden belirmesin diye stilin `out` alanı yalnız sağda, `in` alanı yalnız solda kalır. İstisna: `wordPop` girişi, sağda kelime varsa orada da kalır.
+  - `words`: kelime başladığı parçaya gider; kesime denk gelen kelime solda kalır ve kesimde biter. İki parçada da kelime varsa her parçanın `text`'i kendi kelimeleridir; birine hiç kelime düşmezse o parça bütün metni kelime zamansız gösterir.
 
 ## 8. Çizim (render)
 Önizleme, dışa aktarma ve tek kare PNG **aynı** `Compositor`'ı kullanır (`MyProject.Engine\Render`). Boyut = `canvas` (önizlemede 480p'ye ölçekli; oranlar korunur, `@unit px` değerleri tuval yüksekliğine göre).
@@ -225,6 +246,13 @@ Keyframe'li her sayı öğenin yerel zamanında okunur; efekt parametresi = keyf
 **Maske:** kapsama = `1 − smoothstep(−f, +f, sd)`; `sd` işaretli uzaklık (negatif = içeri), `f = max(feather, 1 piksel)`; `invert` → `1 − kapsama`. Efekt maskesi tuvale, klip maskesi klibin kendi kutusuna (klibin dönüşümüyle birlikte) göredir; `w,h` kutu genişliği/yüksekliğine oran.
 
 **Kamera:** `x,y` bakılan nokta ekranın ortasına gelir; `zoom` ve `rotationDeg` (sahne saat yönünde döner) o nokta etrafındadır. Sarsıntı: kare zamanından tohumlu yumuşak gürültü (`System.Random` yok); kenarlar görünmesin diye `1 + 2·amp` kadar yakınlaşılır. Kameranın dışında kalan yer arka plan rengidir.
+
+**Hareket bulanıklığı (G101):** deklanşör karenin anını ortalar ve `motionBlur` × kare süresi kadar açık kalır (1 = 360°). `x`, `y`, `scale`, `rotationDeg` (kamerada `x`, `y`, `zoom`, `rotationDeg`, sarsıntı) keyframe ya da modülatörle bu sürede değişiyorsa öğe yolu boyunca 4–16 yerden okunur ve **lineer ışıkta** ortalanır.
+- Örnek sayısı yolun uzunluğundan gelir; 1 pikselden kısa yolda (ve hareket yokken) olağan çizim kullanılır: aynı baytlar, ek maliyet yok.
+- Her piksel örneklerini kendi payı kadar kaydırır (pay piksel yeri + öğe kimliği + kareden): ayrı kopyalar yerine kesintisiz iz görünür, sonuç belirlenimlidir.
+- Yalnız dönüşüm yeniden örneklenir: klip efektleri karede bir kez çalışır. Opaklık, kırpma ve maske karenin anındaki değerdir. Efekt izindeki efektler (`zoompunch`, `shake`…) ve yazının giriş/çıkış canlandırması iz bırakmaz.
+- **Sıçrama hareket değildir:** `"step"` anahtarı, vuruş anı, kare/testere dalganın atlaması ve klibin başı izi keser; iki yer birden görünmez.
+- Önizleme, dışa aktarma ve `frame` aynı örnek sayısını kullanır.
 
 **Işık efektleri (blend add/screen) lineer uzayda karışır:** kare ve ışık lineere açılır (kodlu², yani sRGB'nin kare yaklaşımı), toplanır/screen yapılır, geri kodlanır (√). 0,5 gri + 0,5 gri ışık ≈ 0,71 (eski gamma toplamı 1,0). normal/multiply değişmedi.
 
@@ -292,7 +320,7 @@ Ses/video analizi (vuruş, sessizlik, ses yüksekliği, sahne kesmesi, G77: müz
 
 ## G46: niyet komutları ve `platform` alanı (§7'ye ek)
 **Niyet komutu** = temel komutların (addEffect, placePack, moveClip, setItem, splitAt, removeItem, setCanvas, fitClip) SIRAYLA çalıştığı tek komut. Gövdesi temel komutların kendi kodunu aynı çalışma belgesinde çağırır (mantık kopyalanmaz); atomiktir (hata → belge değişmez) ve geçmişte TEK adım / tek geri al. Analiz (vuruş/sessizlik) komut içinde ffmpeg ile alınmaz, medyanın `analysis.json` önbelleğinden okunur; yoksa `ANALYSIS_MISSING` ("önce analiz: vfxcli analyze / editörde ♪ Vuruşlar → Vuruşları bul").
-- **`placeOnBeats`** `{effect | pack | preset (biri), every 1|2|4 (1), accentsOnly, minStrength 0–1, offsetMs (−40), fromMs, toMs, media, params, envelope, intensity, mix, label, intensityByStrength, minConfidence (0,3)}`. `pack` = `{label, items:[{effect, offsetMs…}]}` (placePack biçimi), `preset` = addEffect alanları (satır içi). Efekt vuruştan `offsetMs` önce başlar (−40: darbenin tepesi vuruşa denk gelir). Tek komutta en çok **400** öğe (aşarsa hata + "every 2 deneyin"). Aynı efektin zaten üst üste bineceği vuruş atlanır (uyarı). `intensityByStrength`: şiddet × (0,4 + 0,6 × vuruş gücü). `createdIds` yeni fx kimlikleri. Geçmiş satırı: `placeOnBeats · 32 efekt`.
+- **`placeOnBeats`** `{effect | pack | preset (biri), every 1|2|4 (1), accentsOnly, minStrength 0–1, offsetMs (−40), fromMs, toMs, media, params, envelope, intensity, mix, label, intensityByStrength, minConfidence (0,3)}`. `pack` = `{label, items:[{effect, offsetMs…}]}` (placePack biçimi), `preset` = addEffect alanları (satır içi). Efekt vuruştan `offsetMs` önce başlar (−40: darbenin tepesi vuruşa denk gelir). Tek komutta en çok **400** öğe (aşarsa hata + "every 2 deneyin"). Aynı efektin zaten üst üste bineceği vuruş atlanır (uyarı). `intensityByStrength`: şiddet × (0,4 + 0,6 × vuruş gücü). `createdIds` yeni fx kimlikleri. Geçmiş satırı: `placeOnBeats · 32 efekt`. Tek grup, yeniden dizme ve deneme (`layer`, `replaceGroup`, `dryRun`): "G95".
 - **`alignToBeats`** `{ids[] | track, edge start|end (start), maxShiftMs (150), media}`: klip/yazı/efekt öğesini (uzunluğu değişmeden) en yakın vuruşa kaydırır; vuruş `maxShiftMs`'den uzaksa öğe yerinde kalır ve uyarı yazılır; üst üste binecek taşıma uyarıyla atlanır (komşu klipler için birkaç tur denenir).
 - **`snapCutsToBeats`** (G77) `{track | ids[] , maxShiftMs (120), media}`: video izindeki her KESMEYİ (bitişik iki klibin sınırı) en yakın vuruşa taşır. `ids` = kesmeyi başlatan GİREN klipler (kesme = o klibin başladığı an); hiçbiri verilmezse kilitsiz tüm video izleri. Soldaki klibin sonu, sağdakinin başı (`startMs` + kaynak başı) aynı Δ ile kayar: izde boşluk/bindirme olmaz, toplam süre aynı kalır; hız varsa kaynak Δ = proje Δ × hız (`ClipLengthMs` yukarı yuvarladığı için kaynak ucu ±2 ms aranıp uzunluk tam tutturulur); ters klipte uçlar yer değiştirir; görüntü/üretici/donmuş klipte yalnız süre değişir. Kaynakta tutamak yoksa (başta `inMs < Δ` ya da sonda `outMs + Δ > medya süresi`), hız anahtarlıysa, vuruş `maxShiftMs`'den uzaksa ya da klip 100 ms'den kısa kalacaksa o kesme taşınmaz ve uyarı yazılır (öteki kesmeler taşınır). Kesmedeki geçiş klip kimliğine bağlıdır: kesmeyle birlikte kayar, silinmez. Kilitli izde `TRACK_LOCKED` (kapsam verilmediyse kilitli iz atlanır + uyarı). Vuruşlar analiz önbelleğinden okunur (yoksa `ANALYSIS_MISSING`). Klip içi animasyon/efekt anahtarları `trimClip` varsayılanı gibi yerinde kalır. Geçmiş: `snapCutsToBeats · 3 kesme vuruşa hizalandı`. Not: vuruşları veren ses, hizalanan klibin KENDİ sesi olmamalı (klip kayınca vuruşlar da kayar); müziği ayrı ses izine koyun.
 - **`cutSilences`** `{clip | media, thresholdDb (−35), minMs (400), paddingMs (120), ripple (true), dryRun}`: sessizlik aralığının iki ucunda `paddingMs` bırakılır (klip kenarına dayanan uçta pay yok); ortası `splitAt` + `removeItem` ile atılır, `ripple` ise aynı izde sonraki klipler sola kayar (diğer izler kaymaz, uyarı). Sondan başa uygulanır. Örnek: 3 sn ses + 2 sn sessizlik + 3 sn ses → 8000 − 2000 + 240 = 6240 ms. `dryRun:true` belgeyi değiştirmez, aralıkları uyarı olarak listeler (G67: dryRun geçmişe adım EKLEMEZ, Revision artmaz, `Changed` olayı atılmaz; arayüz ayrıca `SilenceCutPlanner.Plan` ile önce listeyi gösterir). Niyet komutlarının geçmiş özeti ("placeOnBeats · 32 efekt") `CommandResult.HistorySummary` ile gelir (G67; JSON çıktısında yok). Başka eşik/süre ffmpeg ile yeniden taranır.
@@ -417,3 +445,161 @@ Ses efekti (`addSfx`, `placeSfxOnCuts`) kodla üretilir ve havuza `audio` medyas
 - `path` dosyası yoksa ses motoru (karıştırıcı, dışa aktarma, önizleme) aynı yere `synth` tarifinden yeniden üretir; belirlenimli olduğu için karışım aynı kalır. Dosya `.part`'a yazılıp taşınır.
 - Bozuk `synth` (bilinmeyen tür, aralık dışı ayar) yüklemede anlaşılır hata verir.
 - Komutlar: `addSfx` (atMs'te bir ses), `placeSfxOnCuts` (kesme/geçiş/işaret/vuruşa); ikisi de tek geri al adımıdır.
+
+## G83: Şeffaf video ve PNG dizisi (§2, §3 ve §7'ye ek)
+
+Blender / After Effects'te üretilen şeffaf animasyonlar, altındaki görüntünün üstüne katman olarak konur.
+
+### Desteklenen kaynaklar
+
+| Kaynak | Not |
+|---|---|
+| WebM VP9 / VP8 (alfalı) | ffmpeg'in kendi çözücüsü alfayı atar; `libvpx-vp9` / `libvpx` gerekir ("full" derleme) |
+| MOV ProRes 4444 | |
+| MOV QuickTime Animation (`qtrle`) ve alfalı piksel biçimli diğer videolar (`rgba`, `bgra`, `argb`, `yuva…`, `gbrap…`) | |
+| PNG dizisi | `önek + sabit uzunlukta numara + .png`, aynı klasörde en az 2 dosya (`kare_0001.png`, `kare_0002.png` …) |
+| Tek PNG | eskisi gibi görüntü (foto) klibi; alfa korunur |
+
+### Çalışma kopyası
+
+Şeffaf kaynak `<anahtar>.alpha.mov` olarak yazılır: **FFV1, `bgra`, MOV** — kayıpsız, düz (straight) alfa, her kare anahtar kare. Alfasız videoların
+kopyası ve komut satırı değişmedi (`<anahtar>.mp4`, H.264). Kare okuyucu `.alpha.mov` ekini görünce kareyi **önceden çarpılmış** (premultiplied)
+hâle çevirir: `renk = round(renk × alfa / 255)`. Ters oynatma kopyası da şeffaf kalır (`.rev_<hex>.alpha.mov`).
+
+### Proje alanları (yalnız gerektiğinde yazılır; eski projeler aynen açılır)
+
+```json
+{ "id": "md_2", "kind": "video", "path": "C:\\cache\\ab12.alpha.mov", "sourcePath": "C:\\render\\kare_0001.png",
+  "durationMs": 4000, "width": 1920, "height": 1080, "hasAudio": false,
+  "hasAlpha": true, "sequence": { "fps": "30/1" } }
+```
+
+- `hasAlpha`: medya şeffaf. Şeffaf ana video tuval arka planının üstüne çizilir.
+- `sequence`: medya bir PNG dizisinden üretildi; `sourcePath` ilk kare, `fps` dizinin kare hızı (kesir). Ana videonun kopyası kaybolursa editör onu diziden aynı hızla yeniden üretir.
+
+### Komut
+
+`addMedia {"path":"C:\\render\\kare_0007.png","sequence":true,"fps":30}` — dizinin **herhangi bir** karesi verilir, dizi ilk numaradan başlar.
+`fps` 1–240 (`30`, `12.5`, `"30000/1001"`; verilmezse 30). `durationMs` / `width` / `height` verilmez.
+
+### Sınırlar
+
+- Numarada delik varsa dizi ilk delikte durur ve uyarı verilir (`kare_0001–kare_0004 alındı; kare_0005 eksik`).
+- Basamak sayısı sabit olmalı: `kare_1.png` ile `kare_10.png` aynı dizi sayılmaz.
+- Bütün kareler aynı boyutta olmalı.
+- Boyut videolarla aynı kurala uyar (en fazla 1920x1080 / 1080x1920, çift sayı).
+- HDR **ve** şeffaf kaynakta şeffaflık atılır (uyarı verilir).
+- Çalışma kopyasının boyutu içeriğe bağlıdır (1080p30 ölçümü): düz alanlı animasyonda saniyede 1 MB'ın altında, ayrıntılı görüntüde birkaç MB, gürültülü görüntüde ~100 MB.
+- Kendi çıktısında alfayı 1 yapan (arka planı dolduran) bir efekt, klibe uygulanırsa şeffaflığı kapatır.
+
+## T5-1: kodla üretilen müzik — `synth.kind` = `phonk` | `trap`
+`addMusic` ile üretilen parça da havuza `audio` medyası olarak `synth` alanıyla girer (G76 ile aynı alan; `schemaVersion` aynı):
+```json
+{ "id": "md_2", "kind": "audio", "path": "C:\\…\\sfx\\phonk_9c1e….wav", "durationMs": 30000,
+  "synth": { "kind": "phonk", "params": { "bpm": 140, "durationMs": 30000, "energy": 0.7, "key": 9 }, "seed": 3 } }
+```
+- `params`: `bpm` (tarza göre aralık), `key` (0..11, C = 0; hep minör), `durationMs` (8000..180000, en az 8 ölçü), `energy` (0..1). Eksiksiz yazılır.
+- `path` yoksa aynı yere yeniden üretilir; yanındaki `.analysis.json` yoksa ya da bayatsa o da besteden yazılır.
+
+## G94: katmanlar — `"layer":"free"` ve `moveToLayer` (§7'ye ek)
+Yeni belge alanı yok. **Katman kuralı:** izler alttan üste çizilir; bir effects izi yalnız ALTINDAKİ her şeye uygulanır. Efekti bir videonun üstüne almak onu da etkiler, altına almak etkilemez.
+
+**`"layer":"free"`** (`addEffect`, `placePack`, `placeCombo`; isteğe bağlı, tek değeri `free`): efekt BOŞ bir katmana konur.
+- Aranan yer: en üstteki video izinin üstü ile onun üstündeki ilk yazı izinin altı. Bu aralıktaki en alttaki uygun effects izi; yoksa başka yerde BOŞ duran (kilitsiz, görünür) effects izi aralığın en üstüne taşınır; o da yoksa oraya yeni iz (uyarıda kimliği yazar).
+- Uygun = kilitsiz, görünür ve o sürede boş (`startMs … startMs + zarf`). `untilEnd` efekt başladığı andan sonrasını hep doldurur. Birlikte konan efektler (paket, kombo) tek izde kalır.
+- `track` ya da `clip` ile birlikte verilmez. Verilmezse eski davranış: ilk effects izi (oradakilerle üst üste binebilir).
+
+**`moveToLayer`** `{ids, track | newTrackAt | direction, deltaMs?}`: hedefin tam biri verilir. Tek geri al adımı; öğe silinmez, kısalmaz; kimlik, keyframe, maske, modülatör, tohum ve grup aynen kalır.
+
+| Hedef | Ne olur |
+|---|---|
+| `track` | Aynı türde var olan iz. Yer doluysa hemen üstüne yeni iz açılır |
+| `newTrackAt` | `tracks` listesinin bu sırasına yeni iz (0 = en alt, iz sayısı = en üst); her kaynak iz için bir tane |
+| `direction` `up`/`down` | Bir katman öteye. Komşu aynı tür ve boşsa içine, doluysa ötesine yeni iz; komşu başka türdeyse (ya da kilitli/gizliyse) onun ötesine geçer. Ses yalnız ses izleri, ötekiler yalnız görüntü katmanları arasında. En uçta ve izinde tekse belge değişmez, uyarı döner |
+
+- `ids`: iz efekti, klip, yazı ya da grup (üyelerine açılır). Klibin içindeki efekt klibiyle gider, tek başına verilirse hata.
+- Aynı izden gelenler birlikte kalır; seçilenlerin alt/üst sırası korunur. `deltaMs` hepsini aynı miktar kaydırır; 0'ın soluna ve efektte projenin sonuna taşacaksa kısalır (uyarı).
+- Boşalan kaynak iz kalkar. Kalanlar: son effects ya da video izi, kilitli/gizli iz, ses ayarı (`volume`, `muted`, `solo`) değişmiş iz.
+- Geçiş: iki klibi birlikte taşınırsa onlarla gider; yalnız biri taşınırsa kalkar ve uyarıda yazar. Kilitli kaynak ya da hedef → `TRACK_LOCKED`. `createdIds` = açılan izler.
+
+`moveItem` (aynı zincirde sıra) ve `moveClip` (yer doluysa `OVERLAP`) değişmedi.
+
+## G89: kombo bırakma — `placeCombo` (§7'ye ek)
+Yeni belge alanı yok. Editörde "Kombo olarak kaydet…" ile saklanan içerik (efekt + yazı + ses efekti) zaman çizgisine kopyalanır.
+
+- `placeCombo {atMs, content, label?, sourcePackId?}` → `content` biçimi: [PAKET_BICIMI.md](PAKET_BICIMI.md) "`content`". Tek geri al adımı; bırakılan öğeler tek grup olur.
+- `atMs` zaman çizgisinin içinde olmalı. Dolu ize denk gelen parça boş ya da yeni ize gider, zamanı kaymaz; var olan hiçbir öğenin üstüne yazılmaz.
+- Ses efekti `synth` tarifinden üretilir ve medya havuzuna girer. Artık bulunmayan efekt atlanır, uyarıda adı yazar; kalanı bırakılır.
+
+## G95: vuruş grubu — `layer`, `recipe`, `replaceGroup`, `dryRun` (G46 `placeOnBeats`'e ek)
+Dört ek de isteğe bağlıdır. Hiçbiri verilmezse `placeOnBeats` eskisiyle bayt bayt aynı sonucu verir.
+
+**`"layer":"free"`:** konanların HEPSİ tek grup olur ve tek effects izine girer (pakette de vuruş başına değil, tek grup).
+- İz: "G94"teki aralıkta (videoların üstü, yazıların altı), grubun ilk parçasından son parçasının bitişine kadar **tamamen boş**, kilitsiz, görünür effects izi; yoksa yeni iz. Parçalar kendi aralarında binebilir (efekt vuruş aralığından uzunsa).
+- Grubun `label`'ı: verilen `label`, pakette yoksa paketin adı, o da yoksa `null`.
+- `seed` verilmediyse her parçanın tohumu grup kimliği + vuruş anından hesaplanır: yeniden dizince aynı vuruştaki parça aynı görünür.
+- Pakette bir parçası proje sonunu aşan vuruş atlanır. Pakette ortak `params`, `envelope`, `intensity`, `mix` verilmez (hata): değerler `pack.items` içine yazılır.
+- `createdIds` yalnız efekt kimlikleridir; grup kimliği `beatPlans[].group`'tadır.
+
+**`recipe`** (yalnız `"layer":"free"` ile yazılır; öteki gruplarda alan yoktur, `schemaVersion` aynıdır):
+```json
+{ "id": "gr_3", "label": null, "items": ["fx_7", "fx_8"], "sourcePackId": null,
+  "recipe": { "command": "placeOnBeats",
+              "args": { "effect": "flash", "every": 2, "layer": "free" },
+              "placed": { "fx_7": "9c1f0a7be2d35410", "fx_8": "02be77ac91f3d6e8" } } }
+```
+- `args`: verilen argümanlar (`replaceGroup` ve `dryRun` hariç; vuruş birimleri ms'ye çevrilmiş).
+- `placed`: konan her parçanın o andaki içeriğinin parmak izi (kimlik hariç bütün alanlar). "Elle değişti mi" bununla bilinir; müziğin kayması elle değişiklik sayılmaz. Alan yoksa bütün parçalar değişmiş sayılır.
+- Bozuk ya da tanınmayan `recipe` hata değildir: uyarı yazılır, grup düz grup olur.
+- `ungroup` tarifi siler; kopya, çoğaltma ve kombo tarif taşımaz.
+
+**`"replaceGroup":"gr_3"`:** grubu yeniden dizer. Eski parçalar kalkar, yenileri aynı ize, zincirde aynı yere, aynı grup kimliğiyle konur; tek geri al adımı. `{"replaceGroup":"gr_3","every":4}` yeter:
+- Verilmeyen argüman tariften gelir; `params` ve `envelope` alan alan birleşir; sonuç yeni tarif olur (`{"replaceGroup":"gr_3","intensity":0.6}` = hepsinin gücünü birden ayarla).
+- Başka `effect`, `pack` ya da `preset` verilirse eskisinin `params`/`envelope`'u (preset ve pakette `intensity`/`mix` de) düşer, vuruş seçimi kalır.
+- Elle değişen parça (ayar, zaman, keyframe; silinmiş ya da başka ize alınmış) varsa komut yine çalışır, uyarı yazar: "N parçadaki elle yapılan değişiklik silindi."
+- Konacak yer çıkmazsa eski grup olduğu gibi kalır (uyarı). Hatalar: olmayan grup `NOT_FOUND`, tarifsiz grup `INVALID_VALUE`, kilitli iz `TRACK_LOCKED`.
+
+**Plan ve `"dryRun":true`:** belgeyi değiştirmeden aynı hesap. Komut da bu planı uygular; plandaki `count` ile konan yer sayısı aynıdır. Sonuç JSON'unda `beatPlans` (yalnız bu seçeneklerden biri verilince, komut başına bir tane):
+```json
+"beatPlans": [ { "count": 11, "itemsPerPlace": 1, "group": "gr_3", "track": "trk_4", "editedCount": 0,
+                 "places": [ { "beatMs": 500, "startMs": 460 } ],
+                 "skipped": [ { "beatMs": 3000, "startMs": 2960, "reason": "sameEffect" } ] } ]
+```
+`reason`: `sameEffect` (aynı efekt zaten orada) | `outside` (vuruş projenin sonunda ya da sonrasında, ya da efekt orada başlardı).
+**Son vuruş (G99):** tam bitişteki ya da son karenin içindeki vuruşa efekt konmaz; negatif `offsetMs` onu içeri çekse de. Böylece 12,00 sn'lik proje 12,00 kalır. `placeSfxOnCuts on=beats` aynı kuralı uygular (G106). `editedCount` yalnız `replaceGroup` ile.
+Arayüz: `EditorSession.PlanBeats(args, analyses)` → `BeatPlan`; `analyses` için `BeatGridCache.Analyses(doc)` (diske her seferinde gidilmez).
+
+## G99: elle tempo — medyanın `tempo` alanı, `setTempo` (§2 ve §7'ye ek)
+Otomatik tempo yanlışsa müziğe elle tempo verilir. Alan yalnız elle verildiyse yazılır (eski projeler bayt bayt aynı, `schemaVersion` aynı):
+```json
+{ "id": "md_2", "kind": "audio", "path": "C:\\…\\muzik.wav", "durationMs": 24900, "tempo": { "bpm": 180.0, "firstBeatMs": 334 } }
+```
+- `bpm`: 30..400. `firstBeatMs`: ilk vuruşun ses dosyasının **içindeki** anı (kaynak zamanı, ≥ 0; zaman çizgisindeki değil). Vuruşlar buradan başlar, öncesine vuruş konmaz; ilk vuruş ölçü başıdır.
+- `analysis.json`'a yazılmaz: yeniden analiz silmez, aynı müziği kullanan başka proje etkilenmez. Izgaranın kuruluşu: [ANALIZ.md](ANALIZ.md) "G99".
+
+**`setTempo`** `{media, bpm, firstBeatMs?}` ya da `{media, clear:true}`; tek geri al adımı.
+- Vuruş okuyan her şey aynı ızgarayı görür: `placeOnBeats` (ve planı), `alignToBeats`, `snapCutsToBeats`, `placeSfxOnCuts on=beats`, `placeTransitionsOnBeats`, `"beat:8"`, modülatörler, editördeki vuruş çizgileri, `beats`/`structure`/`moments`/`analyze` raporları.
+- `firstBeatMs` verilmezse motor bulur. O zaman yuvarlak yazılmış BPM de sese göre en çok binde 5 inceltilir (uyarıda yazar); sayı aynen kalsın isteniyorsa ikisi birlikte verilir.
+- Sonuç JSON'unda `tempos` (komut başına bir tane):
+```json
+"tempos": [ { "media": "md_2", "bpm": 128.6, "firstBeatMs": 469, "firstBeatFound": true,
+              "alternativeFirstBeatMs": 236, "beatCount": 57, "staleGroups": ["gr_1"] } ]
+```
+- `alternativeFirstBeatMs` (yalnız varsa): neredeyse aynı kadar iyi oturan ikinci başlangıç. Efektler vuruşların arasına düşüyorsa bunu `firstBeatMs` olarak verin.
+- `staleGroups`: eski tempoya göre duran vuruş grupları. Kendiliğinden oynatılmaz; `placeOnBeats {"replaceGroup":"gr_1"}` ile yeniden dizilir. Daha önce konmuş tek efektler, kesmeler ve sesler de yerinde kalır.
+- `clear:true`: alan kalkar, otomatik tempoya dönülür (`"cleared": true`). Aynı tempo yeniden verilirse geri al adımı açılmaz.
+- Kayıp ana video `setMedia` ile yeniden bağlanınca süre aynıysa (en çok bir kare fark) elle tempo kalır; farklıysa kalkar ve uyarı söyler (G106).
+- Editörün ürettiği müzikte (`synth`) de çalışır ama uyarır: orada tempo zaten kesindir.
+- Hatalar: olmayan medya `NOT_FOUND`, görüntü `INVALID_VALUE`, BPM ya da `firstBeatMs` aralık dışı `OUT_OF_RANGE`, analiz edilmemiş medya `ANALYSIS_MISSING`, sessiz video `NO_AUDIO`.
+
+## G106: klibin dosyasını değiştirme — `replaceClipMedia` (§7'ye ek)
+`replaceClipMedia {id, media, keepRange?}`; `media` havuzda olmalı (önce `addMedia`). Tek geri al adımı.
+- Yerinde kalanlar: klibin kimliği, izi, başlangıcı, geçişleri, efektleri, keyframe'leri, dönüşümü, maskesi, grubu.
+- `keepRange` yoksa yeni dosya başından oynar; `true` ise `inMs`/`outMs` korunur (dosyaya sığmazsa aralık sola kayar).
+- Yeni dosya kısaysa klip kısalır, arkasındakiler kaymaz. Ses solması yeni süreye iner, klibin bitişinden sonra başlayan klip efekti kalkar, sonundaki geçiş komşuluk bozulduğu için kalkar; hepsi uyarıda yazar.
+- Video → görüntü: ekrandaki süre aynı kalır; hız, ters oynatma, donma ve ses ayarı (keyframe ve modülatörleriyle) düşer. Görüntü → video: başından, en çok eski süre kadar. Donmuş parça donmuş kalır.
+- Eski dosya havuzda kalır; başka klip kullanmıyorsa `removeMedia` ile çıkarılır.
+- Hatalar: olmayan klip ya da medya `NOT_FOUND`; üretici klibi ya da ize uymayan tür `INVALID_VALUE`; kilitli iz `TRACK_LOCKED`.
+```json
+"replacedClips": [ { "clip": "cl_1", "oldMedia": "md_1", "media": "md_3", "oldDurationMs": 8000, "newDurationMs": 5000, "shortened": true } ]
+```

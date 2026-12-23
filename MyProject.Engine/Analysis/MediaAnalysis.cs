@@ -32,6 +32,12 @@ namespace MyProject.Engine.Analysis
         public long SourceModifiedUnixMs { get; set; }
         public long SourceDurationMs { get; set; }
 
+        /// <summary>
+        /// true: analiz sesten TAHMİN edilmedi, sesi üreten besteden KESİN yazıldı (kodla müzik). Böyle bir analizin üstüne
+        /// "yeniden analiz et" (force) tahmin yazamaz. JSON'da yalnız true iken "exact" olarak durur.
+        /// </summary>
+        public bool Exact { get; set; }
+
         public List<string> Warnings { get; } = new List<string>();
 
         public bool HasAudio { get; set; }
@@ -53,6 +59,9 @@ namespace MyProject.Engine.Analysis
         public bool HasVideo { get; set; }
         public List<SceneCutInfo> SceneCuts { get; } = new List<SceneCutInfo>();
 
+        /// <summary>G86: an puanları (netlik/pozlama/hareket); istenene dek null. Eski dosyalarda yoktur ve analiz yine geçerlidir.</summary>
+        public ClipScores ClipScore { get; set; }
+
         public JObject ToJObject()
         {
             var o = new JObject
@@ -62,6 +71,7 @@ namespace MyProject.Engine.Analysis
                 ["source"] = new JObject { ["sizeBytes"] = SourceSizeBytes, ["modifiedUnixMs"] = SourceModifiedUnixMs, ["durationMs"] = SourceDurationMs },
                 ["warnings"] = new JArray(Warnings)
             };
+            if (Exact) o["exact"] = true;   // yalnız üretilen müzikte: öteki analiz dosyaları eskisiyle aynı
             var audio = new JObject { ["hasAudio"] = HasAudio };
             if (HasAudio)
             {
@@ -127,6 +137,7 @@ namespace MyProject.Engine.Analysis
                 }
                 o["video"] = new JObject { ["sceneCuts"] = cuts };
             }
+            if (ClipScore != null) o["clipScore"] = ClipScore.ToJObject();
             return o;
         }
 
@@ -150,6 +161,7 @@ namespace MyProject.Engine.Analysis
                 a.SourceModifiedUnixMs = (long)src["modifiedUnixMs"];
                 a.SourceDurationMs = (long)src["durationMs"];
                 foreach (JToken w in (JArray)o["warnings"]) a.Warnings.Add((string)w);
+                a.Exact = (bool?)o["exact"] ?? false;
 
                 JObject audio = (JObject)o["audio"];
                 a.HasAudio = (bool)audio["hasAudio"];
@@ -200,6 +212,7 @@ namespace MyProject.Engine.Analysis
                     foreach (JObject c in (JArray)video["sceneCuts"])
                         a.SceneCuts.Add(new SceneCutInfo { AtMs = (long)c["atMs"], Score = c["score"] == null ? (double?)null : (double)c["score"] });
                 }
+                a.ClipScore = ClipScores.FromJObject(o["clipScore"] as JObject);   // sürümü eskiyse null: yalnız puanlar yeniden hesaplanır
                 return a;
             }
             catch (Exception ex) when (ex is JsonException || ex is InvalidCastException || ex is NullReferenceException || ex is ArgumentException || ex is FormatException)

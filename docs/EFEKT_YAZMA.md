@@ -194,8 +194,35 @@ uniform half3 color;   // @color @label "Renk" @default #FFF2C0 @desc "Flaşın 
 | `@int` | **Tamsayı** (G57): kaydırıcı 1'er adım atar (adet gibi). Shader yine `float` görür; motor aşağı yuvarlayarak verir. `@min`/`@max`/`@default` tamsayı olmalı | ondalık |
 | `@group advanced` | **Gelişmiş** (G57): parametre denetçide "Gelişmiş ▸" bölümünde durur (kapalı başlar) | ana ayar |
 | `@dice 0.2 0.8` | **Zar aralığı** (G57): 🎲 Zar bu parametre için bu aralıktan değer üretir (`@min`/`@max` içinde olmalı) | zar dokunmaz |
+| `@showIf "p=1"` | **Koşullu ayar** (G80): yalnız koşul sağlanırken çalışır; değilse satır kilitli görünür. Ayrıntı: §5.1 | her zaman açık |
 
 Desteklenen tipler: `float` (kaydırıcı; `@int` ile tamsayı, `@choice` ile seçim), `@color` ile `half3`/`float3`. Diğerleri (`int`, `float2` …) şimdilik hata verir: tamsayı için `uniform float` + `@int` yaz (§13).
+
+### 5.1 `@showIf` — yalnız bir moda bağlı ayarlar (G80)
+
+Bazı ayarlar yalnız belirli bir seçimde görüntüyü değiştirir (ör. merkez noktası yalnız "Işınsal" şekilde). Kullanıcı kaydırıcıyı oynatıp
+hiçbir şey görmesin diye satırına koşulu yaz:
+
+```glsl
+uniform float origin;  // @choice "Otomatik (üst + sol)|Nokta" @label "Kaynak" @default 0
+uniform float sx;      // @label "Kaynak X" @min 0 @max 1 @default 0 @showIf "origin=1" @desc "Işığın girdiği noktanın yatay yeri."
+```
+
+| Yazım | Ayar ne zaman çalışır |
+|---|---|
+| `@showIf "shape=1"` | `shape` 1 iken |
+| `@showIf "shape=1\|2"` | `shape` 1 ya da 2 iken |
+| `@showIf "angleDeg!=0\|180"` | `angleDeg` 0 ve 180 DEĞİLken |
+
+- Sol taraf **aynı efektin** sayı ya da seçim parametresidir; seçimde ad değil **sıra numarası** yazılır (0'dan).
+- Kendine başvurma, zincir (koşulu olan bir parametreye bağlanma), renk parametresine bağlanma, aralık dışı değer ve hep doğru / hep yanlış koşul hatadır.
+- Arayüzde satır **gizlenmez**: soluk ve kilitli durur, altında "Yalnız Kaynak = Nokta iken çalışır" yazar; seçim değişince hemen açılır.
+  Kontrol eden parametre anahtarlıysa (◆) o anki değere bakılır.
+- Koşul **yalnız arayüzü ve uyarıları** etkiler: render, komutlar, keyframe'ler ve kayıtlı projeler aynen çalışır.
+- `vfxcli catalog` / MCP efekt bilgisi parametrede `showIf` alanını verir. `addEffect` / `setParam` / `addGenerator` ile o an etkisiz bir parametre
+  yazılırsa komut uygulanır ve sonuçta `PARAM_INACTIVE: …` uyarısı döner (hata değil).
+- Koşul bir parametrenin **görüntüyü gerçekten değiştirmediği** yerde kullanılır. Yalnız bazı değerlerde ya da renklerde zayıflıyorsa koşul yazma, `@desc`'te söyle
+  (renk parametresi olan efektte doygun renklerle de dene: `flash` merkez noktası "Tam ekran"da açık renkte etkisiz görünür ama `#FF0000`'da fark eder, bu yüzden koşulsuzdur).
 
 ## 6. Hazır yardımcılar (her efektin başına otomatik eklenir — yeniden tanımlama)
 
@@ -258,6 +285,7 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 - [ ] Rastgelelik yalnız `hash12`/`noise2` (ya da sayaç için `fract(i * 0.618034 + tohum)`) + `uSeed`/`uFrame`
 - [ ] Döngüler sabit sınırlı, yardımcı adları yeniden tanımlanmamış
 - [ ] Işık efekti (parlama, halka, kıvılcım, sızıntı) → `blend` `add` ya da `screen`; shader siyah zeminde ışık döndürüyor, `uEnv = 0` → siyah
+- [ ] Yalnız bir modda çalışan ayarın satırında `@showIf` var; hiçbir ayar etkisiz ve aralığının büyük bölümü ölü değil (`check-effect` uyarılarına bak)
 - [ ] Parametre adı SkSL yerleşik fonksiyonuyla çakışmıyor (ör. `degrees`, `radians`, `sin`, `step`, `mix` yasak: "symbol already defined" hatası verir)
 - [ ] Geniş bulanıklık / parıltı / ışık huzmesi gerekiyorsa **çok geçişli** yaz (§14): bulanıklığı küçük dokuda yap, son geçiş `scale` yazmasın; küçük geçişte piksel uzunluğunu `uPassScale` ile çevir
 - [ ] Çok geçişli efektte: her geçiş yalnız kendi `uniform shader`'larını bildiriyor (`image` + `in=` adları), son geçiş tam çözünürlükte, `uEnv = 0` → kare aynen (motor ara geçişleri hiç çalıştırmaz)
@@ -272,6 +300,19 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `flash` | Flaş | Ekranı bir anlığına flaş rengine boyar, hızla söner. |
 | `rgbsplit` | RGB Kayma | Kırmızı/yeşil/mavi kanalları birbirinden ayırır (renkli kenar saçaklanması). |
 | `zoompunch` | Zoom Vuruşu | Görüntü merkeze doğru bir anda yakınlaşıp geri çekilir. |
+| `hitshake` | Darbe Sarsıntısı | (Darbe · K1) **Çok geçişli.** `shake`in yeni sürümü: tohumlu gürültüyle konum + dönme + yakınlaşma, tepe ilk karede, hız yönünde bulanıklık, ayna kenar; Karakter Düzgün · Sinirli · Sıçrayan. ≈ 110 ms |
+| `zoomhit` | Zoom Vuruşu (yaylı) | (Darbe · K1) **Çok geçişli.** `zoompunch`ın yeni sürümü: 3 karede tepe, yayla bir kez aşıp tam 1,0'a oturur, hızla orantılı zoom bulanıklığı. ≈ 130 ms |
+| `impactframe` | Darbe karesi | (Darbe · K1-2) 2 karelik (ayarlanır) sert kare: Siyah-beyaz eşik · Ters renk · Çizgi · İki renk; konturlu, isteğe bağlı merkezden ışınlar; bitince kare aynen. (G102) Yumuşak eşik, kontur gücü, parlak yer için üçüncü renk, Ters renkte "Rengi koru" (sıcak palet turkuaza dönmez); stiller "Kâğıt ve mürekkep", "Siyah + kırmızı + parlak". Varsayılan çıktı değişmedi. ≈ 98 ms |
+| `rgbhit` | Renk kayması (vuruş) | (Darbe · K1-2) `rgbsplit`in vuruş sürümü: yönlü + radyal (köşede güçlü) karışımı, tepe genişliğin %0–1,5'i, yeşil ters yönde küçük pay, ayna kenar, ≤ 6 karede toparlanır. ≈ 70 ms |
+| `motionblur_smooth` | Yön bulanıklığı (pürüzsüz) | (Bozulma · T4-1) **Çok geçişli.** `motionblur`ın hayalet kopyasız sürümü: 6×6×6 okuma, lineer ışık, ayna kenar. ≈ 130 ms |
+| `zoomblur_smooth` | Yakınlaşma bulanıklığı (pürüzsüz) | (Darbe · T4-1) **Çok geçişli.** `zoomblur`ın hayalet kopyasız sürümü: oranlı (geometrik) adımlar, merkez tutamağı. ≈ 125 ms |
+| `streak` | Anamorfik çizgi | (Işık · T4-1, T4-2) **Çok geçişli.** Koyu çevredeki küçük parlak kaynaklardan yatay ışık çizgisi: ortası beyaza yakın, uçları renkli, uca doğru incelir ve söner. ≈ 100 ms |
+| `rimlight` | Kenar ışığı | (Işık · T4-2) **Çok geçişli.** Işık yönüne bakan kenarda renkli ışık: saydam klipte alfadan, opak karede parlaklık kenarından; düz alan ve gürültü ışımaz. ≈ 90 ms |
+| `look` | Görünüm | (Renk · G102) **Çok geçişli.** Bütün videonun kimliği tek efektte: gölge ve ışık rengi ayrı, kontrast, doygunluk, gama, uç parlama, keskinlik, sürekli hafif renk ayrışması, gren, daire vinyet; 8 stil. Videonun tamamına, en üst katmana konur; vuruşta yalnız "Renk ayrışması"na anahtar kare verin. ≈ 81 ms (gama ≠ 1 iken ≈ 91) |
+| `cellglitch` | Kare hücre glitch | (Bozulma · G102) Rastgele birkaç kare hücre her yöne kayar, birkaç karede yerine oturur; gerisi okunur kalır. ≈ 71 ms |
+| `tear` | Yırtık bant | (Bozulma · G102) Tek yatay bant yana kayar, üst kenarında ince parlak çizgi; yer rastgele ya da sabit. ≈ 54 ms |
+| `ghosttrail` | Hayalet iz | (Darbe · G102) Büyümüş iki soluk kopya "screen" ile biner ve söner; yalnız aydınlatır. ≈ 41 ms |
+| `lightsweepfx` | Işık bandı | (Işık · G102) (screen) Eğik ışık bandı efekt süresince kareyi süpürür; `lightsweep` geçişinin efekt kardeşi. ≈ 61 ms |
 | `exposure` | Pozlama Vuruşu | Renkleri çarparak bir an parlatır; açık yerler beyaza patlar. |
 | `colorgrade` | Parlaklık / Kontrast / Doygunluk | Üç klasik renk ayarını tek adımda uygular. |
 | `hueshift` | Ton Kaydırma | Tüm renkleri renk çemberinde döndürür (parlaklık ve doygunluk aynı kalır). |
@@ -312,7 +353,7 @@ Derleme hatası satır numarası **senin dosyandaki satırdır** (üst bilgi dah
 | `sketch` | Kara Kalem | Görüntüyü kâğıt üzerine kara kalemle çizilmiş gibi gösterir: yalnız nesnelerin kenarları koyu çizgi olarak kalır. |
 | `emboss` | Kabartma | Görüntüyü gri bir yüzeye kabartılmış gibi gösterir: kenarların bir yanı aydınlanır, öbür yanı gölgede kalır. |
 | `dither` | Titreşimli Renk (Bayer) | Renkleri birkaç basamağa indirir ama geçişleri düzenli bir nokta deseniyle taklit eder; eski oyun konsolu ve GIF görünümü. |
-| `glow` | Parıltı (Bloom) | **Çok geçişli (§14).** Karenin en parlak yerlerinden yumuşak, geniş bir ışıma yayar; eşik, yarıçap, şiddet, ışık rengi, geniş hale payı; 4 stil. |
+| `glow` | Parıltı (Bloom) | **Çok geçişli (§14).** Karenin en parlak yerlerinden yumuşak, geniş bir ışıma yayar; eşik, yarıçap, şiddet, ışık rengi, geniş hale payı; "Büyük alanları koru" (0 = klasik; büyüdükçe beyaz gökyüzü/duvar gibi geniş yüzeylerin ışıması kısılır, lamba gibi küçük kaynaklar parlar); 4 stil. |
 | `lightrays` | Işık huzmesi | **Çok geçişli (§14).** Parlak yerlerden, seçilen merkezden dışa doğru uzanan ışık huzmeleri (god rays); merkez önizlemede sürüklenir; 4 stil. |
 | `gaussblur` | Bulanıklık (kaliteli) | **Çok geçişli (§14).** Pürüzsüz Gauss bulanıklığı, yarıçap 0–80 px; 0 = kare aynen; 4 stil. |
 | `chromaradial` | Işınsal Renk Kayması | Kırmızı/mavi kanalı merkezden dışa farklı ölçekte okur: merkez temiz, kenarlarda gökkuşağı saçak (lens kusuru). ≈ 38 ms |
@@ -410,9 +451,17 @@ efektte `hashI12` kullan (gürültü efektlerinin taşınması ayrı iş).
 - **Çoğu pikselin dışında kaldığı bölgelerde `if` ile erken ele** (ör. `sparks` yalnız `[0.3·vmax·t, vmax·t]` halkasında hesaplar). Raster hattı bitişik piksel gruplarını tamamen atlar.
 - **`inversesqrt` ve `atan` GPU'da CPU'dan farklı (daha az hassas) olabilir.** İnce çizgi gibi dik kenarlı şekilde fark büyür (ölçüldü: 54–96/255). `sqrt` tamdır; `atan` yerine
   küçük bir çok terimli (`sparks.sksl`) kullan.
+- **Sıradan `if` bloğu CPU'da her zaman atlanmaz (T4-1'de ölçüldü):** koşul pikselden gelen bir değere (yerel değişken, fonksiyon
+  sonucu) bakıyorsa, hiçbir piksel girmese bile blok içindeki `image.eval`'ler çalışır (10 ms yerine 110–155 ms). İki güvenli yol: koşulu
+  doğrudan uniform'lardan yaz, ya da gövdeyi tek turluk döngüye al: `if (w > 0.0) for (int once = 0; once < 1; once++) { ... }`.
 - **Piksel merkezine örnekle (K-039):** ızgara/hücre kullanan her hesapta hücre merkezini `(floor(p/b) + 0.5) * b` olarak al; piksel hücrenin tam kenarında
   durursa GPU ile CPU farklı hücreyi seçmesin.
 - Dik rampa (`u⁴`) küçük konum hatasını büyütür; yeni rampa/profil yazarken GPU/CPU paritesini (RenderSandbox 28) mutlaka çalıştır.
+- **Okuma ucuzluğu dokunun boyutuna bağlı (G102'de ölçüldü):** geçişle AYNI boyuttaki doku tek pikselden okunur, farklı boyuttaki 4 noktadan süzülür (birkaç kat pahalı).
+  Yarı boyutta birkaç komşu okunacaksa önce kareyi yarı boya kopyalayan tek satırlık bir geçiş (`return image.eval(p);`) yaz, komşuları ondan oku (`look`'taki `small`).
+- **Aritmetik de para tutar (G102):** tam boyda her üç kanallı çarpma/toplama ≈ 1–1,5 ms. `pow` yerine aynı biçimli çarpım (`x·(1 + b − b·x)`: siyah ve beyaz yerinde kalır), kare dışına
+  taşan okumada `clamp` yazmama (dokular zaten kenara sabitli) ve Güç 1'de karıştırmayı atlama birlikte `look`'u %20 hızlandırdı.
+- **Hız karşılaştırırken sürümleri DÖNÜŞÜMLÜ ölç:** makine yükü dakikadan dakikaya %50 oynatır. `G102_VARYANT=<klasör>` ile EffectsSandbox (`EFFECTSSANDBOX_ONLY=HIZ-G102`) klasördeki `look*.sksl` sürümlerini sırayla ölçer.
 
 ## 13. Çeşit, adet, tutamak, hızlı stil, zar (G57-A · biçim v3)
 
@@ -560,8 +609,8 @@ Maliyet pikseldir: bir geçişin süresi ≈ **piksel sayısı × `image.eval` s
 
 | Efekt | Geçiş | ms/kare | Hedef |
 |---|---|---|---|
-| `glow` varsayılan | 7 (1/2, 1/4, 1/4, 1/8, 1/8, 1/4, tam) | ≈ 53 | ≤ 60 |
-| `glow` yarıçap 120 | 7 | ≈ 53 | ≤ 100 |
+| `glow` varsayılan | 8 (1/8, 1/2, 1/4, 1/4, 1/8, 1/8, 1/4, tam; ilki yalnız "Büyük alanları koru" > 0 iken okur) | ≈ 53 | ≤ 60 |
+| `glow` yarıçap 120 | 8 | ≈ 53 | ≤ 100 |
 | `lightrays` varsayılan | 3 (1/2, 1/4, tam) | ≈ 68 | ≤ 80 |
 | `gaussblur` 12 px | 6 | ≈ 60 | ≤ 60 |
 | `gaussblur` 80 px | 6 | ≈ 61 | ≤ 100 |
@@ -649,6 +698,10 @@ Standart uniform'lar (kullananı bildirir): `uResolution`, `uProgress`, `uTime` 
 
 ### 15.4 Yerleşik geçişler
 `fade` Çapraz geçiş · `dipblack` Siyaha kararma · `dipwhite` Flaşla geçiş · `push` İtme · `slide` Kayarak örtme · `wipe` Silme · `circle` Daire açılma · `zoomin` Yakınlaşma · `zoomout` Uzaklaşma · `spin` Dönme · `whip` Savrulma · `glitch` Glitch · `paint` Boyayla belirme · `shatter` Cam kırılması (12 Voronoi parça).
+
+**Pürüzsüz sürümler (K1; eskiler aynen durur):** `whip_smooth` Savrulma (pürüzsüz) · `zoom_smooth` Yakınlaşma (pürüzsüz, 2,5 kat) · `push_smooth` İtme (pürüzsüz). Üstel hızlan–hızlı dur, 12 örnek + piksel başına sabit sapma (hayalet kopya yok), kapatılabilir renk kayması, ayna kenar; CPU 1080p ≈ 220–260 ms (GPU'da akıcı).
+
+**Işık süpürmesi (K1-2):** `lightsweep` — yumuşak kenarlı parlak bant kareyi süpürür (Yön Sağa · Sola · Aşağı · Yukarı, genişlik, eğim, güç, renk); kesme bandın ortasında gizlenir, bant dışında iki klip de aynen kalır, lineer 'screen' ışık; beyaza yakın alan ≤ karenin %25'i. CPU 1080p ≈ 55 ms.
 
 ## 16. Alfa üreten efekt (G63 · `colorkey` — arka planı kaldır)
 

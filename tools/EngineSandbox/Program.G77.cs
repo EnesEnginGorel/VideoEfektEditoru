@@ -225,7 +225,7 @@ namespace EngineSandbox
         private static void G77_Structure()
         {
             Section("G77-5 müzik yapısı: analiz JSON'u gidiş-dönüş, sürüm 5, işaret koyma (tek Batch, proje zamanı)");
-            Check("G77 analiz sürümü 5 (önbellek yenilenir)", AudioAnalyzer.Version == 5, AudioAnalyzer.Version.ToString());
+            Check("G77/G99 analiz sürümü 6 (önbellek yenilenir)", AudioAnalyzer.Version == 6, AudioAnalyzer.Version.ToString());
 
             var a = new MediaAnalysis { HasAudio = true, Bpm = 120, Confidence = 0.9, SourceDurationMs = 40000 };
             a.Beats.Add(new BeatInfo { AtMs = 500, Strength = 0.5, Downbeat = true });

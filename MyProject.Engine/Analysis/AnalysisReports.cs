@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -41,7 +42,7 @@ namespace MyProject.Engine.Analysis
             IMediaBackend backend = mediaBackend ?? MediaBackends.Default;
             if (string.IsNullOrWhiteSpace(path)) throw new AnalysisInputException(new EngineError(ErrorCodes.MissingArg, "Girdi yolu boş.", "bir .vfxproj ya da video/ses dosyası verin", "input"));
             if (!File.Exists(path))
-                throw new AnalysisInputException(new EngineError(ErrorCodes.NotFound, "Dosya bulunamadı: " + path, "yolu kontrol edin", "input"));
+                throw new AnalysisInputException(new EngineError(ErrorCodes.NotFound, "Dosya bulunamadı: " + path, Msg.T("engine.project.checkThePath", "yolu kontrol edin"), "input"));
             var input = new AnalysisInput();
             if (path.EndsWith(".vfxproj", StringComparison.OrdinalIgnoreCase))
             {
@@ -51,6 +52,7 @@ namespace MyProject.Engine.Analysis
                 input.Doc = r.Document;
                 input.ProjectPath = path;
                 input.Media = ProjectAnalysis.AnalyzeAll(r.Document, force, status, ct, cacheOnly);
+                if (force) input.NoteExactKept();
                 return input;
             }
 
@@ -78,7 +80,16 @@ namespace MyProject.Engine.Analysis
                 }
             }
             input.Media.Add(ProjectAnalysis.AnalyzeOne(media, force, cacheOnly, status, ct));
+            if (force) input.NoteExactKept();
             return input;
+        }
+
+        /// <summary>"Yeniden analiz et" istendi ama medya kodla üretilmiş müzik: neden sonucun değişmediğini söyle.</summary>
+        private void NoteExactKept()
+        {
+            foreach (AnalyzedMedia am in Media)
+                if (am.Analysis != null && am.Analysis.Exact)
+                    Warnings.Add(am.Media.Id + ": kodla üretilen müziğin kesin analizi korundu (vuruşlar besteden bilinir; yeniden analiz etme isteği bu medyada uygulanmaz).");
         }
     }
 
@@ -122,6 +133,7 @@ namespace MyProject.Engine.Analysis
             {
                 o["bpm"] = Math.Round(a.Bpm, 1);
                 o["confidence"] = Math.Round(a.Confidence, 3);
+                if (am.Media.Tempo != null) o["manualTempo"] = new JObject { ["bpm"] = am.Media.Tempo.Bpm, ["firstBeatMs"] = am.Media.Tempo.FirstBeatMs, ["detectedBpm"] = Math.Round(am.DetectedBpm, 1) };   // G99
                 o["beatCount"] = a.Beats.Count;
                 o["downbeatCount"] = a.Beats.Count(b => b.Downbeat);
                 o["accentCount"] = a.Beats.Count(b => b.Accent);
@@ -153,14 +165,42 @@ namespace MyProject.Engine.Analysis
             return new JObject { ["ok"] = errors.Count == 0, ["media"] = media, ["warnings"] = new JArray(input.Warnings), ["errors"] = errors };
         }
 
+        /// <summary>
+        /// G86: analyze raporuna video medyalarının an puanlarını ekler (yoksa hesaplar, analysis.json'a yazar). Rapora özet girer
+        /// (en iyi 5 an + ivme tepesi); bütün örnekler analysis.json "clipScore" bölümündedir. Zamanlar KAYNAK zamanıdır.
+        /// </summary>
+        public static void AddClipScores(JObject report, AnalysisInput input, bool force, CancellationToken ct)
+        {
+            foreach (AnalyzedMedia am in input.Media)
+            {
+                if (am.Analysis == null || !am.Analysis.HasVideo || am.Media.Kind != MediaRef.VideoKind) continue;
+                JObject o = ((JArray)report["media"]).OfType<JObject>().First(x => (string)x["id"] == am.Media.Id);
+                try
+                {
+                    ClipScores s = ClipScorer.GetOrCompute(am.Media.Path, force, ct);
+                    var best = new JArray();
+                    foreach (ClipSample p in s.Samples.OrderByDescending(x => x.Score).ThenBy(x => x.AtMs).Take(5))
+                        best.Add(new JObject { ["atMs"] = p.AtMs, ["score"] = p.Score, ["sharpness"] = p.Sharpness, ["exposure"] = p.Exposure, ["motion"] = p.Motion });
+                    var summary = new JObject { ["timeBase"] = "source", ["samplesPerSecond"] = ClipScores.SamplesPerSecond, ["sampleCount"] = s.Samples.Count, ["best"] = best };
+                    if (s.AccelPeakMs >= 0) { summary["accelPeakMs"] = s.AccelPeakMs; summary["accelPeak"] = s.AccelPeak; }
+                    o["clipScore"] = summary;
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is InvalidOperationException || ex is IOException)
+                {
+                    ((JArray)report["errors"]).Add(new EngineError(ErrorCodes.MediaDecodeFailed, am.Media.Id + " puanlanamadı: " + ex.Message, "videonun açılabildiğini kontrol edin", am.Media.Id).ToJObject());
+                    report["ok"] = false;
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ beats
 
         /// <summary>Vuruşları (proje girdisinde PROJE zamanında) süzerek verir.</summary>
         public static BeatsQuery QueryBeats(AnalysisInput input, string mediaId, BeatPlacement.Filter filter)
         {
             var q = new BeatsQuery();
-            string err;
-            q.Source = ProjectAnalysis.PickAudioSource(input.Media, mediaId, true, out err);
+            MessageText err;
+            q.Source = ProjectAnalysis.PickAudioSourceText(input.Media, mediaId, true, out err);
             if (q.Source == null)
             {
                 q.Error = new EngineError(NoAudioCode, err, "ses izli bir klip ekleyin; --media md_N ile belirli bir medyayı seçebilirsiniz", mediaId ?? "media");
@@ -230,8 +270,8 @@ namespace MyProject.Engine.Analysis
         public static JObject SilenceReport(AnalysisInput input, string mediaId, double thresholdDb, long minMs, CancellationToken ct, out EngineError error)
         {
             error = null;
-            string err;
-            AnalyzedMedia src = ProjectAnalysis.PickAudioSource(input.Media, mediaId, false, out err);
+            MessageText err;
+            AnalyzedMedia src = ProjectAnalysis.PickAudioSourceText(input.Media, mediaId, false, out err);
             if (src == null) { error = new EngineError(NoAudioCode, err, "ses izli bir klip ekleyin; --media md_N ile medya seçin", mediaId ?? "media"); return null; }
             MediaAnalysis a = src.Analysis;
             List<SilenceSpan> spans;
@@ -259,8 +299,8 @@ namespace MyProject.Engine.Analysis
         public static JObject LoudnessReport(AnalysisInput input, string mediaId, out EngineError error)
         {
             error = null;
-            string err;
-            AnalyzedMedia src = ProjectAnalysis.PickAudioSource(input.Media, mediaId, false, out err);
+            MessageText err;
+            AnalyzedMedia src = ProjectAnalysis.PickAudioSourceText(input.Media, mediaId, false, out err);
             if (src == null) { error = new EngineError(NoAudioCode, err, "ses izli bir klip ekleyin; --media md_N ile medya seçin", mediaId ?? "media"); return null; }
             LoudnessResult l = src.Analysis.Loudness;
             if (l == null) { error = new EngineError(NoAudioCode, "Bu medyada ses yüksekliği ölçülemedi.", "analizi --force ile yenileyin", "media"); return null; }
@@ -290,7 +330,7 @@ namespace MyProject.Engine.Analysis
         public static JObject LintReport(ProjectDocument doc, IEffectSource effects, bool fast, IList<AnalyzedMedia> cachedAnalyses, IProgress<double> progress, CancellationToken ct)
         {
             List<LintFinding> findings = ProjectLint.CheckStatic(doc, cachedAnalyses);
-            if (!fast) findings.AddRange(ProjectLint.CheckRendered(doc, effects, progress, ct));
+            if (!fast) findings = ProjectLint.Combine(findings, ProjectLint.CheckRendered(doc, effects, progress, ct));   // G86: ölçülen flaş, sayımın yerine geçer
             int errors = findings.Count(f => f.Severity == LintFinding.Error);
             var arr = new JArray();
             foreach (LintFinding f in findings) arr.Add(f.ToJObject());

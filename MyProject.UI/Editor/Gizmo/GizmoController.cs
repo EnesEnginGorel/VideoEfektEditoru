@@ -136,7 +136,16 @@ namespace MyProject.UI.Editor
             if (_session == null) return null;
             string id = TargetId;
             if (id == null) return null;
-            GizmoSet set = GizmoGeometry.For(MakeContext(canvasPerViewPx), id);
+            GizmoContext ctx = MakeContext(canvasPerViewPx);
+            GizmoSet set = GizmoGeometry.For(ctx, id);
+            if (set != null)
+            {
+                // Klip bütün tuvali kaplayınca döndürme topuzu önizlemenin üst kenarında yarım kalıyordu: hep tuvalin içinde, bütün görünür
+                double m = (UiTheme.GizmoKnobRadius + UiTheme.Space1) * canvasPerViewPx;
+                foreach (GizmoHandle h in set.Handles)
+                    if (h.Kind == HandleKind.Rotate || h.Kind == HandleKind.CameraRotate)
+                        h.Position = new PointD(Math.Max(m, Math.Min(ctx.CanvasW - m, h.Position.X)), Math.Max(m, Math.Min(ctx.CanvasH - m, h.Position.Y)));
+            }
             if (set != null && id == _maskTarget)   // G70: maske kipinde efektin kendi tutamakları (nokta/yarıçap) araya girmesin
                 set.Handles.RemoveAll(h => h.Kind != HandleKind.MaskMove && h.Kind != HandleKind.MaskCorner && h.Kind != HandleKind.MaskFeather);
             return set;
@@ -231,7 +240,7 @@ namespace MyProject.UI.Editor
                         EndDrag();
                         return GizmoCursor.Default;
                     }
-                    if (edit.Summary != null) _status(edit.Summary, false);
+                    if (edit.SummaryText != null) _status(EngineText.Of(edit.SummaryText), false);
                 }
                 _guides = edit.Guides;
                 RaiseChanged();

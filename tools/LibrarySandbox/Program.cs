@@ -55,11 +55,9 @@ namespace LibrarySandbox
                 Cleanup();
                 int a = EnsureUser(EmailA);
                 int b = EnsureUser(EmailB);
-                Run(a, b);
-                RunExchange(a, b);
-                ProjectTests.Run(a, b, EmailA, EmailB, (n, ok, d) => Check(n, ok, d));   // G49: Projelerim
-                G47Tests.Run(a, EmailA, (n, ok, d) => Check(n, ok, d));   // G47: Kütüphanem açılış/geçiş hızı
-                RunPasswordFixes();   // G36-b: token yarışı, rol kimliği (kendi test kullanıcılarını kurar ve siler)
+                bool only = Environment.GetCommandLineArgs().Contains("--g89");   // yalnız G89 (geliştirirken)
+                if (!only) RunAll(a, b);
+                G89Tests.Run(a, b, EmailA, EmailB, (n, ok, d) => Check(n, ok, d));   // G89: zaman çizgisinden kombo (sonda: kendi kullanıcı efektini bırakır)
             }
             catch (Exception ex)
             {
@@ -80,6 +78,15 @@ namespace LibrarySandbox
         }
 
         // ---------- Hazırlık / temizlik ----------
+
+        private static void RunAll(int a, int b)
+        {
+            Run(a, b);
+            RunExchange(a, b);
+            ProjectTests.Run(a, b, EmailA, EmailB, (n, ok, d) => Check(n, ok, d));   // G49: Projelerim
+            G47Tests.Run(a, EmailA, (n, ok, d) => Check(n, ok, d));   // G47: Kütüphanem açılış/geçiş hızı
+            RunPasswordFixes();   // G36-b: token yarışı, rol kimliği (kendi test kullanıcılarını kurar ve siler)
+        }
 
         private static int EnsureUser(string email)
         {
@@ -536,7 +543,7 @@ namespace LibrarySandbox
             var cases = new[]
             {
                 new { Name = "yanlış kind", Path = "kind", Text = "'vfxpack'", Change = (Action<JObject>)(o => o["kind"] = "vfxpak") },
-                new { Name = "schemaVersion 2", Path = "schemaVersion", Text = "desteklenmeyen", Change = (Action<JObject>)(o => o["schemaVersion"] = 2) },
+                new { Name = "schemaVersion 3", Path = "schemaVersion", Text = "desteklenmeyen", Change = (Action<JObject>)(o => o["schemaVersion"] = 3) },
                 new { Name = "eksik pack.name", Path = "pack.name", Text = "eksik", Change = (Action<JObject>)(o => ((JObject)o["pack"]).Remove("name")) },
                 new { Name = "eksik items[1].offsetMs", Path = "items[1].offsetMs", Text = "0..600000", Change = (Action<JObject>)(o => ((JObject)o["items"][1]).Remove("offsetMs")) },
                 new { Name = "derlenmeyen sksl", Path = "effects[0].sksl", Text = "Satır", Change = (Action<JObject>)(o => o["effects"][0]["sksl"] = DalgaSksl("dalga", "    return image.eval(p + yokBoyleBirSey);\n")) },

@@ -16,3 +16,9 @@ SentEmails/
 
 # BM efekt galerisi önizlemeleri (üretilir, depoya girmez)
 _PLANLAMA/TICARI/galeri/media/
+
+# Başkalarına ait kaynak dökümleri (telif): yerelde kalır, depoya girmez
+_PLANLAMA/KAYNAKLAR/
+
+# Dağıtım paketi (tools\paket\paketle.ps1 üretir)
+dist/

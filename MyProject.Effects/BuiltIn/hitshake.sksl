@@ -1,0 +1,179 @@
+/*{
+  "schemaVersion": 1,
+  "code": "hitshake",
+  "name": "Darbe Sarsıntısı",
+  "category": "Darbe",
+  "description": "Vuruş anında kamera konum, dönme ve yakınlaşmayla birlikte düzensizce sarsılır, hareket yönünde bulanır ve hızla durulur.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 0, "decayMs": 600, "curve": "exp" },
+  "styles": [
+    { "name": "Hafif", "params": { "amplitude": 14, "rotation": 0.8, "zoom": 0.012, "frequency": 13, "blur": 0.6, "kind": "Düzgün" }, "envelope": { "decayMs": 450 } },
+    { "name": "Vuruş", "params": { "amplitude": 45, "rotation": 2.5, "zoom": 0.03, "frequency": 14, "blur": 1, "kind": "Düzgün" }, "envelope": { "decayMs": 600 } },
+    { "name": "Deprem", "params": { "amplitude": 80, "rotation": 4.5, "zoom": 0.05, "frequency": 12, "blur": 1, "kind": "Sinirli" }, "envelope": { "decayMs": 800 } }
+  ]
+}*/
+// DARBE SARSINTISI — ÇOK GEÇİŞLİ (docs\EFEKT_YAZMA.md §14). Eski 'shake' (iki sinüs) yerine seçilebilecek yeni sürüm.
+// Gözle: vuruşun İLK karesinde görüntü zaten yana fırlamıştır; sonra düzensizce ileri geri titrer (hızlı bileşen, 12–20 Hz),
+// altında da ağır bir kayma vardır (sürüklenme, 3 Hz); görüntü aynı anda hafifçe döner ve yakınlaşır. Hızlı gittiği anlarda
+// gittiği yöne doğru bulanır. Kare dışı AYNA gibi yansıtılır: siyah kenar ya da uzayan kenar pikseli oluşmaz.
+//
+// HIZ NOTU: gürültü her pikselde hesaplanırsa 1080p'de ≈ 700 ms. Oysa sarsıntının o andaki değeri (ne kadar sağa, yukarı,
+// eğik) BÜTÜN kare için aynıdır. Bu yüzden 1. geçiş onu küçücük bir dokuya bir kez yazar (renk kanalı = sayı), öteki
+// geçişler oradan okur:  dokunun SOL yarısı = o anki (x, y, dönme), SAĞ yarısı = anlık hız (x, y).
+//
+// Bulanıklık = 16 eşit aralıklı kopyanın ortalaması, iki geçişte (4 × 4), ikisi de YARIM boyutlu dokuda (T4-1: 4 kat az piksel):
+//   2. geçiş 'ince': sarsılmış görüntüyü hız yönünde 4 SIK adımla (adım = L/16) ortalar,
+//   3. geçiş 'iz':   onun sonucunu 4 SEYREK adımla (adım = L/4) ortalar → aradaki boşluklar dolu, 8 okumayla 16 örnek.
+//   4. geçiş (son):  izin uzun olduğu yerde (hızlı savrulma) yalnız bulanık sonucu, kısa olduğu yerde (durulurken) kareyi tam
+//                    çözünürlükte KESKİN okur; arası yumuşak karışım.
+// Gözle: sert savrulurken bulanık (ayrıntı zaten görünmez), durulurken jilet gibi keskin.
+// HIZ: 'if' içindeki tek turluk 'for' bilerek var: Skia CPU bloğu ancak o zaman atlar (bkz. whip_smooth).
+
+// ---- ortak yardımcılar (her geçişe eklenir) ----
+// Ayna: kare dışına çıkan konum kenardan geri yansır (…3 2 1 0 | 0 1 2 3 … W−1 | W−1 …). Gözle: kenarda görüntünün aynadaki devamı.
+// (Kayma kare boyundan küçük olduğundan tek yansıma yeter; kare kenarında doku okuması zaten kenara sıkıştırır.)
+float2 hsMirror(float2 q, float2 r) { return r - abs(r - abs(q)); }
+
+// Çıktı pikseli p'nin girdide okunacağı yer: merkeze göre yakınlaştır, döndür, kaydır. s = (x, y, dönme) durum değeri.
+float2 hsWhere(float2 p, float2 res, float3 s, float g, float rotationDeg, float zoomAmt, float amp) {
+    float a = rotationDeg * 0.01745329 * g * s.z;
+    float ca = 1.0 - a * a * (0.5 - a * a * 0.041666667);             // cos a (küçük açı serisi)
+    float sa = a * (1.0 - a * a * 0.16666667);                        // sin a
+    float2 c = res * 0.5;
+    float2 v = (p - c) / (1.0 + zoomAmt * g * (0.75 + 0.25 * abs(s.z)));  // bölen > 1 → görüntü yakınlaşır
+    return c + float2(ca * v.x - sa * v.y, sa * v.x + ca * v.y) + s.xy * amp;
+}
+
+// @pass durum scale=0.125
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float frequency;   // @label "Sıklık (Hz)" @min 8 @max 24 @default 14 @dice 12 18 @group advanced @desc "Saniyedeki sarsılma sayısı; yüksek = sert titreme."
+uniform float kind;        // @choice "Düzgün|Sinirli|Sıçrayan" @label "Karakter" @default 0 @dice 0 2 @desc "Düzgün: sürekli titreme. Sinirli: durup patlayan. Sıçrayan: olduğu yerden yerine atlayan."
+
+// Tohumlu gürültü (sinüs DEĞİL): k eksenindeki her tam sayıda yön değiştiren (+,−,+,−) ama BOYU rastgele (0,55–1) tepeler.
+// Gözle: hep ileri geri sarsar, her savruluş farklı uzunluktadır. 'snap' = 0 → tepeden tepeye yumuşak; 1 → olduğu yerde
+// bekleyip son beşte birde sıçrar ("Sıçrayan" karakter). Boylar altın oran dizisinden gelir (ucuz; GPU = CPU).
+float hsNoise(float k, float ph, float snap) {
+    float i = floor(k);
+    float f = k - i;
+    float u = mix(f * f * (3.0 - 2.0 * f), clamp(f * 5.0 - 4.0, 0.0, 1.0), snap);
+    // 0 numaralı tepe (vuruş anı, t = 0) HEP tam boydur: sarsıntının en büyüğü ilk karededir.
+    float a = abs(i) < 0.5 ? 1.0 : 0.55 + 0.45 * fract(i * 0.618034 + ph);
+    float b = abs(i + 1.0) < 0.5 ? 1.0 : 0.55 + 0.45 * fract((i + 1.0) * 0.618034 + ph);
+    return (1.0 - 2.0 * mod(i, 2.0)) * mix(a, -b, u);
+}
+// t anındaki sarsıntının birimsiz değeri: (yatay kayma, dikey kayma, eğilme), her biri yaklaşık −1,1…1,1.
+float3 hsState(float t) {
+    float snap = 0.0;
+    float gate = 1.0;
+    if (kind > 1.5) { snap = 1.0; }                                   // Sıçrayan
+    else if (kind > 0.5) {                                            // Sinirli: saniyede 5 kez "dur / patla" seçimi
+        float slot = floor(t * 5.0);
+        if (slot > 0.5) gate = fract(slot * 0.618034 + uSeed * 0.3819) > 0.45 ? 1.1 : 0.2;
+    }
+    // hızlı bileşen: k = t·2·Hz → saniyede 'frequency' tam salınım. x, y, dönme biraz farklı hızda: yol düz çizgi olmaz, döner durur.
+    float k = t * 2.0 * frequency;
+    float ph = fract(uSeed * 0.754877);
+    float sx = fract(uSeed * 0.569840) < 0.5 ? -1.0 : 1.0;            // tohum yön işaretlerini de değiştirir
+    float sy = fract(uSeed * 0.357913) < 0.5 ? -1.0 : 1.0;
+    float fx = hsNoise(k, ph + 0.11, snap) * sx * gate;
+    float fy = hsNoise(k * 1.13, ph + 0.47, snap) * sy * gate;
+    float fr = hsNoise(k * 0.87, ph + 0.73, snap) * sx * sy * gate;
+    // sürüklenme: 3 Hz'lik ağır gezinme (kameraman toparlanmaya çalışıyor gibi)
+    float dx = hsNoise(t * 6.0, ph + 0.29, 0.0) * sx;
+    float dy = hsNoise(t * 6.0 * 0.83, ph + 0.91, 0.0) * sy;
+    return float3(0.72 * fx + 0.34 * dx, 0.72 * fy + 0.34 * dy, fr);
+}
+half4 main(float2 p) {
+    float3 now = hsState(uTime);
+    if (p.x < uResolution.x * 0.5) return half4(half3(clamp(now * 0.4 + 0.5, 0.0, 1.0)), 1.0);      // −1,25…1,25 → 0…1
+    // anlık hız: 1/60 sn önceki konumla fark. Hızlı savrulurken büyük, uç noktada dönerken sıfıra yakın.
+    float2 d = hsState(uTime - 0.0166667).xy - now.xy;
+    return half4(half2(clamp(d * 0.2 + 0.5, 0.0, 1.0)), 0.0, 1.0);                                   // −2,5…2,5 → 0…1
+}
+
+// @pass ince scale=0.5 in=durum
+uniform shader image;
+uniform shader durum;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float amplitude;   // @label "Genlik (px)" @unit px @min 0 @max 100 @default 45 @dice 16 75 @desc "Tepe anındaki en büyük kayma (1080p pikseli)."
+uniform float rotation;    // @label "Dönme (°)" @min 0 @max 8 @default 2.5 @dice 0.5 4.5 @desc "Tepe anındaki en büyük eğilme açısı."
+uniform float zoom;        // @label "Yakınlaşma" @min 0 @max 0.15 @default 0.03 @dice 0.01 0.06 @desc "Tepe anında görüntünün ne kadar büyüdüğü; 0.03 = %3."
+uniform float blur;        // @label "Bulanıklık" @min 0 @max 2 @default 1 @dice 0.5 1.2 @desc "Hareket yönündeki bulanıklık; 0 = keskin, 1 = kamera pozlaması kadar."
+
+half4 main(float2 p) {
+    float g = uEnv * uIntensity;
+    float3 s = (float3(durum.eval(uResolution * float2(0.25, 0.5)).rgb) - 0.5) * 2.5;       // o anki (x, y, dönme)
+    float2 d = (float2(durum.eval(uResolution * float2(0.75, 0.5)).rg) - 0.5) * 5.0;        // hız
+    float amp = amplitude * g * uPassScale;                           // bu (yarım) dokunun pikseli
+    float2 trail = d * amp * blur;
+    trail *= min(1.0, 220.0 * uScale * uPassScale / max(length(trail), 0.001));    // iz en çok 220 px (1080p)
+    float2 st = trail * 0.0625;                                        // sık adım = L/16
+    float2 q = hsWhere(p, uResolution, s, g, rotation, zoom, amp);
+    half4 sum = image.eval(hsMirror(q - 1.5 * st, uResolution))
+              + image.eval(hsMirror(q - 0.5 * st, uResolution))
+              + image.eval(hsMirror(q + 0.5 * st, uResolution))
+              + image.eval(hsMirror(q + 1.5 * st, uResolution));
+    return sum * 0.25;
+}
+
+// @pass iz scale=0.5 in=ince,durum
+uniform shader ince;
+uniform shader durum;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uPassScale;
+uniform float amplitude;
+uniform float blur;
+
+half4 main(float2 p) {
+    float2 d = (float2(durum.eval(uResolution * float2(0.75, 0.5)).rg) - 0.5) * 5.0;
+    float2 trail = d * (amplitude * uEnv * uIntensity * uPassScale) * blur;
+    trail *= min(1.0, 220.0 * uScale * uPassScale / max(length(trail), 0.001));
+    float2 st = trail * 0.25;                                          // seyrek adım = L/4 (ince geçiş araları doldurdu)
+    half4 sum = ince.eval(hsMirror(p - 1.5 * st, uResolution))
+              + ince.eval(hsMirror(p - 0.5 * st, uResolution))
+              + ince.eval(hsMirror(p + 0.5 * st, uResolution))
+              + ince.eval(hsMirror(p + 1.5 * st, uResolution));
+    return sum * 0.25;
+}
+
+// @pass final in=iz,durum
+uniform shader image;
+uniform shader iz;
+uniform shader durum;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float amplitude;
+uniform float rotation;
+uniform float zoom;
+uniform float blur;
+
+half4 main(float2 p) {
+    float g = uEnv * uIntensity;
+    float2 d = (float2(durum.eval(uResolution * float2(0.75, 0.5)).rg) - 0.5) * 5.0;        // hız
+    float amp = amplitude * g;
+    float len = min(length(d * amp * blur), 220.0 * uScale);           // izin boyu (tam çözünürlük pikseli)
+    half w = half(smoothstep(2.0 * uScale, 8.0 * uScale, len));        // 0 = keskin, 1 = bulanık
+    half4 sharp = half4(0.0);
+    half4 soft = half4(0.0);
+    if (w < 1.0) {
+        for (int once = 0; once < 1; once++) {
+            float3 s = (float3(durum.eval(uResolution * float2(0.25, 0.5)).rgb) - 0.5) * 2.5;  // o anki (x, y, dönme)
+            sharp = image.eval(hsMirror(hsWhere(p, uResolution, s, g, rotation, zoom, amp), uResolution));
+        }
+    }
+    if (w > 0.0) {
+        for (int once = 0; once < 1; once++) { soft = iz.eval(p); }
+    }
+    return mix(sharp, soft, w);
+}

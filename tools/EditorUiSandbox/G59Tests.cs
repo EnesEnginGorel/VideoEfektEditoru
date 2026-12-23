@@ -129,18 +129,18 @@ namespace EditorUiSandbox
             Application.DoEvents();
         }
 
-        /// <summary>8 üreticinin varsayılan ayarlarıyla 4×2 tablo (Türkçe adlarıyla): gözle denetim görüntüsü.</summary>
+        /// <summary>9 üreticinin varsayılan ayarlarıyla 5×2 tablo (Türkçe adlarıyla): gözle denetim görüntüsü.</summary>
         private static void G59Sheet()
         {
             const int W = 480, H = 270, Gap = 12, Caption = 30;
             var codes = GeneratorLibrary.Codes.ToList();
             string png = Path.Combine(_dir, "g59_generators_sheet.png");
             var frames = new List<byte[]>();
-            using (var sheet = new Bitmap(Gap + 4 * (W + Gap), Gap + 2 * (H + Caption + Gap), PixelFormat.Format32bppArgb))
+            using (var sheet = new Bitmap(Gap + 5 * (W + Gap), Gap + 2 * (H + Caption + Gap), PixelFormat.Format32bppArgb))
             using (Graphics g = Graphics.FromImage(sheet))
             {
                 g.Clear(MyProject.UI.UiTheme.Background);
-                for (int i = 0; i < codes.Count && i < 8; i++)
+                for (int i = 0; i < codes.Count && i < 10; i++)
                 {
                     ProjectDocument doc;
                     var errors = new List<EngineError>();
@@ -155,7 +155,7 @@ namespace EditorUiSandbox
                         c.RenderFrame(buf, 30);
                     }
                     frames.Add(buf);
-                    int x = Gap + (i % 4) * (W + Gap), y = Gap + (i / 4) * (H + Caption + Gap);
+                    int x = Gap + (i % 5) * (W + Gap), y = Gap + (i / 5) * (H + Caption + Gap);
                     GCHandle pin = GCHandle.Alloc(buf, GCHandleType.Pinned);
                     try
                     {
@@ -171,8 +171,8 @@ namespace EditorUiSandbox
             }
             G59Copy(png);
             Console.WriteLine("   PNG: " + png);
-            Check("g59_generators_sheet.png: 8 üretici (4×2) Türkçe adlarıyla yazıldı", File.Exists(png) && frames.Count == 8 && new FileInfo(png).Length > 20000);
-            Check("tablodaki 8 kare birbirinden farklı", frames.Select(f => Convert.ToBase64String(System.Security.Cryptography.SHA256.Create().ComputeHash(f))).Distinct().Count() == 8);
+            Check("g59_generators_sheet.png: 9 üretici (5×2) Türkçe adlarıyla yazıldı", File.Exists(png) && frames.Count == 9 && new FileInfo(png).Length > 20000);
+            Check("tablodaki 9 kare birbirinden farklı", frames.Select(f => Convert.ToBase64String(System.Security.Cryptography.SHA256.Create().ComputeHash(f))).Distinct().Count() == 9);
         }
 
         // ---------------------------------------------------------------- Kilitli ekran: aynı testler özel masaüstündeki çocuk süreçte
@@ -287,24 +287,23 @@ namespace EditorUiSandbox
             EditorSession s = form.Session;
             LayerInspector li = form.LayerInspector;
             ItemInspector ii = form.Inspector;
-            EditStripButton gb = form.GeneratorButton;
+            LibraryCard gb = form.MediaPanel.BackgroundCards.First();
             form.Transport.CloseVolumePopup();
 
-            Check("'Üretici ▾' düğmesi araç satırında, Medya/Yazı'nın sağında, etkin; ipucu tam metin",
-                gb.Visible && gb.Enabled && gb.Parent == form.AddTextButton.Parent && gb.Left > form.AddTextButton.Left
+            Check("G98: hazır arka planlar sol panelde kart olarak durur (9 üretici), etkin; ipucu tam metin",
+                gb.Enabled && form.MediaPanel.BackgroundCards.Count >= 9
                 && EditorForm.GeneratorTip == "Üretici: video gerekmeyen, formülle çizilen katman (gradyan, desen, gürültü, lens parlaması…)");
             var five = new[] { form.SplitButton, form.DeleteButton, form.KeyframeButton, form.AddMediaButton, form.AddTextButton };
-            Console.WriteLine("   BİLGİ: 1280×800'de düğme metinleri: " + string.Join(", ", five.Concat(new[] { gb }).Select(b => "'" + b.Text + "' w" + b.Width))
-                + "; yuva " + form.Transport.ToolSlot.Width + ", satır " + form.Transport.Width);
+            Console.WriteLine("   BİLGİ: 1280×800'de düğme metinleri: " + string.Join(", ", five.Select(b => "'" + b.Text + "' w" + b.Width))
+                + "; yuva " + form.Tools.Width + ", satır " + form.Transport.Width);
             Check("eski beş düğmenin metni 1280×800'de hâlâ görünür (G43-c kuralı bozulmadı)", five.All(b => b.Text.Length > 0));
-            var row = new Control[] { form.Transport.PlayButton, form.Transport.ForwardButton, form.AddTextButton, gb, form.AudioButton, form.Transport.MuteButton, form.Transport.FullscreenButton };
+            var row = new Control[] { form.Transport.PlayButton, form.Transport.ForwardButton, form.CompareButton, form.CameraButton, form.CropButton, form.SafeAreaButton, form.Transport.MuteButton, form.Transport.FullscreenButton };
             var rects = row.Select(c => c.RectangleToScreen(c.ClientRectangle)).ToList();
             Rectangle tr = form.Transport.RectangleToScreen(form.Transport.ClientRectangle);
-            Check("Üretici düğmesi komşularıyla çakışmaz ve satırın içinde", rects.All(r => tr.Contains(r))
+            Check("Oynatma satırının düğmeleri çakışmaz ve satırın içinde", rects.All(r => tr.Contains(r))
                 && Enumerable.Range(0, rects.Count).All(a => Enumerable.Range(a + 1, rects.Count - a - 1).All(b => !rects[a].IntersectsWith(rects[b]))));
             form.ClientSize = new Size(1600, 900);
             Pump(() => false, 400);
-            Check("geniş pencerede (1600) düğme YAZILI: 'Üretici ▾' (şimdi '" + gb.Text + "')", gb.Text == "Üretici ▾");
 
             // ---------------------------------------------------------------- 1) Menü → Gradyan: klip + TEK geri alma adımı
             form.Player.Seek(30);
@@ -315,24 +314,21 @@ namespace EditorUiSandbox
             string jsonBefore = s.Document.ToJson();
             int hist = s.History.Count;
             long rev = s.Revision;
-            MessageClick(gb);
-            bool opened = Pump(() => form.GeneratorMenu.Visible, 3000);
-            if (!opened)
-            {
-                Point at = gb.PointToScreen(new Point(gb.Width / 2, gb.Height / 2));
-                IntPtr hit = G59WindowFromPoint(at);
-                Control hc = Control.FromHandle(hit);
-                Console.WriteLine("   BİLGİ: 'Üretici ▾' tıkı menü açmadı (ekran kilitli olabilir); BM kilitsiz koşsun. nokta " + at + ", altındaki: " + (hc == null ? hit.ToString() : hc.GetType().Name + " " + hc.AccessibleName)
-                    + ", ön planda " + (GetForegroundWindow() == form.Handle) + ", düğme " + gb.Width + "x" + gb.Height + " enabled " + gb.Enabled + " menü öğesi " + form.GeneratorMenu.Items.Count);
-            }
-            string[] names = form.GeneratorMenu.Items.Cast<ToolStripItem>().Select(i => i.Text).ToArray();
+            // G98: "Üretici ▾" menüsünün yerini Medya bölümündeki hazır arka plan kartları aldı (aynı 9 üretici, resimleriyle)
+            form.ShowSection(EditorForm.SectionMedia);
+            Pump(() => gb.Visible && gb.Width > 0, 1500);
+            string[] names = form.MediaPanel.BackgroundCards.Select(c => c.Title).ToArray();
             string[] expected = GeneratorLibrary.Codes.Select(c => GeneratorLibrary.Resolve(Effects, c).Meta.Name).ToArray();
-            Check("tık → menü açıldı: 8 üretici, Türkçe adlarla (" + string.Join(", ", names) + ")", opened && names.Length == 8 && names.SequenceEqual(expected) && names[0] == "Gradyan");
-            if (!opened) { form.Close(); Application.DoEvents(); return; }
-            G59ClickMenuItem(form.GeneratorMenu, "Gradyan");
+            Check("Medya bölümünde 9 hazır arka plan kartı, Türkçe adlarla (" + string.Join(", ", names) + ")", names.Length == 9 && names.SequenceEqual(expected) && names[0] == "Gradyan");
+            ((ScrollableControl)G98Scroller(gb)).ScrollControlIntoView(gb);
+            Pump(() => false, 100);
+            MouseMsg(gb, 0x0201, MK_LBUTTON_, gb.Width / 2, gb.Height / 2);   // çift tık: gerçek ileti sırası
+            MouseMsg(gb, 0x0202, 0, gb.Width / 2, gb.Height / 2);
+            MouseMsg(gb, 0x0203, MK_LBUTTON_, gb.Width / 2, gb.Height / 2);
+            MouseMsg(gb, 0x0202, 0, gb.Width / 2, gb.Height / 2);
             Func<ClipItem> gen = () => s.Document.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Generator != null);
             bool added = Pump(() => gen() != null, 10000);
-            Check("menüde 'Gradyan' tıkı → üretici klip eklendi", added);
+            Check("'Gradyan' kartına çift tık → üretici klip eklendi", added);
             if (!added) { form.Close(); Application.DoEvents(); return; }
             string clipId = gen().Id, fxId = gen().Generator.Id;
             Pump(() => li.Visible && li.ItemId == clipId, 3000);
@@ -363,7 +359,7 @@ namespace EditorUiSandbox
             MessageClick(li.GeneratorBox);
             ToolStripDropDown list = null;
             Pump(() => (list = G59OpenMenu()) != null, 3000);
-            Check("tür kutusu tıkı → liste açıldı (8 tür)", list != null && list.Items.Count == 8);
+            Check("tür kutusu tıkı → liste açıldı (9 tür)", list != null && list.Items.Count == 9);
             bool clicked = G59ClickMenuItem(list, "Desen");
             Pump(() => gen().Generator.Effect == "pattern", 5000);
             Pump(() => false, 300);
@@ -383,7 +379,7 @@ namespace EditorUiSandbox
             bool shown = Pump(() => ii.Visible && ii.ItemId == fxId, 3000);
             Pump(() => false, 300);
             Check("'Üretici ayarları →' gerçek tık → ItemInspector üretici öğesini gösteriyor; geri düğmesi görünür",
-                shown && !li.Visible && form.GeneratorBackShown && form.GeneratorBackButton.Visible && form.GeneratorBackButton.Text == "← Klip ayarlarına dön" && ii.TitleText.StartsWith(fxId), ii.TitleText);
+                shown && !li.Visible && form.GeneratorBackShown && form.GeneratorBackButton.Visible && form.GeneratorBackButton.Text == "← Klip ayarlarına dön" && !ii.TitleText.Contains(fxId), ii.TitleText);
             ScrubSlider scale = ii.ParamPanel.GetSlider("scale");
             Check("desenin parametreleri otomatik çizildi (scale kaydırıcısı)", scale != null);
             if (scale != null)
@@ -435,8 +431,8 @@ namespace EditorUiSandbox
             Task<bool> load = f2.Project.OpenPathAsync(path);
             Pump(() => load.IsCompleted, 30000);
             Pump(() => false, 400);
-            Check("videosuz projede 'Üretici ▾' görünür ve ETKİN", load.IsCompleted && load.Result && f2.Session.Document.Media == null && f2.GeneratorButton.Visible && f2.GeneratorButton.Enabled);
-            MessageClick(f2.GeneratorButton);
+            Check("videosuz projede 'Arka planla başla' görünür ve ETKİN", load.IsCompleted && load.Result && f2.Session.Document.Media == null && f2.EmptyView.BackgroundButton.Visible && f2.EmptyView.BackgroundButton.Enabled);
+            MessageClick(f2.EmptyView.BackgroundButton);
             Pump(() => f2.GeneratorMenu.Visible, 3000);
             G59ClickMenuItem(f2.GeneratorMenu, "Plazma");
             Func<ClipItem> g2 = () => f2.Session.Document.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Generator != null);

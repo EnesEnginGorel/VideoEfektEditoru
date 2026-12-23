@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,7 +23,7 @@ namespace MyProject.Engine
         {
             var arr = new JArray();
             foreach (CommandInfo i in Infos)
-                arr.Add(new JObject { ["name"] = i.Name, ["description"] = i.Description, ["argsSchema"] = i.ArgsSchema });
+                arr.Add(new JObject { ["name"] = i.Name, ["description"] = i.Description, ["argsSchema"] = BeatUnits.Publish(i.Name, i.ArgsSchema) });   // G84: vuruş kabul eden alanlar
             return arr.ToString(Formatting.Indented);
         }
 
@@ -46,7 +47,8 @@ namespace MyProject.Engine
                     ["fps"] = S.Str("Kare hızı, kesir olarak: \"30/1\", \"30000/1001\" (29.97)."),
                     ["durationMs"] = S.Int("Video süresi, milisaniye.", 1),
                     ["width"] = S.Int("Görüntü genişliği, piksel (döndürme uygulanmış).", 2),
-                    ["height"] = S.Int("Görüntü yüksekliği, piksel (döndürme uygulanmış).", 2)
+                    ["height"] = S.Int("Görüntü yüksekliği, piksel (döndürme uygulanmış).", 2),
+                    ["sequenceFps"] = S.Str("Yalnız video bir PNG dizisinden üretildiyse: dizinin kare hızı, ör. \"30/1\". sourcePath dizinin ilk karesi olmalı.")
                 }, new[] { "path", "fps", "durationMs", "width", "height" }, null),
                 EffectCommands.SetMedia, null);
 
@@ -105,6 +107,7 @@ namespace MyProject.Engine
                     ["atMs"] = S.Int("Paketin yerleştirildiği an, milisaniye.", 0),
                     ["sourcePackId"] = S.Int("Paketin kitaplıktaki numarası (bilgi amaçlı, isteğe bağlı).", 0),
                     ["label"] = S.Str("İsteğe bağlı: oluşan grubun adı (ör. paketin adı)."),
+                    ["layer"] = EffectCommands.LayerSchema(),
                     ["items"] = S.Arr(S.Obj(EffectCommands.PackItemProps(), new[] { "effect", "offsetMs" }, null), "Paketteki efektler.", 1)
                 }, new[] { "atMs", "items" }, null),
                 EffectCommands.PlacePack, null);
@@ -140,6 +143,9 @@ namespace MyProject.Engine
             AddClipTimeCommands();   // G68 klip zamanı (freezeFrame, hız rampası, ters oynatma)
             AddGeneratorCommands();   // G59 üretici (öteki komutlara üretici koruması takar; geçiş kancasından önce)
             AddSfxCommands();   // G76 kodla ses efekti (addSfx, placeSfxOnCuts)
+            AddTempoCommands();   // G99 elle tempo (setTempo)
+            AddMusicCommands();   // T5-1 kodla müzik (addMusic)
+            AddComboCommands();   // G89 kombo (placeCombo)
             AddTransitionCommands();  // G53 geçişler (EN SON: öteki komutlara geçiş tutarlılığı kancasını takar)
             Infos = Defs.Select(d => d.Info).ToList();
         }
@@ -151,8 +157,8 @@ namespace MyProject.Engine
             Marker m = c.Doc.FindMarker(id);
             if (m == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli işaret bulunamadı." + (c.Doc.Markers.Count == 0 ? " Projede hiç işaret yok; önce addMarker ile ekleyin." : ""),
-                    Suggest.Hint(id, c.Doc.Markers.Select(x => x.Id), "mevcut işaretler"), p + ".id");
+                c.Err(ErrorCodes.NotFound, Msg.Concat(Msg.T("engine.effect.noMarkerWithId", "'{0}' kimlikli işaret bulunamadı.", id), c.Doc.Markers.Count == 0 ? Msg.T("engine.command.noMarkersYet", " Projede hiç işaret yok; önce addMarker ile ekleyin.") : null),
+                    Suggest.Hint(id, c.Doc.Markers.Select(x => x.Id), Msg.T("engine.label.existingMarkers", "mevcut işaretler")), p + ".id");
                 return;
             }
             string label = ((string)a["label"] ?? "").Trim();

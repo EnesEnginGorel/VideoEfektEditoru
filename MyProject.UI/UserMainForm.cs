@@ -9,12 +9,13 @@ namespace MyProject.UI
         public UserMainForm()
         {
             InitializeComponent();
-            lblWelcome.Text = $"Hoş Geldiniz, {CurrentSession.FullName}";
-            lblEmail.Text = $"E-Posta: {CurrentSession.Email}";
-            lblRole.Text = $"Yetki: {CurrentSession.RoleName}";
-            MainMenuExtras.AddButton(this, "Presetlerim", (s, e) => new MyProject.UI.Presets.PresetManagerForm().Show());
-            MainMenuExtras.AddButton(this, "Efektlerim", (s, e) => new MyProject.UI.Effects.EffectManagerForm().Show());
-            MainMenuExtras.AddButton(this, "Video Editörü",(s, e) => new MyProject.UI.Editor.EditorForm().Show());
+            ApplyTexts();
+            lblWelcome.Text = UiText.F("oldMenu.welcome", CurrentSession.FullName);
+            lblEmail.Text = UiText.F("oldMenu.email", CurrentSession.Email);
+            lblRole.Text = UiText.F("oldMenu.role", CurrentSession.RoleName);
+            MainMenuExtras.AddButton(this, UiText.T("menu.presets"), (s, e) => new MyProject.UI.Presets.PresetManagerForm().Show());
+            MainMenuExtras.AddButton(this, UiText.T("menu.effects"), (s, e) => new MyProject.UI.Effects.EffectManagerForm().Show());
+            MainMenuExtras.AddButton(this, UiText.T("menu.editor"),(s, e) => new MyProject.UI.Editor.EditorForm().Show());
             MainMenuExtras.AddButton(this, UiTerms.MyCombos, (s, e) => new MyProject.UI.Packs.PackManagerForm().Show());
             MainMenuExtras.AddThemeToggle(this);
             UiTheme.ApplyColorsOnly(this);   // koyu/açık tema: yalnız renkler, yerleşim tasarımcıdaki gibi
@@ -41,10 +42,19 @@ namespace MyProject.UI
 
         private void btnLogout_Click(object sender, EventArgs e)
         {
-            if (MessageHelper.Confirm("Oturumu kapatmak istediğinize emin misiniz?"))
+            if (MessageHelper.Confirm(UiText.T("oldMenu.confirmLogout")))
             {
                 this.Close();
             }
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("oldMenu.userTitle");
+            grpInfo.Text = UiText.T("oldMenu.userInfo");
+            btnChangePassword.Text = UiText.T("oldMenu.changePassword");
+            btnLogout.Text = UiText.T("oldMenu.logout");
         }
     }
 }

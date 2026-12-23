@@ -145,8 +145,8 @@ namespace EditorUiSandbox
             var beats = form.Beats;
 
             // ---------------------------------------------------------------- 1) Yazılı düğmeler
-            Check("'♪ Vuruşlar ▾' ve 'Platform ▾' yazılı düğmeler görünür", beats.BeatsButton.Text == "♪ Vuruşlar ▾" && beats.PlatformButton.Text == "Platform ▾"
-                && beats.BeatsButton.Visible && beats.PlatformButton.Visible && beats.BeatsButton.Width > 60 && beats.PlatformButton.Right <= form.Toolbar.Width);
+            Check("şeritte 'Vuruş' ve üst çubukta tuval oranı düğmesi görünür", form.RailButtonFor(EditorForm.SectionBeats).Text == "Vuruş" && beats.PlatformButton.Text == "16:9  ▾"
+                && form.RailButtonFor(EditorForm.SectionBeats).Visible && beats.PlatformButton.Visible && beats.PlatformButton.Right <= form.Toolbar.Width);
             Check("menü öğeleri yazılı: Vuruşları bul · Seçili efekti her vuruşa koy… · Seçili klipleri vuruşa hizala · Sessiz yerleri kes…",
                 new[] { "Vuruşları bul", "Seçili efekti her vuruşa koy…", "Seçili klipleri vuruşa hizala", "Sessiz yerleri kes…" }.All(t => beats.BeatsMenu.Items.Cast<ToolStripItem>().Any(i => i.Text == t)));
             Check("Platform menüsü: Reels/TikTok/Shorts/YouTube/Kare + güvenli alan anahtarı",
@@ -159,7 +159,7 @@ namespace EditorUiSandbox
             var tick = new System.Windows.Forms.Timer { Interval = 20 };
             tick.Tick += (o, e) => { if (beats.Busy) ticks++; };
             tick.Start();
-            bool real = G46Menu(beats.BeatsButton, beats.BeatsMenu, "Vuruşları bul");
+            bool real = G46Menu(beats, "Vuruşları bul");
             if (!real)
             {
                 Console.WriteLine("  BİLGİ  menü gerçek fareyle açılmadı (kilitli oturum olabilir): gerçek fare adımları atlandı, BM kilitsiz koşsun; doğrudan çağrıyla sürülüyor");
@@ -216,7 +216,7 @@ namespace EditorUiSandbox
                 dialogHandled = ok.Enabled;
                 G64Click(ok, ok.Width / 2, ok.Height / 2);
             });
-            if (real) G46Menu(beats.BeatsButton, beats.BeatsMenu, "Seçili efekti her vuruşa koy…");
+            if (real) G46Menu(beats, "Seçili efekti her vuruşa koy…");
             else { beats.PlaceDialogOverride = (e, st, r) => new MyProject.UI.Editor.Beats.PlaceOnBeatsChoice { Every = 4 }; beats.PlaceSelectedEffect(); beats.PlaceDialogOverride = null; }
             Pump(() => false, 200);
             int flashes = s.Document.AllItems().Count(e => e.Effect == "flash");
@@ -245,7 +245,7 @@ namespace EditorUiSandbox
             {
                 // G72: hizalama önce küçük bir pencere açar (kenar + en çok kaydırma); varsayılanlarla "Hizala"
                 G46DialogClicker("Vuruşa hizala", dlg => { var ok = (RoundButton)G64Find(dlg, "Vuruşa hizala"); G64Click(ok, ok.Width / 2, ok.Height / 2); });
-                G46Menu(beats.BeatsButton, beats.BeatsMenu, "Seçili klipleri vuruşa hizala");
+                G46Menu(beats, "Seçili klipleri vuruşa hizala");
             }
             else { beats.AlignDialogOverride = () => new MyProject.UI.Editor.Beats.AlignChoice(); beats.AlignSelected(); beats.AlignDialogOverride = null; }
             long start = s.Document.FindClip("cl_1").StartMs;
@@ -317,7 +317,7 @@ namespace EditorUiSandbox
                 var cut = (RoundButton)G64Find(dlg, "Sessizlikleri kes");
                 G64Click(cut, cut.Width / 2, cut.Height / 2);
             });
-            real2 = G46Menu(f2.Beats.BeatsButton, f2.Beats.BeatsMenu, "Sessiz yerleri kes…");
+            real2 = G46Menu(f2.Beats, "Sessiz yerleri kes…");
             if (!real2) { f2.Beats.ConfirmCutOverride = () => true; f2.Beats.CutSilences(); }
             Pump(() => false, 300);
             var clips = audioClips().OrderBy(c => c.StartMs).ToList();

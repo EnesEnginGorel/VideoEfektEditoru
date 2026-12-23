@@ -53,6 +53,13 @@ namespace MyProject.UI.Controls
             }
         }
 
+        /// <summary>
+        /// Sakin görünüm (G98, sağ panelin sekmeleri): sekmeler genişliği eşit paylaşır, seçili olan vurgu mavisi yerine yükseltilmiş yüzeydir;
+        /// böylece ekrandaki tek mavi düğme ana eylem kalır.
+        /// </summary>
+        [DefaultValue(false)]
+        public bool Quiet { get; set; }
+
         public void ApplyTheme() { Invalidate(); }
 
         private Action<Graphics, int, Rectangle, Color> _itemPainter;
@@ -83,6 +90,7 @@ namespace MyProject.UI.Controls
 
         private int PillWidthFor(int i, bool iconOnly)
         {
+            if (Quiet) return (Width - 2 * (UiTheme.FocusRingWidth + UiTheme.FocusRingGap) - UiTheme.Space1 * (Items.Count - 1)) / Math.Max(1, Items.Count);
             if (_itemPainter == null) return TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.PillPaddingX;   // G67-b: yatay iç boşluk belirteçten
             if (iconOnly) return UiTheme.CurveIconWidth + 2 * UiTheme.Space3;
             return UiTheme.CurveIconWidth + UiTheme.Space1 + TextRenderer.MeasureText(Items[i], UiTheme.BoldFont, new Size(int.MaxValue, Height), Flags).Width + 2 * UiTheme.Space2;
@@ -177,13 +185,15 @@ namespace MyProject.UI.Controls
             Graphics g = e.Graphics;
             g.Clear(RoundRect.ParentBack(this));
             RoundRect.Smooth(g);
+            if (Quiet) RoundRect.Fill(g, new RectangleF(0, 0, Width, Height), UiTheme.Radius, UiTheme.InputBackground);
 
             for (int i = 0; i < Items.Count; i++)
             {
                 Rectangle r = PillRect(i);
                 bool selected = i == _selected;
                 Color text = UiTheme.Text;
-                if (selected) { RoundRect.Fill(g, r, r.Height / 2f, UiTheme.Accent); text = UiTheme.AccentText; }
+                if (selected && Quiet) RoundRect.Fill(g, r, UiTheme.Radius, UiTheme.SurfaceHover);
+                else if (selected) { RoundRect.Fill(g, r, r.Height / 2f, UiTheme.Accent); text = UiTheme.AccentText; }
                 else if (i == _hover && Enabled) RoundRect.Fill(g, r, r.Height / 2f, UiTheme.SurfaceHover);
                 if (!Enabled) text = UiTheme.WithOpacity(text, UiTheme.DisabledOpacity);
 

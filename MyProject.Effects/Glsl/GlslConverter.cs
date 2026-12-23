@@ -165,6 +165,11 @@ namespace MyProject.Effects.Glsl
         private readonly List<string> _constLines = new List<string>();      // ISF point2D/event gibi sabitler
         private readonly HashSet<string> _definedFunctions = new HashSet<string>();
         private readonly HashSet<string> _polyfillsUsed = new HashSet<string>();
+        private readonly HashSet<string> _engineUniforms = new HashSet<string>();   // motor uniform'una bağlanacak adlar (yeniden adlandırılmaz)
+        private readonly List<string> _uvVaryings = new List<string>();             // "in vec2 vUv;" gibi: main başında normalize koordinat atanır
+        private string _coordName;                                                 // mainImage'in fragCoord parametresi
+        private bool _needFwidth;
+        private int _colorParams;
 
         private string _dialect;
         private string _p = "p";            // effectMain'in konum parametresi
@@ -183,6 +188,7 @@ namespace MyProject.Effects.Glsl
             Action<int, string, string, string> warn = (l, c, m, h) => Warn(l, c, m, h);
             var intConsts = new Dictionary<string, long>();
             _source = GlslPreprocessor.Process(_source, warn, intConsts);
+            _source = GlslHashRewriter.Process(_source, warn);   // G78-b: uint/PCG/Murmur hash'leri float hash'e
             _source = GlslLoopRewriter.Process(_source, intConsts, warn);
             _t = GlslLexer.Tokenize(_source);
             _repl = new string[_t.Count];
@@ -207,7 +213,9 @@ namespace MyProject.Effects.Glsl
             ConvertPreprocessor();
             ScanTopLevel();
             ConvertEntry();
+            ConvertArrayConstructors();
             ConvertTokens();
+            ConvertIntModulo();
             Assemble();
             if (_opt.Compile) CompileOutput();
             return _result;
@@ -341,9 +349,14 @@ namespace MyProject.Effects.Glsl
             _p = _idents.Contains("p") ? Unique("skPos") : "p";
             _idents.Add(_p);
 
+            FindEngineUniforms();
+            _identMap[GlslHashRewriter.Hash2] = "hash12";   // GlslHashRewriter'ın eklediği çağrılar
+            _identMap[GlslHashRewriter.Hash3] = "hash31";
+
             // Girdideki ad bizim/motorun adıyla ya da SkSL anahtar sözcüğüyle çakışıyorsa yeniden adlandır
             foreach (string name in _idents.ToList())
             {
+                if (_engineUniforms.Contains(name)) continue;
                 if (ReservedNames.Contains(name) || (SkslKeywords.Contains(name) && !TypeMap.ContainsKey(name)))
                 {
                     if (!IsUsedAsIdentifier(name)) continue;
@@ -353,6 +366,54 @@ namespace MyProject.Effects.Glsl
                     Warn(line, "RENAMED", "'" + name + "' adı SkSL'de ya da motorda zaten var; '" + renamed + "' olarak yeniden adlandırıldı.",
                         "Davranış değişmez; isterseniz daha anlamlı bir ad verin.");
                 }
+            }
+        }
+
+        // ---------------------------------------------------------------- G78-b: "tek başına WebGL2" lehçesi
+
+        /// <summary>"uniform vec2 uResolution;" gibi, motorun değerine bağlanabilecek uniform'ın türü ("res", "time", "frame", "mouse"); yoksa null.
+        /// Ad büyük/küçük harf ve alt çizgiye bakılmadan karşılaştırılır; tip de uymalıdır.</summary>
+        private static string EngineKind(string type, string name)
+        {
+            switch (name.ToLowerInvariant().Replace("_", ""))
+            {
+                case "uresolution": case "resolution": case "iresolution": case "ures": case "uscreensize": case "uviewport":
+                    return type == "vec2" || type == "vec3" ? "res" : null;
+                case "utime": case "time": case "itime": case "itimeglobal": case "useconds": case "uelapsed":
+                    return type == "float" ? "time" : null;
+                case "uframe": case "iframe": case "frame":
+                    return type == "int" || type == "float" ? "frame" : null;
+                case "umouse": case "imouse": case "mouse":
+                    return type == "vec2" || type == "vec3" || type == "vec4" ? "mouse" : null;
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>"uniform [highp] TİP ad1, ad2;" bildiriminin tipi ve adları (_ci aralığı: "uniform" … ";").</summary>
+        private string UniformNames(int start, int end, List<string> names)
+        {
+            int j = start + 1;
+            while (j < end && (C(j).Text == "lowp" || C(j).Text == "mediump" || C(j).Text == "highp")) j++;
+            if (j >= end) return null;
+            string type = C(j).Text;
+            for (int i = j + 1; i < end; i++)
+                if (C(i).Kind == GlslTokenKind.Identifier && (CodeIs(i + 1, ",") || CodeIs(i + 1, ";") || CodeIs(i + 1, "["))) names.Add(C(i).Text);
+            return type;
+        }
+
+        private void FindEngineUniforms()
+        {
+            for (int k = 0; k < _ci.Count; k++)
+            {
+                if (C(k).Text != "uniform" || _depth[k] != 0) continue;
+                int end = k;
+                while (end < _ci.Count && C(end).Text != ";") end++;
+                if (end >= _ci.Count) break;
+                var names = new List<string>();
+                string type = UniformNames(k, end, names);
+                foreach (string n in names)
+                    if (EngineKind(type, n) != null) _engineUniforms.Add(n);
             }
         }
 
@@ -682,6 +743,18 @@ namespace MyProject.Effects.Glsl
 
         private void HandleDeclaration(int start, int end)
         {
+            // "layout(location = 0) out vec4 x;", "flat in ..." → niteleyicileri at, gerisi aynı yoldan
+            int q = start;
+            while (q < end)
+            {
+                string w = C(q).Text;
+                if (w == "layout" && CodeIs(q + 1, "(") && Match(q + 1) > 0) q = Match(q + 1) + 1;
+                else if (w == "flat" || w == "smooth" || w == "centroid") q++;
+                else break;
+            }
+            for (int j = start; j < q; j++) _repl[_ci[j]] = "";
+            start = q;
+
             string first = C(start).Text;
             int line = C(start).Line;
 
@@ -704,6 +777,7 @@ namespace MyProject.Effects.Glsl
                     RemoveStatement(start, end);
                     return;
                 }
+                if (TryBindUvVarying(start, end)) return;
                 Warn(line, "VARYING", "'" + first + "' bildirimi ('" + name + "') köşe gölgelendiriciden veri ister; tek geçişli efektte yok.",
                     "uv gerekiyorsa p / uResolution kullanın.");
                 RemoveStatement(start, end);
@@ -731,67 +805,142 @@ namespace MyProject.Effects.Glsl
             }
         }
 
+        /// <summary>"in vec2 vUv;" → "vec2 vUv;" (global) + main başında atama. Yalnız yaygın uv adları ve vec2.</summary>
+        private bool TryBindUvVarying(int start, int end)
+        {
+            var names = new List<string>();
+            string type = UniformNames(start, end, names);
+            if (type != "vec2" || names.Count == 0) return false;
+            foreach (string n in names)
+            {
+                string low = n.ToLowerInvariant().Replace("_", "");
+                if (low != "vuv" && low != "vtexcoord" && low != "vtexturecoord" && low != "uv") return false;
+            }
+            _uvVaryings.AddRange(names);
+            _repl[_ci[start]] = "";   // yalnız "in" / "varying" silinir; "vec2 vUv;" global değişken olarak kalır
+            return true;
+        }
+
         private void HandleUniform(int start, int end)
         {
             int line = C(start).Line;
-            string type = null, name = LastIdentifier(start, end);
-            for (int j = start + 1; j < end; j++)
+            // "uniform float a = 2.0;" (başlangıç değeri yazılmış): o değerli sabit olur
+            if (Enumerable.Range(start, end - start).Any(j => C(j).Text == "="))
             {
-                string s = C(j).Text;
-                if (s == "lowp" || s == "mediump" || s == "highp") continue;
-                type = s;
-                break;
+                _repl[_ci[start]] = "const";
+                return;
             }
-            if (name == null || type == null) return;
-            string lower = name.ToLowerInvariant();
+            var names = new List<string>();
+            string type = UniformNames(start, end, names);
+            if (type == null || names.Count == 0) return;
 
             if (type == "sampler2D")
             {
-                _textureSources.Add(name);
-                if (_primarySources.Count == 1 && _primarySources.Contains("iChannel0") && _dialect != "shadertoy") _primarySources.Add(name);
-                else if (!_primarySources.Contains(name))
-                    Warn(line, "CHANNEL_EXTRA", "İkinci doku '" + name + "' desteklenmiyor (tek girdi: video karesi); onun yerine video karesi kullanılacak.", null);
-                RemoveStatement(start, end);
-                return;
-            }
-            if ((lower == "time" || lower == "u_time" || lower == "itime" || lower == "itimeglobal") && type == "float")
-            {
-                _identMap[name] = "uTime";
-                _usesTime = true;
-                RemoveStatement(start, end);
-                return;
-            }
-            if (lower == "resolution" || lower == "u_resolution" || lower == "iresolution")
-            {
-                _identMap[name] = type == "vec3" ? "float3(uResolution, 1.0)" : "uResolution";
-                RemoveStatement(start, end);
-                return;
-            }
-            if (lower == "mouse" || lower == "u_mouse" || lower == "imouse")
-            {
-                string zero = type == "vec4" ? "float4(0.0)" : type == "vec3" ? "float3(0.0)" : "float2(0.0)";
-                _identMap[name] = zero;
-                Warn(line, "IMOUSE", "Fare konumu ('" + name + "') videoda yok; " + zero + " verildi.", "Fareye bağlı kısmı sabit bir değerle ya da parametreyle değiştirin.");
-                RemoveStatement(start, end);
-                return;
-            }
-            if (lower == "frame" || lower == "u_frame")
-            {
-                _identMap[name] = type == "int" ? "int(uFrame)" : "uFrame";
-                _usesFrame = true;
+                string sampler = names[names.Count - 1];
+                _textureSources.Add(sampler);
+                if (_primarySources.Count == 1 && _primarySources.Contains("iChannel0") && _dialect != "shadertoy") _primarySources.Add(sampler);
+                else if (!_primarySources.Contains(sampler))
+                    Warn(line, "CHANNEL_EXTRA", "İkinci doku '" + sampler + "' desteklenmiyor (tek girdi: video karesi); onun yerine video karesi kullanılacak.", null);
                 RemoveStatement(start, end);
                 return;
             }
 
-            // Bilinmeyen uniform: değeri olmayan bir sabit olur
+            // Dizi uniform'u: değer verilemez; eskisi gibi sabit denemesi (derlenmezse hata görünür)
+            if (Enumerable.Range(start, end - start).Any(j => C(j).Text == "["))
+            {
+                Warn(line, "UNIFORM_UNKNOWN", "Dizi uniform'u '" + names[0] + "' desteklenmiyor.", "Değerleri kodun içine yazın (yerel dizi + tek tek atama).");
+                return;
+            }
+
+            foreach (string name in names)
+            {
+                switch (EngineKind(type, name))
+                {
+                    case "res":
+                        _identMap[name] = type == "vec3" ? "float3(uResolution, 1.0)" : "uResolution";
+                        break;
+                    case "time":
+                        _identMap[name] = "uTime";
+                        _usesTime = true;
+                        break;
+                    case "frame":
+                        _identMap[name] = type == "int" ? "int(uFrame)" : "uFrame";
+                        _usesFrame = true;
+                        break;
+                    case "mouse":
+                        string zero = type == "vec4" ? "float4(0.0)" : type == "vec3" ? "float3(0.0)" : "float2(0.0)";
+                        _identMap[name] = zero;
+                        Warn(line, "IMOUSE", "Fare konumu ('" + name + "') videoda yok; " + zero + " verildi.", "Fareye bağlı kısmı sabit bir değerle ya da parametreyle değiştirin.");
+                        break;
+                    default:
+                        HandleUnknownUniform(type, name, line, start, end);
+                        break;
+                }
+            }
+            RemoveStatement(start, end);
+        }
+
+        /// <summary>
+        /// Motorda karşılığı olmayan uniform: float → kaydırıcı parametresi, renk adlı vec3/vec4 → renk parametresi, ötekiler sabit.
+        /// Değer 0 verilmez (ad ölçek / bölen olabilir: x / uScale); yalnız kaydırma, açı, faz gibi adlarda 0.
+        /// </summary>
+        private void HandleUnknownUniform(string type, string name, int line, int declStart, int declEnd)
+        {
+            string low = name.ToLowerInvariant();
+            bool zeroLike = Regex.IsMatch(low, "offset|shift|phase|angle|rot|center|centre|pos|pan|bias|delay|seed");
+            bool colorLike = Regex.IsMatch(low, "colou?r|tint|col$");
+            string current = _identMap.ContainsKey(name) ? _identMap[name] : name;   // RENAMED olabilir
+            string param = current.Length >= 2 && current[0] == 'u' && char.IsUpper(current[1]) ? Unique("in_" + current) : current;   // u+BüyükHarf = motor adı sayılır
+            bool needsConst = NeedsConstant(name, declStart, declEnd);
+
+            if (type == "float" && !needsConst)
+            {
+                _paramLines.Add("uniform float " + param + ";   // @label \"" + name + "\" " + (zeroLike ? "@min -10 @max 10 @default 0" : "@min 0 @max 10 @default 1")
+                    + " @desc \"GLSL uniform'u '" + name + "'.\"");
+                _identMap[name] = param;
+                Warn(line, "UNIFORM_UNKNOWN", "Bilinmeyen uniform '" + name + "' kaydırıcı parametresi yapıldı (varsayılan " + (zeroLike ? "0" : "1") + ").",
+                    "Görüntü beklediğiniz gibi değilse kaydırıcıyı ya da üretilen satırdaki @min/@max/@default değerlerini değiştirin.");
+                return;
+            }
+            if ((type == "vec3" || type == "vec4") && colorLike && !needsConst)
+            {
+                // birden çok renk varsa hepsi beyaz olmasın: aradaki geçiş görünsün
+                string[] palette = { "#FFFFFF", "#2255CC", "#FF7733", "#22AA66" };
+                string hex = low.Contains("tint") ? "#FFFFFF" : palette[_colorParams++ % palette.Length];
+                _paramLines.Add("uniform half3 " + param + ";   // @color @label \"" + name + "\" @default " + hex + " @desc \"GLSL uniform'u '" + name + "' (renk).\"");
+                _identMap[name] = type == "vec3" ? "float3(" + param + ")" : "float4(" + param + ", 1.0)";
+                Warn(line, "UNIFORM_UNKNOWN", "Bilinmeyen uniform '" + name + "' renk parametresi yapıldı (varsayılan " + hex + ").", "Rengi efekt ayarlarından seçin.");
+                return;
+            }
+
             string mapped = TypeMap.ContainsKey(type) ? TypeMap[type] : type;
-            string zeroValue = mapped == "int" ? "0" : mapped == "bool" ? "false" : mapped + "(0.0)";
-            _repl[_ci[start]] = "const";
-            int semi = _ci[end];
-            _pre[semi] = (_pre[semi] ?? "") + " = " + zeroValue;
+            string number = zeroLike ? "0.0" : "1.0";
+            string value = mapped == "float" ? number
+                : mapped == "int" ? (zeroLike ? "0" : Regex.IsMatch(low, "step|iter|octave|count|num|sample") ? "8" : "1")
+                : mapped == "bool" ? "false"
+                : mapped + "(" + (type.StartsWith("mat", StringComparison.Ordinal) ? "1.0" : type.StartsWith("ivec", StringComparison.Ordinal) ? (zeroLike ? "0" : "1") : number) + ")";
+            _constLines.Add("const " + mapped + " " + current + " = " + value + ";   // GLSL uniform'u");
             _consts.Add(name);
-            Warn(line, "UNIFORM_UNKNOWN", "Bilinmeyen uniform '" + name + "' sabite çevrildi (değeri " + zeroValue + ").",
+            Warn(line, "UNIFORM_UNKNOWN", "Bilinmeyen uniform '" + name + "' sabite çevrildi (değeri " + value + ").",
                 "Değeri elle yazın ya da @label/@min/@max işaretli bir parametre yapın (docs\\EFEKT_YAZMA.md §5).");
+        }
+
+        /// <summary>Uniform derleme anında bilinmesi gereken bir yerde mi (global başlatıcı, for koşulu, dizi boyu)? Öyleyse parametre olamaz.</summary>
+        private bool NeedsConstant(string name, int declStart, int declEnd)
+        {
+            for (int j = 0; j < _ci.Count; j++)
+            {
+                if (j >= declStart && j <= declEnd) continue;
+                if (C(j).Text == name && !PrevIsDot(j) && (_depth[j] == 0 || CodeIs(j - 1, "["))) return true;
+                if (C(j).Text != "for" || !CodeIs(j + 1, "(")) continue;
+                int close = Match(j + 1), semis = 0;
+                for (int i = j + 2; i < close; i++)
+                {
+                    if (C(i).Text == ";") semis++;
+                    else if (semis == 1 && C(i).Text == name) return true;
+                }
+            }
+            return false;
         }
 
         private string LastIdentifier(int start, int end)
@@ -884,6 +1033,9 @@ namespace MyProject.Effects.Glsl
             init.Append("\n    float4 " + _color + " = float4(0.0);   // " + (_dialect == "shadertoy" ? "ShaderToy'un 'out' rengi" : "gl_FragColor") + " artık yerel değişken; sonda döndürülür");
             if (coord != null)
                 init.Append("\n    float2 " + coord + " = float2(" + _p + ".x, uResolution.y - " + _p + ".y);   // ShaderToy'da y YUKARI, bizde AŞAĞI: y'yi çevir");
+            foreach (string uv in _uvVaryings)
+                init.Append("\n    " + uv + " = float2(" + _p + ".x, uResolution.y - " + _p + ".y) / uResolution;   // köşe gölgelendiricinin verdiği uv: 0..1, y YUKARI");
+            _coordName = coord;
             // '{' ile gövde AYNI satırdaysa (tek satırlık shader) eklediğimiz '//' yorumları gövdeyi yutmasın: satır sonu ekle
             int after = _ci[_entryOpen] + 1;
             while (after < _t.Count && _t[after].Kind == GlslTokenKind.Whitespace) after++;
@@ -963,8 +1115,18 @@ namespace MyProject.Effects.Glsl
                         if (raw + 1 < _t.Count && _t[raw + 1].Kind == GlslTokenKind.Whitespace) _repl[raw + 1] = "";
                         continue;
                     }
-                    if (s == "dFdx" || s == "dFdy" || s == "fwidth")
+                    if (call && (s == "dFdx" || s == "dFdy" || s == "fwidth") && !_definedFunctions.Contains(s))
+                    {
+                        if (s == "fwidth" || IsCoordinateArgument(k + 1))
+                        {
+                            _repl[raw] = "sk_fwidth";
+                            _needFwidth = true;
+                            Warn(t.Line, "DERIVATIVE_APPROX", "'" + s + "' SkSL efektlerinde yok; yaklaşık değer (1.5 / uResolution.y) verildi: kenarlar biraz daha yumuşak ya da sert olabilir.",
+                                "Genişliği elle ayarlamak için " + t.Line + ". satırdaki '" + s + "(...)' yerine sabit bir sayı yazın (ör. 0.003).");
+                            continue;
+                        }
                         Warn(t.Line, "DERIVATIVE", "'" + s + "' (komşu piksel türevi) SkSL efektlerinde yok.", "Komşu pikseli kendiniz hesaplayın: f(p + float2(1, 0)) - f(p).");
+                    }
                     if (s == "uint" || s == "uvec2" || s == "uvec3" || s == "uvec4")
                         Warn(t.Line, "UINT", "İşaretsiz tamsayı ('" + s + "') SkSL efektlerinde yok."
                             + (_hashLikeFunc != null ? " '" + _hashLikeFunc + "' bir hash fonksiyonu gibi görünüyor (bit işlemli rastgele sayı üreteci)." : ""),
@@ -983,10 +1145,19 @@ namespace MyProject.Effects.Glsl
                             Warn(t.Line, "POLYFILL", "'" + s + "' SkSL efektlerinde yok; dosyanın başına eklenen '" + s + "_sk' yardımcısıyla değiştirildi.", null);
                         continue;
                     }
-                    if (call && (s == "determinant" || s == "inverse" || s == "transpose" || s == "outerProduct"))
-                        Warn(t.Line, "UNSUPPORTED_FUNC", "'" + s + "' (matris fonksiyonu) SkSL efektlerinde yok.", "2x2 için elle yazın: determinant = a.x*b.y - a.y*b.x.");
-                    if (TypeNames.Contains(s) && CodeIs(k + 1, "[") && CodeIs(k + 3, "]") && CodeIs(k + 4, "("))
-                        Warn(t.Line, "ARRAY_CTOR", "Dizi kurucusu ('" + s + "[...](...)') SkSL efektlerinde yok.", "Diziyi bildirip elemanları tek tek atayın: float a[3]; a[0] = 1.0; ...");
+                    if (call && MatrixPolyfills.ContainsKey(s) && !_definedFunctions.Contains(s))
+                    {
+                        _repl[raw] = s + "_sk";
+                        if (_polyfillsUsed.Add(s))
+                            Warn(t.Line, "POLYFILL", "'" + s + "' SkSL efektlerinde yok; dosyanın başına eklenen '" + s + "_sk' yardımcısıyla değiştirildi.", null);
+                        if (_idents.Contains("mat4") || (s == "outerProduct" && _idents.Contains("vec4")))
+                            Warn(t.Line, "UNSUPPORTED_FUNC", "'" + s + "' için yardımcı yalnız mat2 ve mat3'te var; mat4 ile kullanılıyorsa derlenmez.", "4x4 hesabını elle yazın ya da mat3 kullanın.");
+                        continue;
+                    }
+                    if (TypeNames.Contains(s) && CodeIs(k + 1, "[")
+                        && ((CodeIs(k + 2, "]") && CodeIs(k + 3, "(")) || (CodeIs(k + 3, "]") && CodeIs(k + 4, "("))))
+                        Warn(t.Line, "ARRAY_CTOR", "Dizi kurucusu ('" + s + "[...](...)') SkSL efektlerinde yok ve bu kullanım otomatik açılamadı (global dizi ya da ifade içinde).",
+                            "Global sabit diziyse onu kullanan fonksiyonun İÇİNE taşıyın (orada otomatik açılır) ya da diziyi bildirip elemanları tek tek atayın: float a[3]; a[0] = 1.0; ...");
 
                     string mapped = MapIdentifier(s, t.Line, InEntry(k));
                     if (mapped != null) _repl[raw] = mapped;
@@ -994,14 +1165,264 @@ namespace MyProject.Effects.Glsl
                 else if (t.Kind == GlslTokenKind.Punct)
                 {
                     string s = t.Text;
-                    if (s == "%" || s == "%=")
-                        Warn(t.Line, "INT_OP", "'%' (kalan) işleci SkSL efektlerinde yok.", "mod(x, y) kullanın; tamsayıysa float'a çevirin: int(mod(float(a), float(b))).");
-                    else if (s == "&" || s == "|" || s == "^" || s == "~" || s == "<<" || s == ">>" || s == "&=" || s == "|=" || s == "^=" || s == "<<=" || s == ">>=")
+                    if (s == "&" || s == "|" || s == "^" || s == "~" || s == "<<" || s == ">>" || s == "&=" || s == "|=" || s == "^=" || s == "<<=" || s == ">>=")
                         Warn(t.Line, "INT_OP", "Bit işleci '" + s + "' SkSL efektlerinde yok." + (_hashLikeFunc != null ? " '" + _hashLikeFunc + "' bir hash fonksiyonu gibi görünüyor." : ""),
                             HashHint + " 2'nin kuvvetiyle çarpma/bölme (x * 4.0) << yerine geçer.");
                 }
             }
         }
+
+        // ---------------------------------------------------------------- G78-b: dizi kurucusu, tamsayı %, türev
+
+        /// <summary>
+        /// Fonksiyon içindeki "float a[3] = float[](1.0, 2.0, 3.0);" (ya da "float[3] a = …") → "float a[3]; a[0] = 1.0; a[1] = 2.0; a[2] = 3.0;".
+        /// Satır sayısı korunur. Global diziler dokunulmaz (ARRAY_CTOR uyarısı kalır).
+        /// </summary>
+        private void ConvertArrayConstructors()
+        {
+            for (int k = 0; k + 6 < _ci.Count; k++)
+            {
+                if (_depth[k] == 0 || !TypeNames.Contains(C(k).Text)) continue;
+                int nameAt, sizeOpen, eq;
+                if (C(k + 1).Kind == GlslTokenKind.Identifier && CodeIs(k + 2, "["))        // TİP ad[N] =
+                {
+                    nameAt = k + 1;
+                    sizeOpen = k + 2;
+                    int close = Match(sizeOpen);
+                    if (close < 0) continue;
+                    eq = close + 1;
+                }
+                else if (CodeIs(k + 1, "["))                                                // TİP[N] ad =
+                {
+                    sizeOpen = k + 1;
+                    int close = Match(sizeOpen);
+                    if (close < 0) continue;
+                    nameAt = close + 1;
+                    eq = close + 2;
+                    if (nameAt >= _ci.Count || C(nameAt).Kind != GlslTokenKind.Identifier) continue;
+                }
+                else continue;
+
+                if (!CodeIs(eq, "=") || !CodeIs(eq + 1, C(k).Text) || !CodeIs(eq + 2, "[")) continue;
+                int ctorClose = Match(eq + 2);
+                if (ctorClose < 0 || !CodeIs(ctorClose + 1, "(")) continue;
+                int open = ctorClose + 1, end = Match(open);
+                if (end < 0 || !CodeIs(end + 1, ";")) continue;
+
+                var commas = new List<int>();
+                List<int[]> args = SplitArgs(open, end, commas);
+                int sizeClose = Match(sizeOpen);
+                bool sized = sizeClose > sizeOpen + 1;
+                string declared = sized ? string.Concat(Enumerable.Range(sizeOpen + 1, sizeClose - sizeOpen - 1).Select(j => C(j).Text)) : "";
+                int n;
+                if (sized && int.TryParse(declared, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n != args.Count) continue;
+
+                string name = C(nameAt).Text;
+                string target = _identMap.ContainsKey(name) ? _identMap[name] : name;
+                string size = sized ? declared : args.Count.ToString(CultureInfo.InvariantCulture);
+
+                if (CodeIs(k - 1, "const")) _repl[_ci[k - 1]] = "";
+                if (nameAt > sizeOpen)   // TİP[N] ad → TİP ad[N]
+                {
+                    for (int j = sizeOpen; j <= sizeClose; j++) _repl[_ci[j]] = "";
+                    _suf[_ci[nameAt]] = "[" + size + "]";
+                }
+                else if (!sized) _suf[_ci[sizeOpen]] = size;
+
+                for (int i = _ci[eq] - 1; i >= 0 && _t[i].Kind == GlslTokenKind.Whitespace; i--) _repl[i] = "";
+                _repl[_ci[eq]] = ";";
+                for (int i = _ci[eq] + 1; i < _ci[open]; i++)
+                    if (_t[i].Kind != GlslTokenKind.Newline) _repl[i] = "";
+                _repl[_ci[open]] = " " + target + "[0] = ";
+                for (int c = 0; c < commas.Count; c++) _repl[_ci[commas[c]]] = "; " + target + "[" + (c + 1).ToString(CultureInfo.InvariantCulture) + "] =";
+                _repl[_ci[end]] = "";
+            }
+        }
+
+        private static readonly HashSet<string> UnaryOps = new HashSet<string> { "-", "+", "!", "~", "++", "--" };
+
+        private bool EndsOperand(int k)
+        {
+            if (k < 0) return false;
+            GlslToken t = C(k);
+            return t.Text == ")" || t.Text == "]" || t.Kind == GlslTokenKind.Number || (t.Kind == GlslTokenKind.Identifier && t.Text != "return");
+        }
+
+        /// <summary>_ci[end]'de biten tek terimin (ad, çağrı, parantez, dizi elemanı, üye; önündeki tekli işleçle) başlangıcı.</summary>
+        private int UnaryStart(int end)
+        {
+            int j = end;
+            while (j > 0 && (C(j).Text == "++" || C(j).Text == "--")) j--;
+            while (j > 0)
+            {
+                string s = C(j).Text;
+                if (s == ")" || s == "]")
+                {
+                    int depth = 0, open = j;
+                    for (; open > 0; open--)
+                    {
+                        string o = C(open).Text;
+                        if (o == ")" || o == "]") depth++;
+                        else if ((o == "(" || o == "[") && --depth == 0) break;
+                    }
+                    if (s == "]") { j = open - 1; continue; }
+                    if (CodeIs(open - 1, "]")) { j = open - 1; continue; }
+                    if (open > 0 && C(open - 1).Kind == GlslTokenKind.Identifier && C(open - 1).Text != "return") j = open - 1;   // çağrı / kurucu
+                    else { j = open; break; }
+                }
+                if (j > 1 && C(j - 1).Text == ".") { j -= 2; continue; }
+                break;
+            }
+            while (j > 0 && UnaryOps.Contains(C(j - 1).Text) && !EndsOperand(j - 2)) j--;
+            return j;
+        }
+
+        /// <summary>_ci[start]'ta başlayan tek terimin sonu.</summary>
+        private int UnaryEnd(int start)
+        {
+            int j = start;
+            while (j + 1 < _ci.Count && UnaryOps.Contains(C(j).Text)) j++;
+            if (C(j).Text == "(") j = Match(j);
+            else if (CodeIs(j + 1, "(")) j = Match(j + 1);
+            while (j >= 0)
+            {
+                if (CodeIs(j + 1, ".")) j += 2;
+                else if (CodeIs(j + 1, "[") || CodeIs(j + 1, "(")) j = Match(j + 1);
+                else if (CodeIs(j + 1, "++") || CodeIs(j + 1, "--")) j++;
+                else break;
+            }
+            return j;
+        }
+
+        /// <summary>İşlenenin bileşen sayısı: 1 = int, 2..4 = ivecN (bildirimlerden, kuruculardan ve .xy gibi seçicilerden).</summary>
+        private int IntSize(int from, int to, Dictionary<string, int> declared)
+        {
+            int size = 1;
+            for (int j = from; j <= to; j++)
+            {
+                GlslToken t = C(j);
+                if (t.Kind != GlslTokenKind.Identifier) continue;
+                int n;
+                if (PrevIsDot(j))
+                {
+                    if (Regex.IsMatch(t.Text, "^[xyzwrgbastpq]{2,4}$")) size = Math.Max(size, t.Text.Length);
+                    continue;
+                }
+                if (CodeIs(j + 1, ".")) continue;   // boyu seçici belirler
+                if (declared.TryGetValue(t.Text, out n)) size = Math.Max(size, n);
+                if (t.Text.StartsWith("ivec", StringComparison.Ordinal)) size = Math.Max(size, t.Text[4] - '0');
+                if (CodeIs(j + 1, "(") && (t.Text == "int" || t.Text == "float" || _definedFunctions.Contains(t.Text))) j = Match(j + 1);   // sonucu skaler / bildirilen tip
+            }
+            return size;
+        }
+
+        /// <summary>GLSL'in tamsayı kalanı: "a % b" → "int(mod(float(a), float(b)))" (ivecN bileşen bileşen). "%" GLSL'de yalnız tamsayıdır.</summary>
+        private void ConvertIntModulo()
+        {
+            var declared = new Dictionary<string, int>();
+            for (int k = 0; k + 1 < _ci.Count; k++)
+                if (C(k).Text.StartsWith("ivec", StringComparison.Ordinal) && C(k).Text.Length == 5 && C(k + 1).Kind == GlslTokenKind.Identifier)
+                    declared[C(k + 1).Text] = C(k).Text[4] - '0';
+
+            for (int k = 1; k + 1 < _ci.Count; k++)
+            {
+                string op = C(k).Text;
+                if ((op != "%" && op != "%=") || _repl[_ci[k]] != null) continue;
+                int from = UnaryStart(k - 1), to;
+                if (op == "%")
+                {
+                    while (from > 1 && (C(from - 1).Text == "*" || C(from - 1).Text == "/" || C(from - 1).Text == "%")) from = UnaryStart(from - 2);
+                    to = UnaryEnd(k + 1);
+                }
+                else
+                {
+                    int depth = 0;
+                    for (to = k + 1; to < _ci.Count; to++)
+                    {
+                        string s = C(to).Text;
+                        if (s == "(" || s == "[") depth++;
+                        else if (s == ")" || s == "]") { if (depth-- == 0) break; }
+                        else if (depth == 0 && (s == ";" || s == ",")) break;
+                    }
+                    to--;
+                }
+                if (from < 0 || to <= k || to >= _ci.Count) continue;   // bozuk girdi: dokunma, derleme hatası görünsün
+                int size = Math.Max(IntSize(from, k - 1, declared), IntSize(k + 1, to, declared));
+                string i = size == 1 ? "int" : "int" + size, f = size == 1 ? "float" : "float" + size;
+
+                if (op == "%")
+                {
+                    _pre[_ci[from]] = i + "(mod(" + f + "(" + _pre[_ci[from]];
+                    _repl[_ci[k]] = "), " + f + "(";
+                    _suf[_ci[to]] += ")))";
+                }
+                else
+                {
+                    var lhs = new StringBuilder();
+                    for (int r = _ci[from]; r <= _ci[k - 1]; r++) lhs.Append(_repl[r] ?? _t[r].Text);
+                    _repl[_ci[k]] = "= " + i + "(mod(" + f + "(" + lhs.ToString().Trim() + "), " + f + "(";
+                    _suf[_ci[to]] += ")))";
+                }
+                Warn(C(k).Line, "INT_MOD", "Bilgi: '" + op + "' (tamsayı kalan) mod(...) ile çevrildi.", "Negatif sayılarda sonuç pozitiftir (GLSL'de zaten tanımsız).");
+            }
+        }
+
+        /// <summary>dFdx / dFdy argümanı yalnız piksel koordinatından mı türüyor (gl_FragCoord, uv, çözünürlük, sayılar)?</summary>
+        private bool IsCoordinateArgument(int open)
+        {
+            int close = Match(open);
+            return close > open + 1 && IsCoordinateRange(open + 1, close - 1, new HashSet<string>());
+        }
+
+        private bool IsCoordinateRange(int from, int to, HashSet<string> visiting)
+        {
+            bool hasCoordinate = false;
+            for (int j = from; j <= to; j++)
+            {
+                GlslToken t = C(j);
+                if (t.Kind == GlslTokenKind.Number || PrevIsDot(j)) continue;
+                if (t.Kind != GlslTokenKind.Identifier)
+                {
+                    if ("+-*/().,".IndexOf(t.Text, StringComparison.Ordinal) < 0) return false;
+                    continue;
+                }
+                string s = t.Text, mapped;
+                if (s == "vec2" || s == "vec3" || s == "float" || s == "iResolution") continue;
+                if (_identMap.TryGetValue(s, out mapped) && mapped.Contains("uResolution")) continue;
+                if (s == "gl_FragCoord" || s == _coordName || _uvVaryings.Contains(s)) { hasCoordinate = true; continue; }
+                if (!IsCoordinateLocal(s, visiting)) return false;
+                hasCoordinate = true;
+            }
+            return hasCoordinate;
+        }
+
+        /// <summary>"vec2 uv = koordinat ifadesi;" ile (bir kez) bildirilmiş yerel mi?</summary>
+        private bool IsCoordinateLocal(string name, HashSet<string> visiting)
+        {
+            if (!visiting.Add(name)) return false;
+            for (int j = 0; j + 3 < _ci.Count; j++)
+            {
+                if ((C(j).Text != "vec2" && C(j).Text != "float") || C(j + 1).Text != name || C(j + 2).Text != "=") continue;
+                int end = j + 3;
+                while (end < _ci.Count && C(end).Text != ";") end++;
+                bool ok = end < _ci.Count && IsCoordinateRange(j + 3, end - 1, visiting);
+                visiting.Remove(name);
+                return ok;
+            }
+            visiting.Remove(name);
+            return false;
+        }
+
+        // Matris fonksiyonları (inverse SkSL'de VAR): aynı adla "_sk" yardımcısı, mat2 ve mat3 için
+        private static readonly Dictionary<string, string> MatrixPolyfills = new Dictionary<string, string>
+        {
+            { "transpose", "float2x2 transpose_sk(float2x2 m) { return float2x2(m[0][0], m[1][0], m[0][1], m[1][1]); }   // satır ↔ sütun\n"
+                         + "float3x3 transpose_sk(float3x3 m) { return float3x3(m[0][0], m[1][0], m[2][0], m[0][1], m[1][1], m[2][1], m[0][2], m[1][2], m[2][2]); }" },
+            { "determinant", "float determinant_sk(float2x2 m) { return m[0][0] * m[1][1] - m[1][0] * m[0][1]; }   // alan çarpanı\n"
+                           + "float determinant_sk(float3x3 m) { return dot(m[0], cross(m[1], m[2])); }" },
+            { "outerProduct", "float2x2 outerProduct_sk(float2 c, float2 r) { return float2x2(c * r.x, c * r.y); }   // sütun × satır\n"
+                            + "float3x3 outerProduct_sk(float3 c, float3 r) { return float3x3(c * r.x, c * r.y, c * r.z); }" }
+        };
 
         // SkSL efektlerinde (GLSL ES 1.0 düzeyi) olmayan ama sık kullanılan fonksiyonlar: aynı adla yardımcı ekleriz (+ "_sk")
         // T: float, float2, float3, float4 için ayrı ayrı yazılır (SkSL aşırı yüklemeyi destekler)
@@ -1032,8 +1453,8 @@ namespace MyProject.Effects.Glsl
             }
             if (_identMap.TryGetValue(s, out v))
             {
-                if (v.Contains("uTime")) _usesTime = true;
-                if (v.Contains("uFrame")) _usesFrame = true;
+                if (v == "uTime") _usesTime = true;
+                if (v == "uFrame" || v == "int(uFrame)") _usesFrame = true;
                 return v;
             }
             if (TypeMap.TryGetValue(s, out v)) return v;
@@ -1325,6 +1746,17 @@ namespace MyProject.Effects.Glsl
                 gen("// Piksel koordinatıyla okuma (GLSL'de y yukarı sayılır): y'yi kare yüksekliğinden çıkararak bizim düzene çevir.");
                 gen("float4 samplePx(float2 c) { return float4(image.eval(float2(c.x, uResolution.y - c.y))); }");
             }
+            foreach (string name in _polyfillsUsed)
+            {
+                if (MatrixPolyfills.ContainsKey(name)) foreach (string l in MatrixPolyfills[name].Split('\n')) gen(l);
+                else foreach (string type in new[] { "float", "float2", "float3", "float4" }) gen(Regex.Replace(Polyfills[name], @"\bT\b", type));
+            }
+            if (_needFwidth)
+            {
+                gen("// fwidth / dFdx yerine: ekranda 1,5 piksellik genişlik (y'ye göre normalize). Kenar yumuşatma için yeterlidir.");
+                foreach (string type in new[] { "float", "float2", "float3", "float4" })
+                    gen(type + " sk_fwidth(" + type + " x) { return " + type + "(1.5 / uResolution.y); }");
+            }
             if (_needChanRes)
             {
                 gen("// ShaderToy'un iChannelResolution[i] dizisi yerine: kanal 0 = video karesi, ötekiler = 256x256 gürültü dokusu.");
@@ -1498,7 +1930,7 @@ namespace MyProject.Effects.Glsl
             else _result.CompileErrors.AddRange(compiled.Errors);
             _result.Compiled = parsed.Success && compiled.Success;
             // G78 ölçümü: Skia fonksiyon içinde değiştirilen global değişkeni DERLİYOR ve doğru çalıştırıyor; derlendiyse uyarı yanıltıcıdır, kaldır.
-            if (compiled.Success) _result.Warnings.RemoveAll(w => w.Code == "GLOBAL_WRITE");
+            if (compiled.Success) _result.Warnings.RemoveAll(w => w.Code == "GLOBAL_WRITE" || w.Code == "UNSUPPORTED_FUNC");
         }
     }
 }

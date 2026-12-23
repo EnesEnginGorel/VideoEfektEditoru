@@ -21,7 +21,8 @@
 // doğrusal süzme yapar, yani ışıma kare kare görünmez, pürüzsüzdür.
 //
 // Geçişler (hepsi bu dosyada; her geçişin kendi main'i var):
-//   bright  (1/2)   : yalnız PARLAK yerleri ayır (eşik)
+//   area    (1/8)   : "Büyük alanları koru" için: her noktanın çevresinin ne kadarı parlak? (parametre 0 iken hiç okumaz)
+//   bright  (1/2)   : yalnız PARLAK yerleri ayır (eşik); çevresi de büyük ölçüde parlaksa (geniş yüzey) ağırlığını kıs
 //   blurHn  (1/4)   : dar ışıma: yatay bulanıklık       blurVn (1/4): dikey bulanıklık
 //   blurHw  (1/8)   : geniş ışıma: yatay bulanıklık     blurVw (1/8): dikey bulanıklık (dar ışımanın üstüne, çünkü sonuç zaten yumuşak)
 //   halo    (1/4)   : dar ve geniş ışımayı 'wide' oranında karıştır
@@ -37,10 +38,58 @@
 // önceki geçişte yumuşatıldığı için tarak izi oluşmaz).
 // uPassScale = bu geçişin ölçeği (1/4 geçişte 0.25): tam çözünürlük pikseli × uPassScale = bu geçişin pikseli.
 
-// @pass bright scale=0.5
+// @pass area scale=0.125
+// BÜYÜK PARLAK ALAN MI, KÜÇÜK KAYNAK MI? Lamba ya da yansıma küçüktür: çevresinin çoğu karanlıktır. Beyaz gökyüzü, duvar ya da yakın
+// plan yüz büyüktür: çevresi de parlaktır. Büyük alanın ışıması her yandan üst üste binip komşu gölgeleri "sütlü" (soluk, kontrastsız) yapar.
+// Burada 4×4 = 16 noktaya (32 px arayla, ±48 px) bakıp parlak olanların ağırlıklı oranını yazarız: 0 = hiç, 1 = her yer parlak.
 uniform shader image;
 uniform float threshold;  // @label "Eşik" @min 0 @max 1 @default 0.7 @dice 0.5 0.85 @desc "Hangi parlaklıktan sonra parıldanacağı: 0.7 = yalnız beyaza yakın yerler parlar; düşük eşik gri tonları da parlatır, 1'e yakın yalnız en parlak noktaları."
 uniform float knee;       // @label "Yumuşak diz" @min 0 @max 0.5 @default 0.1 @group advanced @dice 0.05 0.25 @desc "Eşik çevresindeki geçişin genişliği: 0 sert (eşiğin altı hiç, üstü tam parlar), büyük değer yumuşak devreye girer."
+uniform float keepAreas;  // @label "Büyük alanları koru" @min 0 @max 1 @default 0 @desc "Geniş parlak yüzeylerin (gökyüzü, beyaz duvar, yakın plan yüz) ışımasını kısar, gölgeler sütlü görünmez; lamba ve yansıma gibi küçük kaynaklar parlamaya devam eder. 0 = kapalı (klasik bloom), 1 = geniş alanlar hiç ışımaz."
+uniform float smallSize;  // @label "Yalnız küçük kaynaklar (px)" @unit px @min 0 @max 200 @default 0 @group advanced @desc "Bu boydan (1080p pikseli) geniş parlak şekiller parlamaz; lamba, yıldız, yansıma gibi küçükler parlar. 0 = kapalı."
+uniform float uScale;
+uniform float uPassScale;
+uniform float2 uResolution;
+half4 main(float2 p) {
+    // G: boyut süzgeci. Noktanın çevresinde 'smallSize' yarıçaplı bir halkadaki 8 yöne bak: kaynak küçükse halka karanlığa düşer,
+    // genişse halkanın noktaları da parlaktır. İki halka (1× ve 1,6×): köşeler ve uzun şekiller de yakalansın.
+    float wide = 0.0;
+    if (smallSize > 0.0) {
+        float kk = max(knee, 0.001);
+        for (int ring = 0; ring < 2; ring++) {
+            float rr = smallSize * uPassScale * (ring == 0 ? 1.0 : 1.6);
+            float hit = 0.0;
+            for (int d = 0; d < 8; d++) {
+                float ang = 0.7853982 * float(d);
+                float2 q = clamp(p + float2(cos(ang), sin(ang)) * rr, float2(0.5), uResolution - 0.5);
+                hit += smoothstep(threshold - kk, threshold + kk, float(luma(image.eval(q).rgb)));
+            }
+            wide = max(wide, hit * 0.125);
+        }
+    }
+    if (keepAreas <= 0.0) return half4(0.0, half(wide), 0.0, 1.0);      // kapalıyken boş: boşuna örnek okunmasın
+    float k = max(knee, 0.001);
+    float gap = 32.0 * uScale * uPassScale;                       // 32 px (1080p) → bu dokunun pikseli
+    float cover = 0.0;
+    for (int j = 0; j < 4; j++) {
+        float wy = (j == 1 || j == 2) ? 0.3 : 0.2;                        // ortaya yakın noktalar biraz daha çok sayılır (toplam 1)
+        for (int i = 0; i < 4; i++) {
+            float wx = (i == 1 || i == 2) ? 0.3 : 0.2;
+            // kare dışına taşan nokta kenardaki piksele sıkıştırılır: kenardaki gökyüzü "küçük" sanılmasın
+            float2 q = clamp(p + float2(float(i) - 1.5, float(j) - 1.5) * gap, float2(0.5), uResolution - 0.5);
+            cover += wx * wy * smoothstep(threshold - k, threshold + k, float(luma(image.eval(q).rgb)));
+        }
+    }
+    return half4(half(cover), half(wide), 0.0, 1.0);
+}
+
+// @pass bright scale=0.5 in=area
+uniform shader image;
+uniform shader area;
+uniform float threshold;
+uniform float knee;
+uniform float keepAreas;
+uniform float smallSize;
 half4 main(float2 p) {
     half3 c = image.eval(p).rgb;
     float l = luma(c);                                           // parlaklık (gözün algısına göre)
@@ -48,6 +97,16 @@ half4 main(float2 p) {
     // smoothstep: l, (eşik − k) altındayken 0, (eşik + k) üstündeyken 1, arada yumuşak geçiş.
     // Çıktı = rengin kendisi × bu ağırlık: eşiğin altı SİYAH (parıltı üretmez), üstü kendi renginde.
     float w = smoothstep(threshold - k, threshold + k, l);
+    if (keepAreas > 0.0 && w > 0.0) {
+        // çevrenin %30'undan azı parlaksa küçük kaynak (dokunma), %50'sinden çoğu parlaksa geniş yüzey (tam kıs).
+        // Düz bir kenarda oran %50'dir: geniş yüzeyin kenarı da ışımaz.
+        float cover = float(area.eval(p).r);
+        w *= 1.0 - keepAreas * smoothstep(0.3, 0.5, cover);
+    }
+    if (smallSize > 0.0 && w > 0.0) {
+        // halkanın %12'sinden azı parlaksa küçük kaynak (dokunma), %35'inden çoğu parlaksa geniş şekil (tam kıs)
+        w *= 1.0 - smoothstep(0.12, 0.35, float(area.eval(p).g));
+    }
     return half4(c * half(w), 1.0);
 }
 

@@ -8,7 +8,7 @@ using Newtonsoft.Json.Linq;
 namespace MyProject.BLL
 {
     /// <summary>Paketler: zamanlamalı preset grupları ve editör çekirdeğinin "placePack" komutuna köprü.</summary>
-    public class PackService
+    public partial class PackService
     {
         private const int MaxOffsetMs = 600000;
         private const int MaxSeed = 16777215;
@@ -21,7 +21,9 @@ namespace MyProject.BLL
         public List<Pack> GetPacks(string search = null)
         {
             int userId = LibraryHelper.RequireUserId();
-            return _packs.GetByUser(userId, search);
+            List<Pack> packs = _packs.GetByUser(userId, search);
+            foreach (Pack p in packs) WithCount(p);
+            return packs;
         }
 
         /// <summary>Items dolu ve SortOrder sıralı.</summary>
@@ -31,7 +33,7 @@ namespace MyProject.BLL
             var pack = _packs.GetById(id);
             if (pack == null || pack.UserId != userId) return DataResult<Pack>.Fail(LibraryHelper.NotFound);
             pack.Items = _packs.GetItems(id);
-            return DataResult<Pack>.Ok(pack);
+            return DataResult<Pack>.Ok(WithCount(pack));
         }
 
         /// <summary>
@@ -57,6 +59,8 @@ namespace MyProject.BLL
             {
                 var old = _packs.GetById(pack.PackId);
                 if (old == null || old.UserId != userId) return DataResult<Pack>.Fail(LibraryHelper.NotFound);
+                if (old.ContentJson != null)
+                    return DataResult<Pack>.Fail("Bu paket zaman çizgisinde yapıldı; preset listesiyle düzenlenemez. Projeye bırakıp değiştirin ve aynı adla yeniden kaydedin.");
             }
             if (_packs.NameExists(userId, name, isUpdate ? pack.PackId : (int?)null))
                 return DataResult<Pack>.Fail("'" + name + "' adlı bir paketiniz zaten var. Başka bir ad seçin.");
@@ -153,11 +157,20 @@ namespace MyProject.BLL
         /// Editör çekirdeğinin "placePack" komutuna verilecek argümanlar (atMs HARİÇ):
         /// {"sourcePackId":7,"items":[{"effect":"shake","offsetMs":0,"params":{..},"envelope":{..},"intensity":1.0,"mix":1.0,"seed":48211,"label":"Sert Shake"}]}
         /// effect: yerleşikse Code, kullanıcı efektiyse "user/" + Code.
+        /// G89: zaman çizgisinden kaydedilen komboda "items" yerine "content" gelir; komut "placeCombo"dur: {"sourcePackId":7,"label":"Sert darbe","content":{…}}.
         /// </summary>
         public DataResult<string> GetPackPlacementJson(int id)
         {
             var packResult = GetPack(id);
             if (!packResult.Success) return DataResult<string>.Fail(packResult.Message);
+
+            if (packResult.Data.ContentJson != null)
+            {
+                string error;
+                JObject content = ComboContentRules.Read(packResult.Data.ContentJson, out error);
+                if (content == null) return DataResult<string>.Fail("'" + packResult.Data.Name + "' paketi okunamadı. " + error);
+                return DataResult<string>.Ok(new JObject { ["sourcePackId"] = id, ["label"] = packResult.Data.Name, ["content"] = content }.ToString(Formatting.None));
+            }
 
             var effectCache = new Dictionary<int, EffectDefinition>();
             var arr = new JArray();

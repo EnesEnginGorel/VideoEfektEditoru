@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -34,8 +35,8 @@ namespace MyProject.Engine.Analysis
             if (count < 1) throw new ArgumentException("count en az 1 olmalı (verilen: " + count + ").");
             var picked = new List<Moment>();
 
-            string err;
-            AnalyzedMedia music = ProjectAnalysis.PickAudioSource(analyses, null, true, out err);
+            MessageText err;
+            AnalyzedMedia music = ProjectAnalysis.PickAudioSourceText(analyses, null, true, out err);
             if (music != null)
             {
                 // en güçlü accent vuruşlar

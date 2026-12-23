@@ -21,7 +21,11 @@ namespace MyProject.UI.Presets
         private sealed class EffectItem
         {
             public EffectDefinition Definition;
-            public override string ToString() { return Definition.Name + " (" + Definition.Code + ")"; }
+            public override string ToString()
+            {
+                string name = Definition.UserId == null ? EffectText.NameByCode(Definition.Code, Definition.Name) : Definition.Name;
+                return name + " (" + Definition.Code + ")";
+            }
         }
 
         private readonly EffectPresetService _presets = new EffectPresetService();
@@ -61,7 +65,7 @@ namespace MyProject.UI.Presets
             _presetId = preset != null ? preset.EffectPresetId : 0;
             _isExisting = _presetId != 0;
 
-            Text = _isExisting ? "Preset düzenle" : "Yeni preset";
+            Text = _isExisting ? UiText.T("presetEdit.editTitle") : UiText.T("presetEdit.newTitle");
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new System.Drawing.Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2);
@@ -133,7 +137,7 @@ namespace MyProject.UI.Presets
             var item = _effectBox.SelectedItem as EffectItem;
             if (item == null)
             {
-                message = "Bir efekt seçin.";
+                message = UiText.T("presetEdit.pickEffect");
                 return false;
             }
 
@@ -173,16 +177,16 @@ namespace MyProject.UI.Presets
             left.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space2));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            left.Controls.Add(MakeFieldLabel("Ad"), 0, 0);
+            left.Controls.Add(MakeFieldLabel(UiText.T("presetEdit.nameLabel")), 0, 0);
             _nameBox.Dock = DockStyle.Fill;
             _nameBox.MaxLength = 100;
-            _nameBox.AccessibleName = "Preset adı";
+            _nameBox.AccessibleName = UiText.T("presetEdit.presetName");
             _nameBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             left.Controls.Add(_nameBox, 1, 0);
 
-            left.Controls.Add(MakeFieldLabel("Efekt"), 0, 1);
+            left.Controls.Add(MakeFieldLabel(UiText.T("presetEdit.effect")), 0, 1);
             _effectBox.Dock = DockStyle.Fill;
-            _effectBox.AccessibleName = "Efekt";
+            _effectBox.AccessibleName = UiText.T("presetEdit.effect");
             _effectBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             left.Controls.Add(_effectBox, 1, 1);
 
@@ -198,7 +202,7 @@ namespace MyProject.UI.Presets
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var caption = new Label { Text = "Önizleme", Font = UiTheme.BoldFont, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            var caption = new Label { Text = UiText.T("presetEdit.preview"), Font = UiTheme.BoldFont, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
             right.Controls.Add(caption, 0, 0);
 
             _previewBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
@@ -212,7 +216,7 @@ namespace MyProject.UI.Presets
             right.Controls.Add(_previewNote, 0, 2);
 
             // Zarf grafiği yalnız soldaki parametre panelinde (tek yerde); "Efekt hakkında" kartı sağ sütunun kalanını doldurur
-            var descCard = new CardPanel { HeaderText = "Efekt hakkında", Dock = DockStyle.Fill };
+            var descCard = new CardPanel { HeaderText = UiText.T("presetEdit.about"), Dock = DockStyle.Fill };
             _descLabel.Dock = DockStyle.Fill;
             _descLabel.ForeColor = UiTheme.MutedText;
             _descLabel.AutoSize = false;
@@ -226,11 +230,11 @@ namespace MyProject.UI.Presets
             // ---- alt şerit
             var bottom = new Panel { Dock = DockStyle.Fill };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true };
-            var save = MakeButton("Kaydet", ButtonKind.Primary);
+            var save = MakeButton(UiText.T("common.save"), ButtonKind.Primary);
             save.Click += (s, e) => OnSaveClicked();
-            var cancel = MakeButton("Vazgeç", ButtonKind.Secondary);
+            var cancel = MakeButton(UiText.T("common.cancel"), ButtonKind.Secondary);
             cancel.DialogResult = DialogResult.Cancel;
-            var reset = MakeButton("Varsayılanlara dön", ButtonKind.Ghost);
+            var reset = MakeButton(UiText.T("presetEdit.reset"), ButtonKind.Ghost);
             reset.Width = UiTheme.ButtonWidth + UiTheme.LabelWidth / 2;
             reset.Click += (s, e) => _panel.ResetToDefaults();
             buttons.Controls.Add(save);      // RightToLeft: ilk eklenen en sağda
@@ -277,7 +281,7 @@ namespace MyProject.UI.Presets
             var parsed = EffectDescriptor.Parse(item.Definition.SkslCode);
             if (!parsed.Success)
             {
-                _statusLabel.Text = "Efekt dosyası okunamadı: " + string.Join(" ", parsed.Errors);
+                _statusLabel.Text = UiText.F("presetEdit.effectReadFailed", string.Join(" ", parsed.Errors));
                 return;
             }
             JObject values = null;
@@ -286,7 +290,7 @@ namespace MyProject.UI.Presets
                 try { values = JObject.Parse(valuesJson); }
                 catch (Newtonsoft.Json.JsonException) { values = null; }
             }
-            _descLabel.Text = item.Definition.Description;
+            _descLabel.Text = EffectText.Description(parsed.Descriptor);
             _panel.Bind(parsed.Descriptor, values);
             SchedulePreview();
         }
@@ -390,12 +394,12 @@ namespace MyProject.UI.Presets
             string message;
             if (!TrySave(out message))
             {
-                MessageBox.Show(this, message, "Preset kaydedilemedi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, message, UiText.T("presetEdit.saveFailed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             // Uyarı varsa (sıkıştırılan değer vb.) kullanıcıya bilgi olarak göster
             if (message.IndexOf("Uyarılar", StringComparison.Ordinal) >= 0)
-                MessageBox.Show(this, message, "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, message, UiText.T("common.info"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             DialogResult = DialogResult.OK;
         }
     }

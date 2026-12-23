@@ -55,11 +55,13 @@ namespace MyProject.Engine.Gizmo
                 width = media.Width; height = media.Height;
             }
             double fit = Math.Min(ctx.CanvasW / width, ctx.CanvasH / height);
-            double scale = V(clip, "transform.scale", tr.Scale, local);
+            double scale = V(clip, "transform.scale", tr.Scale, local), rot = V(clip, "transform.rotationDeg", tr.RotationDeg, local);
+            double ox, oy;
+            tr.CenterOffset(width * fit, height * fit, scale, rot, out ox, out oy);
             return new BoxFrame(
-                V(clip, "transform.x", tr.X, local) * ctx.CanvasW, V(clip, "transform.y", tr.Y, local) * ctx.CanvasH,
+                V(clip, "transform.x", tr.X, local) * ctx.CanvasW + ox, V(clip, "transform.y", tr.Y, local) * ctx.CanvasH + oy,
                 width * fit * scale, height * fit * scale,
-                V(clip, "transform.rotationDeg", tr.RotationDeg, local), tr.FlipH, tr.FlipV, cam);
+                rot, tr.FlipH, tr.FlipV, cam);
         }
 
         internal static BoxFrame TextFrame(GizmoContext ctx, TextItem text, CameraMap cam, out long local)
@@ -112,7 +114,7 @@ namespace MyProject.Engine.Gizmo
             if (clip.Mask != null) AddMask(ctx, set, clip, clip.Mask, f, local, ctx.Mode == GizmoMode.Mask);
             if (ctx.Mode == GizmoMode.Mask && clip.Mask != null) return set;   // maske kipinde klip tutamakları yok
 
-            set.Handles.Add(new GizmoHandle { Kind = HandleKind.Move, Label = "Taşı", Polygon = corners, Cursor = GizmoCursor.Move });
+            set.Handles.Add(new GizmoHandle { Kind = HandleKind.Move, LabelText = Msg.T("engine.gizmo.move", "Taşı"), Polygon = corners, Cursor = GizmoCursor.Move });
             if (ctx.Mode == GizmoMode.Crop)
             {
                 // kenar tutamakları (kaynak koordinatında sol/üst/sağ/alt)
@@ -121,7 +123,7 @@ namespace MyProject.Engine.Gizmo
                     f.ToScreen(l, (t + b) / 2), f.ToScreen((l + r) / 2, t), f.ToScreen(r, (t + b) / 2), f.ToScreen((l + r) / 2, b)
                 };
                 for (int i = 0; i < 4; i++)
-                    set.Handles.Add(new GizmoHandle { Kind = HandleKind.CropEdge, Index = i, Label = "Kırp", Position = mids[i], Cursor = EdgeCursor(mids[i], corners), HitRadiusPx = 9 });
+                    set.Handles.Add(new GizmoHandle { Kind = HandleKind.CropEdge, Index = i, LabelText = Msg.T("engine.gizmo.crop", "Kırp"), Position = mids[i], Cursor = EdgeCursor(mids[i], corners), HitRadiusPx = 9 });
                 return set;
             }
             AddTransformHandles(ctx, set, f, corners);
@@ -136,7 +138,7 @@ namespace MyProject.Engine.Gizmo
             var set = new GizmoSet { ItemId = text.Id, Target = GizmoTarget.Text, Mode = GizmoMode.Transform, Locked = track.Locked, Title = text.Id };
             PointD[] corners = f.ScreenCorners(0, 0, 1, 1);
             set.Outlines.Add(new GizmoOutline { Kind = OutlineKind.Box, Points = corners });
-            set.Handles.Add(new GizmoHandle { Kind = HandleKind.Move, Label = "Taşı", Polygon = corners, Cursor = GizmoCursor.Move });
+            set.Handles.Add(new GizmoHandle { Kind = HandleKind.Move, LabelText = Msg.T("engine.gizmo.move", "Taşı"), Polygon = corners, Cursor = GizmoCursor.Move });
             AddTransformHandles(ctx, set, f, corners);
             return set;
         }
@@ -147,7 +149,7 @@ namespace MyProject.Engine.Gizmo
             for (int i = 0; i < 4; i++)
                 set.Handles.Add(new GizmoHandle
                 {
-                    Kind = HandleKind.ScaleCorner, Index = i, Label = "Ölçekle", Position = corners[i], HitRadiusPx = 9,
+                    Kind = HandleKind.ScaleCorner, Index = i, LabelText = Msg.T("engine.gizmo.scale", "Ölçekle"), Position = corners[i], HitRadiusPx = 9,
                     Cursor = ((corners[i].X - center.X) * (corners[i].Y - center.Y) >= 0) ? GizmoCursor.SizeNWSE : GizmoCursor.SizeNESW
                 });
             // döndürme topuzu: kutunun "yukarı" yönünde, en üst noktanın biraz ötesinde (kamera dönmesi dahil)
@@ -158,7 +160,7 @@ namespace MyProject.Engine.Gizmo
             foreach (PointD c in corners) reach = Math.Max(reach, PointD.Dot(c - center, up));
             set.Handles.Add(new GizmoHandle
             {
-                Kind = HandleKind.Rotate, Label = "Döndür", Position = KeepNear(ctx, center + up * (reach + ctx.KnobOffsetPx * ctx.CanvasPerViewPx)),
+                Kind = HandleKind.Rotate, LabelText = Msg.T("engine.gizmo.rotate", "Döndür"), Position = KeepNear(ctx, center + up * (reach + ctx.KnobOffsetPx * ctx.CanvasPerViewPx)),
                 Cursor = GizmoCursor.Rotate, HitRadiusPx = 10, Round = true
             });
         }
@@ -201,19 +203,19 @@ namespace MyProject.Engine.Gizmo
             if (!handles) return;
 
             PointD[] corners = space.ScreenCorners(l, t, r, b);
-            set.Handles.Add(new GizmoHandle { Kind = HandleKind.MaskMove, Label = "Maskeyi taşı", Polygon = m.Shape == "ellipse" ? outline : corners, Cursor = GizmoCursor.Move });
+            set.Handles.Add(new GizmoHandle { Kind = HandleKind.MaskMove, LabelText = Msg.T("engine.gizmo.moveMask", "Maskeyi taşı"), Polygon = m.Shape == "ellipse" ? outline : corners, Cursor = GizmoCursor.Move });
             PointD center = space.ToScreen(x, y);
             for (int i = 0; i < 4; i++)
                 set.Handles.Add(new GizmoHandle
                 {
-                    Kind = HandleKind.MaskCorner, Index = i, Label = "Maskeyi boyutlandır", Position = corners[i], HitRadiusPx = 9,
+                    Kind = HandleKind.MaskCorner, Index = i, LabelText = Msg.T("engine.gizmo.sizeMask", "Maskeyi boyutlandır"), Position = corners[i], HitRadiusPx = 9,
                     Cursor = ((corners[i].X - center.X) * (corners[i].Y - center.Y) >= 0) ? GizmoCursor.SizeNWSE : GizmoCursor.SizeNESW
                 });
             // yumuşaklık topuzu: sağ kenarın ortasından dışarı feather kadar (kutu yüksekliği biriminde)
             double fu = feather * space.H / Math.Max(1e-9, space.W);
             set.Handles.Add(new GizmoHandle
             {
-                Kind = HandleKind.MaskFeather, Label = "Yumuşaklık", Position = space.ToScreen(r + fu, y), Cursor = GizmoCursor.SizeWE, Round = true, HitRadiusPx = 9
+                Kind = HandleKind.MaskFeather, LabelText = Msg.T("engine.gizmo.feather", "Yumuşaklık"), Position = space.ToScreen(r + fu, y), Cursor = GizmoCursor.SizeWE, Round = true, HitRadiusPx = 9
             });
         }
 
@@ -229,12 +231,12 @@ namespace MyProject.Engine.Gizmo
             double w = ctx.CanvasW, h = ctx.CanvasH, inset = 0.1;
             PointD[] c = { new PointD(w * inset, h * inset), new PointD(w * (1 - inset), h * inset), new PointD(w * (1 - inset), h * (1 - inset)), new PointD(w * inset, h * (1 - inset)) };
             set.Outlines.Add(new GizmoOutline { Kind = OutlineKind.CameraFrame, Points = c });
-            set.Handles.Add(new GizmoHandle { Kind = HandleKind.CameraPan, Label = "Kamerayı kaydır", Polygon = c, Cursor = GizmoCursor.Move });
+            set.Handles.Add(new GizmoHandle { Kind = HandleKind.CameraPan, LabelText = Msg.T("engine.gizmo.panCamera", "Kamerayı kaydır"), Polygon = c, Cursor = GizmoCursor.Move });
             for (int i = 0; i < 4; i++)
-                set.Handles.Add(new GizmoHandle { Kind = HandleKind.CameraZoom, Index = i, Label = "Yakınlaştır", Position = c[i], HitRadiusPx = 9, Cursor = i % 2 == 0 ? GizmoCursor.SizeNWSE : GizmoCursor.SizeNESW });
+                set.Handles.Add(new GizmoHandle { Kind = HandleKind.CameraZoom, Index = i, LabelText = Msg.T("engine.gizmo.zoomCamera", "Yakınlaştır"), Position = c[i], HitRadiusPx = 9, Cursor = i % 2 == 0 ? GizmoCursor.SizeNWSE : GizmoCursor.SizeNESW });
             set.Handles.Add(new GizmoHandle
             {
-                Kind = HandleKind.CameraRotate, Label = "Kamerayı döndür", Position = new PointD(w / 2, h * inset - ctx.KnobOffsetPx * ctx.CanvasPerViewPx),
+                Kind = HandleKind.CameraRotate, LabelText = Msg.T("engine.gizmo.rotateCamera", "Kamerayı döndür"), Position = new PointD(w / 2, h * inset - ctx.KnobOffsetPx * ctx.CanvasPerViewPx),
                 Cursor = GizmoCursor.Rotate, Round = true, HitRadiusPx = 10
             });
             return set;

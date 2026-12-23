@@ -30,7 +30,7 @@ namespace MyProject.UI.Packs
         /// <summary>Milisaniyeyi "0.590 sn" biçimine çevirir (nokta ayracı; Türkçe Windows'ta virgül çıkmasın).</summary>
         public static string FormatSeconds(int ms)
         {
-            return (ms / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn";
+            return UiText.F("packs.seconds", (ms / 1000.0).ToString("0.000", CultureInfo.InvariantCulture));
         }
 
         private static int EnvelopeMs(string json)

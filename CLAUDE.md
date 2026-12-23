@@ -66,6 +66,8 @@ tools\vfxcli → Engine                         (komut satırı yüzü)
 - **ffmpeg stderr** asenkron okunmalı (`BeginErrorReadLine`), yoksa tampon dolar ve süreç kilitlenir.
 - **SkiaSharp 3.116.1:** `SKRuntimeShaderBuilder`'ı dispose etmek bağlı `SKRuntimeEffect`'i de yok eder → sonraki kullanımda
   `AccessViolationException` (yakalanamaz). Efekt başına tek builder, ömür boyu; yalnız `Build()` çıktısını dispose et.
+- **SkiaSharp 3.116.1 `Build()` çöp toplayıcıyla yarışır:** geçici uniform verisi native çağrı sırasında silinebilir → yığın bozulur, süreç
+  sonraki bir çizimde çöker. Builder'da `Build()` çağırma; `RuntimeBuild.Shader(builder)` / `RuntimeBuild.Blender(builder)` kullan.
 - **Skia uniform'ları:** yalnız `SKRuntimeEffect.Uniforms` listesindeki isimleri ata; bildirilmemiş uniform hata verir.
   SkSL yerleşik adları (`degrees`, `length`, `step`…) uniform adı olamaz (`angleDeg`, `blurLength` kullan).
 - **CPU Skia hızı (1080p):** her `image.eval` ≈ 15 ms, `noise2` ≈ 60 ms, `hash12` ≈ 15 ms. Kapı 100 ms/kare; çok örnekli bulanıklıklar yalnız

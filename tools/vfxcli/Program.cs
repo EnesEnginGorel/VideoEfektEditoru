@@ -51,8 +51,9 @@ namespace VfxCli
             new[] { "scenes <video|proje> [--threshold 0.4] [--json]", "  Sahne kesmelerini bulur" },
             new[] { "scenes <proje> --add-markers [--label kesme]", "      Her kesmeye işaret koyar (tek adım, kaydeder)" },
             new[] { "scenes <proje> --place <efekt> [--offset-ms -40]", "   Her kesmeye efekt koyar (tek adım, kaydeder)" },
-            new[] { "analyze <video|proje> [--force]", "                   Sesi/görüntüyü bir kez analiz eder (vuruş, sessizlik, ses yüksekliği, sahne kesmesi) → analysis.json yolu + özet" },
+            new[] { "analyze <video|proje> [--force] [--score]", "                   Sesi/görüntüyü bir kez analiz eder (vuruş, sessizlik, ses yüksekliği, sahne kesmesi) → analysis.json yolu + özet; --score: an puanı (netlik, pozlama, hareket)" },
             new[] { "beats <video|proje> [--json] [--min-strength 0.3] [--accents-only] [--every 1|2|4] [--media md_2]", " Müziğin vuruşları (BPM, güven, vuruş listesi; projede PROJE zamanında)" },
+            new[] { "beats <proje> --cuts [--json] [--media md_2]", " Kesim–vuruş raporu: her kesmenin en yakın vuruşa sapması (ms), 70 ms içindekilerin oranı, medyan, en kötü 5" },
             new[] { "beats <proje> --add-markers [--label vuruş]  |  --place <efekt> [--offset-ms -40] [--every 2|4]", " Vuruşlara işaret / efekt koyar (tek adım, kaydeder; güven < 0.3 ise durur: --min-confidence)" },
             new[] { "structure <video|proje> [--json] [--add-markers] [--media md_2]", " Müziğin yapısı: bölümler (intro/build/drop/break/outro/verse) + drop anları; --add-markers (proje) bölüm başlarına/drop'lara işaret koyar (tek adım, kaydeder)" },
             new[] { "silence <video|proje> [--threshold-db -35] [--min-ms 400] [--json]", " Sessiz aralıklar (yalnız öneri; kesme UYGULANMAZ)" },
@@ -62,11 +63,13 @@ namespace VfxCli
             new[] { "keycolor <proje> --clip cl_1 [--at 1500]", " Klibin efektsiz karesinin kenar şeridinden zemin rengini tahmin eder (renk anahtarı için) → JSON {color, coverage, confidence, warning?}" },
             new[] { "sfx list", "                                   Kodla üretilen ses efektleri kataloğu (tür, ne duyulur/hangi matematik, ayarlar) — JSON" },
             new[] { "sfx render <tür> --out x.wav [--seed N] [--param ad=değer ...]", " Bir ses efektini WAV'a yazar (dinlemek için); ayarlar: durationMs, pitch, tone, intensity, pan" },
+            new[] { "music list", "                                 Kodla üretilen müzik kataloğu (tarzlar, tempo aralıkları, ayarlar) — JSON" },
+            new[] { "music render <phonk|trap> --out x.wav [--seed N] [--bpm N] [--key Am] [--durationMs N] [--energy 0..1]", " Bir parçayı WAV'a yazar (yanına kesin vuruş/bölüm analizi de)" },
             new[] { "help", "                                       Bu liste" }
         };
 
         private static readonly string[] Commands = { "commands", "catalog", "curves", "text-styles", "check-effect", "import", "new", "apply", "describe", "frame", "contact-sheet", "render", "scenes",
-            "analyze", "beats", "structure", "silence", "loudness", "lint", "moments", "keycolor", "describe-effect", "sfx", "help" };
+            "analyze", "beats", "structure", "silence", "loudness", "lint", "moments", "keycolor", "describe-effect", "sfx", "music", "help" };
 
         private static int Main(string[] argv)
         {
@@ -103,8 +106,8 @@ namespace VfxCli
                     case "contact-sheet": return CmdContactSheet(Parse(rest, 1, 1));
                     case "render": return CmdRender(Parse(rest, 1, 1, "no-audio", "gpu"));
                     case "scenes": return CmdScenes(Parse(rest, 1, 1, "json", "add-markers"));
-                    case "analyze": return CmdAnalyze(Parse(rest, 1, 1, "force"));
-                    case "beats": return CmdBeats(Parse(rest, 1, 1, "json", "add-markers", "accents-only"));
+                    case "analyze": return CmdAnalyze(Parse(rest, 1, 1, "force", "score"));
+                    case "beats": return CmdBeats(Parse(rest, 1, 1, "json", "add-markers", "accents-only", "cuts"));
                     case "structure": return CmdStructure(Parse(rest, 1, 1, "json", "add-markers"));
                     case "silence": return CmdSilence(Parse(rest, 1, 1, "json"));
                     case "loudness": return CmdLoudness(Parse(rest, 1, 1));
@@ -112,6 +115,7 @@ namespace VfxCli
                     case "moments": return CmdMoments(Parse(rest, 1, 1));
                     case "keycolor": return CmdKeyColor(Parse(rest, 1, 1));
                     case "sfx": return CmdSfx(rest);
+                    case "music": return CmdMusic(rest);
                     default: return 2;
                 }
             }
@@ -232,9 +236,11 @@ namespace VfxCli
                     po["default"] = p.Default;
                     if (p.Unit != null) po["unit"] = p.Unit;
                 }
+                if (p.ShowIf != null) po["showIf"] = p.ShowIf.Text;   // G80
                 ps.Add(po);
             }
             o["params"] = ps;
+            if (r.Warnings.Count > 0) o["warnings"] = new JArray(r.Warnings);   // G80
             if (r.Note != null)
             {
                 // G76: geçiş/üretici dosyası: ağırlık ölçülmez (efekt gibi tek girdisi yok); yığın izi yerine açıklama
@@ -345,6 +351,7 @@ namespace VfxCli
 
         private static int CmdApply(Args a)
         {
+            ApplyCacheDir(a);   // G83: addMedia sequence=true çalışma kopyası üretir
             ProjectDocument doc;
             if (!LoadProject(a.Positional[0], out doc)) return 1;
             IEffectSource effects = OpenEffects(a);
@@ -800,9 +807,14 @@ namespace VfxCli
         {
             w.WriteLine("vfxcli — Video Efekt Editörü komut satırı (ayrıntı: docs\\VFXCLI.md)");
             w.WriteLine();
+            // G84: bir LLM'in ilk okuyacağı 3 satır
+            w.WriteLine("Taslak (düzenlerken): render <proje> --out taslak.mp4 --height 480 --gpu  (küçük + GPU; 1080p 5 efektte CPU 172 ms → GPU 18 ms/kare)");
+            w.WriteLine("Son çıktı: --height ve --gpu vermeden (tam boyut, CPU, belirlenimli) ya da --preset reels|tiktok|youtube");
+            w.WriteLine("Müziğe göre zaman: önce analyze, sonra apply ile \"startMs\":\"beat:8\" (ya da \"bar:2\"), \"durationMs\":\"beats:2\" (belgeye ms yazılır)");
+            w.WriteLine();
             foreach (string[] h in Help) w.WriteLine("  vfxcli " + h[0] + h[1]);
             w.WriteLine();
-            w.WriteLine("Ortak seçenekler: --effects-dir <klasör> (kullanıcı efektleri), --cache-dir <klasör> (çalışma kopyaları; import/new)");
+            w.WriteLine("Ortak seçenekler: --effects-dir <klasör> (kullanıcı efektleri), --cache-dir <klasör> (çalışma kopyaları; import/new/apply)");
             w.WriteLine("Çıkış kodu: 0 başarı, 1 komut/doğrulama hatası (stdout'ta JSON), 2 kullanım hatası");
         }
 

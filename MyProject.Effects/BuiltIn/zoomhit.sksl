@@ -1,0 +1,136 @@
+/*{
+  "schemaVersion": 1,
+  "code": "zoomhit",
+  "name": "Zoom Vuruşu (yaylı)",
+  "category": "Darbe",
+  "description": "Görüntü birkaç karede yakınlaşır, yay gibi geri dönüp bir kez aşar ve yerine oturur; hızlı anlarında zoom bulanıklığı olur.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 900, "decayMs": 0, "curve": "linear" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Vurgu", "params": { "amount": 0.1, "riseMs": 100, "settleMs": 350, "rotation": 0 } },
+    { "name": "Gol", "params": { "amount": 0.2, "riseMs": 100, "settleMs": 450, "rotation": 1 } },
+    { "name": "Sert", "params": { "amount": 0.3, "riseMs": 70, "settleMs": 500, "rotation": -1 } }
+  ]
+}*/
+// ZOOM VURUŞU (yaylı) — ÇOK GEÇİŞLİ. Eski 'zoompunch' (yalnız büyüyüp sönme) yerine seçilebilecek yeni sürüm.
+// Gözle: görüntü 3 karede içeri fırlar (tepe), bir yay gibi geri gelirken başlangıç boyunun biraz ALTINA iner (tek aşma),
+// sonra tam eski boyunda durur. Hızlı gittiği karelerde merkezden dışa çizgi çizgi bulanır; durduğu anda keskindir.
+// Kare dışı gereken tek an aşma anıdır (görüntü hafif küçülür): orası AYNA ile doldurulur, siyah kenar olmaz.
+// Bulanıklık = 16 eşit aralıklı kopya, iki geçişte (4 sık adım + 4 seyrek adım), ikisi de YARIM boyutlu dokuda (T4-1; bkz. hitshake).
+// Son geçiş pikselin izi kısaysa (merkez, durgun kare) tam çözünürlükte KESKİN okur, uzunsa bulanık sonucu alır.
+// HIZ: 'if' içindeki tek turluk 'for' bilerek var: Skia CPU bloğu ancak o zaman atlar (bkz. whip_smooth).
+
+// ---- ortak yardımcılar ----
+// Ayna: kare dışına çıkan konum kenardan geri yansır.
+float2 zhMirror(float2 q, float2 r) { return r - abs(r - abs(q)); }
+// Çıktı pikseli p'nin girdide okunacağı yer: merkeze doğru z'ye böl (z > 1 → yakınlaşma), a radyan eğ.
+float2 zhMap(float2 p, float2 c, float z, float a) {
+    float2 v = (p - c) / z;
+    float ca = 1.0 - a * a * 0.5;                                     // küçük açı: cos a ≈ 1 − a²/2, sin a ≈ a
+    return c + float2(ca * v.x - a * v.y, a * v.x + ca * v.y);
+}
+
+// @pass durum scale=0.125
+// HIZ NOTU: yayın o andaki değeri bütün kare için aynıdır; her pikselde exp/cos hesaplamak yerine küçük dokuya bir kez yazılır
+// (kırmızı = şimdiki, yeşil = biraz önceki; bayt = yay × 200 + 55, böylece 0 ve 1 tam saklanır).
+uniform float uTime;
+uniform float riseMs;      // @label "Yükseliş (ms)" @min 40 @max 140 @default 100 @group advanced @desc "Tepeye kaç milisaniyede çıktığı; 100 = 30 fps'te 3 kare."
+uniform float settleMs;    // @label "Oturma (ms)" @min 200 @max 750 @default 400 @dice 300 600 @group advanced @desc "Tepeden sonra yayın durulma süresi."
+
+// Yay: 0 → 1 (yükseliş) → sönümlü salınım → 0. Bir kez eksiye geçer (aşma ≈ tepenin %16'sı), sonunda TAM 0.
+float zhSpring(float t) {
+    float rise = riseMs * 0.001;
+    if (t <= 0.0) return 0.0;
+    if (t < rise) { float x = t / rise; return x * (2.0 - x); }       // hızlı kalkar, tepede yavaşlar
+    float u = (t - rise) / (settleMs * 0.001);
+    if (u >= 1.0) return 0.0;
+    float w = clamp((u - 0.7) / 0.3, 0.0, 1.0);                       // son %30'da genlik sıfıra kapatılır
+    return exp(-5.2 * u) * cos(8.0 * u) * (1.0 - w * w * (3.0 - 2.0 * w));
+}
+half4 main(float2 p) {
+    float now = zhSpring(uTime);
+    float before = zhSpring(uTime - 0.0333333);                       // bir kare (30 fps) önce
+    return half4(half((now * 200.0 + 55.0) / 255.0), half((before * 200.0 + 55.0) / 255.0), 0.0, 1.0);
+}
+
+// @pass ince scale=0.5 in=durum
+uniform shader image;
+uniform shader durum;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;      // @label "Yakınlaşma" @min 0 @max 0.5 @default 0.15 @dice 0.08 0.25 @desc "Tepe anında görüntünün ne kadar büyüdüğü; 0.15 = %15."
+uniform float rotation;    // @label "Dönme (°)" @min -3 @max 3 @default 0 @dice -1 1 @desc "Tepe anındaki hafif eğilme; 0 = dönmez."
+uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Yakınlaşmanın yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Yakınlaşmanın dikey merkezi; 0 üst kenar, 1 alt kenar."
+uniform float blur;        // @label "Bulanıklık" @min 0 @max 2 @default 1 @desc "Zoom bulanıklığı; izin uzunluğu hızla orantılı, 0 = keskin."
+
+half4 main(float2 p) {
+    float2 s = (float2(durum.eval(uResolution * 0.5).rg) * 255.0 - 55.0) * 0.005;          // (şimdiki, önceki) yay değeri
+    float g = uEnv * uIntensity;
+    float2 c = float2(cx, cy) * uResolution;
+    float2 q = zhMap(p, c, 1.0 + amount * g * s.x, rotation * 0.01745329 * g * s.x);
+    float2 st = (zhMap(p, c, 1.0 + amount * g * s.y, rotation * 0.01745329 * g * s.y) - q) * (blur * 0.0625);
+    half4 sum = (image.eval(zhMirror(q - 1.5 * st, uResolution))
+               + image.eval(zhMirror(q - 0.5 * st, uResolution))
+               + image.eval(zhMirror(q + 0.5 * st, uResolution))
+               + image.eval(zhMirror(q + 1.5 * st, uResolution))) * 0.25;
+    return sum;
+}
+
+// @pass iz scale=0.5 in=ince,durum
+uniform shader ince;
+uniform shader durum;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float amount;
+uniform float rotation;
+uniform float cx;
+uniform float cy;
+uniform float blur;
+
+half4 main(float2 p) {
+    float2 s = (float2(durum.eval(uResolution * 0.5).rg) * 255.0 - 55.0) * 0.005;
+    float g = uEnv * uIntensity;
+    float2 c = float2(cx, cy) * uResolution;
+    float2 st = (zhMap(p, c, 1.0 + amount * g * s.y, rotation * 0.01745329 * g * s.y)
+               - zhMap(p, c, 1.0 + amount * g * s.x, rotation * 0.01745329 * g * s.x)) * (blur * 0.25);
+    return (ince.eval(zhMirror(p - 1.5 * st, uResolution))
+          + ince.eval(zhMirror(p - 0.5 * st, uResolution))
+          + ince.eval(zhMirror(p + 0.5 * st, uResolution))
+          + ince.eval(zhMirror(p + 1.5 * st, uResolution))) * 0.25;
+}
+
+// @pass final in=iz,durum
+uniform shader image;
+uniform shader iz;
+uniform shader durum;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float amount;
+uniform float rotation;
+uniform float cx;
+uniform float cy;
+uniform float blur;
+
+half4 main(float2 p) {
+    float2 s = (float2(durum.eval(uResolution * 0.5).rg) * 255.0 - 55.0) * 0.005;          // (şimdiki, önceki) yay değeri
+    float g = uEnv * uIntensity;
+    float2 c = float2(cx, cy) * uResolution;
+    float2 q = zhMap(p, c, 1.0 + amount * g * s.x, rotation * 0.01745329 * g * s.x);
+    float len = length(zhMap(p, c, 1.0 + amount * g * s.y, rotation * 0.01745329 * g * s.y) - q) * blur;   // bu pikselin iz boyu
+    half w = half(smoothstep(2.0 * uScale, 8.0 * uScale, len));        // 0 = keskin, 1 = bulanık
+    half4 sharp = half4(0.0);
+    half4 soft = half4(0.0);
+    if (w < 1.0) {
+        for (int once = 0; once < 1; once++) { sharp = image.eval(zhMirror(q, uResolution)); }
+    }
+    if (w > 0.0) {
+        for (int once = 0; once < 1; once++) { soft = iz.eval(p); }
+    }
+    return mix(sharp, soft, w);
+}

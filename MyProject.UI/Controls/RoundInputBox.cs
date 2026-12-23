@@ -18,6 +18,7 @@ namespace MyProject.UI.Controls
     public class RoundInputBox : UserControl, IThemeAware
     {
         private readonly TextBox _text = new TextBox();
+        private string _glyph = string.Empty;
         private readonly Label _placeholder = new Label { AutoSize = false, Cursor = Cursors.IBeam, TextAlign = ContentAlignment.MiddleLeft };
 
         public RoundInputBox()
@@ -55,6 +56,14 @@ namespace MyProject.UI.Controls
         {
             get { return _placeholder.Text; }
             set { _placeholder.Text = value ?? string.Empty; UpdatePlaceholder(); }
+        }
+
+        /// <summary>Kutunun başındaki soluk simge (ör. arama büyüteci, IconGlyphs.Search); boş = simge yok.</summary>
+        [DefaultValue("")]
+        public string Glyph
+        {
+            get { return _glyph; }
+            set { _glyph = value ?? string.Empty; LayoutParts(); Invalidate(); }
         }
 
         /// <summary>İpucu şu an görünüyor mu (test için).</summary>
@@ -123,9 +132,10 @@ namespace MyProject.UI.Controls
             }
             else
             {
-                _text.Width = Math.Max(10, Width - 2 * side);
-                _text.Location = new Point(side, (Height - _text.Height) / 2);
-                _placeholder.SetBounds(side, _text.Top, _text.Width, _text.Height);
+                int left = _glyph.Length > 0 ? side + UiTheme.InputGlyphWidth : side;
+                _text.Width = Math.Max(10, Width - left - side);
+                _text.Location = new Point(left, (Height - _text.Height) / 2);
+                _placeholder.SetBounds(left, _text.Top, _text.Width, _text.Height);
             }
         }
 
@@ -173,6 +183,9 @@ namespace MyProject.UI.Controls
             var box = new RectangleF(0, 0, Width, Height);
             Color back = Enabled ? UiTheme.InputBackground : UiTheme.Blend(UiTheme.InputBackground, RoundRect.ParentBack(this), 0.5);
             RoundRect.Fill(g, box, UiTheme.RadiusSmall, back);
+            if (_glyph.Length > 0)
+                TextRenderer.DrawText(g, _glyph, UiTheme.IconFont(UiTheme.IconGlyphSmallSize), new Rectangle(UiTheme.Space2, 0, UiTheme.InputGlyphWidth, Height), UiTheme.MutedText, back,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             bool focused = _text.Focused;
             RoundRect.Stroke(g, box, UiTheme.RadiusSmall, focused ? UiTheme.Accent : UiTheme.Border,
                 focused ? UiTheme.InputFocusBorderWidth : UiTheme.InputBorderWidth);

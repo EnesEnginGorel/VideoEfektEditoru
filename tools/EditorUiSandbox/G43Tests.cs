@@ -587,7 +587,8 @@ namespace EditorUiSandbox
             Check("Explorer bırakma: 2 klip eklendi (" + (p.S.Document.Tracks.Sum(t => t.Clips.Count) - clips) + "), " + ms + " ms", p.S.Document.Tracks.Sum(t => t.Clips.Count) == clips + 2);
             Track it;
             if (imgClip != null) p.S.Document.FindClip(imgClip.Id, out it); else it = null;
-            Check("görsel bırakılan ana (5000 ms) ve bırakılan satıra (video A izi) kondu", imgClip != null && imgClip.StartMs == 5000 && it != null && it.Id == p.TrackA);
+            // G96-C: A katmanında 5000 dolu → görsel, zamanı kaymadan A'nın HEMEN ÜSTÜNDE yeni video katmanına konur
+            Check("görsel bırakılan ana (5000 ms), dolu A katmanının hemen üstündeki yeni katmana kondu", imgClip != null && imgClip.StartMs == 5000 && it != null && it.Kind == ProjectDocument.VideoKind && it.Clips.Count == 1 && p.S.Document.Tracks.IndexOf(it) == p.S.Document.Tracks.FindIndex(t => t.Id == p.TrackA) + 1);
             Check("müzik görselin bittiği yere ardışık (8000 ms), ses izinde (video izine konamaz)", wavClip != null && wavClip.StartMs == 8000);
             Check("görsel/ses KOPYALANMADI: medya yolu özgün dosya", p.S.Document.MediaPool.Any(m => m.Path == p.Png) && p.S.Document.MediaPool.Any(m => m.Path == p.Wav));
             Check("her dosya TEK Batch (revision +2) ve ≤ 1 sn/dosya", p.S.Revision == rev + 2 && ms <= 2000);

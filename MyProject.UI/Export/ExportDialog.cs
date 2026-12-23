@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,14 +22,14 @@ namespace MyProject.UI.Export
     /// </summary>
     public class ExportDialog : Form
     {
-        private static readonly CultureInfo Tr = new CultureInfo("tr-TR");   // yalnız ekranda gösterilen sayılar (ondalık virgül)
+        private static CultureInfo Tr { get { return UiText.Culture; } }   // yalnız ekranda gösterilen sayılar (ondalık ayracı dile göre)
         private static readonly int[] HeightSteps = { 480, 720, 1080 };       // sekmelerde küçükten büyüğe; kaynaktan büyük olanlar çıkarılır
         private static readonly int[] CrfSteps = { 18, 23, 28 };
         /// <summary>G67: "Hazır ayar" sekmeleri: görünen ad (PlatformTable.Title) → ExportPresets adı. YouTube Shorts değerleri Reels/TikTok ile aynıdır (CRF 20, ≤ 1920) ama ExportPresets'te ayrı "shorts" satırı vardır (G67-b).</summary>
         private static readonly string[] PresetPlatforms = { "reels", "tiktok", "shorts", "youtube" };
         private static readonly string[] PresetExportNames = { "reels", "tiktok", "shorts", "youtube" };   // G67-b: shorts artık kendi satırı
-        public const string CustomPresetTitle = "Özel";
-        private static readonly string[] QualityNames = { "Yüksek (CRF 18)", "Orta (CRF 23)", "Küçük dosya (CRF 28)" };
+        public static string CustomPresetTitle { get { return UiText.T("export.presetCustom"); } }
+        private static string[] QualityNames { get { return new[] { UiText.T("export.qualityHigh"), UiText.T("export.qualityMedium"), UiText.T("export.qualitySmall") }; } }
 
         private readonly ProjectDocument _doc;
         private readonly IEffectSource _effects;
@@ -39,33 +40,33 @@ namespace MyProject.UI.Export
         private readonly List<int?> _resolutionHeights = new List<int?>();   // sekme sırasıyla aynı; null = kaynak boyutu
         private readonly ExportEta _eta = new ExportEta();
 
-        private readonly RoundInputBox _pathBox = new RoundInputBox { AccessibleName = "Çıktı dosyası" };
-        private readonly RoundButton _browseButton = new RoundButton { Text = "Gözat…", Kind = ButtonKind.Secondary };
+        private readonly RoundInputBox _pathBox = new RoundInputBox { AccessibleName = UiText.T("export.outputFile") };
+        private readonly RoundButton _browseButton = new RoundButton { Text = UiText.T("export.browse"), Kind = ButtonKind.Secondary };
         // G67: platform hazır ayarı (Özel = bugünkü elle seçim). Değerler Engine'deki ExportPresets tablosundan gelir; formda sayı tutulmaz.
-        private readonly SegmentedTabs _presetTabs = new SegmentedTabs { AccessibleName = "Hazır ayar" };
+        private readonly SegmentedTabs _presetTabs = new SegmentedTabs { AccessibleName = UiText.T("export.preset") };
         private readonly Label _presetNote = new Label { AutoSize = false };
-        private readonly SegmentedTabs _resolutionTabs = new SegmentedTabs { AccessibleName = "Çözünürlük" };
-        private readonly SegmentedTabs _qualityTabs = new SegmentedTabs { AccessibleName = "Kalite" };
-        private readonly ToggleSwitch _audioToggle = new ToggleSwitch { Text = "Sesi dahil et", AccessibleName = "Sesi dahil et" };
+        private readonly SegmentedTabs _resolutionTabs = new SegmentedTabs { AccessibleName = UiText.T("export.resolution") };
+        private readonly SegmentedTabs _qualityTabs = new SegmentedTabs { AccessibleName = UiText.T("export.quality") };
+        private readonly ToggleSwitch _audioToggle = new ToggleSwitch { Text = UiText.T("export.includeAudio"), AccessibleName = UiText.T("export.includeAudio") };
         private readonly Label _audioNote = new Label { AutoSize = true };
         // G67-b: hazır ayar seçiliyken çözünürlük/kalite sekmeleri hazır ayarın DEĞERİNİ gösterir ve kilitlenir; "Özel"e dönünce eski seçim geri gelir.
-        private readonly Label _resolutionHint = new Label { AutoSize = false, Text = "Hazır ayardan", Visible = false };
-        private readonly Label _qualityHint = new Label { AutoSize = false, Text = "Hazır ayardan", Visible = false };
+        private readonly Label _resolutionHint = new Label { AutoSize = false, Text = UiText.T("export.fromPreset"), Visible = false };
+        private readonly Label _qualityHint = new Label { AutoSize = false, Text = UiText.T("export.fromPreset"), Visible = false };
         private bool _presetShown;                               // sekmelerde şu an hazır ayar değeri mi var?
         private List<string> _savedResolutionItems, _savedQualityItems;
         private int _savedResolutionIndex, _savedQualityIndex;   // kullanıcının son ÖZEL seçimi
-        private readonly ToggleSwitch _openFolderToggle = new ToggleSwitch { Text = "Klasörü aç", AccessibleName = "Bitince klasörü aç" };
+        private readonly ToggleSwitch _openFolderToggle = new ToggleSwitch { Text = UiText.T("export.openFolder"), AccessibleName = UiText.T("export.openFolderWhenDone") };
         // G54: varsayılan GPU (yoksa CPU); işaretlenirse bayt bayt kanonik CPU çizimi (daha yavaş)
-        private readonly ToggleSwitch _exactCpuToggle = new ToggleSwitch { Text = "Tam doğru (CPU) — daha yavaş, bayt bayt kanonik", AccessibleName = "Tam doğru CPU çizimi" };
+        private readonly ToggleSwitch _exactCpuToggle = new ToggleSwitch { Text = UiText.T("export.exactCpu"), AccessibleName = UiText.T("export.exactCpuName") };
         private readonly Label _backendLabel = new Label { AutoSize = false };
         private readonly Label _summaryLabel = new Label { AutoSize = true };
-        private readonly RoundProgressBar _progressBar = new RoundProgressBar { AccessibleName = "Dışa aktarma ilerlemesi" };
+        private readonly RoundProgressBar _progressBar = new RoundProgressBar { AccessibleName = UiText.T("export.progressName") };
         private readonly Label _progressLabel = new Label { AutoSize = true };
         private readonly TextBox _statusBox = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None };
-        private readonly RoundButton _exportButton = new RoundButton { Text = "Başlat", Kind = ButtonKind.Primary };
-        private readonly RoundButton _cancelButton = new RoundButton { Text = "İptal", Kind = ButtonKind.Secondary, Enabled = false };
-        private readonly RoundButton _showButton = new RoundButton { Text = "Klasörde göster", Kind = ButtonKind.Secondary, Enabled = false };
-        private readonly RoundButton _closeButton = new RoundButton { Text = "Kapat", Kind = ButtonKind.Ghost };
+        private readonly RoundButton _exportButton = new RoundButton { Text = UiText.T("export.start"), Kind = ButtonKind.Primary };
+        private readonly RoundButton _cancelButton = new RoundButton { Text = UiText.T("export.cancel"), Kind = ButtonKind.Secondary, Enabled = false };
+        private readonly RoundButton _showButton = new RoundButton { Text = UiText.T("export.showInFolder"), Kind = ButtonKind.Secondary, Enabled = false };
+        private readonly RoundButton _closeButton = new RoundButton { Text = UiText.T("export.close"), Kind = ButtonKind.Ghost };
 
         private CancellationTokenSource _cts;
         private Stopwatch _stopwatch;
@@ -84,13 +85,14 @@ namespace MyProject.UI.Export
             FrameRate fps;
             bool fpsOk = FrameRate.TryParse(snapshot.Fps, out fps) && fps.IsValid;
             bool hasMedia = snapshot.Media != null;
-            bool videoless = !hasMedia && RenderService.UsesCompositor(snapshot);
+            bool composed = RenderService.UsesCompositor(snapshot);   // çok klipli/videosuz: ses zaman çizgisindeki kliplerden karıştırılır
+            bool videoless = !hasMedia && composed;
             _canExport = hasMedia || videoless;
-            _durationMs = hasMedia ? snapshot.Media.DurationMs : videoless ? MyProject.Engine.Timeline.ProjectDurationMs(snapshot) : 0;
+            _durationMs = _canExport ? RenderService.ProjectLengthMs(snapshot) : 0;   // G94: ilk videonun değil, dışa aktarılacak zaman çizgisinin süresi
             _totalFrames = _canExport && fpsOk ? Math.Max(1, TimeMap.FrameAtMs(fps, _durationMs)) : 0;
-            _hasAudio = hasMedia ? ProbeHasAudio(snapshot.Media.Path) : videoless && HasClipAudio(snapshot);
+            _hasAudio = composed ? HasClipAudio(snapshot) : hasMedia && ProbeHasAudio(snapshot.Media.Path);   // G94-A3: eskiden hep ilk videoya bakılıyordu; sessiz video + müzik sessiz çıkıyordu
 
-            Text = "Dışa Aktar";
+            Text = UiText.T("export.title");
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -106,7 +108,7 @@ namespace MyProject.UI.Export
 
             if (!_canExport)
             {
-                SetStatus("Projede video yok: önce bir video açın.");
+                SetStatus(UiText.T("export.noVideoOpenFirst"));
                 _exportButton.Enabled = false;
             }
 
@@ -208,7 +210,7 @@ namespace MyProject.UI.Export
             bool custom = p == null;
             _resolutionTabs.Enabled = custom && !_running;
             _qualityTabs.Enabled = custom && !_running;
-            _presetNote.Text = custom ? "" : "En çok " + p.MaxHeight + " yükseklik (büyütmez) · CRF " + p.Crf + " · ses AAC 192k · ses sınırlayıcı açık";
+            _presetNote.Text = custom ? "" : UiText.F("export.presetNote", p.MaxHeight, p.Crf);
             ShowPresetValues(p);
         }
 
@@ -237,9 +239,9 @@ namespace MyProject.UI.Export
             _savedResolutionIndex = _resolutionTabs.SelectedIndex;
             _savedQualityIndex = _qualityTabs.SelectedIndex;
             _presetShown = true;
-            SetSingleItem(_resolutionTabs, "≤ " + p.MaxHeight + "p (hazır ayar)");
-            SetSingleItem(_qualityTabs, "CRF " + p.Crf + " (hazır ayar)");
-            if (_hasAudio) _audioNote.Text = "AAC 192k · sınırlayıcı açık (hazır ayardan)";
+            SetSingleItem(_resolutionTabs, UiText.F("export.presetHeight", p.MaxHeight));
+            SetSingleItem(_qualityTabs, UiText.F("export.presetCrf", p.Crf));
+            if (_hasAudio) _audioNote.Text = UiText.T("export.presetAudio");
         }
 
         private static void SetSingleItem(SegmentedTabs tabs, string text)
@@ -277,14 +279,14 @@ namespace MyProject.UI.Export
 
             if (!_canExport)
             {
-                failed.Errors.Add(new EngineError(ErrorCodes.NoMedia, "Projede video yok.", "önce bir video açın", "media"));
+                failed.Errors.Add(new EngineError(ErrorCodes.NoMedia, UiText.T("export.errNoVideo"), UiText.T("export.errNoVideoHint"), "media"));
                 return failed;
             }
             string path = _pathBox.Text.Trim();
             if (path.Length == 0)
             {
-                SetStatus("Çıktı dosyası seçilmedi: \"Gözat…\" ile bir .mp4 dosya adı verin.");
-                failed.Errors.Add(new EngineError(ErrorCodes.MissingArg, "Çıktı dosyası seçilmedi.", "Gözat… ile bir .mp4 yolu seçin", "outputPath"));
+                SetStatus(UiText.T("export.statusNoOutput"));
+                failed.Errors.Add(new EngineError(ErrorCodes.MissingArg, UiText.T("export.errNoOutput"), UiText.T("export.errNoOutputHint"), "outputPath"));
                 return failed;
             }
             if (!path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) { path += ".mp4"; _pathBox.Text = path; }
@@ -295,14 +297,14 @@ namespace MyProject.UI.Export
             }
             catch (Exception ex)
             {
-                SetStatus("Çıktı klasörü hazırlanamadı: " + ex.Message);
-                failed.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Çıktı klasörü hazırlanamadı: " + ex.Message, "geçerli ve yazılabilir bir klasör seçin", "outputPath"));
+                SetStatus(UiText.F("export.errFolder", ex.Message));
+                failed.Errors.Add(new EngineError(ErrorCodes.InvalidValue, UiText.F("export.errFolder", ex.Message), UiText.T("export.errFolderHint"), "outputPath"));
                 return failed;
             }
             if (File.Exists(path) && !ConfirmOverwrite(path))
             {
-                SetStatus("Dışa aktarma başlatılmadı: dosya zaten var.");
-                failed.Errors.Add(new EngineError(ErrorCodes.Cancelled, "Var olan dosyanın üzerine yazılmadı.", "başka bir dosya adı seçin", "outputPath"));
+                SetStatus(UiText.T("export.statusExists"));
+                failed.Errors.Add(new EngineError(ErrorCodes.Cancelled, UiText.T("export.errExists"), UiText.T("export.errExistsHint"), "outputPath"));
                 return failed;
             }
 
@@ -314,7 +316,7 @@ namespace MyProject.UI.Export
             _stopwatch = Stopwatch.StartNew();
             WasCancelled = false;
             SetRunning(true);
-            SetStatus("Dışa aktarılıyor…");
+            SetStatus(UiText.T("export.exporting"));
             UpdateProgress(0.0);
             _progressBar.Indeterminate = true;   // ffmpeg ve efektler hazırlanırken: ilk gerçek ilerleme gelene kadar kayan parça
 
@@ -329,13 +331,13 @@ namespace MyProject.UI.Export
             catch (OperationCanceledException)
             {
                 result = new ExportResult();
-                result.Errors.Add(new EngineError(ErrorCodes.Cancelled, "İptal edildi.", null, "outputPath"));
+                result.Errors.Add(new EngineError(ErrorCodes.Cancelled, UiText.T("export.errCancelled"), null, "outputPath"));
                 WasCancelled = true;
             }
             catch (Exception ex)
             {
                 result = new ExportResult();
-                result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, "Dışa aktarma başarısız: " + ex.Message, "ayrıntı için ffmpeg çıktısına bakın", "outputPath"));
+                result.Errors.Add(new EngineError(ErrorCodes.RenderFailed, UiText.F("export.errFailed", ex.Message), UiText.T("export.errFailedHint"), "outputPath"));
             }
             _stopwatch.Stop();
             if (!WasCancelled && !string.IsNullOrEmpty(result.BackendInfo)) UpdateBackendText(result.BackendInfo);
@@ -343,12 +345,12 @@ namespace MyProject.UI.Export
             if (WasCancelled)
             {
                 TryDelete(path);
-                SetStatus("İptal edildi, yarım dosya silindi.");
+                SetStatus(UiText.T("export.statusCancelled"));
             }
             else if (result.Ok)
             {
                 UpdateProgress(1.0);
-                SetStatus("Bitti: " + path + " (" + FormatSize(path) + ", " + ExportEta.Format(_stopwatch.Elapsed) + ")" + DescribeWarnings(result));
+                SetStatus(UiText.F("export.statusDone", path, FormatSize(path), ExportEta.Format(_stopwatch.Elapsed)) + DescribeWarnings(result));
             }
             else
             {
@@ -372,7 +374,7 @@ namespace MyProject.UI.Export
             {
                 try { cts.Cancel(); } catch (ObjectDisposedException) { }
                 _cancelButton.Enabled = false;
-                _progressLabel.Text = "İptal ediliyor…";
+                _progressLabel.Text = UiText.T("export.cancelling");
             }
         }
 
@@ -380,13 +382,13 @@ namespace MyProject.UI.Export
 
         protected virtual bool ConfirmOverwrite(string path)
         {
-            return MessageBox.Show(this, "Bu dosya zaten var:\n" + path + "\n\nÜzerine yazılsın mı?", Text,
+            return MessageBox.Show(this, UiText.F("export.confirmOverwrite", path), Text,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
         }
 
         protected virtual bool ConfirmCancelOnClose()
         {
-            return MessageBox.Show(this, "Dışa aktarma sürüyor. İptal edip kapatılsın mı?\n(Yarım dosya silinir.)", Text,
+            return MessageBox.Show(this, UiText.T("export.confirmCancel"), Text,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
         }
 
@@ -403,6 +405,17 @@ namespace MyProject.UI.Export
                 }
             }
             base.OnFormClosing(e);
+        }
+
+        /// <summary>G85: hazır ayar sekmeleri sığmıyorsa (İngilizcede "Custom", "Özel"den geniştir) pencere o kadar genişler.</summary>
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            PerformLayout();
+            int overflow = _presetTabs.PreferredWidth - _presetTabs.Width;
+            if (overflow <= 0) return;
+            MinimumSize = new System.Drawing.Size(MinimumSize.Width == 0 ? 0 : MinimumSize.Width + overflow, MinimumSize.Height);
+            Width += overflow;
         }
 
         // ---------------------------------------------------------------- Yerleşim
@@ -424,28 +437,28 @@ namespace MyProject.UI.Export
             fileRow.Controls.Add(_browseButton, 1, 0);
 
             int rowHeight = UiTheme.ControlHeight + UiTheme.Space2;
-            AddRow(root, "Dosya:", fileRow, rowHeight);
+            AddRow(root, UiText.T("export.rowFile"), fileRow, rowHeight);
             _presetTabs.Dock = DockStyle.Fill;
-            AddRow(root, "Hazır ayar:", _presetTabs, rowHeight);
+            AddRow(root, UiText.T("export.rowPreset"), _presetTabs, rowHeight);
             _presetNote.Dock = DockStyle.Fill;
             _presetNote.ForeColor = UiTheme.MutedText;
             _presetNote.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             AddSpanRow(root, _presetNote, UiTheme.RowHeight);
             _resolutionTabs.Dock = DockStyle.Fill;
-            AddRow(root, "Çözünürlük:", WithHint(_resolutionTabs, _resolutionHint), rowHeight);
+            AddRow(root, UiText.T("export.rowResolution"), WithHint(_resolutionTabs, _resolutionHint), rowHeight);
             _qualityTabs.Dock = DockStyle.Fill;
-            AddRow(root, "Kalite:", WithHint(_qualityTabs, _qualityHint), rowHeight);
+            AddRow(root, UiText.T("export.rowQuality"), WithHint(_qualityTabs, _qualityHint), rowHeight);
 
             var audioRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = false };
             audioRow.Controls.Add(_audioToggle);
             audioRow.Controls.Add(_audioNote);
             _audioToggle.Width = UiTheme.LabelWidth + UiTheme.Space4;
             _audioNote.Margin = new Padding(0, UiTheme.Space2, 0, 0);
-            AddRow(root, "Ses:", audioRow, rowHeight);
+            AddRow(root, UiText.T("export.rowAudio"), audioRow, rowHeight);
             _openFolderToggle.Width = UiTheme.LabelWidth + UiTheme.Space4;
-            AddRow(root, "Bitince:", _openFolderToggle, rowHeight);
+            AddRow(root, UiText.T("export.rowWhenDone"), _openFolderToggle, rowHeight);
             _exactCpuToggle.Dock = DockStyle.Fill;
-            AddRow(root, "Çizim:", _exactCpuToggle, rowHeight);
+            AddRow(root, UiText.T("export.rowRender"), _exactCpuToggle, rowHeight);
             _backendLabel.Dock = DockStyle.Fill;
             _backendLabel.ForeColor = UiTheme.MutedText;
             _backendLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
@@ -531,7 +544,7 @@ namespace MyProject.UI.Export
                     _resolutionHeights.Add(h);
                 }
             }
-            _resolutionTabs.Items.Add("Kaynak");
+            _resolutionTabs.Items.Add(UiText.T("export.source"));
             _resolutionHeights.Add(null);
             _resolutionTabs.SelectedIndex = _resolutionTabs.Items.Count - 1;
 
@@ -561,20 +574,20 @@ namespace MyProject.UI.Export
         private void UpdateSummary(bool fpsOk)
         {
             if (!_canExport) { _summaryLabel.Text = ""; return; }
-            int effectCount = _doc.EffectsTrack != null ? _doc.EffectsTrack.Items.Count : 0;
+            int effectCount = _doc.AllItems().Count();   // bütün effects izleri (G94)
             string seconds = (_durationMs / 1000.0).ToString("0.0", Tr);
-            _summaryLabel.Text = seconds + " sn · " + (fpsOk ? _totalFrames.ToString(Tr) : "?") + " kare · " + effectCount + " efekt · "
-                + (_doc.Media != null ? "kaynak " + _doc.Media.Width + "x" + _doc.Media.Height : "videosuz, tuval " + _doc.Canvas.Width + "x" + _doc.Canvas.Height);
+            _summaryLabel.Text = UiText.F("export.summary", seconds, fpsOk ? _totalFrames.ToString(Tr) : "?", effectCount,
+                _doc.Media != null ? UiText.F("export.summarySource", _doc.Media.Width, _doc.Media.Height) : UiText.F("export.summaryCanvas", _doc.Canvas.Width, _doc.Canvas.Height));
         }
 
         /// <summary>Ses yoksa ses satırında yazan not; ses varsa (ya da dışa aktarılamıyorsa) boş.</summary>
         private string NoAudioNote()
         {
             if (_hasAudio || !_canExport) return "";
-            return _doc.Media != null ? "Videoda ses yok" : "Projede ses yok: çıktı sessiz";
+            return _doc.Media != null && !RenderService.UsesCompositor(_doc) ? UiText.T("export.noAudioInVideo") : UiText.T("export.noAudioInProject");
         }
 
-        /// <summary>Videosuz projede herhangi bir klibin kaynağında ses var mı (ör. müzik izi).</summary>
+        /// <summary>Zaman çizgisindeki herhangi bir klibin kaynağında ses var mı (video, ikinci video, müzik).</summary>
         private static bool HasClipAudio(ProjectDocument doc)
         {
             var source = new MyProject.Engine.Audio.FfmpegAudioSource();
@@ -612,9 +625,9 @@ namespace MyProject.UI.Export
         /// <summary>Çizim bilgi satırı: dışa aktarma bitince gerçekte kullanılan arka uç, öncesinde seçimin özeti.</summary>
         private void UpdateBackendText(string actual)
         {
-            if (actual != null) _backendLabel.Text = "Çizim: " + actual;
-            else if (_exactCpuToggle.Checked) _backendLabel.Text = "Çizim: CPU (Tam doğru seçili)";
-            else _backendLabel.Text = "Çizim: otomatik (GPU varsa GPU, yoksa CPU)";
+            if (actual != null) _backendLabel.Text = UiText.F("export.backendActual", actual);
+            else if (_exactCpuToggle.Checked) _backendLabel.Text = UiText.T("export.backendExact");
+            else _backendLabel.Text = UiText.T("export.backendAuto");
         }
 
         private void SetStatus(string text)
@@ -639,9 +652,9 @@ namespace MyProject.UI.Export
             _eta.Update(p, elapsed);
             string rate = "";
             if (p > 0 && elapsed.TotalSeconds > 0 && _totalFrames > 0)
-                rate = " · " + (p * _totalFrames / elapsed.TotalSeconds).ToString("0.0", Tr) + " kare/sn";
-            string remaining = _eta.Remaining.HasValue ? "kalan " + ExportEta.Format(_eta.Remaining.Value) : "kalan süre hesaplanıyor…";
-            _progressLabel.Text = "%" + percent.ToString("0", Tr) + rate + " · " + remaining;
+                rate = " · " + UiText.F("export.rate", (p * _totalFrames / elapsed.TotalSeconds).ToString("0.0", Tr));
+            string remaining = _eta.Remaining.HasValue ? UiText.F("export.remaining", ExportEta.Format(_eta.Remaining.Value)) : UiText.T("export.remainingUnknown");
+            _progressLabel.Text = UiText.F("common.percent", percent.ToString("0", Tr)) + rate + " · " + remaining;
         }
 
         private static string DescribeErrors(ExportResult result)
@@ -649,12 +662,12 @@ namespace MyProject.UI.Export
             var sb = new StringBuilder();
             if (result.PrepareErrors.Count > 0)
             {
-                sb.AppendLine("Dışa aktarma yapılmadı. Projedeki " + result.PrepareErrors.Count + " efekt hatası:");
+                sb.AppendLine(UiText.F("export.prepareErrors", result.PrepareErrors.Count));
                 foreach (EngineError e in result.PrepareErrors) sb.AppendLine("• " + ErrorLine(e));
             }
             else
             {
-                sb.AppendLine("Dışa aktarma başarısız:");
+                sb.AppendLine(UiText.T("export.failedHeader"));
                 foreach (EngineError e in result.Errors) sb.AppendLine("• " + ErrorLine(e));
             }
             return sb.ToString().TrimEnd();
@@ -666,15 +679,14 @@ namespace MyProject.UI.Export
             if (result.Warnings.Count == 0) return "";
             var sb = new StringBuilder();
             sb.AppendLine();
-            sb.AppendLine("Uyarılar:");
+            sb.AppendLine(UiText.T("export.warnings"));
             foreach (EngineError w in result.Warnings) sb.AppendLine("• " + ErrorLine(w));
             return sb.ToString().TrimEnd();
         }
 
         private static string ErrorLine(EngineError e)
         {
-            string line = (string.IsNullOrEmpty(e.Code) ? "" : "[" + e.Code + "] ") + e.Message;
-            if (!string.IsNullOrEmpty(e.Hint)) line += " (" + e.Hint + ")";
+            string line = (string.IsNullOrEmpty(e.Code) ? "" : "[" + e.Code + "] ") + EngineText.Line(e);   // G87: arayüz dilinde
             if (!string.IsNullOrEmpty(e.Path)) line += " — " + e.Path;
             return line;
         }
@@ -704,8 +716,8 @@ namespace MyProject.UI.Export
         {
             using (var dlg = new SaveFileDialog())
             {
-                dlg.Title = "Dışa aktarılacak dosya";
-                dlg.Filter = "MP4 video|*.mp4";
+                dlg.Title = UiText.T("export.saveDialogTitle");
+                dlg.Filter = UiText.T("export.saveDialogFilter");
                 dlg.DefaultExt = "mp4";
                 dlg.OverwritePrompt = false;   // üzerine yazma sorusunu StartAsync soruyor
                 try

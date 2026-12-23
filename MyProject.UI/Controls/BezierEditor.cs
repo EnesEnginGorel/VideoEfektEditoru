@@ -59,7 +59,7 @@ namespace MyProject.UI.Controls
             }
             _text.ReadOnly = true;
             _text.BorderStyle = BorderStyle.FixedSingle;
-            _text.AccessibleName = "cubic-bezier metni";
+            _text.AccessibleName = UiText.T("curve.bezierText");
             Controls.Add(_text);
             for (int i = 0; i < 4; i++)
             {

@@ -19,7 +19,7 @@ namespace MyProject.UI.Presets
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                      | ControlStyles.ResizeRedraw, true);
             Size = new Size(UiTheme.PreviewThumbWidth, UiTheme.PreviewThumbHeight);
-            AccessibleName = "Canlı önizleme";
+            AccessibleName = UiText.T("presets.livePreview");
             AccessibleRole = AccessibleRole.Graphic;
         }
 

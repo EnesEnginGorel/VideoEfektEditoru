@@ -13,6 +13,7 @@ namespace MyProject.UI
         public CreateUserForm()
         {
             InitializeComponent();
+            ApplyTexts();
             _userService = new UserService();
             LoadRoles();
             UiTheme.ApplyColorsOnly(this);
@@ -30,7 +31,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Roller yüklenirken hata: " + ex.Message);
+                MessageHelper.Error(UiText.F("createUser.rolesFailed", ex.Message));
             }
         }
 
@@ -44,13 +45,13 @@ namespace MyProject.UI
 
             if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName))
             {
-                MessageHelper.Warning("Lütfen ad ve soyad alanlarını doldurunuz.");
+                MessageHelper.Warning(UiText.T("createUser.enterName"));
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(email))
             {
-                MessageHelper.Warning("Lütfen e-posta adresini giriniz.");
+                MessageHelper.Warning(UiText.T("createUser.enterEmail"));
                 return;
             }
 
@@ -70,8 +71,8 @@ namespace MyProject.UI
                 string tempPassword = result.Data;
 
                 MessageBox.Show(
-                    $"Kullanıcı başarıyla oluşturuldu!\n\nGeçici Parola: {tempPassword}\n\n(Parola kullanıcıya e-posta ile iletilmiştir. İlk girişte şifre değiştirmesi zorunludur.)",
-                    "Kullanıcı Oluşturuldu",
+                    UiText.F("createUser.doneBody", tempPassword),
+                    UiText.T("createUser.doneTitle"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information
                 );
@@ -81,7 +82,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Hata: " + ex.Message);
+                MessageHelper.Error(UiText.F("account.error", ex.Message));
                 btnSave.Enabled = true;
             }
         }
@@ -90,6 +91,19 @@ namespace MyProject.UI
         {
             this.DialogResult = DialogResult.Cancel;
             this.Close();
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("createUser.title");
+            lblFirstName.Text = UiText.T("account.firstName");
+            lblLastName.Text = UiText.T("account.lastName");
+            lblBirthDate.Text = UiText.T("account.birthDate");
+            lblEmail.Text = UiText.T("account.email");
+            lblRole.Text = UiText.T("createUser.role");
+            btnSave.Text = UiText.T("createUser.save");
+            btnCancel.Text = UiText.T("account.cancel");
         }
     }
 }

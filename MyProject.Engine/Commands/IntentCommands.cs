@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -33,7 +34,7 @@ namespace MyProject.Engine
         // ---------------------------------------------------------------- Temel komutları aynı belgede çağırma
 
         /// <summary>Temel komutu doğrular (şema + iz kilidi) ve gövdesini çağıranın çalışma belgesinde çalıştırır. Hata varsa c.Errors'a yazılır ve false döner.</summary>
-        private static bool Run(CommandContext c, string name, JObject args, string p)
+        internal static bool Run(CommandContext c, string name, JObject args, string p)
         {
             CommandDef def = CommandRegistry.Find(name);
             int before = c.Errors.Count;
@@ -46,11 +47,11 @@ namespace MyProject.Engine
         }
 
         /// <summary>Run gibi ama hata komutu düşürmez: neden metni döner (hizalama/sığdırmada "bu öğe yapılamadı" uyarısı için).</summary>
-        private static bool TryRun(CommandContext c, string name, JObject args, string p, out string why)
+        private static bool TryRun(CommandContext c, string name, JObject args, string p, out MessageText why)
         {
             var sub = new CommandContext { Doc = c.Doc, Effects = c.Effects, Rng = c.Rng, Errors = new List<EngineError>(), Warnings = c.Warnings, Created = c.Created };
             bool ok = Run(sub, name, args, p);
-            why = ok ? null : sub.Errors[0].Message;
+            why = ok ? null : sub.Errors[0].MessageText;
             return ok;
         }
 
@@ -58,7 +59,7 @@ namespace MyProject.Engine
         /// Geçmiş satırı için kısa not ("32 efekt"). G67: açık yol: not komut bağlamına yazılır, EditorSession onu CommandResult.HistorySummary'den alıp
         /// "placeOnBeats · 32 efekt" etiketini kurar (eskiden args["id"] yuvasına yazılırdı; çağıranın argümanları artık değişmez).
         /// </summary>
-        private static void Note(CommandContext c, string text)
+        private static void Note(CommandContext c, MessageText text)
         {
             c.HistorySummary = text;
         }
@@ -90,7 +91,12 @@ namespace MyProject.Engine
                 ["mix"] = S.Num("Orijinalle karışım, 0..1.", 0, 1),
                 ["label"] = S.Str("İsteğe bağlı kısa ad."),
                 ["intensityByStrength"] = new JObject { ["type"] = "boolean", ["description"] = "true: şiddet vuruş gücüne göre değişir: şiddet × (0,4 + 0,6 × güç). Zayıf vuruş %40, en güçlüsü %100." },
-                ["minConfidence"] = S.Num("Vuruş güveni bundan düşükse hata (0..1, varsayılan 0,3; 0 = denetimi kapat).", 0, 1)
+                ["minConfidence"] = S.Num("Vuruş güveni bundan düşükse hata (0..1, varsayılan 0,3; 0 = denetimi kapat).", 0, 1),
+                ["layer"] = S.Enum("İsteğe bağlı: \"free\" = konanların hepsi TEK grup olur ve TEK effects izine girer (o aralıkta tamamen boş iz; yoksa yeni iz). Grup nasıl üretildiğini saklar, sonradan replaceGroup ile yeniden dizilir. " +
+                    "Verilmezse her vuruşa bağımsız efekt konur (ilk effects izi).", LayerPicker.Free),
+                ["replaceGroup"] = S.Str("Yeniden dizme: \"layer\":\"free\" ile konmuş grubun kimliği (gr_N). Eski parçalar kalkar, yenileri aynı ize aynı grup kimliğiyle konur; verilmeyen argümanlar grubun tarifinden gelir: {\"replaceGroup\":\"gr_3\",\"every\":4}. " +
+                    "Elle değiştirilmiş parça varsa uyarıda sayısı yazılır. Konacak yer çıkmazsa eski grup kalır."),
+                ["dryRun"] = new JObject { ["type"] = "boolean", ["description"] = "true: HİÇBİR değişiklik yapmaz; konacak yerler, atlananlar ve nedenleri sonuçta 'beatPlans' alanında döner." }
             };
         }
 
@@ -131,152 +137,118 @@ namespace MyProject.Engine
 
         // ---------------------------------------------------------------- placeOnBeats
 
+        /// <summary>Hesap <see cref="BeatPlan"/>'da (arayüzün önizlemesi ve dryRun aynı planı okur); burada yalnız plan uygulanır.</summary>
         public static void PlaceOnBeats(CommandContext c, JObject a, string p)
         {
-            int modes = (a["effect"] != null ? 1 : 0) + (a["pack"] != null ? 1 : 0) + (a["preset"] != null ? 1 : 0);
-            if (modes != 1)
-            {
-                c.Err(modes == 0 ? ErrorCodes.MissingArg : ErrorCodes.InvalidValue,
-                    modes == 0 ? "'placeOnBeats' için 'effect', 'pack' ya da 'preset'ten biri gerekir." : "'effect', 'pack' ve 'preset'ten yalnız BİRİ verilir.",
-                    "örn. {\"effect\":\"flash\",\"every\":2}", p);
-                return;
-            }
-            int every = a["every"] != null ? (int)CommandContext.Long(a, "every") : 1;
-            if (every == 3)
-            {
-                c.Err(ErrorCodes.InvalidValue, "'every' 1, 2 ya da 4 olmalı, verilen 3.", "bunu mu demek istediniz: 2 (her ikinci vuruş) ya da 4 (her dördüncü / ölçü başı)?", p + ".every");
-                return;
-            }
-            long offset = a["offsetMs"] != null ? CommandContext.Long(a, "offsetMs") : DefaultOffsetMs;
-            long from = a["fromMs"] != null ? CommandContext.Long(a, "fromMs") : 0;
-            long to = a["toMs"] != null ? CommandContext.Long(a, "toMs") : long.MaxValue;
-            if (to <= from)
-            {
-                c.Err(ErrorCodes.OutOfRange, "'toMs' (" + to + ") 'fromMs'ten (" + from + ") büyük olmalı.", "örn. fromMs 0, toMs 10000", p + ".toMs");
-                return;
-            }
-            bool pack = a["pack"] != null;
+            bool dryRun = Bool(a, "dryRun", false);
+            BeatPlan plan = BeatPlan.For(c, a, p);
+            if (dryRun) plan.CheckPackEnds(c.Doc, c.Effects, p);
+            if (!plan.Ok) { c.Errors.AddRange(plan.Errors); return; }
+            if (dryRun || plan.Grouped) c.BeatPlan = plan;   // "layer"sız eski çağrının çıktısı değişmesin
 
-            // 1) Şablon: her vuruşta (startMs/atMs hariç) aynı argümanlar
-            JObject template = null, packTemplate = null;
-            if (pack)
+            if (plan.Count > 0 && !dryRun)
             {
-                packTemplate = (JObject)((JObject)a["pack"]).DeepClone();
-                if (packTemplate["items"] == null)
-                {
-                    c.Err(ErrorCodes.MissingArg, "'pack' içinde 'items' dizisi gerekir.", "örn. {\"items\":[{\"effect\":\"flash\",\"offsetMs\":0},{\"effect\":\"shake\",\"offsetMs\":50}]}", p + ".pack");
-                    return;
-                }
+                if (plan.Grouped) PlaceBeatGroup(c, plan);
+                else if (!PlaceSeparately(c, plan, p)) return;
             }
+            if (dryRun || (plan.Grouped && plan.Count == 0)) c.NoChange = true;
+
+            if (plan.SelectedCount == 0)
+                c.Warnings.Add(Msg.T("engine.intent.noBeatsSelectedFiltersTooStrict", "Seçilen vuruş yok (filtreler çok sıkı, aralıkta vuruş yok ya da ses vuruşsuz); proje değişmedi."));
             else
             {
-                template = a["preset"] != null ? (JObject)((JObject)a["preset"]).DeepClone() : new JObject { ["effect"] = a["effect"].DeepClone() };
-                template.Remove("startMs");
-                if (template["effect"] == null)
-                {
-                    c.Err(ErrorCodes.MissingArg, "'preset' içinde 'effect' (efekt kodu) gerekir.", "örn. {\"effect\":\"flash\",\"params\":{...}}", p + ".preset");
-                    return;
-                }
-                foreach (string name in new[] { "envelope", "intensity", "mix", "label" })
-                    if (a[name] != null) template[name] = a[name].DeepClone();
-                if (a["params"] != null)
-                {
-                    var merged = template["params"] as JObject ?? new JObject();
-                    foreach (JProperty prop in ((JObject)a["params"]).Properties()) merged[prop.Name] = prop.Value.DeepClone();
-                    template["params"] = merged;
-                }
+                int same = plan.Skipped.Count(x => x.Reason == BeatSkip.SameEffect), outside = plan.Skipped.Count - same;
+                if (same > 0) c.Warnings.Add(Msg.T("engine.intent.beatsSkippedTheSameEffectIs", "{0} vuruş atlandı: aynı efekt zaten orada (üst üste binerdi).", same));
+                if (outside > 0) c.Warnings.Add(Msg.T("engine.intent.beatsSkippedOutsideTheVideoLength", "{0} vuruş atlandı: video süresinin ({1} ms) dışında.", outside, plan.LimitMs));
+                if (plan.Confidence < 0.5) c.Warnings.Add(Msg.T("engine.intent.beatConfidenceIsMediumLowThe", "Vuruş güveni orta/düşük ({0}): vuruşlar tahmindir; sonucu dinleyerek kontrol edin.", plan.Confidence.ToString("0.00", CultureInfo.InvariantCulture)));
+                if (plan.Count == 0) c.Warnings.Add(Msg.T("engine.intent.noItemsWerePlacedTheProject", "Hiçbir öğe konmadı; proje değişmedi."));
             }
+            if (plan.Count == 0)
+            {
+                if (plan.Replaced != null) c.Warnings.Add(Msg.T("engine.beatPlan.oldGroupKept", "'{0}' grubu olduğu gibi kaldı: yeni ayarla konacak yer yok.", plan.GroupId));
+                return;
+            }
+            if (dryRun)
+            {
+                c.Warnings.Add(Msg.T("engine.beatPlan.dryRun", "Deneme (dryRun): {0} yere konacak; belge değişmedi.", plan.Count));
+                if (plan.EditedCount > 0) c.Warnings.Add(Msg.T("engine.beatPlan.editsWouldBeLost", "'{0}' grubunda {1} parça elle değiştirilmiş; yeniden dizince bu değişiklikler silinir.", plan.GroupId, plan.EditedCount));
+                return;
+            }
+            if (plan.EditedCount > 0) c.Warnings.Add(Msg.T("engine.beatPlan.editsLost", "{0} parçadaki elle yapılan değişiklik silindi.", plan.EditedCount));
+            Note(c, plan.IsPack ? Msg.T("engine.history.packs", "{0} kombo", plan.Count) : Msg.T("engine.history.effects", "{0} efekt", plan.Count));
+        }
 
-            // 2) Deneme: şablonu (kopya belgede) bir kez koy: hatalar (bilinmeyen efekt/parametre…) hemen yazılır ve efektin süresi öğrenilir
-            long windowMs = 1;
-            {
-                ProjectDocument probe = c.Doc.Clone();
-                var pc = new CommandContext { Doc = probe, Effects = c.Effects, Rng = new Random(1), Errors = c.Errors, Warnings = new List<string>(), Created = new List<string>() };
-                int errsBefore = c.Errors.Count;
-                if (pack)
-                {
-                    var pa = new JObject { ["atMs"] = 0, ["items"] = packTemplate["items"].DeepClone() };
-                    if (packTemplate["label"] != null) pa["label"] = packTemplate["label"].DeepClone();
-                    Run(pc, "placePack", pa, p + ".pack");
-                }
-                else
-                {
-                    var ta = (JObject)template.DeepClone();
-                    ta["startMs"] = 0;
-                    if (Run(pc, "addEffect", ta, p)) windowMs = Math.Max(1, probe.AllItems().Last().Envelope.TotalMs);
-                }
-                if (c.Errors.Count > errsBefore) return;
-            }
+        /// <summary>"layer" verilmedi: her vuruşa bağımsız efekt (addEffect) ya da kendi grubuyla paket (placePack).</summary>
+        private static bool PlaceSeparately(CommandContext c, BeatPlan plan, string p)
+        {
+            bool byStrength = Bool(plan.Args, "intensityByStrength", false);
+            foreach (BeatPlace x in plan.Places)
+                if (!Run(c, plan.IsPack ? "placePack" : "addEffect", plan.PlaceArgs(x.StartMs, byStrength ? x.Strength : (double?)null), plan.IsPack ? p + ".pack" : p)) return false;
+            return true;
+        }
 
-            // 3) Vuruşlar
-            var all = AnalysisAccess.Cached(c.Doc);
-            string why;
-            AnalyzedMedia src = AnalysisAccess.PickSource(all, a["media"] != null ? (string)a["media"] : null, true, out why);
-            if (src == null)
-            {
-                bool missing = why == AnalysisAccess.MissingMessage;
-                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
-                return;
-            }
-            double minConf = a["minConfidence"] != null ? CommandContext.Double(a, "minConfidence") : 0.3;
-            if (src.Analysis.Confidence < minConf)
-            {
-                c.Err(AnalysisReports.LowConfidenceCode,
-                    "Vuruş güveni düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + " < " + minConf.ToString("0.00", CultureInfo.InvariantCulture)
-                    + "): bu sesin düzenli vuruşu yok ya da belirsiz; bu vuruşlara efekt koymak müzikle uyumsuz çıkar.",
-                    "sesi kontrol edin (vuruş var mı?); yine de koymak için minConfidence 0 verin", p + ".minConfidence");
-                return;
-            }
-            List<ProjectBeat> beats = ProjectAnalysis.BeatsInProject(c.Doc, src);
-            var filter = new BeatPlacement.Filter { Every = every, MinStrength = a["minStrength"] != null ? CommandContext.Double(a, "minStrength") : 0, AccentsOnly = Bool(a, "accentsOnly", false) };
-            List<ProjectBeat> chosen = BeatPlacement.Select(beats, filter).Where(b => b.AtMs >= from && b.AtMs <= to).ToList();
-            if (chosen.Count == 0)
-            {
-                c.Warnings.Add("Seçilen vuruş yok (filtreler çok sıkı, aralıkta vuruş yok ya da ses vuruşsuz); proje değişmedi.");
-                return;
-            }
-            if (chosen.Count > MaxPlaced)
-            {
-                c.Err(ErrorCodes.OutOfRange, chosen.Count + " vuruş seçildi; tek komutta en çok " + MaxPlaced + " öğe konur.",
-                    (every < 4 ? "every " + (every == 1 ? 2 : 4) + " deneyin, " : "") + "fromMs/toMs ile aralığı daraltın ya da minStrength/accentsOnly ile yalnız güçlü vuruşları seçin", p + ".every");
-                return;
-            }
+        /// <summary>"layer":"free" ve replaceGroup: bütün parçalar tek grupta, tek izde; grup tarifini taşır.</summary>
+        private static void PlaceBeatGroup(CommandContext c, BeatPlan plan)
+        {
+            JObject a = plan.Args;
+            foreach (MessageText w in plan.ProbeWarnings) c.Warnings.Add(w);
+            ItemGroup group = plan.Replaced ?? new ItemGroup { Id = c.Doc.NextId("gr") };
 
-            // 4) Koyma: aynı efektin ZATEN orada olduğu vuruşlar atlanır (komutu ikinci kez çalıştırınca çift efekt çıkmasın)
-            MediaRef media = c.Doc.Media;
-            long limit = media == null ? long.MaxValue : media.DurationMs;
-            var existing = pack ? new List<EffectItem>() : c.Doc.AllItems().Where(e => e.Effect == (string)template["effect"]).ToList();
             bool byStrength = Bool(a, "intensityByStrength", false);
-            int placed = 0, skippedConflict = 0, skippedOutside = 0;
-            foreach (ProjectBeat b in chosen)
+            var items = new List<EffectItem>();
+            foreach (BeatPlace x in plan.Places)
+                for (int i = 0; i < plan.Prototypes.Count; i++)
+                {
+                    EffectItem item = plan.Prototypes[i].Clone();
+                    item.Id = c.Doc.NextId("fx");
+                    item.StartMs += x.StartMs;
+                    if (byStrength) item.Intensity = BeatPlan.ByStrength(item.Intensity, x.Strength);
+                    JToken given = plan.IsPack ? plan.Template["items"][i]["seed"] : plan.Template["seed"];
+                    if (given == null) item.Seed = GroupRecipe.SeedFor(group.Id, x.BeatMs, i);
+                    items.Add(item);
+                }
+
+            if (plan.Replaced != null) SwapGroupItems(c.Doc, group, items);
+            else
             {
-                long start = Math.Max(0, b.AtMs + offset);
-                if (start >= limit) { skippedOutside++; continue; }
-                if (existing.Any(e => start < e.StartMs + e.Envelope.TotalMs && e.StartMs < start + windowMs)) { skippedConflict++; continue; }
-                double factor = 0.4 + 0.6 * Math.Max(0, Math.Min(1, b.Strength));
-                if (pack)
-                {
-                    var pa = new JObject { ["atMs"] = start, ["items"] = packTemplate["items"].DeepClone() };
-                    if (packTemplate["label"] != null) pa["label"] = packTemplate["label"].DeepClone();
-                    if (byStrength)
-                        foreach (JObject item in (JArray)pa["items"])
-                            item["intensity"] = Math.Round(Math.Min(4, (item["intensity"] != null ? (double)item["intensity"] : 1.0) * factor), 3);
-                    if (!Run(c, "placePack", pa, p + ".pack")) return;
-                }
-                else
-                {
-                    var ea = (JObject)template.DeepClone();
-                    ea["startMs"] = start;
-                    if (byStrength) ea["intensity"] = Math.Round(Math.Min(4, (template["intensity"] != null ? (double)template["intensity"] : 1.0) * factor), 3);
-                    if (!Run(c, "addEffect", ea, p)) return;
-                }
-                placed++;
+                Track track = FreeTrackForSpan(c, items);
+                track.Items.AddRange(items);
+                plan.TrackId = track.Id;
+                c.Doc.Groups.Add(group);
             }
-            if (skippedConflict > 0) c.Warnings.Add(skippedConflict + " vuruş atlandı: aynı efekt zaten orada (üst üste binerdi).");
-            if (skippedOutside > 0) c.Warnings.Add(skippedOutside + " vuruş atlandı: video süresinin (" + limit + " ms) dışında.");
-            if (src.Analysis.Confidence < 0.5) c.Warnings.Add("Vuruş güveni orta/düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + "): vuruşlar tahmindir; sonucu dinleyerek kontrol edin.");
-            if (placed == 0) { c.Warnings.Add("Hiçbir öğe konmadı; proje değişmedi."); return; }
-            Note(c, placed + (pack ? " paket" : " efekt"));
+            JToken label = a["label"] ?? (plan.Replaced == null && plan.IsPack ? plan.Template["label"] : null);
+            if (label != null) group.Label = ((string)label).Length > 0 ? (string)label : null;   // yeniden dizmede verilmediyse grubun adı kalır
+            group.Items = items.Select(x => x.Id).ToList();
+            var args = (JObject)a.DeepClone();
+            args.Remove("dryRun");
+            group.Recipe = new GroupRecipe { Command = GroupRecipe.BeatCommand, Args = args, Placed = new JObject(items.Select(x => new JProperty(x.Id, GroupRecipe.Fingerprint(x)))) };
+            plan.GroupId = group.Id;
+            c.Created.AddRange(group.Items);
+        }
+
+        /// <summary>
+        /// Grubun ilk parçasından son parçasının bitişine kadar TAMAMEN boş effects izi; yoksa yeni iz. Aradaki boşluklara sığmak yetmez:
+        /// başka bir efektin iki yanına dağılan grup tek satırda "tek şey" gibi görünmez.
+        /// </summary>
+        private static Track FreeTrackForSpan(CommandContext c, List<EffectItem> items)
+        {
+            long from = items.Min(x => x.StartMs), to = items.Max(x => x.StartMs + x.Envelope.TotalMs);
+            var span = new EffectItem { StartMs = from, UntilEnd = items.Any(x => x.UntilEnd), Envelope = new EnvelopeData { HoldMs = (int)Math.Min(int.MaxValue, to - from) } };
+            bool created;
+            Track track = LayerPicker.FreeEffectsTrack(c.Doc, new Track { Kind = ProjectDocument.EffectsKind, Items = { span } }, 0, out created);
+            if (created) LayerPicker.WarnNewTrack(c, track);
+            return track;
+        }
+
+        /// <summary>Eski parçaların yerine yenileri: aynı iz, zincirde aynı yer. Elle başka ize alınmış parça da kalkar; o iz boşaldıysa iz de kalkar.</summary>
+        private static void SwapGroupItems(ProjectDocument doc, ItemGroup group, List<EffectItem> items)
+        {
+            Track home = GroupRecipe.TrackOf(doc, group);
+            var old = new HashSet<string>(group.Items, StringComparer.Ordinal);
+            int at = home.Items.FindIndex(x => old.Contains(x.Id));
+            foreach (Track t in doc.Tracks.ToList())
+                if (t.Items.RemoveAll(x => old.Contains(x.Id)) > 0 && t != home) MoveToLayerCommand.RemoveIfEmptied(doc, t);
+            home.Items.InsertRange(at, items);
         }
 
         // ---------------------------------------------------------------- alignToBeats
@@ -294,8 +266,8 @@ namespace MyProject.Engine
             bool hasIds = a["ids"] != null, hasTrack = a["track"] != null;
             if (hasIds == hasTrack)
             {
-                c.Err(hasIds ? ErrorCodes.InvalidValue : ErrorCodes.MissingArg, hasIds ? "'ids' ile 'track' birlikte verilmez." : "'alignToBeats' için 'ids' ya da 'track' gerekir.",
-                    "örn. {\"ids\":[\"cl_1\",\"cl_2\"],\"edge\":\"start\"} ya da {\"track\":\"trk_2\"}", p);
+                c.Err(hasIds ? ErrorCodes.InvalidValue : ErrorCodes.MissingArg, hasIds ? Msg.T("engine.intent.idsAndTrackCannotBothBeGiven", "'ids' ile 'track' birlikte verilmez.") : Msg.T("engine.intent.alignToBeatsNeedsIdsOrTrack", "'alignToBeats' için 'ids' ya da 'track' gerekir."),
+                    Msg.T("engine.intent.eGIdsCl1Cl", "örn. {\"ids\":[\"cl_1\",\"cl_2\"],\"edge\":\"start\"} ya da {\"track\":\"trk_2\"}"), p);
                 return;
             }
             bool end = a["edge"] != null && (string)a["edge"] == "end";
@@ -312,8 +284,8 @@ namespace MyProject.Engine
                     Target t = Resolve(c.Doc, id);
                     if (t == null)
                     {
-                        c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip, yazı ya da efekt öğesi bulunamadı.",
-                            Suggest.Hint(id, AllMovableIds(c.Doc), "taşınabilir öğeler"), p + ".ids[" + i + "]");
+                        c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.noClipTextOrEffectItem", "'{0}' kimlikli klip, yazı ya da efekt öğesi bulunamadı.", id),
+                            Suggest.Hint(id, AllMovableIds(c.Doc), Msg.T("engine.label.movableItems", "taşınabilir öğeler")), p + ".ids[" + i + "]");
                         return;
                     }
                     if (!targets.Any(x => x.Id == t.Id)) targets.Add(t);
@@ -325,26 +297,26 @@ namespace MyProject.Engine
                 Track tr = c.Doc.FindTrack(trackId);
                 if (tr == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli iz bulunamadı.", Suggest.Hint(trackId, c.Doc.Tracks.Select(x => x.Id), "izler"), p + ".track");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId), Suggest.Hint(trackId, c.Doc.Tracks.Select(x => x.Id), Msg.T("engine.label.tracks", "izler")), p + ".track");
                     return;
                 }
                 foreach (ClipItem x in tr.Clips) targets.Add(new Target { Id = x.Id, Start = x.StartMs, Length = Timeline.ClipLengthMs(x) });
                 foreach (TextItem x in tr.Texts) targets.Add(new Target { Id = x.Id, Start = x.StartMs, Length = x.DurationMs });
                 foreach (EffectItem x in tr.Items) targets.Add(new Target { Id = x.Id, Start = x.StartMs, Length = x.Envelope.TotalMs, IsEffect = true });
-                if (targets.Count == 0) { c.Warnings.Add("'" + trackId + "' izinde öğe yok; proje değişmedi."); return; }
+                if (targets.Count == 0) { c.Warnings.Add(Msg.T("engine.intent.trackHasNoItemsTheProject", "'{0}' izinde öğe yok; proje değişmedi.", trackId)); return; }
             }
 
             var all = AnalysisAccess.Cached(c.Doc);
-            string why;
+            MessageText why;
             AnalyzedMedia src = AnalysisAccess.PickSource(all, a["media"] != null ? (string)a["media"] : null, true, out why);
             if (src == null)
             {
-                bool missing = why == AnalysisAccess.MissingMessage;
-                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
+                bool missing = why.Text == AnalysisAccess.MissingMessage;
+                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHintText, a["media"] != null ? p + ".media" : p);
                 return;
             }
             List<long> beatTimes = BeatSnap.Times(ProjectAnalysis.BeatsInProject(c.Doc, src));
-            if (beatTimes.Count == 0) { c.Err(ErrorCodes.NotFound, "Seçilen ses için zaman çizgisinde vuruş bulunamadı.", "ses klibinin zaman çizgisinde olduğundan emin olun; vfxcli beats ile vuruşlara bakın", p); return; }
+            if (beatTimes.Count == 0) { c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.noBeatsWereFoundOnThe", "Seçilen ses için zaman çizgisinde vuruş bulunamadı."), Msg.T("engine.intent.makeSureTheAudioClipIs", "ses klibinin zaman çizgisinde olduğundan emin olun; vfxcli beats ile vuruşlara bakın"), p); return; }
 
             // Kayma hesapla; uzak olanlar uyarı
             var pending = new List<KeyValuePair<Target, long>>();   // hedef + yeni başlangıç
@@ -357,17 +329,17 @@ namespace MyProject.Engine
                 if (shift == 0) { already++; continue; }
                 if (Math.Abs(shift) > maxShift)
                 {
-                    c.Warnings.Add("'" + t.Id + "' yerinde kaldı: en yakın vuruş " + Math.Abs(shift) + " ms uzakta (en çok " + maxShift + " ms kaydırılır; maxShiftMs ile artırabilirsiniz).");
+                    c.Warnings.Add(Msg.T("engine.intent.stayedInPlaceTheNearestBeat", "'{0}' yerinde kaldı: en yakın vuruş {1} ms uzakta (en çok {2} ms kaydırılır; maxShiftMs ile artırabilirsiniz).", t.Id, Math.Abs(shift), maxShift));
                     continue;
                 }
                 long ns = t.Start + shift;
-                if (ns < 0) { c.Warnings.Add("'" + t.Id + "' yerinde kaldı: vuruşa kaydırınca zaman çizgisinin başından (0 ms) önce kalırdı."); continue; }
+                if (ns < 0) { c.Warnings.Add(Msg.T("engine.intent.stayedInPlaceMovingItTo", "'{0}' yerinde kaldı: vuruşa kaydırınca zaman çizgisinin başından (0 ms) önce kalırdı.", t.Id)); continue; }
                 pending.Add(new KeyValuePair<Target, long>(t, ns));
             }
 
             // Taşıma: komşu klipler birbirinin yerine geçebileceği için, yer açılana kadar birkaç tur denenir
             int moved = 0;
-            var reasons = new Dictionary<string, string>();
+            var reasons = new Dictionary<string, MessageText>();
             bool progress = true;
             while (pending.Count > 0 && progress)
             {
@@ -375,7 +347,7 @@ namespace MyProject.Engine
                 foreach (KeyValuePair<Target, long> kv in pending.ToList())
                 {
                     var args = new JObject { ["id"] = kv.Key.Id, ["startMs"] = kv.Value };
-                    string reason;
+                    MessageText reason;
                     if (TryRun(c, kv.Key.IsEffect ? "setItem" : "moveClip", args, p, out reason))
                     {
                         pending.Remove(kv);
@@ -386,9 +358,9 @@ namespace MyProject.Engine
                 }
             }
             foreach (KeyValuePair<Target, long> kv in pending)
-                c.Warnings.Add("'" + kv.Key.Id + "' yerinde kaldı: " + (reasons.ContainsKey(kv.Key.Id) ? reasons[kv.Key.Id] : "taşınamadı"));
-            if (already > 0 && moved == 0 && pending.Count == 0) c.Warnings.Add("Öğeler zaten vuruşlarda; bir şey değişmedi.");
-            if (moved > 0) Note(c, moved + " öğe vuruşa hizalandı");
+                c.Warnings.Add(Msg.T("engine.intent.itemStayedInPlace", "'{0}' yerinde kaldı: {1}", kv.Key.Id, reasons.ContainsKey(kv.Key.Id) ? reasons[kv.Key.Id] : Msg.T("engine.intent.couldNotBeMoved", "taşınamadı")));
+            if (already > 0 && moved == 0 && pending.Count == 0) c.Warnings.Add(Msg.T("engine.intent.theItemsAreAlreadyOnBeats", "Öğeler zaten vuruşlarda; bir şey değişmedi."));
+            if (moved > 0) Note(c, Msg.T("engine.history.itemsSnapped", "{0} öğe vuruşa hizalandı", moved));
         }
 
         // ---------------------------------------------------------------- snapCutsToBeats (G77)
@@ -424,12 +396,12 @@ namespace MyProject.Engine
                 Track tr = c.Doc.FindTrack(trackId);
                 if (tr == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli iz bulunamadı.", Suggest.Hint(trackId, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).Select(x => x.Id), "video izleri"), p + ".track");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId), Suggest.Hint(trackId, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).Select(x => x.Id), Msg.T("engine.label.videoTracks", "video izleri")), p + ".track");
                     return;
                 }
                 if (tr.Kind != ProjectDocument.VideoKind)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + trackId + "' bir " + tr.Kind + " izi; kesmeler video izinde hizalanır.", "bir video izi verin: " + string.Join(", ", c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).Select(x => x.Id)), p + ".track");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.intent.isATrackCutsAreAligned", "'{0}' bir {1} izi; kesmeler video izinde hizalanır.", trackId, tr.Kind), Msg.T("engine.intent.giveAVideoTrack", "bir video izi verin: {0}", string.Join(", ", c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).Select(x => x.Id))), p + ".track");
                     return;
                 }
                 tracks.Add(tr);
@@ -443,17 +415,17 @@ namespace MyProject.Engine
                     Track owner = c.Doc.Tracks.FirstOrDefault(x => x.Clips.Any(k => k.Id == id));
                     if (owner == null)
                     {
-                        c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).SelectMany(x => x.Clips.Select(k => k.Id)), "video klipleri"), p + ".ids[" + i + "]");
+                        c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noClipWithId", "'{0}' kimlikli klip bulunamadı.", id), Suggest.Hint(id, c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind).SelectMany(x => x.Clips.Select(k => k.Id)), Msg.T("engine.label.videoClips", "video klipleri")), p + ".ids[" + i + "]");
                         return;
                     }
                     if (a["track"] != null && !tracks.Contains(owner))
                     {
-                        c.Err(ErrorCodes.InvalidValue, "'" + id + "' klibi '" + (string)a["track"] + "' izinde değil ('" + owner.Id + "' izinde).", "'track' vermeyin ya da klibin izini verin", p + ".ids[" + i + "]");
+                        c.Err(ErrorCodes.InvalidValue, Msg.T("engine.intent.clipIsNotOnThatTrack", "'{0}' klibi '{1}' izinde değil ('{2}' izinde).", id, (string)a["track"], owner.Id), Msg.T("engine.intent.omitTrackOrGiveTheTrack", "'track' vermeyin ya da klibin izini verin"), p + ".ids[" + i + "]");
                         return;
                     }
                     if (owner.Kind != ProjectDocument.VideoKind)
                     {
-                        c.Err(ErrorCodes.InvalidValue, "'" + id + "' bir " + owner.Kind + " klibi; kesmeler video izinde hizalanır.", "video klibi kimliği verin", p + ".ids[" + i + "]");
+                        c.Err(ErrorCodes.InvalidValue, Msg.T("engine.intent.isAClipCutsAreAligned", "'{0}' bir {1} klibi; kesmeler video izinde hizalanır.", id, owner.Kind), Msg.T("engine.intent.giveAVideoClipId", "video klibi kimliği verin"), p + ".ids[" + i + "]");
                         return;
                     }
                     if (!tracks.Contains(owner)) tracks.Add(owner);
@@ -464,30 +436,30 @@ namespace MyProject.Engine
             {
                 foreach (Track tr in c.Doc.Tracks.Where(x => x.Kind == ProjectDocument.VideoKind))
                 {
-                    if (tr.Locked) { c.Warnings.Add("'" + tr.Id + "' izi kilitli: kesmelerine dokunulmadı."); continue; }
+                    if (tr.Locked) { c.Warnings.Add(Msg.T("engine.intent.trackIsLockedItsCutsWere", "'{0}' izi kilitli: kesmelerine dokunulmadı.", tr.Id)); continue; }
                     tracks.Add(tr);
                 }
-                if (tracks.Count == 0) { c.Warnings.Add("Kilitsiz video izi yok; proje değişmedi."); return; }
+                if (tracks.Count == 0) { c.Warnings.Add(Msg.T("engine.intent.thereIsNoUnlockedVideoTrack", "Kilitsiz video izi yok; proje değişmedi.")); return; }
             }
             foreach (Track tr in tracks)
                 if (tr.Locked)
                 {
-                    c.Err(ErrorCodes.TrackLocked, "'" + tr.Id + "' izi kilitli: 'snapCutsToBeats' onu değiştiremez.",
-                        "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"" + tr.Id + "\",\"locked\":false}}", p);
+                    c.Err(ErrorCodes.TrackLocked, Msg.T("engine.intent.trackIsLockedSnapcutstobeatsCannotChange", "'{0}' izi kilitli: 'snapCutsToBeats' onu değiştiremez.", tr.Id),
+                        Msg.T("engine.generator.unlockItFirstCommandSettrackArgs", "önce kilidi açın: {{\"command\":\"setTrack\",\"args\":{{\"id\":\"{0}\",\"locked\":false}}}}", tr.Id), p);
                     return;
                 }
 
             var all = AnalysisAccess.Cached(c.Doc);
-            string why;
+            MessageText why;
             AnalyzedMedia src = AnalysisAccess.PickSource(all, a["media"] != null ? (string)a["media"] : null, true, out why);
             if (src == null)
             {
-                bool missing = why == AnalysisAccess.MissingMessage;
-                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
+                bool missing = why.Text == AnalysisAccess.MissingMessage;
+                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHintText, a["media"] != null ? p + ".media" : p);
                 return;
             }
             List<long> beatTimes = BeatSnap.Times(ProjectAnalysis.BeatsInProject(c.Doc, src));
-            if (beatTimes.Count == 0) { c.Err(ErrorCodes.NotFound, "Seçilen ses için zaman çizgisinde vuruş bulunamadı.", "ses klibinin zaman çizgisinde olduğundan emin olun; vfxcli beats ile vuruşlara bakın", p); return; }
+            if (beatTimes.Count == 0) { c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.noBeatsWereFoundOnThe", "Seçilen ses için zaman çizgisinde vuruş bulunamadı."), Msg.T("engine.intent.makeSureTheAudioClipIs", "ses klibinin zaman çizgisinde olduğundan emin olun; vfxcli beats ile vuruşlara bakın"), p); return; }
 
             int seen = 0, moved = 0, already = 0;
             foreach (Track tr in tracks)
@@ -504,21 +476,21 @@ namespace MyProject.Engine
                     string cutName = "'" + left.Id + "' | '" + right.Id + "' kesmesi (" + at + " ms)";
                     if (Math.Abs(shift) > maxShift)
                     {
-                        c.Warnings.Add(cutName + " yerinde kaldı: en yakın vuruş " + Math.Abs(shift) + " ms uzakta (en çok " + maxShift + " ms kaydırılır; maxShiftMs ile artırabilirsiniz).");
+                        c.Warnings.Add(Msg.T("engine.intent.stayedInPlaceTheNearestBeat2", "{0} yerinde kaldı: en yakın vuruş {1} ms uzakta (en çok {2} ms kaydırılır; maxShiftMs ile artırabilirsiniz).", cutName, Math.Abs(shift), maxShift));
                         continue;
                     }
                     long lenL = Timeline.ClipLengthMs(left), lenR = Timeline.ClipLengthMs(right);
                     long newL = lenL + shift, newR = lenR - shift;
                     if (newL < Math.Min(lenL, BeatCutLimits.MinPieceMs) || newR < Math.Min(lenR, BeatCutLimits.MinPieceMs))
                     {
-                        c.Warnings.Add(cutName + " yerinde kaldı: taşıyınca bir klip " + BeatCutLimits.MinPieceMs + " ms'den kısa kalırdı.");
+                        c.Warnings.Add(Msg.T("engine.intent.stayedInPlaceMovingItWould", "{0} yerinde kaldı: taşıyınca bir klip {1} ms'den kısa kalırdı.", cutName, BeatCutLimits.MinPieceMs));
                         continue;
                     }
-                    long l1, l2, r1, r2; string whyNot;
+                    long l1, l2, r1, r2; MessageText whyNot;
                     // Soldaki klibin SONU, sağdakinin BAŞI oynar
                     if (!PlanResize(c.Doc, left, true, newL, out l1, out l2, out whyNot) || !PlanResize(c.Doc, right, false, newR, out r1, out r2, out whyNot))
                     {
-                        c.Warnings.Add(cutName + " yerinde kaldı: " + whyNot);
+                        c.Warnings.Add(Msg.T("engine.intent.stayedInPlace", "{0} yerinde kaldı: {1}", cutName, whyNot));
                         continue;
                     }
                     ApplyResize(left, l1, l2, newL);
@@ -527,9 +499,9 @@ namespace MyProject.Engine
                     moved++;
                 }
             }
-            if (seen == 0) { c.Warnings.Add("Hizalanacak kesme yok (iz tek klipten oluşuyor ya da klipler bitişik değil); proje değişmedi."); return; }
-            if (moved == 0 && already == seen) c.Warnings.Add("Kesmeler zaten vuruşlarda; bir şey değişmedi.");
-            if (moved > 0) Note(c, moved + " kesme vuruşa hizalandı");
+            if (seen == 0) { c.Warnings.Add(Msg.T("engine.intent.thereAreNoCutsToAlign", "Hizalanacak kesme yok (iz tek klipten oluşuyor ya da klipler bitişik değil); proje değişmedi.")); return; }
+            if (moved == 0 && already == seen) c.Warnings.Add(Msg.T("engine.intent.theCutsAreAlreadyOnBeats", "Kesmeler zaten vuruşlarda; bir şey değişmedi."));
+            if (moved > 0) Note(c, Msg.T("engine.history.cutsSnapped", "{0} kesme vuruşa hizalandı", moved));
         }
 
         /// <summary>
@@ -537,13 +509,13 @@ namespace MyProject.Engine
         /// değişir (in1/in2 kullanılmaz). Video klibinde oynayan uç (ters klipte öbürü) kaynağa hızla çevrilir: kaynak Δ = proje Δ × hız; ClipLengthMs yukarı yuvarladığı için
         /// aday tam newLength'i veren değere ±2 ms aranarak oturtulur. Kaynakta yer yoksa ya da hız anahtarlıysa false + nedeni.
         /// </summary>
-        private static bool PlanResize(ProjectDocument doc, ClipItem clip, bool atEnd, long newLength, out long newIn, out long newOut, out string why)
+        private static bool PlanResize(ProjectDocument doc, ClipItem clip, bool atEnd, long newLength, out long newIn, out long newOut, out MessageText why)
         {
             newIn = clip.InMs; newOut = clip.OutMs; why = null;
             if (clip.IsImage) return newLength >= 1;
             if (clip.Animations.ContainsKey("speed") && clip.Animations["speed"].Count > 0)
             {
-                why = "'" + clip.Id + "' klibinin hızı anahtarlı; kaynak payı hesaplanamıyor (önce hız anahtarlarını silin ya da kesmeyi elle kırpın).";
+                why = Msg.T("engine.intent.clipSpeedIsKeyframed", "'{0}' klibinin hızı anahtarlı; kaynak payı hesaplanamıyor (önce hız anahtarlarını silin ya da kesmeyi elle kırpın).", clip.Id);
                 return false;
             }
             MediaRef media = doc.FindMedia(clip.Media);
@@ -563,12 +535,13 @@ namespace MyProject.Engine
                     newIn = clip.InMs; newOut = clip.OutMs;
                     if (newIn < 0 || newOut > mediaMs)
                     {
-                        why = "'" + clip.Id + "' klibinin kaynağında yeterli malzeme (tutamak) yok: " + (newIn < 0 ? "başta " + (-newIn) + " ms" : "sonda " + (newOut - mediaMs) + " ms") + " eksik.";
+                        why = Msg.T("engine.intent.notEnoughSourceHandle", "'{0}' klibinin kaynağında yeterli malzeme (tutamak) yok: {1} eksik.", clip.Id,
+                            newIn < 0 ? Msg.T("engine.intent.atTheStartMs", "başta {0} ms", -newIn) : Msg.T("engine.intent.atTheEndMs", "sonda {0} ms", newOut - mediaMs));
                         return false;
                     }
                     return true;
                 }
-                why = "'" + clip.Id + "' klibinin yeni uzunluğu (" + newLength + " ms) kaynak aralığıyla tam eşleşmiyor.";
+                why = Msg.T("engine.intent.newLengthDoesNotMatchSource", "'{0}' klibinin yeni uzunluğu ({1} ms) kaynak aralığıyla tam eşleşmiyor.", clip.Id, newLength);
                 return false;
             }
             finally { clip.InMs = oldIn; clip.OutMs = oldOut; }
@@ -609,17 +582,17 @@ namespace MyProject.Engine
             EngineError error;
             SilenceCutPlanner.PlanResult plan = SilenceCutPlanner.Plan(c.Doc, AnalysisAccess.Cached(c.Doc), a["clip"] != null ? (string)a["clip"] : null,
                 a["media"] != null ? (string)a["media"] : null, thr, minMs, pad, CancellationToken.None, out error);
-            if (plan == null) { c.Errors.Add(new EngineError(error.Code, error.Message, error.Hint, p + "." + error.Path)); return; }
-            foreach (string w in plan.Warnings) c.Warnings.Add(w);
-            if (plan.Cuts.Count == 0) { c.Warnings.Add("Kesilecek sessizlik yok (eşik " + thr.ToString("0.###", CultureInfo.InvariantCulture) + " dB, en az " + minMs + " ms); proje değişmedi."); return; }
+            if (plan == null) { c.Errors.Add(new EngineError(error.Code, error.MessageText, error.HintText, p + "." + error.Path)); return; }
+            foreach (MessageText w in plan.WarningItems) c.Warnings.Add(w);
+            if (plan.Cuts.Count == 0) { c.Warnings.Add(Msg.T("engine.intent.thereIsNoSilenceToCut", "Kesilecek sessizlik yok (eşik {0} dB, en az {1} ms); proje değişmedi.", thr.ToString("0.###", CultureInfo.InvariantCulture), minMs)); return; }
 
             if (dry)
             {
                 c.NoChange = true;   // G67: dryRun belgeyi değiştirmez; geçmişe adım eklenmez
-                c.Warnings.Add("dryRun: " + plan.Cuts.Count + " sessiz aralık kesilecek, toplam " + plan.TotalCutMs + " ms kısalır (hiçbir şey uygulanmadı):");
+                c.Warnings.Add(Msg.T("engine.intent.dryrunSilentRangesWouldBeCut", "dryRun: {0} sessiz aralık kesilecek, toplam {1} ms kısalır (hiçbir şey uygulanmadı):", plan.Cuts.Count, plan.TotalCutMs));
                 foreach (SilenceCut cut in plan.Cuts.Take(30))
-                    c.Warnings.Add("  " + cut.ClipId + " (" + cut.TrackId + "): " + cut.StartMs + "–" + cut.EndMs + " ms (" + cut.LengthMs + " ms)");
-                if (plan.Cuts.Count > 30) c.Warnings.Add("  … ve " + (plan.Cuts.Count - 30) + " aralık daha");
+                    c.Warnings.Add(Msg.T("engine.intent.msMs", "  {0} ({1}): {2}–{3} ms ({4} ms)", cut.ClipId, cut.TrackId, cut.StartMs, cut.EndMs, cut.LengthMs));
+                if (plan.Cuts.Count > 30) c.Warnings.Add(Msg.T("engine.intent.andMoreRanges", "  … ve {0} aralık daha", (plan.Cuts.Count - 30)));
                 return;
             }
 
@@ -641,16 +614,16 @@ namespace MyProject.Engine
                 var cutTracks = new HashSet<string>(plan.Cuts.Select(x => x.TrackId));
                 bool others = c.Doc.Tracks.Any(t => !cutTracks.Contains(t.Id)
                     && (t.Clips.Any(x => Timeline.ClipEndMs(x) > firstCutStart) || t.Texts.Any(x => x.StartMs + x.DurationMs > firstCutStart) || t.Items.Any(x => x.StartMs + x.Envelope.TotalMs > firstCutStart)));
-                if (others) c.Warnings.Add("Boşluk yalnız kesilen izlerde kapandı; diğer izlerdeki (görüntü, yazı, efekt) öğeler kaymadı. Gerekirse onları da kaydırın.");
+                if (others) c.Warnings.Add(Msg.T("engine.intent.theGapClosedOnlyOnThe", "Boşluk yalnız kesilen izlerde kapandı; diğer izlerdeki (görüntü, yazı, efekt) öğeler kaymadı. Gerekirse onları da kaydırın."));
             }
-            Note(c, plan.Cuts.Count + " sessizlik kesildi");
+            Note(c, Msg.T("engine.history.silencesCut", "{0} sessizlik kesildi", plan.Cuts.Count));
         }
 
         private static bool ApplyCut(CommandContext c, string trackId, SilenceCut cut, bool ripple, string p)
         {
             Track tr = c.Doc.FindTrack(trackId);
             ClipItem host = tr.Clips.FirstOrDefault(x => x.StartMs <= cut.StartMs && cut.StartMs < Timeline.ClipEndMs(x));
-            if (host == null) { c.Err(ErrorCodes.NotFound, "Kesim yeri (" + cut.StartMs + " ms) '" + trackId + "' izinde bir klibe denk gelmiyor.", "kesim planı eskimiş olabilir; komutu yeniden çalıştırın", p); return false; }
+            if (host == null) { c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.theCutPointMsDoesNot", "Kesim yeri ({0} ms) '{1}' izinde bir klibe denk gelmiyor.", cut.StartMs, trackId), Msg.T("engine.intent.theCutPlanMayBeOut", "kesim planı eskimiş olabilir; komutu yeniden çalıştırın"), p); return false; }
             long hostEnd = Timeline.ClipEndMs(host);
             long cutEnd = Math.Min(cut.EndMs, hostEnd);
             long len = cutEnd - cut.StartMs;
@@ -704,8 +677,8 @@ namespace MyProject.Engine
             TextStyles.Preset style = TextStyles.Find(styleName);
             if (style == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + styleName + "' adlı hazır yazı stili yok.",
-                    Suggest.Hint(styleName, new[] { TextStyles.ComicAlias }.Concat(TextStyles.Names), "hazır stiller"), p + ".style");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.thereIsNoReadyTextStyle", "'{0}' adlı hazır yazı stili yok.", styleName),
+                    Suggest.Hint(styleName, new[] { TextStyles.ComicAlias }.Concat(TextStyles.Names), Msg.T("engine.label.readyStyles", "hazır stiller")), p + ".style");
                 return;
             }
 
@@ -714,14 +687,14 @@ namespace MyProject.Engine
             long local = at - clip.StartMs;
             if (freeze && clip.IsImage)
             {
-                c.Warnings.Add("'" + clip.Id + "' dondurulmadı (sabit görüntü, üretici ya da zaten donmuş parça); efektler doğrudan bu klibe kondu.");
+                c.Warnings.Add(Msg.T("engine.intent.wasNotFrozenStillImageGenerator", "'{0}' dondurulmadı (sabit görüntü, üretici ya da zaten donmuş parça); efektler doğrudan bu klibe kondu.", clip.Id));
                 freeze = false;
             }
             if (freeze)
             {
                 if (CommandRegistry.Find("freezeFrame") == null)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "Bu sürümde kare dondurma (freezeFrame) yok.", "freeze:false verin: efektler dondurmadan konur", p + ".freeze");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.intent.thisVersionHasNoFreezeFrame", "Bu sürümde kare dondurma (freezeFrame) yok."), Msg.T("engine.intent.giveFreezeFalseTheEffectsAre", "freeze:false verin: efektler dondurmadan konur"), p + ".freeze");
                     return;
                 }
                 // Vuruş çoğu zaman tam kesmeye denk gelir; freezeFrame ise klibin İÇİNDE bir an ister: uçlardan bir kare içeri alınır
@@ -730,10 +703,10 @@ namespace MyProject.Engine
                 long inside = Math.Max(clip.StartMs + frameMs, Math.Min(end - frameMs, at));
                 if (end - clip.StartMs < 2 * frameMs)
                 {
-                    c.Err(ErrorCodes.OutOfRange, "'" + clip.Id + "' dondurmak için çok kısa (" + (end - clip.StartMs) + " ms).", "daha uzun bir klip seçin ya da freeze:false verin", p + ".clip");
+                    c.Err(ErrorCodes.OutOfRange, Msg.T("engine.intent.isTooShortToFreezeMs", "'{0}' dondurmak için çok kısa ({1} ms).", clip.Id, (end - clip.StartMs)), Msg.T("engine.intent.pickALongerClipOrGive", "daha uzun bir klip seçin ya da freeze:false verin"), p + ".clip");
                     return;
                 }
-                if (inside != at) c.Warnings.Add("Darbe anı klibin ucunda olduğu için dondurma " + at + " ms yerine " + inside + " ms'ye alındı.");
+                if (inside != at) c.Warnings.Add(Msg.T("engine.intent.theHitMomentIsAtThe", "Darbe anı klibin ucunda olduğu için dondurma {0} ms yerine {1} ms'ye alındı.", at, inside));
                 int n = c.Created.Count;
                 var freezeArgs = new JObject { ["id"] = clip.Id, ["atMs"] = inside, ["durationMs"] = len };
                 if (a["ripple"] != null) freezeArgs["ripple"] = a["ripple"].DeepClone();   // G71: yalnız argüman geçişi
@@ -771,27 +744,27 @@ namespace MyProject.Engine
                 if (free != null) args["track"] = free.Id;
                 if (!Run(c, "addText", args, p)) return;
             }
-            Note(c, "darbe karesi " + (textStart / 1000.0).ToString("0.##", CultureInfo.InvariantCulture).Replace('.', ',') + " sn");
+            Note(c, Msg.T("engine.history.hitFrame", "darbe karesi {0} sn", Msg.Dec(textStart / 1000.0, "0.##")));
         }
 
         /// <summary>Darbe karesinin klibi: 'clip' verildiyse o (atMs içinde olmalı), yoksa atMs'teki en üstteki video izindeki klip.</summary>
         private static ClipItem HitClip(CommandContext c, JObject a, long at, string p)
         {
             var videoClips = c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).SelectMany(t => t.Clips).Where(x => x.Effects != null).ToList();
-            string where = videoClips.Count == 0 ? "projede video klibi yok (önce addClip)"
-                : "video klipleri: " + string.Join(", ", videoClips.OrderBy(x => x.StartMs).Take(12).Select(x => x.Id + " " + x.StartMs + "–" + Timeline.ClipEndMs(x) + " ms"));
+            MessageText where = videoClips.Count == 0 ? Msg.T("engine.intent.noVideoClipsInProject", "projede video klibi yok (önce addClip)")
+                : Msg.T("engine.intent.videoClipList", "video klipleri: {0}", string.Join(", ", videoClips.OrderBy(x => x.StartMs).Take(12).Select(x => x.Id + " " + x.StartMs + "–" + Timeline.ClipEndMs(x) + " ms")));
             if (a["clip"] != null)
             {
                 string id = (string)a["clip"];
                 ClipItem x = videoClips.FirstOrDefault(v => v.Id == id);
                 if (x == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli video klibi bulunamadı.", Suggest.Hint(id, videoClips.Select(v => v.Id), "video klipleri"), p + ".clip");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.noVideoClipWithId", "'{0}' kimlikli video klibi bulunamadı.", id), Suggest.Hint(id, videoClips.Select(v => v.Id), Msg.T("engine.label.videoClips", "video klipleri")), p + ".clip");
                     return null;
                 }
                 if (at < x.StartMs || at >= Timeline.ClipEndMs(x))
                 {
-                    c.Err(ErrorCodes.OutOfRange, "'atMs' (" + at + ") '" + id + "' klibinin içinde değil (" + x.StartMs + "–" + Timeline.ClipEndMs(x) + " ms).", where, p + ".atMs");
+                    c.Err(ErrorCodes.OutOfRange, Msg.T("engine.intent.atmsIsNotInsideClipMs", "'atMs' ({0}) '{1}' klibinin içinde değil ({2}–{3} ms).", at, id, x.StartMs, Timeline.ClipEndMs(x)), where, p + ".atMs");
                     return null;
                 }
                 return x;
@@ -803,7 +776,7 @@ namespace MyProject.Engine
                 ClipItem x = t.Clips.FirstOrDefault(v => v.Effects != null && v.StartMs <= at && at < Timeline.ClipEndMs(v));
                 if (x != null) return x;
             }
-            c.Err(ErrorCodes.NotFound, at + " ms'de video klibi yok.", where, p + ".atMs");
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.thereIsNoVideoClipAt", "{0} ms'de video klibi yok.", at), where, p + ".atMs");
             return null;
         }
 
@@ -848,20 +821,20 @@ namespace MyProject.Engine
             var desc = TransitionLibrary.Resolve(code);
             if (desc == null)
             {
-                c.Err(ErrorCodes.UnknownEffect, "'" + code + "' adlı geçiş bulunamadı.", Suggest.Hint(code, TransitionLibrary.Codes, "geçerli geçişler"), p + ".transition");
+                c.Err(ErrorCodes.UnknownEffect, Msg.T("engine.intent.thereIsNoTransitionNamed", "'{0}' adlı geçiş bulunamadı.", code), Suggest.Hint(code, TransitionLibrary.Codes, Msg.T("engine.label.validTransitions", "geçerli geçişler")), p + ".transition");
                 return;
             }
             int every = a["every"] != null ? (int)CommandContext.Long(a, "every") : 4;
             if (!BeatCutLimits.EveryValues.Contains(every))
             {
-                c.Err(ErrorCodes.InvalidValue, "'every' 1, 2, 4 ya da 8 olmalı, verilen " + every + ".", "bunu mu demek istediniz: 4 (ölçü başları)?", p + ".every");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.intent.everyMustBe124", "'every' 1, 2, 4 ya da 8 olmalı, verilen {0}.", every), Msg.T("engine.intent.didYouMean4Downbeats", "bunu mu demek istediniz: 4 (ölçü başları)?"), p + ".every");
                 return;
             }
             long from = a["fromMs"] != null ? CommandContext.Long(a, "fromMs") : 0;
             long to = a["toMs"] != null ? CommandContext.Long(a, "toMs") : long.MaxValue;
             if (to <= from)
             {
-                c.Err(ErrorCodes.OutOfRange, "'toMs' (" + to + ") 'fromMs'ten (" + from + ") büyük olmalı.", "örn. fromMs 0, toMs 10000", p + ".toMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.intent.tomsMustBeGreaterThanFromms", "'toMs' ({0}) 'fromMs'ten ({1}) büyük olmalı.", to, from), Msg.T("engine.intent.eGFromms0Toms10000", "örn. fromMs 0, toMs 10000"), p + ".toMs");
                 return;
             }
 
@@ -874,35 +847,34 @@ namespace MyProject.Engine
                 track = videoTracks.FirstOrDefault(t => t.Id == id);
                 if (track == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli video izi bulunamadı.", Suggest.Hint(id, videoTracks.Select(t => t.Id), "video izleri"), p + ".track");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.noVideoTrackWithId", "'{0}' kimlikli video izi bulunamadı.", id), Suggest.Hint(id, videoTracks.Select(t => t.Id), Msg.T("engine.label.videoTracks", "video izleri")), p + ".track");
                     return;
                 }
             }
             else track = videoTracks.Where(t => t.Clips.Count > 0).OrderByDescending(t => t.Clips.Sum(x => Timeline.ClipLengthMs(x))).FirstOrDefault();
             if (track == null || track.Clips.Count == 0)
             {
-                c.Err(ErrorCodes.NotFound, "Video izinde klip yok; geçiş konacak bir şey bulunamadı.", "önce videoyu zaman çizgisine ekleyin (addClip)", p + ".track");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.thereAreNoClipsOnA", "Video izinde klip yok; geçiş konacak bir şey bulunamadı."), Msg.T("engine.intent.firstAddTheVideoToThe", "önce videoyu zaman çizgisine ekleyin (addClip)"), p + ".track");
                 return;
             }
             string trackId = track.Id;
 
             // Vuruşlar (analiz önbelleğinden)
             var all = AnalysisAccess.Cached(c.Doc);
-            string why;
+            MessageText why;
             AnalyzedMedia src = AnalysisAccess.PickSource(all, a["media"] != null ? (string)a["media"] : null, true, out why);
             if (src == null)
             {
-                bool missing = why == AnalysisAccess.MissingMessage;
-                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
+                bool missing = why.Text == AnalysisAccess.MissingMessage;
+                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHintText, a["media"] != null ? p + ".media" : p);
                 return;
             }
             double minConf = a["minConfidence"] != null ? CommandContext.Double(a, "minConfidence") : 0.3;
             if (src.Analysis.Confidence < minConf)
             {
                 c.Err(AnalysisReports.LowConfidenceCode,
-                    "Vuruş güveni düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + " < " + minConf.ToString("0.00", CultureInfo.InvariantCulture)
-                    + "): bu sesin düzenli vuruşu yok ya da belirsiz; bu vuruşlardan kesmek müzikle uyumsuz çıkar.",
-                    "sesi kontrol edin; yine de kesmek için minConfidence 0 verin", p + ".minConfidence");
+                    Msg.T("engine.intent.beatConfidenceIsLowThisAudio2", "Vuruş güveni düşük ({0} < {1}): bu sesin düzenli vuruşu yok ya da belirsiz; bu vuruşlardan kesmek müzikle uyumsuz çıkar.", src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture), minConf.ToString("0.00", CultureInfo.InvariantCulture)),
+                    Msg.T("engine.intent.checkTheAudioToCutAnyway", "sesi kontrol edin; yine de kesmek için minConfidence 0 verin"), p + ".minConfidence");
                 return;
             }
             List<long> times = BeatPlacement.Select(ProjectAnalysis.BeatsInProject(c.Doc, src), new BeatPlacement.Filter { Every = every })
@@ -910,13 +882,13 @@ namespace MyProject.Engine
             if (times.Count == 0)
             {
                 c.NoChange = true;
-                c.Warnings.Add("Seçilen vuruş yok (aralıkta vuruş yok ya da ses vuruşsuz); proje değişmedi.");
+                c.Warnings.Add(Msg.T("engine.intent.noBeatsSelectedNoBeatsIn", "Seçilen vuruş yok (aralıkta vuruş yok ya da ses vuruşsuz); proje değişmedi."));
                 return;
             }
             if (times.Count > BeatCutLimits.MaxCuts)
             {
-                c.Err(ErrorCodes.OutOfRange, times.Count + " vuruş seçildi; tek komutta en çok " + BeatCutLimits.MaxCuts + " kesim yapılır.",
-                    (every < 8 ? "every " + (every * 2) + " deneyin, " : "") + "fromMs/toMs ile aralığı daraltın", p + ".every");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.intent.beatsSelectedOneCommandMakesAt", "{0} vuruş seçildi; tek komutta en çok {1} kesim yapılır.", times.Count, BeatCutLimits.MaxCuts),
+                    Msg.Concat(every < 8 ? Msg.T("engine.common.tryEvery", "every {0} deneyin, ", every * 2) : null, Msg.T("engine.intent.narrowTheRange", "fromMs/toMs ile aralığı daraltın")), p + ".every");
                 return;
             }
 
@@ -967,19 +939,19 @@ namespace MyProject.Engine
                 added++;
             }
 
-            if (outside > 0) c.Warnings.Add(outside + " vuruş atlandı: o anda '" + trackId + "' izinde klip yok.");
-            if (edge > 0) c.Warnings.Add(edge + " vuruş atlandı: klibin ucuna " + BeatCutLimits.MinPieceMs + " ms'den yakın.");
-            if (existing > 0) c.Warnings.Add(existing + " kesmede zaten geçiş vardı; onlara dokunulmadı.");
-            if (shortened > 0) c.Warnings.Add(shortened + " geçiş kısa klipler yüzünden istenenden kısa uygulanacak.");
-            if (code == "fade" && splits > 0) c.Warnings.Add("'fade' aynı klibin iki parçası arasında gözle görünmez; push, whip, zoomin ya da dipwhite deneyin.");
+            if (outside > 0) c.Warnings.Add(Msg.T("engine.intent.beatsSkippedThereIsNoClip", "{0} vuruş atlandı: o anda '{1}' izinde klip yok.", outside, trackId));
+            if (edge > 0) c.Warnings.Add(Msg.T("engine.intent.beatsSkippedCloserThanMsTo", "{0} vuruş atlandı: klibin ucuna {1} ms'den yakın.", edge, BeatCutLimits.MinPieceMs));
+            if (existing > 0) c.Warnings.Add(Msg.T("engine.intent.cutsAlreadyHadATransitionThey", "{0} kesmede zaten geçiş vardı; onlara dokunulmadı.", existing));
+            if (shortened > 0) c.Warnings.Add(Msg.T("engine.intent.transitionsWillBeAppliedShorterThan", "{0} geçiş kısa klipler yüzünden istenenden kısa uygulanacak.", shortened));
+            if (code == "fade" && splits > 0) c.Warnings.Add(Msg.T("engine.intent.fadeIsNotVisibleBetweenTwo", "'fade' aynı klibin iki parçası arasında gözle görünmez; push, whip, zoomin ya da dipwhite deneyin."));
             if (added == 0 && splits == 0)
             {
                 c.NoChange = true;
-                c.Warnings.Insert(0, "Hiçbir öğe konmadı: seçilen vuruşlarda kesilecek yer yok; proje değişmedi.");
+                c.Warnings.Insert(0, Msg.T("engine.intent.noItemsWerePlacedNoPlaceToCut", "Hiçbir öğe konmadı: seçilen vuruşlarda kesilecek yer yok; proje değişmedi."));
                 return;
             }
-            if (src.Analysis.Confidence < 0.5) c.Warnings.Add("Vuruş güveni orta/düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + "): vuruşlar tahmindir; sonucu dinleyerek kontrol edin.");
-            Note(c, added + " geçiş (" + splits + " bölme)");
+            if (src.Analysis.Confidence < 0.5) c.Warnings.Add(Msg.T("engine.intent.beatConfidenceIsMediumLowThe", "Vuruş güveni orta/düşük ({0}): vuruşlar tahmindir; sonucu dinleyerek kontrol edin.", src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture)));
+            Note(c, Msg.T("engine.history.transitions", "{0} geçiş ({1} bölme)", added, splits));
         }
 
         // ---------------------------------------------------------------- setPlatform
@@ -990,7 +962,7 @@ namespace MyProject.Engine
             PlatformPreset preset = PlatformTable.Find(name);
             if (preset == null)
             {
-                c.Err(ErrorCodes.InvalidValue, "Bilinmeyen platform: '" + name + "'.", Suggest.Hint(name, PlatformTable.Names, "geçerli platformlar"), p + ".preset");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.intent.unknownPlatform", "Bilinmeyen platform: '{0}'.", name), Suggest.Hint(name, PlatformTable.Names, Msg.T("engine.label.validPlatforms", "geçerli platformlar")), p + ".preset");
                 return;
             }
             string fit = a["fit"] != null ? (string)a["fit"] : "none";
@@ -1001,12 +973,13 @@ namespace MyProject.Engine
             {
                 foreach (ClipItem clip in c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Transform != null).ToList())
                 {
-                    string why;
+                    MessageText why;
                     if (TryRun(c, "fitClip", new JObject { ["id"] = clip.Id, ["mode"] = fit }, p, out why)) fitted++;
-                    else c.Warnings.Add("'" + clip.Id + "' tuvale oturtulamadı: " + why);
+                    else c.Warnings.Add(Msg.T("engine.intent.couldNotBeFittedToThe", "'{0}' tuvale oturtulamadı: {1}", clip.Id, why));
                 }
             }
-            Note(c, preset.Title + " " + c.Doc.Canvas.Width + "×" + c.Doc.Canvas.Height + (fit != "none" ? ", " + fitted + " klip " + (fit == "fill" ? "dolduruldu" : "sığdırıldı") : ""));
+            Note(c, Msg.Concat(preset.TitleText, " " + c.Doc.Canvas.Width + "×" + c.Doc.Canvas.Height,
+                fit == "none" ? null : fit == "fill" ? Msg.T("engine.history.clipsFilled", ", {0} klip dolduruldu", fitted) : Msg.T("engine.history.clipsFitted", ", {0} klip sığdırıldı", fitted)));
         }
     }
 }

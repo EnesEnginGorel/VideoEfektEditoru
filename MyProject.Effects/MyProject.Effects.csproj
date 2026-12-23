@@ -4,6 +4,7 @@
     <RootNamespace>MyProject.Effects</RootNamespace>
     <AssemblyName>MyProject.Effects</AssemblyName>
     <LangVersion>7.3</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

@@ -122,7 +122,7 @@ namespace EditorUiSandbox
             bool both = Pump(() => G59bGeneratorClips(s).Count == 2, 3000);
             string second = both ? G59bGeneratorClips(s).First(x => x != clip) : null;
             Check("efekt + üretici birlikte Ctrl+D: ikisi de kopyalandı, üretici kopyası yine AYNI, TEK adım (durum: " + form.StatusText + ")",
-                both && G59bShape(s, second) == shape && s.Document.EffectsTrack.Items.Count == 2 && s.History.Count == history + 1);
+                both && G59bShape(s, second) == shape && s.Document.AllItems().Count() == 2 && s.History.Count == history + 1);
             if (both) { s.Undo(); Pump(() => G59bGeneratorClips(s).Count == 1, 3000); }
 
             // Ctrl+C / Ctrl+V
@@ -187,7 +187,7 @@ namespace EditorUiSandbox
             blank.EffectList.SelectEffect("flash");
             MessageClick(blank.EffectList.AddButton);
             Pump(() => false, 300);
-            Check("bilerek-boz: bomboş projede listeden efekt eklenmez, 'Önce bir video açın' der (" + blank.StatusText + ")", !blank.Session.Document.AllItems().Any() && blank.StatusText.Contains("Önce bir video açın"));
+            Check("bilerek-boz: bomboş projede listeden efekt eklenmez, 'Önce bir video ya da görsel ekle' der (" + blank.StatusText + ")", !blank.Session.Document.AllItems().Any() && blank.StatusText.Contains("Önce bir video ya da görsel ekle"));
             MessageClick(blank.Transport.FullscreenButton);
             Pump(() => false, 300);
             Check("bilerek-boz: bomboş projede tam ekran açılmaz", blank.Fullscreen == null);
@@ -252,10 +252,11 @@ namespace EditorUiSandbox
             Check("üretici denetçisi: Başlangıç ve Karışım modu satırı GİZLİ, Zarf kartı GİZLİ, 'preset kaydet' gizli",
                 ii.Visible && ii.ItemId == gen && !ii.StartRowShown && !ii.BlendRowShown && !ii.EnvelopeCardShown && !ii.StartRow.Visible && !ii.BlendRow.Visible && !ii.EnvelopeHost.Visible && !ii.SavePresetButton.Visible,
                 ii.StartRow.Visible + " " + ii.BlendRow.Visible + " " + ii.EnvelopeHost.Visible);
-            ii.CommonCard.Collapsed = true;
-            ii.CommonCard.Collapsed = false;
+            ii.AdvancedCard.Collapsed = false;   // G98 Aşama 2: karışım modu "Gelişmiş" içinde
+            G98Tab(ii.TabBar, 1);
+            G98Tab(ii.TabBar, 0);
             Pump(() => false, 200);
-            Check("'Ortak ayarlar' kartı kapanıp açılınca satırlar yine gizli", !ii.StartRow.Visible && !ii.BlendRow.Visible);
+            Check("'Gelişmiş' açılıp sekme değişip dönünce satırlar yine gizli", !ii.StartRow.Visible && !ii.BlendRow.Visible);
             ii.ScrollToTop();
             G59Shot(form, "b_inspector", true);
             set = form.Gizmo.CurrentSet(G57bScale(form.Preview, s));
@@ -279,7 +280,7 @@ namespace EditorUiSandbox
             form.EffectList.SelectEffect("flash");
             MessageClick(form.EffectList.AddButton);
             bool added = Pump(() => s.Document.AllItems().Any(x => x.Effect == "flash"), 3000);
-            Check("videosuz projede listeden efekt eklenir; 'Önce bir video açın' DEMEZ (" + form.StatusText + ")", added && !form.StatusText.Contains("Önce bir video"));
+            Check("videosuz projede listeden efekt eklenir; 'Önce bir video ya da görsel ekle' DEMEZ (" + form.StatusText + ")", added && !form.StatusText.Contains("Önce bir video"));
             form.Tabs.SelectedIndex = 0;
             if (added)
             {
@@ -287,7 +288,10 @@ namespace EditorUiSandbox
                 form.Timeline.SelectById(flash);
                 Pump(() => ii.Visible && ii.ItemId == flash, 3000);
                 Pump(() => false, 250);
-                Check("bilerek-boz: sıradan efektte Başlangıç, Karışım modu ve Zarf GÖRÜNÜR", ii.StartRowShown && ii.StartRow.Visible && ii.BlendRow.Visible && ii.EnvelopeCardShown && ii.EnvelopeHost.Visible,
+                G98Reveal(ii.BlendRow);
+                bool blendSeen = ii.BlendRow.Visible;   // "Gelişmiş" Ayarlar'da, ötekiler Zaman sekmesinde
+                G98Reveal(ii.StartRow);
+                Check("bilerek-boz: sıradan efektte Başlangıç, Karışım modu ve Zarf GÖRÜNÜR", ii.StartRowShown && ii.StartRow.Visible && blendSeen && ii.EnvelopeCardShown && ii.EnvelopeHost.Visible,
                     ii.StartRow.Visible + " " + ii.BlendRow.Visible + " " + ii.EnvelopeHost.Visible);
             }
 
@@ -375,12 +379,12 @@ namespace EditorUiSandbox
             var source = new CompositeEffectSource(new BuiltInEffectSource(), new UserEffectSource(new[] { generator.Descriptor, effect.Descriptor }));
             TestEditorForm form = G59bForm(source);
             List<string> picker = form.EffectList.Picker.Items.Cast<object>().Select(o => o.ToString()).ToList();
-            Check("efekt seçicisinde kullanıcı üreticisi YOK, kullanıcı efekti VAR", !picker.Any(t => t.Contains("user/benim_uretici")) && picker.Any(t => t.Contains("user/benim_efekt")));
+            Check("efekt seçicisinde kullanıcı üreticisi YOK, kullanıcı efekti VAR", !picker.Contains("Benim üretici") && picker.Contains("Benim efekt"));
             Check("kütüphanede kullanıcı üreticisinin efekt kartı YOK", form.Library.CardFor(LibraryPanel.TabEffects, "Benim üretici") == null);
             Check("bilerek-boz: kullanıcı EFEKTİNİN kartı kütüphanede VAR (süzme her şeyi silmiyor)", form.Library.CardFor(LibraryPanel.TabEffects, "Benim efekt") != null);
-            MessageClick(form.GeneratorButton);
+            typeof(EditorForm).GetMethod("ShowGeneratorMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(form, null);   // G98: düğmesi boş projede; dolu projede kartlar var
             Pump(() => form.GeneratorMenu.Visible, 3000);
-            Check("'Üretici ▾' menüsünde kullanıcı üreticisi durur (9 öğe)", form.GeneratorMenu.Items.Count == 9 && form.GeneratorMenu.Items.Cast<ToolStripItem>().Any(i => i.Text == "Benim üretici"));
+            Check("'Üretici ▾' menüsünde kullanıcı üreticisi durur (10 öğe)", form.GeneratorMenu.Items.Count == 10 && form.GeneratorMenu.Items.Cast<ToolStripItem>().Any(i => i.Text == "Benim üretici"));
             form.GeneratorMenu.Close();
             form.Close();
             Application.DoEvents();

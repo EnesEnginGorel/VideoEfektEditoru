@@ -18,4 +18,12 @@ namespace MyProject.UI.Theme
     public interface IThemeContainer : IThemeAware
     {
     }
+
+    /// <summary>
+    /// Zemini Surface olan kapsayıcı (G98 kabuk kartları). Açık temada Surface ile SurfaceRaised aynı beyazdır; bu işaret olmazsa
+    /// çocukların rolü "kalkık" sayılır ve koyu temaya dönünce içleri kartın kendisinden açık renkte kalır.
+    /// </summary>
+    public interface IThemeSurface : IThemeContainer
+    {
+    }
 }

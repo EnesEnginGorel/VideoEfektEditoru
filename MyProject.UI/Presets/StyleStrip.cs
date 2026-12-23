@@ -33,7 +33,7 @@ namespace MyProject.UI.Presets
     internal sealed class StyleStrip : Control, IThemeContainer
     {
         private readonly List<StyleCard> _cards = new List<StyleCard>();
-        private readonly IconButton _dice = new IconButton { Glyph = IconGlyphs.Dice, ToolTipText = "Zar: işaretli ayarlara yeni rastgele değerler verir (aynı tohum aynı sonucu verir)" };
+        private readonly IconButton _dice = new IconButton { Glyph = IconGlyphs.Dice, ToolTipText = UiText.T("styles.diceTip") };
         private EffectDescriptor _descriptor;
         private int _diceSeed;
 
@@ -44,7 +44,7 @@ namespace MyProject.UI.Presets
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Dock = DockStyle.Top;
-            AccessibleName = "Hızlı stiller";
+            AccessibleName = UiText.T("styles.title");
             Controls.Add(_dice);
             _dice.Click += (s, e) =>
             {
@@ -52,6 +52,16 @@ namespace MyProject.UI.Presets
                 var h = DiceRequested;
                 if (h != null) h(this, new DiceRequestedEventArgs(_diceSeed));
             };
+        }
+
+        /// <summary>Editörün sağ paneli (G98 Aşama 2): stiller küçük resimsiz, yalnız adı yazan alçak düğmelerdir; ayarlar yukarıda kalır.</summary>
+        public bool Compact { get; set; }
+
+        /// <summary>Compact: dolu gösterilen (efektin şu anki değerleriyle aynı olan) stilin adı; yoksa null.</summary>
+        public string Current
+        {
+            get { StyleCard c = _cards.Find(x => x.Current); return c == null ? null : c.StyleName; }
+            set { foreach (StyleCard c in _cards) c.Current = c.StyleName == value; }
         }
 
         public IconButton DiceButton { get { return _dice; } }
@@ -73,7 +83,7 @@ namespace MyProject.UI.Presets
             _dice.Visible = hasDice;
             foreach (EffectStyle s in d.Styles)
             {
-                var card = new StyleCard(s.Name);
+                var card = new StyleCard(s.Name, EffectText.Style(d, s)) { Compact = Compact };
                 string name = s.Name;
                 card.Click += (o, e) =>
                 {
@@ -82,6 +92,7 @@ namespace MyProject.UI.Presets
                 };
                 _cards.Add(card);
                 Controls.Add(card);
+                if (Compact) continue;
                 string key = StyleThumbs.KeyOf(d, name);
                 Bitmap ready = StyleThumbs.TryGet(key);
                 if (ready != null) card.Thumb = ready;
@@ -108,6 +119,7 @@ namespace MyProject.UI.Presets
         {
             if (!HasContent) return 0;
             int h = HeaderHeight;
+            if (Compact) return h + FlowPills(width, false) + UiTheme.Space2;
             if (_cards.Count > 0)
             {
                 int perRow = Math.Max(1, (width + UiTheme.Space2) / (UiTheme.StyleCardWidth + UiTheme.Space2));
@@ -115,6 +127,20 @@ namespace MyProject.UI.Presets
                 h += rows * StyleCard.CardHeight + (rows - 1) * UiTheme.Space2 + UiTheme.Space1;
             }
             return h + UiTheme.Space2;
+        }
+
+        /// <summary>Düğmeleri soldan sağa dizer, sığmayan alt satıra geçer; toplam yüksekliği döndürür.</summary>
+        private int FlowPills(int width, bool place)
+        {
+            int x = 0, y = 0, h = UiTheme.ControlHeight;
+            foreach (StyleCard c in _cards)
+            {
+                int w = Math.Min(Math.Max(1, width), FitText.Width(c.Text, UiTheme.BodyFont) + 2 * UiTheme.Space3);
+                if (x > 0 && x + w > width) { x = 0; y += h + UiTheme.Space1; }
+                if (place) c.SetBounds(x, HeaderHeight + y, w, h);
+                x += w + UiTheme.Space1;
+            }
+            return _cards.Count == 0 ? 0 : y + h;
         }
 
         private void RelayoutHeight()
@@ -136,6 +162,7 @@ namespace MyProject.UI.Presets
         {
             base.OnLayout(levent);
             _dice.Location = new Point(Width - _dice.Width, (HeaderHeight - _dice.Height) / 2);
+            if (Compact) { FlowPills(Width, true); return; }
             int perRow = Math.Max(1, (Width + UiTheme.Space2) / (UiTheme.StyleCardWidth + UiTheme.Space2));
             for (int i = 0; i < _cards.Count; i++)
             {
@@ -149,7 +176,7 @@ namespace MyProject.UI.Presets
         {
             e.Graphics.Clear(RoundRect.ParentBack(this));
             if (!HasContent) return;
-            TextRenderer.DrawText(e.Graphics, "Hızlı stiller", UiTheme.BoldFont, new Rectangle(0, 0, Math.Max(0, Width - _dice.Width - UiTheme.Space2), HeaderHeight), UiTheme.Text,
+            TextRenderer.DrawText(e.Graphics, UiText.T("styles.title"), UiTheme.BoldFont, new Rectangle(0, 0, Math.Max(0, Width - _dice.Width - UiTheme.Space2), HeaderHeight), UiTheme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
     }
@@ -164,19 +191,27 @@ namespace MyProject.UI.Presets
         /// <summary>Kartın toplam yüksekliği: küçük resim + ad satırı.</summary>
         public static int CardHeight { get { return UiTheme.StyleCardImageHeight + UiTheme.ControlHeight * 2 / 3; } }
 
-        public StyleCard(string name)
+        /// <param name="name">Komuta giden asıl ad.</param>
+        /// <param name="shown">Kartta görünen ad (etkin dilde).</param>
+        public StyleCard(string name, string shown)
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             SetStyle(ControlStyles.StandardClick, false);   // Click'i kendi OnMouseUp'ımız tetikler (RoundButton ile aynı: iki kez tetiklenmesin, gerçek fare yolunda da çalışsın)
-            Text = name;
-            AccessibleName = "Stil: " + name;
+            StyleName = name;
+            Text = shown;
+            AccessibleName = UiText.F("styles.name", shown);
             AccessibleRole = AccessibleRole.PushButton;
             Cursor = Cursors.Hand;
             TabStop = true;
-            new ToolTip().SetToolTip(this, "Stili uygula: " + name);
+            new ToolTip().SetToolTip(this, UiText.F("styles.applyTip", shown));
         }
 
-        public string StyleName { get { return Text; } }
+        public string StyleName { get; private set; }
+
+        /// <summary>Küçük resimsiz alçak düğme.</summary>
+        public bool Compact { get; set; }
+        private bool _current;
+        public bool Current { get { return _current; } set { if (_current == value) return; _current = value; AccessibleDescription = value ? UiText.T("styles.current") : null; Invalidate(); } }
 
         /// <summary>Küçük resim (önbelleğe ait; dispose edilmez). Henüz yoksa kart boş zeminle görünür.</summary>
         public Bitmap Thumb { get { return _thumb; } set { _thumb = value; Invalidate(); } }
@@ -210,6 +245,15 @@ namespace MyProject.UI.Presets
             Graphics g = e.Graphics;
             g.Clear(RoundRect.ParentBack(this));
             RoundRect.Smooth(g);
+            if (Compact)
+            {
+                var pill = new RectangleF(0, 0, Width, Height);
+                RoundRect.Fill(g, pill, UiTheme.Radius, _current ? UiTheme.Text : _hover || _pressed ? UiTheme.SurfaceHover : UiTheme.SurfaceRaised);
+                if (Focused && ShowFocusCues) RoundRect.Stroke(g, pill, UiTheme.Radius, UiTheme.Accent, UiTheme.FocusRingWidth);
+                TextRenderer.DrawText(g, Text, UiTheme.BodyFont, ClientRectangle, _current ? UiTheme.Surface : UiTheme.Text,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                return;
+            }
             var imageRect = new RectangleF(0, 0, Width - 1, UiTheme.StyleCardImageHeight - 1);
             RoundRect.Fill(g, imageRect, UiTheme.Radius, UiTheme.SurfaceRaised);
             if (_thumb != null)

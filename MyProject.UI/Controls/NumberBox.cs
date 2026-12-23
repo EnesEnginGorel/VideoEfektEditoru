@@ -159,7 +159,7 @@ namespace MyProject.UI.Controls
         private void ShowValue()
         {
             _syncing = true;
-            try { _text.Text = _value.ToString("F" + _places, CultureInfo.CurrentCulture); }
+            try { _text.Text = _value.ToString("F" + _places, UiText.Culture); }
             finally { _syncing = false; }
         }
 

@@ -1,0 +1,40 @@
+/*{
+  "schemaVersion": 1,
+  "code": "ghosttrail",
+  "name": "Hayalet iz",
+  "category": "Darbe",
+  "description": "Vuruş anında görüntünün büyümüş iki soluk kopyası üstüne biner ve hızla söner; figür ekrandan taşmış gibi olur.",
+  "blend": "normal",
+  "envelope": { "attackMs": 0, "holdMs": 33, "decayMs": 260, "curve": "exp" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Büyüme merkezi" } ],
+  "styles": [
+    { "name": "Hafif", "params": { "strength": 0.4, "grow": 0.09 } },
+    { "name": "Vuruş", "params": { "strength": 0.75, "grow": 0.12 } },
+    { "name": "Kızıl iz", "params": { "strength": 0.8, "grow": 0.14, "color": "#FF2A30" } },
+    { "name": "Uzak yankı", "params": { "strength": 0.6, "grow": 0.3 }, "envelope": { "decayMs": 420 } }
+  ]
+}*/
+// HAYALET İZ. Gözle: görüntünün %9 ve %20 büyütülmüş iki soluk kopyası ışık gibi üstüne biner; yakın kopya belirgin, uzak kopya sönüktür.
+//   hayalet = yakın × 0,5 + uzak × 0,3         "screen" ile eklenir: 1 − (1 − kare)(1 − hayalet)
+// Screen yalnız AYDINLATIR: koyu zeminde ışıklı bir iz görünür; zaten beyaz olan yer değişmez (açık sahnede etki az görülür).
+// Zarf iz gücünü söndürür; kopyaların yeri sabittir (kayan leke değil, "ekranda kalmış" görüntü).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;  // @label "İz gücü" @min 0 @max 1 @default 0.4 @dice 0.25 0.8 @desc "Hayalet kopyaların parlaklığı."
+uniform float grow;      // @label "Büyüme" @min 0.02 @max 0.5 @default 0.09 @dice 0.06 0.2 @desc "Yakın kopyanın büyümesi; uzak kopya bunun yaklaşık iki katı büyür."
+uniform half3 color;     // @color @label "İz rengi" @default #FFFFFF @desc "Kopyaların boyandığı renk; beyaz = kendi rengi."
+uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Kopyaların büyüdüğü nokta; yüzün üstüne koyun ki yüz yerinde kalsın."
+uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Kopyaların büyüdüğü noktanın dikey yeri; 0 üst, 1 alt."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float k = clamp(strength * uEnv * uIntensity, 0.0, 1.5);
+    float2 m = float2(cx, cy) * uResolution;
+    // büyütülmüş kopya = merkeze DAHA YAKIN noktayı oku (kare dışına hiç çıkılmaz)
+    float3 near_ = float3(image.eval(m + (p - m) / (1.0 + grow)).rgb);
+    float3 far_ = float3(image.eval(m + (p - m) / (1.0 + 2.2 * grow)).rgb);
+    float3 ghost = clamp((near_ * 0.5 + far_ * 0.3) * float3(color) * k, 0.0, 1.0);
+    return half4(half3(1.0 - (1.0 - float3(c.rgb)) * (1.0 - ghost)), c.a);
+}

@@ -1,55 +1,64 @@
-﻿# ekran_goruntuleri.ps1 - sandbox'ların ürettiği ekran görüntülerini docs\img\ klasörüne anlamlı adlarla kopyalar.
-# Kullanım:  powershell -NoProfile -ExecutionPolicy Bypass -File tools\demo\ekran_goruntuleri.ps1
-# Görüntüler %TEMP%\<Ad>Sandbox\ içindedir; önce ilgili sandbox'ı çalıştır (ya da check.ps1):
-#   dotnet run --project tools\EditorUiSandbox --no-build   (derlemeden sonra)
-# Arayüz değiştiğinde bu betiği yeniden çalıştırıp README ve SUNUM'daki görüntüleri tazele.
-# Kopyalama kaynak -> hedef tablosudur; yeni ekran eklemek için tabloya bir satır ekle.
+﻿# ekran_goruntuleri.ps1 - README'deki ekran görüntülerini güncel derlemeden üretip docs\img\ klasörüne koyar.
+# Kullanım:  powershell -NoProfile -ExecutionPolicy Bypass -File tools\demo\ekran_goruntuleri.ps1 -Proje <klasör>\tanitim.vfxproj
+# Önce: dotnet build MyProject.sln ve sahneler\kurgu.mjs (tanitim.vfxproj'u o üretir). ffmpeg PATH'te olmalı.
+# Editör görüntüleri ayrı bir Windows masaüstünde çekilir, fareye dokunmaz. Ana ekran ve shader editörü SQL Server ister.
+param([Parameter(Mandatory = $true)][string]$Proje)
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $hedef = Join-Path $repo 'docs\img'
-New-Item -ItemType Directory -Force -Path $hedef | Out-Null
-$tmp = $env:TEMP
+$tmp = Join-Path $env:TEMP 'vitrin_goruntu'
+New-Item -ItemType Directory -Force -Path $hedef, $tmp | Out-Null
+$env:VITRIN_PROJE = (Resolve-Path -LiteralPath $Proje).Path
 
-# Hedef ad (README/SUNUM bunu kullanır)    Kaynak (TEMP altında)                               Sandbox
-$liste = @(
-    @('editor_koyu.png',          'EditorUiSandbox\editor_layout_dark.png',      'EditorUiSandbox'),
-    @('editor_acik.png',          'EditorUiSandbox\editor_layout_light.png',     'EditorUiSandbox'),
-    @('parametreler_zarf.png',    'EditorUiSandbox\editor_params.png',           'EditorUiSandbox'),
-    @('kutuphane_kartlari.png',   'EditorUiSandbox\library_cards_dark.png',      'EditorUiSandbox'),
-    @('presetlerim.png',          'PresetUiSandbox\preset_cards_dark.png',       'PresetUiSandbox'),
-    @('preset_duzenle.png',       'PresetUiSandbox\preset_edit_dark.png',        'PresetUiSandbox'),
-    @('paket_duzenle.png',        'PackUiSandbox\pack_edit_dark.png',            'PackUiSandbox'),
-    @('efektlerim.png',           'ShaderUiSandbox\effect_manager_dark.png',     'ShaderUiSandbox'),
-    @('shader_editoru.png',       'ShaderUiSandbox\shader_editor_dark.png',      'ShaderUiSandbox'),
-    @('shader_editoru_hata.png',  'ShaderUiSandbox\shader_editor_error_dark.png', 'ShaderUiSandbox'),
-    @('disa_aktar.png',           'ExportUiSandbox\export_progress_dark.png',    'ExportUiSandbox'),
-    @('tema_galerisi.png',        'ThemeUiSandbox\theme_gallery_dark.png',       'ThemeUiSandbox')
+# Üç çekim aynı anda koşar; her birinin geçici klasörü ayrıdır (aynı adlı dosyaları birbirinin üstüne yazmasınlar)
+function Baslat($ad, $is, $argumanlar) {
+    $exe = Join-Path $repo "tools\$ad\bin\Debug\net48\$ad.exe"
+    if (-not (Test-Path -LiteralPath $exe)) { Write-Host "$ad derlenmemiş: önce dotnet build MyProject.sln" -ForegroundColor Red; exit 1 }
+    $gecici = Join-Path $tmp "temp_$is"
+    New-Item -ItemType Directory -Force -Path $gecici | Out-Null
+    $eski = $env:TEMP, $env:TMP
+    $env:TEMP = $gecici; $env:TMP = $gecici
+    try {
+        $secenek = @{ FilePath = $exe; PassThru = $true; WindowStyle = 'Hidden'; RedirectStandardOutput = "$tmp\$is.log"; RedirectStandardError = "$tmp\$is.hata.log" }
+        if ($argumanlar) { $secenek.ArgumentList = $argumanlar }
+        $surec = Start-Process @secenek
+        $null = $surec.Handle   # ExitCode okunabilsin
+    } finally { $env:TEMP = $eski[0]; $env:TMP = $eski[1] }
+    [pscustomobject]@{ Ad = "$ad ($is)"; Surec = $surec; Gunluk = "$tmp\$is.log" }
+}
+
+$isler = @(
+    (Baslat 'EditorUiSandbox' 'editor' "--g98-goruntu `"$tmp\editor`" vitrin"),
+    (Baslat 'HomeUiSandbox' 'ana' "shots `"$tmp\ana`""),
+    (Baslat 'ShaderUiSandbox' 'shader' $null)
 )
+$kalan = 0
+foreach ($is in $isler) {
+    $is.Surec.WaitForExit()
+    $kod = $is.Surec.ExitCode
+    Write-Host ("{0}: çıkış {1}" -f $is.Ad, $kod)
+    if ($kod -ne 0) { $kalan++; Write-Host "  günlük: $($is.Gunluk)" -ForegroundColor Red }
+}
+if ($kalan -gt 0) { exit 1 }
 
-$kopyalanan = 0
-$eksik = @()
-foreach ($satir in $liste) {
-    $ad = $satir[0]; $kaynak = Join-Path $tmp $satir[1]; $sandbox = $satir[2]
-    if (Test-Path -LiteralPath $kaynak) {
-        Copy-Item -LiteralPath $kaynak -Destination (Join-Path $hedef $ad) -Force
-        $kb = [int]((Get-Item -LiteralPath (Join-Path $hedef $ad)).Length / 1024)
-        Write-Host ("  {0,-26} {1,4} KB   <- {2}" -f $ad, $kb, $satir[1])
-        if ($kb -gt 400) { Write-Host "    UYARI: 400 KB üstü; README'de büyük durur, küçült." -ForegroundColor Yellow }
-        $kopyalanan++
-    } else {
-        $eksik += $satir
-        Write-Host ("  {0,-26} EKSİK: {1}" -f $ad, $satir[1]) -ForegroundColor Yellow
-    }
+foreach ($ad in 'editor_koyu', 'editor_acik', 'editor_en', 'vurus') {
+    ffmpeg -v error -y -i "$tmp\editor\$ad.png" -c:v libwebp -quality 92 "$hedef\$ad.webp"
+    if ($LASTEXITCODE -ne 0) { Write-Host "ffmpeg $ad görüntüsünü çeviremedi" -ForegroundColor Red; exit 1 }
 }
 
-Write-Host ""
-Write-Host "$kopyalanan görüntü kopyalandı -> $hedef" -ForegroundColor Green
-if ($eksik.Count -gt 0) {
-    Write-Host "Eksikler için şu sandbox'ları çalıştır (önce: dotnet build MyProject.sln):" -ForegroundColor Yellow
-    $eksik | ForEach-Object { $_[2] } | Sort-Object -Unique | ForEach-Object {
-        Write-Host "  dotnet run --project tools\$_ --no-build"
-    }
-    exit 1
+# Pencere çerçevesini (ana ekranda yarım kalan alt satırı da) keser
+Add-Type -AssemblyName System.Drawing
+function Kirp($kaynak, $ad, $x, $y, $en, $boy) {
+    $resim = [System.Drawing.Bitmap]::FromFile($kaynak)
+    try {
+        $parca = $resim.Clone((New-Object System.Drawing.Rectangle $x, $y, $en, $boy), $resim.PixelFormat)
+        $parca.Save((Join-Path $hedef $ad), [System.Drawing.Imaging.ImageFormat]::Png)
+        $parca.Dispose()
+    } finally { $resim.Dispose() }
 }
+Kirp "$tmp\ana\projeler_tr_koyu_1280.png" 'ana_ekran.png' 0 32 1264 558
+Kirp "$tmp\temp_shader\ShaderUiSandbox\shader_editor_error_dark.png" 'shader_editoru_hata.png' 8 31 1280 800
+
+Write-Host "6 görüntü yenilendi -> $hedef" -ForegroundColor Green
 exit 0

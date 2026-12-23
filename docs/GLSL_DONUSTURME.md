@@ -62,9 +62,13 @@ Her uyarı: **girdinin satırı + makine kodu + Türkçe mesaj + ipucu**. Pencer
 | `MACRO_EXPANDED`, `PREPROCESSOR` | `##` içeren nesne makrosu, `#include`, `#error`, eksik `#endif`, anlaşılmayan `#if` ifadesi | Elle çevir (basit `#define`/`#if` artık otomatik) |
 | `GLOBAL_WRITE` | Global değişken fonksiyon içinde değiştiriliyor VE derleme başarısız | Yerel değişken ya da parametre yap (derleniyorsa uyarı verilmez) |
 | `TEXTURE_SUBSTITUTE`, `CUBEMAP`, `FIXED_VALUE` | iChannel1..3 / 3B doku → kodla gürültü; küp doku (hata, çıktı yok); iDate/iSampleRate/iChannelTime sabit | Yukarıdaki G78 bölümü |
-| `DERIVATIVE`, `UINT`, `INT_OP`, `ARRAY_CTOR`, `UNSUPPORTED_FUNC` | `dFdx/fwidth`, `uint`, `%` ve bit işleçleri, dizi kurucusu, `inverse/transpose`… | Mesajdaki ipucuna bak (`mod`, `hash12`, elle yazma) |
+| `DERIVATIVE` | `dFdx` / `dFdy` koordinat olmayan bir ifadede (`fwidth` ve koordinat türevi artık çevrilir: `DERIVATIVE_APPROX`) | `f(p + float2(1, 0)) - f(p)` ile kendin hesapla |
+| `UINT`, `INT_OP` | Hash **dışındaki** `uint` aritmetiği ve bit işleçleri (hash fonksiyonları artık değiştirilir: `HASH_SUBSTITUTE`) | `hash12` / `hash31`, `mod` |
+| `ARRAY_CTOR` | **Global** (fonksiyon dışı) dizi kurucusu (yerel diziler otomatik açılır) | Diziyi kullanan fonksiyonun içine taşı |
+| `UNSUPPORTED_FUNC` | `transpose` / `determinant` / `outerProduct` **mat4** ile | mat3 kullan ya da elle yaz |
+| `HASH_SUBSTITUTE`, `INT_MOD`, `DERIVATIVE_APPROX`, `POLYFILL` | Bilgi: çevirici kendisi değiştirdi (aşağıdaki G78-b) | Görüntüyü kontrol et |
 | `DISCARD` | `discard` | Girdi rengi döndüren `return` yapılır |
-| `UNIFORM_UNKNOWN` | Bilinmeyen `uniform` | Sabite çevrilir; değeri yaz ya da parametre yap |
+| `UNIFORM_UNKNOWN` | Bilinmeyen `uniform` | Kaydırıcı / renk parametresi ya da sabit olur (G78-b); değerini kontrol et |
 | `ISF_*` | Desteklenmeyen ISF girdi tipi / görüntü / JSON hatası | — |
 | `SOURCE_UNKNOWN`, `LICENSE_UNKNOWN` | Kaynak ya da lisans boş | Doldur (aşağıya bak) |
 | `NO_ENTRY` | `mainImage` / `main` bulunamadı | Tek geçişli bir parça yapıştır (ShaderToy "Image" sekmesi) |
@@ -117,8 +121,58 @@ Başka bir sebeple derleme başarısız olursa `GLOBAL_WRITE` uyarısı kalır (
 - **Buffer A/B/C/D** (önceki kareyi okuyan, çok geçişli ShaderToy): tek geçişli efekt değildir.
 - **Küp doku** (`samplerCube`), **ses / klavye / kamera / video** girdileri (`iChannel` ses ya da mikrofon).
 - **`uint` hash'ler birebir**: bit işlemli Murmur / PCG aynı sayıları üretemez; `hash12` / `hash31` ile değiştirilir (rastgelelik aynı, sayılar farklı).
+- **Hash dışı `uint` / bit aritmetiği**, **global dizi kurucusu**, koordinat olmayan `dFdx/dFdy`, mat4'te `transpose/determinant`.
+- **`int` alan `abs` / `min` / `max` / `clamp`** (GLSL ES 3.0): SkSL'de yalnız `float`; `int(abs(float(x)))` yaz.
+- `gl_FragCoord` giriş fonksiyonunun **dışındaki** yardımcılarda (parametre olarak ver).
 - **Çok büyük 3B sahneler** (raymarching, 100+ adım × iç içe gürültü): CPU'da 1080p kare başına saniyeler sürer; efekt olamaz. Ayrı render edip video olarak ekleyin.
 - `##` (birleştirme) içeren makrolar, `#include`, değişken argümanlı makrolar (`MACRO_FUNCTION` / `PREPROCESSOR` uyarısı kalır).
+
+## Gerçek dünya lehçeleri (G78-b)
+
+İnternetteki shader'ların çoğu ShaderToy değil, "tek başına WebGL2" biçimindedir. Bunlar artık elle düzeltme olmadan çevrilir.
+
+### Motor değerine bağlanan uniform'lar
+
+Ad büyük/küçük harf ve alt çizgiye bakılmadan karşılaştırılır; **tip de uymalıdır** (uymazsa ad `_glsl` ekiyle yeniden adlandırılır, `RENAMED` uyarısı).
+
+| Ad | Tip | Bağlandığı |
+|---|---|---|
+| `uResolution`, `u_resolution`, `resolution`, `iResolution`, `uRes`, `u_res`, `uScreenSize`, `uViewport` | `vec2` / `vec3` | `uResolution` (`vec3`'te z = 1) |
+| `uTime`, `u_time`, `time`, `iTime`, `uSeconds`, `uElapsed` | `float` | `uTime` |
+| `uFrame`, `u_frame`, `iFrame` | `int` / `float` | `uFrame` |
+| `uMouse`, `u_mouse`, `iMouse` | `vec2/3/4` | sıfır + `IMOUSE` uyarısı |
+
+- `in vec2 vUv;` (`v_uv`, `vTexCoord`, `vTextureCoord`, `uv`): normalize koordinat (0..1, y **yukarı**). Başka varying'ler `VARYING` uyarısı verir.
+- `#version 300 es`, `precision`, `layout(location = 0) out vec4 x;`: kendiliğinden ayıklanır.
+- **Öteki uniform'lar** (`UNIFORM_UNKNOWN`): `float` → kaydırıcı parametresi (0..10, varsayılan **1**; adı `offset/shift/phase/angle/rot/center/pos/pan/bias/delay/seed` içeriyorsa -10..10, varsayılan 0);
+  adı `color/colour/tint/col` içeren `vec3/vec4` → renk parametresi; ötekiler sabit (1; kaydırma adlarında 0; `int` sayaç adlarında 8).
+  Neden 0 değil? Bu adlar çoğu zaman bölen ya da ölçektir: `uv / uScale` 0 ile bozulur. Döngü sınırında ya da global başlatıcıda kullanılan uniform parametre olamaz, sabit olur.
+
+### uint hash'leri (PCG, Murmur, xxhash...) — `HASH_SUBSTITUTE`
+
+SkSL'de `uint` ve bit işleci yoktur. Bit işlemli ve adı/gövdesi hash olan `float/vec2/vec3/vec4` döndüren fonksiyonun **imzası kalır, gövdesi** `hash12` / `hash31` olur
+(sonuç [0,1); vektörde her bileşen farklı kaydırmayla). Yalnız onun kullandığı `uint` yardımcıları ve sabitleri silinir; `uint` parametre `float` olur ve çağıran yerdeki
+`uint(...)`, `uvec2(...)` kurucuları `float(...)`, `vec2(...)` yapılır. Sayılar orijinalle aynı olmaz, rastgelelik aynı kalır ve **belirlenimlidir**.
+Orijinal sonuç -1..1 ise çağırdığın yere `* 2.0 - 1.0` ekle. `uint` hash sonucu doğrudan görüntü hesabında kullanılıyorsa dokunulmaz (`UINT` uyarısı).
+İçinde `mix` / `smoothstep` olan fonksiyon (gürültü) hash sayılmaz.
+
+### Tamsayı `%` — `INT_MOD`
+
+`a % b` → `int(mod(float(a), float(b)))`; `%=` ve `ivec2 % ivec2` de (bileşen bileşen). Öncelik korunur (`7 + 8 % 3 * 2` = 11). Negatif sayıda `mod` sonucu pozitiftir
+(GLSL'de bu durum zaten tanımsızdır).
+
+### Türevler — `DERIVATIVE_APPROX`
+
+Gerçek türev yoktur. `fwidth(x)` → `1.5 / uResolution.y` (aynı bileşen sayısında): kenar yumuşatma genişliği. `dFdx` / `dFdy` yalnız argüman saf koordinat ifadesiyse
+(`gl_FragCoord`, `uv`, çözünürlük, sayılar) aynı değeri alır. Kenar orijinalden biraz yumuşak/sert olabilir; uyarıdaki satırda sabit bir sayı yazarak ayarla.
+
+### Matrisler ve diziler
+
+- `inverse` SkSL'de **vardır** (2×2, 3×3, 4×4). `transpose`, `determinant`, `outerProduct` yoktur: gerektiğinde `*_sk` yardımcısı eklenir (mat2, mat3).
+- Yerel `float a[3] = float[](1.0, 2.0, 3.0);` → `float a[3]; a[0] = 1.0; ...` (aynı satırda). Global dizi açılamaz (`ARRAY_CTOR`).
+- Düzeltme: `round`, `trunc`, `sinh`, `cosh`, `tanh` yardımcıları artık dosyaya gerçekten eklenir (önceden yalnız uyarı yazılıp derleme başarısız oluyordu).
+
+Kod: `GlslHashRewriter.cs` (hash), `GlslConverter.cs` (ötekiler).
 
 ### Lisans notu
 

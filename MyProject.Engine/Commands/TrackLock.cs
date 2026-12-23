@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +15,7 @@ namespace MyProject.Engine
     {
         private static readonly HashSet<string> Exempt = new HashSet<string>(StringComparer.Ordinal)
         {
-            "setTrack", "moveTrack", "removeTrack", "addTrack", "setCanvas", "setMedia", "addMedia", "addMarker", "removeMarker", "groupItems", "ungroup"
+            "setTrack", "moveTrack", "removeTrack", "addTrack", "setCanvas", "setMedia", "addMedia", "removeMedia", "setTempo", "addMarker", "removeMarker", "groupItems", "ungroup"
         };
 
         public static void Check(ProjectDocument doc, string command, JObject args, IList<EngineError> errors, string argsPath)
@@ -23,7 +24,8 @@ namespace MyProject.Engine
             var seen = new List<Track>();
 
             // 1) komutun dokunduğu mevcut öğe(ler): id (öğe ya da grup)
-            string id = args["id"] != null && args["id"].Type == JTokenType.String ? (string)args["id"] : null;
+            string idArg = command == "placeOnBeats" ? "replaceGroup" : "id";   // G95: yeniden dizme grubun parçalarını kaldırır
+            string id = args[idArg] != null && args[idArg].Type == JTokenType.String ? (string)args[idArg] : null;
             if (id != null)
             {
                 ItemGroup g = doc.Groups.FirstOrDefault(x => x.Id == id);
@@ -34,6 +36,17 @@ namespace MyProject.Engine
                     if (t != null && !seen.Contains(t)) seen.Add(t);
                 }
             }
+            // 1a) moveToLayer ids:[…] (öğe ya da grup). Öteki 'ids' alan komutlar (alignToBeats…) kendi alt komutlarında denetlenir: davranışları değişmesin
+            if (command == "moveToLayer" && args["ids"] is JArray)
+                foreach (string given in ((JArray)args["ids"]).Where(x => x.Type == JTokenType.String).Select(x => (string)x))
+                {
+                    ItemGroup g = doc.FindGroup(given);
+                    foreach (string one in g != null ? g.Items : new List<string> { given })
+                    {
+                        Track t = TrackOf(doc, one);
+                        if (t != null && !seen.Contains(t)) seen.Add(t);
+                    }
+                }
             // 1b) addEffect clip:"cl_1" → klibin izi
             if (args["clip"] != null && args["clip"].Type == JTokenType.String)
             {
@@ -46,15 +59,15 @@ namespace MyProject.Engine
                 Track t = doc.FindTrack((string)args["track"]);
                 if (t != null && !seen.Contains(t)) seen.Add(t);
             }
-            else if ((command == "addEffect" || command == "placePack") && args["clip"] == null)
+            else if ((command == "addEffect" || command == "placePack") && args["clip"] == null && args["layer"] == null)   // G94: "layer":"free" kilitli izi kendisi atlar
             {
                 Track fx = doc.EffectsTrack;
                 if (fx != null && !seen.Contains(fx)) seen.Add(fx);
             }
             foreach (Track t in seen)
                 if (t.Locked)
-                    errors.Add(new EngineError(ErrorCodes.TrackLocked, "'" + t.Id + "' izi kilitli: '" + command + "' onu değiştiremez.",
-                        "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"" + t.Id + "\",\"locked\":false}}", argsPath));
+                    errors.Add(new EngineError(ErrorCodes.TrackLocked, Msg.T("engine.generator.trackIsLockedCannotChangeIt", "'{0}' izi kilitli: '{1}' onu değiştiremez.", t.Id, command),
+                        Msg.T("engine.generator.unlockItFirstCommandSettrackArgs", "önce kilidi açın: {{\"command\":\"setTrack\",\"args\":{{\"id\":\"{0}\",\"locked\":false}}}}", t.Id), argsPath));
         }
 
         /// <summary>Öğenin (efekt, klip, yazı ya da klip içi efekt) bulunduğu iz; yoksa null.</summary>

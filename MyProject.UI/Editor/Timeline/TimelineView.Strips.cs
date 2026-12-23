@@ -56,6 +56,8 @@ namespace MyProject.UI.Editor
 
         private void OnStripLoaded(MediaStripEntry entry)
         {
+            _layoutRevision = -1;   // dosya sessiz çıktıysa ses bölümü kalkar
+            SyncScrollBars();
             Invalidate();
             var handler = StripsLoaded;
             if (handler != null) handler(this, EventArgs.Empty);

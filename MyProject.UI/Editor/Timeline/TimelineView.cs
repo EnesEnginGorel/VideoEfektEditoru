@@ -46,8 +46,8 @@ namespace MyProject.UI.Editor
         private static readonly long[] TickStepsMs = { 100, 500, 1000, 2000, 5000, 10000, 30000, 60000, 300000 };
         private const int MinTickPixels = 60;
 
-        private readonly ThinScrollBar _hbar = new ThinScrollBar { Orientation = Orientation.Horizontal, AccessibleName = "Yatay kaydırma" };
-        private readonly ThinScrollBar _vbar = new ThinScrollBar { Orientation = Orientation.Vertical, AccessibleName = "Dikey kaydırma" };
+        private readonly ThinScrollBar _hbar = new ThinScrollBar { Orientation = Orientation.Horizontal, AccessibleName = UiText.T("timeline.hscroll") };
+        private readonly ThinScrollBar _vbar = new ThinScrollBar { Orientation = Orientation.Vertical, AccessibleName = UiText.T("timeline.vscroll") };
         private readonly Timer _timer = new Timer();
         private readonly ToolTip _tip = new ToolTip();
 
@@ -76,7 +76,7 @@ namespace MyProject.UI.Editor
             TabStop = true;
             AllowDrop = true;
             // cetvel + işaret satırı + bir efekt satırı + video izi (şerit + ses)
-            MinimumSize = new Size(UiTheme.LabelWidth + UiTheme.ButtonWidth, UiTheme.RowHeight * 3 + LaneHeight * 5 / 2);
+            MinimumSize = new Size(UiTheme.LabelWidth + UiTheme.ButtonWidth, UiTheme.RowHeight * 3 + LaneHeight * 2);
 
             _hbar.TabStop = false;
             _hbar.ValueChanged += (s, e) => { if (!_syncing) { _scrollMs = _hbar.Value; Invalidate(); } };
@@ -148,11 +148,14 @@ namespace MyProject.UI.Editor
             return Math.Max(MinFitPixelsPerSecond, Math.Max(MinPixelsPerSecond, Math.Min(MaxPixelsPerSecond, fit)));
         }
 
-        /// <summary>Ölçeği videonun tamamı görünsün diye ayarlar ve başa kaydırır (video açılınca çağrılır).</summary>
+        /// <summary>Sığdırırken son klibin sağındaki "+ Ekle" de görünsün diye ona yer bırakılır (G96).</summary>
+        private int FitWidth { get { return Math.Max(1, TimeAreaWidth - InviteWidth(UiText.T("timeline.addAfter")) - UiTheme.Gap); } }
+
+        /// <summary>Ölçeği projenin tamamı görünsün diye ayarlar ve başa kaydırır (video/proje açılınca çağrılır; tek videoda videonun süresi).</summary>
         public void FitToMedia()
         {
             if (_session == null || _session.Document.Media == null) return;
-            PixelsPerSecond = FitPixelsPerSecond(TimeAreaWidth, _session.Document.Media.DurationMs);
+            PixelsPerSecond = FitPixelsPerSecond(FitWidth, Math.Max(MyProject.Engine.Render.RenderService.ProjectLengthMs(_session.Document), _session.Document.Media.DurationMs));
             ScrollMs = 0;
         }
 
@@ -162,7 +165,7 @@ namespace MyProject.UI.Editor
             if (_session == null) return;
             long end = Timeline.ProjectDurationMs(_session.Document);
             if (end <= 0) return;
-            PixelsPerSecond = FitPixelsPerSecond(TimeAreaWidth, end);
+            PixelsPerSecond = FitPixelsPerSecond(FitWidth, end);
             ScrollMs = 0;
         }
 
@@ -191,29 +194,29 @@ namespace MyProject.UI.Editor
             }
         }
 
-        /// <summary>Cetvel + işaret satırının toplam yüksekliği (iz satırları bunun altında başlar).</summary>
-        public int HeaderHeight { get { return UiTheme.RowHeight * 2; } }
-        public int LaneHeight { get { return UiTheme.RowHeight + UiTheme.Gap; } }
-        /// <summary>İlk efekt izindeki efekt sayısı (efekt satırı = efekt zinciri sırası).</summary>
+        /// <summary>Cetvel + işaret adları satırının toplam yüksekliği (iz satırları bunun altında başlar). G98: işaret yokken adlar satırı yer kaplamaz.</summary>
+        public int HeaderHeight { get { return UiTheme.TimelineRulerHeight + (_session != null && _session.Document.Markers.Count > 0 ? UiTheme.TimelineMarkerHeight : 0); } }
+        public int LaneHeight { get { return UiTheme.RowHeight + UiTheme.SmallGap; } }
+        /// <summary>İlk efekt izinin alt satır sayısı: binen efekt yoksa 1, efekt yoksa 0 (G96: satır = iz, zincirdeki sıra değil).</summary>
         public int LaneCount
         {
             get
             {
                 Track t = _session != null ? _session.Document.EffectsTrack : null;
-                return t != null ? t.Items.Count : 0;
+                return t != null && t.Items.Count > 0 ? RowOf(t).LaneCount : 0;
             }
         }
 
         /// <summary>Video izi (küçük resim şeridi) yüksekliği: efekt satırının 1.5 katı.</summary>
         public int VideoTrackHeight { get { return GetTrackHeight("video"); } }
         /// <summary>Videonun ses bölümü (dalga formu) yüksekliği.</summary>
-        public int AudioTrackHeight { get { return UiTheme.RowHeight; } }
+        public int AudioTrackHeight { get { return UiTheme.RowHeight - UiTheme.Gap; } }
         /// <summary>
-        /// Ses izi satırı: bar + altında Sessiz/Solo düğmeleri için yer (başlıkta ad, altında dosya adı, en altta düğmeler sığsın).
+        /// Ses izi satırı: bar + ince boşluk. G98: Sessiz/Solo adın sağında durur, altında ayrı satır istemez.
         /// </summary>
-        public int AudioLaneHeight { get { return GetTrackHeight("audio") + UiTheme.Gap * 2; } }
+        public int AudioLaneHeight { get { return GetTrackHeight("audio") + UiTheme.SmallGap; } }
         /// <summary>Görüntü izleri ile ses izleri arasındaki ayırıcı bandın yüksekliği (G43-b: ses izleri hep en altta).</summary>
-        public int SectionGapHeight { get { return UiTheme.Gap * 2; } }
+        public int SectionGapHeight { get { return UiTheme.SmallGap; } }
 
         /// <summary>
         /// Kısayol tablosu. Varsayılan: yalnız varsayılan tuşlar (dosyaya bakmaz → testler belirlenimli); editör formu kullanıcının
@@ -309,13 +312,11 @@ namespace MyProject.UI.Editor
         public long MsAtX(int x) { return _scrollMs + (long)Math.Round((x - ContentLeft) * 1000.0 / _pps); }
         public int XAtMs(long ms) { return ContentLeft + (int)Math.Round((ms - _scrollMs) * _pps / 1000.0); }
 
-        /// <summary>Efektin ilk efekt izindeki sırası (satırı); yoksa −1.</summary>
+        /// <summary>Efektin kendi izinde çizildiği alt satır (0 = en üst); efekt değilse −1.</summary>
         public int LaneOf(string id)
         {
-            Track t = _session != null ? _session.Document.EffectsTrack : null;
-            if (t == null || id == null) return -1;
-            for (int i = 0; i < t.Items.Count; i++) if (t.Items[i].Id == id) return i;
-            return -1;
+            ItemInfo it = FindInfo(id);
+            return it != null && it.Kind == ItemKind.Effect ? it.Lane : -1;
         }
 
         // ---------------------------------------------------------------- Geometri
@@ -461,9 +462,7 @@ namespace MyProject.UI.Editor
         /// </summary>
         internal static JObject EnvelopeJson(EnvelopeData original, int holdMs)
         {
-            EnvelopeData e = original.Clone();
-            e.HoldMs = holdMs;
-            return e.ToJson();
+            return ItemCopy.EnvelopeJson(original, holdMs);
         }
 
         private static JObject Cmd(string name, JObject args)

@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -65,6 +66,15 @@ namespace MyProject.Engine.Audio.Sfx
         /// <summary>Ses önbellekte varsa yolunu verir, yoksa üretip yazar. Hata olursa null + Türkçe neden.</summary>
         public static string Ensure(string kind, IDictionary<string, double> prms, int seed, out string error)
         {
+            MessageText why;
+            string path = TryEnsure(kind, prms, seed, out why);
+            error = why == null ? null : why.Text;
+            return path;
+        }
+
+        /// <summary>Ensure'un çeviri anahtarlı hatası olanı.</summary>
+        public static string TryEnsure(string kind, IDictionary<string, double> prms, int seed, out MessageText error)
+        {
             string path = PathFor(kind, prms, seed);
             error = WriteIfMissing(path, kind, prms, seed);
             return error == null ? path : null;
@@ -77,33 +87,40 @@ namespace MyProject.Engine.Audio.Sfx
         public static string Restore(MediaRef media)
         {
             if (media == null || media.Synth == null || string.IsNullOrEmpty(media.Path)) return null;
-            return WriteIfMissing(media.Path, media.Synth.Kind, media.Synth.Params, media.Synth.Seed);
+            if (Music.MusicCatalog.IsStyle(media.Synth.Kind)) return Music.MusicFiles.Restore(media);   // T5-1
+            MessageText error = WriteIfMissing(media.Path, media.Synth.Kind, media.Synth.Params, media.Synth.Seed);
+            return error == null ? null : error.Text;
         }
 
-        private static string WriteIfMissing(string path, string kind, IDictionary<string, double> prms, int seed)
+        private static MessageText WriteIfMissing(string path, string kind, IDictionary<string, double> prms, int seed)
         {
             try
             {
                 if (File.Exists(path)) return null;
                 EngineError bad = SfxLibrary.Validate(kind, prms, null);
-                if (bad != null) return "Ses efekti yeniden üretilemedi: " + bad.Message;
-                float[] samples = SfxLibrary.Render(kind, prms, seed);
-                string dir = Path.GetDirectoryName(Path.GetFullPath(path));
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                string part = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
-                WriteWav(part, samples);
-                try { File.Move(part, path); }
-                catch (IOException)
-                {
-                    // başka iş parçacığı aynı dosyayı az önce taşıdı: içerik aynı, bizimkini at
-                    try { File.Delete(part); } catch (IOException) { }
-                    if (!File.Exists(path)) throw;
-                }
+                if (bad != null) return Msg.T("engine.sfx.couldNotRegenerate", "Ses efekti yeniden üretilemedi: {0}", bad.MessageText);
+                WriteWavSafely(path, SfxLibrary.Render(kind, prms, seed));
                 return null;
             }
             catch (Exception ex)
             {
-                return "Ses efekti dosyası yazılamadı (" + path + "): " + ex.Message;
+                return Msg.T("engine.sfx.couldNotWriteTheFile", "Ses efekti dosyası yazılamadı ({0}): {1}", path, ex.Message);
+            }
+        }
+
+        /// <summary>WAV'ı önce ".part" adına yazıp sonra taşır (yarım dosya gerçek adıyla kalmaz); klasörü yoksa açar.</summary>
+        internal static void WriteWavSafely(string path, float[] samples)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string part = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
+            WriteWav(part, samples);
+            try { File.Move(part, path); }
+            catch (IOException)
+            {
+                // başka iş parçacığı aynı dosyayı az önce taşıdı: içerik aynı, bizimkini at
+                try { File.Delete(part); } catch (IOException) { }
+                if (!File.Exists(path)) throw;
             }
         }
 

@@ -12,6 +12,8 @@ namespace MyProject.Entities
         public bool IsPublic { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public DateTime? UpdatedAt { get; set; }
+        // G89: zaman çizgisinden kaydedilen kombonun içeriği (JSON; docs\PAKET_BICIMI.md "content"). null = eski tür: içerik Items'ta (PackItems)
+        public string ContentJson { get; set; }
 
         // Ekran için salt-veri alanlar (DAL doldurur, tabloda yok)
         public int ItemCount { get; set; }

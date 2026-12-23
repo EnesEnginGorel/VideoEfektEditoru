@@ -65,12 +65,12 @@ namespace EditorUiSandbox
             ForceForeground(form);
             Pump(() => false, 300);
 
-            Check("panel başta KAPALI, Ses düğmesi basılı değil", !form.MixerPanel.Visible && !form.AudioButton.Checked);
-            G42Click(form.AudioButton);
-            Check("Ses düğmesine gerçek tık → panel AÇILDI (video yokken boş durum metni var)", Pump(() => form.MixerPanel.Visible, 1000) && form.AudioButton.Checked && form.MixerPanel.Strips.Count == 0
+            Check("panel başta KAPALI, Ses düğmesi basılı değil", !form.MixerPanel.Visible && !G98Audio(form).Checked);
+            G42Click(G98Audio(form));
+            Check("Ses düğmesine gerçek tık → panel AÇILDI (video yokken boş durum metni var)", Pump(() => form.MixerPanel.Visible, 1000) && G98Audio(form).Checked && form.MixerPanel.Strips.Count == 0
                 && (form.MixerPanel.EmptyText ?? "").Contains("sesi olan"));
-            G42Click(form.AudioButton);
-            Check("ikinci tık → panel KAPANDI", Pump(() => !form.MixerPanel.Visible, 1000) && !form.AudioButton.Checked);
+            G42Click(G98Audio(form));
+            Check("ikinci tık → panel KAPANDI", Pump(() => !form.MixerPanel.Visible, 1000) && !G98Audio(form).Checked);
 
             Task open = form.OpenVideoAsync(video);
             Pump(() => open.IsCompleted, 30000);
@@ -81,7 +81,7 @@ namespace EditorUiSandbox
             Check("proje kuruldu: videolu + müzikli (ses izi " + atr + ")", am.Ok && ac.Ok);
             Pump(() => false, 300);
 
-            G42Click(form.AudioButton);
+            G42Click(G98Audio(form));
             Pump(() => form.MixerPanel.Visible, 1000);
             Pump(() => form.MixerPanel.Strips.Count == 2, 2000);
             var strips = form.MixerPanel.Strips;

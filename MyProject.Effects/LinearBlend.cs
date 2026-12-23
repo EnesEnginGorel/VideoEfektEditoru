@@ -68,11 +68,11 @@ half4 main(half4 src, half4 dst) {
         public SKBlender Build(bool screen, float mix)
         {
             SKRuntimeBlenderBuilder b;
-            if (!screen && mix >= 1f) return (_addFull ?? (_addFull = Create(AddFullSksl))).Build();
+            if (!screen && mix >= 1f) return RuntimeBuild.Blender(_addFull ?? (_addFull = Create(AddFullSksl)));
             if (screen) b = _screen ?? (_screen = Create(ScreenSksl));
             else b = _add ?? (_add = Create(AddSksl));
             b.Uniforms["uMixRoot"] = (float)Math.Sqrt(Math.Min(1f, Math.Max(0f, mix)));
-            return b.Build();
+            return RuntimeBuild.Blender(b);
         }
 
         public void Dispose()

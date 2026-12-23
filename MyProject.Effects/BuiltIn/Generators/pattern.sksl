@@ -24,7 +24,7 @@ uniform float kind;       // @choice "Şerit|Dama|Nokta ızgarası|Izgara|Altıg
 uniform half3 colorA;     // @color @label "Renk A" @default #1D3557 @desc "Zemin rengi."
 uniform half3 colorB;     // @color @label "Renk B" @default #E9C46A @desc "Desen rengi."
 uniform float scale;      // @unit px @label "Ölçek (px)" @min 8 @max 600 @default 120 @dice 40 200 @desc "Bir karonun boyu (1080p pikseli). Güneş ışınlarında küçük ölçek daha çok ışın verir."
-uniform float thickness;  // @label "Doluluk" @min 0.05 @max 0.95 @default 0.5 @dice 0.25 0.75 @desc "Desen renginin payı: şerit kalınlığı, nokta yarıçapı, çizgi kalınlığı (damada etkisiz)."
+uniform float thickness;  // @label "Doluluk" @min 0.05 @max 0.95 @default 0.5 @dice 0.25 0.75 @showIf "kind!=1" @desc "Desen renginin payı: şerit kalınlığı, nokta yarıçapı, çizgi kalınlığı (damada etkisiz)."
 uniform float angleDeg;   // @label "Açı (°)" @min -180 @max 180 @default 0 @dice -90 90 @desc "Desenin tuval merkezi çevresinde dönüş açısı."
 uniform float speed;      // @unit px @label "Kayma hızı (px/sn)" @min -600 @max 600 @default 0 @dice -120 120 @desc "Desenin saniyede kayma miktarı (güneş ışınlarında dönme); 0 = durağan."
 uniform float soften;     // @unit px @label "Kenar yumuşaklığı (px)" @min 0 @max 80 @default 0 @group advanced @desc "Kenarların bulanıklığı; 0 = keskin (yine de 1 piksellik yumuşatma uygulanır)."

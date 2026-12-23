@@ -13,6 +13,7 @@ namespace MyProject.UI
         public ForgotPasswordForm(string initialEmail = "")
         {
             InitializeComponent();
+            ApplyTexts();
             _resetService = new PasswordResetService();
 
             if (!string.IsNullOrWhiteSpace(initialEmail))
@@ -29,7 +30,7 @@ namespace MyProject.UI
 
             if (string.IsNullOrWhiteSpace(email) || !EmailValidator.IsValid(email))
             {
-                MessageHelper.Warning("Lütfen geçerli bir e-posta adresi giriniz.");
+                MessageHelper.Warning(UiText.T("forgot.invalidEmail"));
                 txtEmail.Focus();
                 return;
             }
@@ -48,8 +49,8 @@ namespace MyProject.UI
                 if (!string.IsNullOrEmpty(_lastGeneratedToken))
                 {
                     MessageBox.Show(
-                        $"Öğrenci / Hoca Sunum Demosu:\n\nÜretilen 32-Byte Reset Token (15 Dk Geçerli):\n{_lastGeneratedToken}\n\n(Bu token veritabanında SHA-256 hash'i olarak saklanmaktadır ve {EmailService.LogFolder} klasörüne e-posta olarak da yazılmıştır.)",
-                        "Güvenlik Tokenı Oluşturuldu",
+                        UiText.F("forgot.demoBody", _lastGeneratedToken, EmailService.LogFolder),
+                        UiText.T("forgot.demoTitle"),
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information
                     );
@@ -59,7 +60,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Hata: " + ex.Message);
+                MessageHelper.Error(UiText.F("account.error", ex.Message));
                 btnSend.Enabled = true;
             }
         }
@@ -73,6 +74,15 @@ namespace MyProject.UI
                     this.Close();
                 }
             }
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("forgot.title");
+            lblEmail.Text = UiText.T("forgot.email");
+            btnSend.Text = UiText.T("forgot.send");
+            btnOpenReset.Text = UiText.T("forgot.openReset");
         }
     }
 }

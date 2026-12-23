@@ -27,6 +27,8 @@ namespace MyProject.Engine.Gizmo
         private BoxFrame _f0;
         private double _x0, _y0, _scale0, _rot0;
         private double _cl, _ct, _cr, _cb;   // kırpma (soldan, üstten, sağdan, alttan)
+        // G101: klibin dönüşümü (yazıda null). Odak ortada değilse kutunun merkezi (x, y) değildir: x, y yazılırken kayma geri çıkarılır
+        private TransformData _anchored;
         private PointD _startCanvas;
         private double _startU, _startV;
         // maske
@@ -88,7 +90,7 @@ namespace MyProject.Engine.Gizmo
             if (clip != null)
             {
                 _f0 = GizmoGeometry.ClipFrame(_ctx, clip, _cam, out _local);
-                TransformData tr = clip.Transform;
+                TransformData tr = _anchored = clip.Transform;
                 _x0 = GizmoGeometry.V(clip, "transform.x", tr.X, _local); _y0 = GizmoGeometry.V(clip, "transform.y", tr.Y, _local);
                 _scale0 = GizmoGeometry.V(clip, "transform.scale", tr.Scale, _local); _rot0 = GizmoGeometry.V(clip, "transform.rotationDeg", tr.RotationDeg, _local);
                 GizmoGeometry.CropAt(clip, _local, out _cl, out _ct, out _cr, out _cb);
@@ -175,9 +177,19 @@ namespace MyProject.Engine.Gizmo
                 double thr = _ctx.SnapPx * _ctx.CanvasPerViewPx;
                 Snap(ref dx, ref dy, thr, edit);
             }
-            Add(ch, "transform.x", (_f0.Cx + dx) / _ctx.CanvasW);
-            Add(ch, "transform.y", (_f0.Cy + dy) / _ctx.CanvasH);
-            edit.Summary = "Konum " + F((_f0.Cx + dx) / _ctx.CanvasW * 100) + "% · " + F((_f0.Cy + dy) / _ctx.CanvasH * 100) + "%";
+            PointD off = AnchorOffset(_scale0, _rot0);
+            double x = (_f0.Cx - off.X + dx) / _ctx.CanvasW, y = (_f0.Cy - off.Y + dy) / _ctx.CanvasH;
+            Add(ch, "transform.x", x);
+            Add(ch, "transform.y", y);
+            edit.SummaryText = Msg.T("engine.gizmo.position", "Konum {0}% · {1}%", F(x * 100), F(y * 100));
+        }
+
+        /// <summary>Kutunun merkezi ile (x·W, y·H) arasındaki fark, verilen ölçek ve dönmede (odak ortadaysa 0).</summary>
+        private PointD AnchorOffset(double scale, double rot)
+        {
+            double ox = 0, oy = 0;
+            if (_anchored != null) _anchored.CenterOffset(_f0.W / _scale0, _f0.H / _scale0, scale, rot, out ox, out oy);
+            return new PointD(ox, oy);
         }
 
         private void Snap(ref double dx, ref double dy, double thr, GizmoEdit edit)
@@ -269,18 +281,18 @@ namespace MyProject.Engine.Gizmo
             double newScale = Math.Max(0.01, Math.Min(20.0, _scale0 * t));
             t = newScale / _scale0;
             // karşı köşe sabit: bütün noktalar 'opposite' etrafında t kat ölçeklenir
-            PointD newCenter = opposite + (_f0.Center - opposite) * t;
+            PointD newCenter = opposite + (_f0.Center - opposite) * t - AnchorOffset(newScale, _rot0);
             Add(ch, "transform.scale", newScale);
             Add(ch, "transform.x", newCenter.X / _ctx.CanvasW);
             Add(ch, "transform.y", newCenter.Y / _ctx.CanvasH);
-            edit.Summary = "Ölçek " + F(newScale);
+            edit.SummaryText = Msg.T("engine.gizmo.scaleValue", "Ölçek {0}", F(newScale));
         }
 
         // ---- döndür
 
         private void Rotate(GizmoEdit edit, List<KeyValuePair<string, double>> ch, PointD screen, GizmoModifiers mods)
         {
-            PointD c = _f0.Center;
+            PointD c = _anchored == null ? _f0.Center : _f0.ToCanvas(_anchored.AnchorX, _anchored.AnchorY);   // dönme odağın çevresinde
             PointD p0 = _startCanvas - c, p1 = _cam.Inverse(screen) - c;
             if (p1.Length < 1e-6 || p0.Length < 1e-6) return;
             double a0 = Math.Atan2(p0.X, -p0.Y) * 180.0 / Math.PI, a1 = Math.Atan2(p1.X, -p1.Y) * 180.0 / Math.PI;
@@ -288,7 +300,7 @@ namespace MyProject.Engine.Gizmo
             if ((mods & GizmoModifiers.Shift) != 0) rot = Math.Round(rot / GizmoGeometry.RotateStepDeg) * GizmoGeometry.RotateStepDeg;
             rot = Math.Max(-3600, Math.Min(3600, rot));
             Add(ch, "transform.rotationDeg", rot);
-            edit.Summary = "Dönme " + F(rot) + "°";
+            edit.SummaryText = Msg.T("engine.gizmo.rotation", "Dönme {0}°", F(rot));
         }
 
         // ---- kırp
@@ -306,7 +318,7 @@ namespace MyProject.Engine.Gizmo
                 case 2: r = Math.Max(0, Math.Min(1 - u, 1 - l - minKeep)); Add(ch, "transform.crop.r", r); break;
                 default: b = Math.Max(0, Math.Min(1 - v, 1 - t - minKeep)); Add(ch, "transform.crop.b", b); break;
             }
-            edit.Summary = "Kırp: sol " + F(l * 100) + "% üst " + F(t * 100) + "% sağ " + F(r * 100) + "% alt " + F(b * 100) + "%";
+            edit.SummaryText = Msg.T("engine.gizmo.cropValues", "Kırp: sol {0}% üst {1}% sağ {2}% alt {3}%", F(l * 100), F(t * 100), F(r * 100), F(b * 100));
         }
 
         // ---- maske
@@ -320,7 +332,7 @@ namespace MyProject.Engine.Gizmo
                 case HandleKind.MaskMove:
                     Add(ch, "mask.x", _mx + (u - _startU));
                     Add(ch, "mask.y", _my + (v - _startV));
-                    edit.Summary = "Maske konumu " + F((_mx + u - _startU) * 100) + "% · " + F((_my + v - _startV) * 100) + "%";
+                    edit.SummaryText = Msg.T("engine.gizmo.maskPosition", "Maske konumu {0}% · {1}%", F((_mx + u - _startU) * 100), F((_my + v - _startV) * 100));
                     break;
                 case HandleKind.MaskCorner:
                 {
@@ -331,7 +343,7 @@ namespace MyProject.Engine.Gizmo
                     double w = Math.Max(0.01, Math.Min(4.0, Math.Abs(u - ox))), h = Math.Max(0.01, Math.Min(4.0, Math.Abs(v - oy)));
                     double cx = ox + ((u >= ox) ? w : -w) / 2, cy = oy + ((v >= oy) ? h : -h) / 2;
                     Add(ch, "mask.x", cx); Add(ch, "mask.y", cy); Add(ch, "mask.w", w); Add(ch, "mask.h", h);
-                    edit.Summary = "Maske boyutu " + F(w * 100) + "% × " + F(h * 100) + "%";
+                    edit.SummaryText = Msg.T("engine.gizmo.maskSize", "Maske boyutu {0}% × {1}%", F(w * 100), F(h * 100));
                     break;
                 }
                 default:
@@ -340,7 +352,7 @@ namespace MyProject.Engine.Gizmo
                     double edgeU = _mx + _mw / 2;
                     double f = Math.Max(0, Math.Min(0.5, (u - edgeU) * _space.W / Math.Max(1e-9, _space.H)));
                     Add(ch, "mask.feather", f);
-                    edit.Summary = "Yumuşaklık " + F(f * 100) + "%";
+                    edit.SummaryText = Msg.T("engine.gizmo.featherValue", "Yumuşaklık {0}%", F(f * 100));
                     break;
                 }
             }
@@ -361,7 +373,7 @@ namespace MyProject.Engine.Gizmo
                     double qx = (d.X * cos + d.Y * sin) / _camZoom, qy = (-d.X * sin + d.Y * cos) / _camZoom;
                     Add(ch, "x", _camX - qx / _ctx.CanvasW);
                     Add(ch, "y", _camY - qy / _ctx.CanvasH);
-                    edit.Summary = "Kamera konumu " + F((_camX - qx / _ctx.CanvasW) * 100) + "% · " + F((_camY - qy / _ctx.CanvasH) * 100) + "%";
+                    edit.SummaryText = Msg.T("engine.gizmo.cameraPosition", "Kamera konumu {0}% · {1}%", F((_camX - qx / _ctx.CanvasW) * 100), F((_camY - qy / _ctx.CanvasH) * 100));
                     break;
                 }
                 case HandleKind.CameraZoom:
@@ -370,7 +382,7 @@ namespace MyProject.Engine.Gizmo
                     if (d0 < 1e-6) return;
                     double z = Math.Max(0.1, Math.Min(20.0, _camZoom * d1 / d0));
                     Add(ch, "zoom", z);
-                    edit.Summary = "Yakınlaştırma " + F(z) + "×";
+                    edit.SummaryText = Msg.T("engine.gizmo.zoomValue", "Yakınlaştırma {0}×", F(z));
                     break;
                 }
                 default:
@@ -382,7 +394,7 @@ namespace MyProject.Engine.Gizmo
                     if ((mods & GizmoModifiers.Shift) != 0) rot = Math.Round(rot / GizmoGeometry.RotateStepDeg) * GizmoGeometry.RotateStepDeg;
                     rot = Math.Max(-3600, Math.Min(3600, rot));
                     Add(ch, "rotationDeg", rot);
-                    edit.Summary = "Kamera dönmesi " + F(rot) + "°";
+                    edit.SummaryText = Msg.T("engine.gizmo.cameraRotation", "Kamera dönmesi {0}°", F(rot));
                     break;
                 }
             }
@@ -399,7 +411,7 @@ namespace MyProject.Engine.Gizmo
             {
                 Add(ch, "params." + h.X, u);
                 Add(ch, "params." + h.Y, v);
-                edit.Summary = h.Label + ": " + F(u * 100) + "% · " + F(v * 100) + "%";
+                edit.SummaryText = Msg.Concat((MessageText)h.Label, ": " + F(u * 100) + "% · " + F(v * 100) + "%");
                 return;
             }
             double cu = GizmoGeometry.ParamValue(_fx, _desc, h.OfX, _local), cv = GizmoGeometry.ParamValue(_fx, _desc, h.OfY, _local);
@@ -408,7 +420,7 @@ namespace MyProject.Engine.Gizmo
             {
                 double value = Math.Sqrt(dxPx * dxPx + dyPx * dyPx) / GizmoGeometry.RadiusUnit(_desc, h.Param, _space);
                 Add(ch, "params." + h.Param, value);
-                edit.Summary = h.Label + ": " + F(value);
+                edit.SummaryText = Msg.Concat((MessageText)h.Label, ": " + F(value));
             }
             else
             {
@@ -425,7 +437,7 @@ namespace MyProject.Engine.Gizmo
                     if (dist < bestDist) { bestDist = dist; best = cand; }
                 }
                 Add(ch, "params." + h.Param, best);
-                edit.Summary = h.Label + ": " + F(best) + "°";
+                edit.SummaryText = Msg.Concat((MessageText)h.Label, ": " + F(best) + "°");
             }
         }
     }

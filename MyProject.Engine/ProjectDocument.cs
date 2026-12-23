@@ -29,11 +29,31 @@ namespace MyProject.Engine
         public int Height { get; set; }
         /// <summary>Videoda ses var mı; null = bilinmiyor (alan yazılmaz).</summary>
         public bool? HasAudio { get; set; }
+        /// <summary>G83: şeffaf (alfalı) çalışma kopyası. Yalnız true iken yazılır ("hasAlpha"); eski projeler aynen kalır.</summary>
+        public bool HasAlpha { get; set; }
+        /// <summary>
+        /// G83: medya bir PNG dizisinden üretildiyse dizinin kare hızı ("30/1"); SourcePath dizinin ilk karesidir (çalışma kopyası
+        /// silinirse buradan bu hızla yeniden üretilir). null = sıradan medya (alan yazılmaz: "sequence").
+        /// </summary>
+        public string SequenceFps { get; set; }
         /// <summary>G76: dosya KODLA üretildiyse (ses efekti) tarifi; dosya yoksa bundan yeniden üretilir. null = sıradan medya (alan yazılmaz).</summary>
         public SynthSpec Synth { get; set; }
+        /// <summary>G99: elle verilen tempo (setTempo). null = otomatik bulunan kullanılır (alan yazılmaz).</summary>
+        public TempoSpec Tempo { get; set; }
 
         public bool HasDuration { get { return Kind == VideoKind || Kind == AudioKind; } }
         public bool HasSize { get { return Kind == VideoKind || Kind == ImageKind; } }
+    }
+
+    /// <summary>
+    /// G99: medyanın elle verilen temposu. Vuruşlar FirstBeatMs'ten başlar ve 60000/Bpm ms'de bir gelir; ilk vuruş ölçü başıdır.
+    /// Izgarayı <see cref="Analysis.ManualTempo"/> kurar.
+    /// </summary>
+    public sealed class TempoSpec
+    {
+        public double Bpm { get; set; }
+        /// <summary>İlk vuruş, medyanın KENDİ zamanında (zaman çizgisinde değil).</summary>
+        public long FirstBeatMs { get; set; }
     }
 
     public sealed class EnvelopeData
@@ -115,6 +135,19 @@ namespace MyProject.Engine
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(StringComparer.Ordinal);
         public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
+
+        /// <summary>Derin kopya (kimlik dahil; belgeye koyan yeni kimlik verir).</summary>
+        internal EffectItem Clone()
+        {
+            var copy = new EffectItem
+            {
+                Id = Id, Effect = Effect, Label = Label, StartMs = StartMs, Seed = Seed, Intensity = Intensity, Mix = Mix, Params = (JObject)Params.DeepClone(),
+                Envelope = Envelope.Clone(), SourcePackId = SourcePackId, Blend = Blend, UntilEnd = UntilEnd, Mask = Mask != null ? Mask.Clone() : null
+            };
+            foreach (KeyValuePair<string, List<Keyframe>> kv in Animations) copy.Animations[kv.Key] = kv.Value.Select(k => k.Clone()).ToList();
+            foreach (ModulatorSpec m in Modulators) copy.Modulators.Add(m.Clone());
+            return copy;
+        }
     }
 
     /// <summary>
@@ -520,5 +553,8 @@ namespace MyProject.Engine
         public ProjectDocument Document { get; internal set; }
         public List<EngineError> Errors { get; } = new List<EngineError>();
         public List<string> Warnings { get; } = new List<string>();
+        /// <summary><see cref="Warnings"/> ile aynı sırada, çeviri anahtarlı (G87).</summary>
+        public List<MessageText> WarningItems { get; } = new List<MessageText>();
+        internal void AddWarning(MessageText warning) { Warnings.Add(warning.Text); WarningItems.Add(warning); }
     }
 }

@@ -1,0 +1,114 @@
+/*{
+  "schemaVersion": 1,
+  "code": "zoomblur_smooth",
+  "name": "Yakınlaşma bulanıklığı (pürüzsüz)",
+  "category": "Darbe",
+  "description": "Merkezden dışa uzanan pürüzsüz ışınsal izler: kamera ileri fırlıyor gibi; merkez net kalır, hayalet kopya yoktur.",
+  "blend": "normal",
+  "envelope": { "attackMs": 30, "holdMs": 0, "decayMs": 400, "curve": "exp" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ],
+  "styles": [
+    { "name": "Hafif hız", "params": { "strength": 0.07 } },
+    { "name": "Güçlü patlama", "params": { "strength": 0.35 } },
+    { "name": "Köşeden fırlama", "params": { "strength": 0.22, "cx": 0.15, "cy": 0.85 } }
+  ]
+}*/
+// YAKINLAŞMA BULANIKLIĞI (PÜRÜZSÜZ) — ÇOK GEÇİŞLİ. Eski 'zoomblur' (12 örnek: kenarda basamaklar) aynen durur; bu yeni sürüm.
+// Her piksel, merkeze doğru uzanan bir çizgi üzerindeki 216 noktanın ortalamasıdır: c + (p − c)·(1 − s)^u, u 0 → 1.
+// Adımlar ORANLA verilir (her adımda uzaklık g katına iner): üç geçiş iç içe uygulanınca üslar toplanır, noktalar boşluksuz dizilir.
+// Merkezden uzak pikselin çizgisi uzundur → kenarlar ışınsal izlere döner, merkez net kalır.
+// 216 nokta üç geçişte 6 × 6 × 6 okumayla: 'ince' sık adım (s/216), 'orta' (s/36), 'iz' seyrek adım (s/6). Üçü de YARIM boyutlu dokuda.
+// Ortalama lineer ışıkta (kodlu²) alınır. Okuma hep merkeze DOĞRU gittiği için kare dışına çıkılmaz (kenar sorunu yoktur).
+
+// @pass ince scale=0.5
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;   // @label "İz uzunluğu" @min 0 @max 0.6 @default 0.18 @dice 0.08 0.35 @desc "İz uzunluğu, merkeze uzaklığın oranı olarak; 0.18 = %18."
+uniform float cx;         // @label "Merkez X" @min 0 @max 1 @default 0.5 @desc "Bulanıklığın yatay merkezi; 0 sol kenar, 1 sağ kenar."
+uniform float cy;         // @label "Merkez Y" @min 0 @max 1 @default 0.5 @desc "Bulanıklığın dikey merkezi; 0 üst kenar, 1 alt kenar."
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float g = pow(1.0 - min(strength * uEnv * uIntensity, 0.9), 1.0 / 216.0);      // sık adım: merkeze uzaklık her adımda g katı
+    float2 v = p - c;
+    half3 sum = half3(0.0);
+    for (int i = 0; i < 6; i++) {
+        half3 k = image.eval(c + v).rgb;
+        sum += k * k;
+        v *= g;
+    }
+    return half4(sqrt(sum * (1.0 / 6.0)), 1.0);
+}
+
+// @pass orta scale=0.5 in=ince
+uniform shader ince;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;
+uniform float cx;
+uniform float cy;
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float g = pow(1.0 - min(strength * uEnv * uIntensity, 0.9), 1.0 / 36.0);      // orta adım: merkeze uzaklık her adımda g katı
+    float2 v = p - c;
+    half3 sum = half3(0.0);
+    for (int i = 0; i < 6; i++) {
+        half3 k = ince.eval(c + v).rgb;
+        sum += k * k;
+        v *= g;
+    }
+    return half4(sqrt(sum * (1.0 / 6.0)), 1.0);
+}
+
+// @pass iz scale=0.5 in=orta
+uniform shader orta;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float strength;
+uniform float cx;
+uniform float cy;
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float g = pow(1.0 - min(strength * uEnv * uIntensity, 0.9), 1.0 / 6.0);      // seyrek adım: merkeze uzaklık her adımda g katı
+    float2 v = p - c;
+    half3 sum = half3(0.0);
+    for (int i = 0; i < 6; i++) {
+        half3 k = orta.eval(c + v).rgb;
+        sum += k * k;
+        v *= g;
+    }
+    return half4(sqrt(sum * (1.0 / 6.0)), 1.0);
+}
+
+// @pass final in=iz
+uniform shader image;
+uniform shader iz;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float strength;
+uniform float cx;
+uniform float cy;
+
+half4 main(float2 p) {
+    float2 c = float2(cx, cy) * uResolution;
+    float len = length(p - c) * min(strength * uEnv * uIntensity, 0.9);            // bu pikselin iz boyu (px)
+    half w = half(smoothstep(2.0 * uScale, 8.0 * uScale, len));                    // merkez keskin, kenar bulanık
+    half4 sharp = half4(0.0);
+    half4 soft = half4(0.0);
+    // 'if' içindeki tek turluk 'for': Skia CPU seçilmeyen okumayı ancak o zaman atlar
+    if (w < 1.0) {
+        for (int once = 0; once < 1; once++) { sharp = image.eval(p); }
+    }
+    if (w > 0.0) {
+        for (int once = 0; once < 1; once++) { soft = iz.eval(p); }
+    }
+    return mix(sharp, soft, w);
+}

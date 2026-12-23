@@ -1,0 +1,3387 @@
+BELGE
+{
+  "schemaVersion": 2,
+  "fps": "30/1",
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "background": "#000000"
+  },
+  "media": [
+    {
+      "id": "md_1",
+      "kind": "video",
+      "path": "C:\\v\\klip.mp4",
+      "durationMs": 12000,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "id": "md_2",
+      "kind": "audio",
+      "path": "C:\\v\\muzik.wav",
+      "durationMs": 30000
+    },
+    {
+      "id": "md_3",
+      "kind": "image",
+      "path": "C:\\v\\logo.png",
+      "width": 400,
+      "height": 300
+    }
+  ],
+  "camera": {
+    "x": 0.5,
+    "y": 0.5,
+    "zoom": 1,
+    "rotationDeg": 0,
+    "shake": {
+      "amp": 0,
+      "freq": 8,
+      "seed": 1
+    }
+  },
+  "tracks": [
+    {
+      "id": "trk_v2",
+      "kind": "video",
+      "items": [
+        {
+          "id": "cl_1",
+          "media": "md_1",
+          "startMs": 0,
+          "inMs": 0,
+          "outMs": 5000,
+          "speed": 1,
+          "transform": {
+            "x": 0.5,
+            "y": 0.5,
+            "scale": 1,
+            "rotationDeg": 0,
+            "flipH": false,
+            "flipV": false,
+            "opacity": 1,
+            "crop": {
+              "l": 0,
+              "t": 0,
+              "r": 0,
+              "b": 0
+            }
+          },
+          "volume": 1,
+          "fadeInMs": 0,
+          "fadeOutMs": 0,
+          "effects": [],
+          "mask": null
+        },
+        {
+          "id": "cl_2",
+          "media": "md_1",
+          "startMs": 5000,
+          "inMs": 6000,
+          "outMs": 10000,
+          "speed": 1,
+          "transform": {
+            "x": 0.5,
+            "y": 0.5,
+            "scale": 1,
+            "rotationDeg": 0,
+            "flipH": false,
+            "flipV": false,
+            "opacity": 1,
+            "crop": {
+              "l": 0,
+              "t": 0,
+              "r": 0,
+              "b": 0
+            }
+          },
+          "volume": 1,
+          "fadeInMs": 0,
+          "fadeOutMs": 0,
+          "effects": [],
+          "mask": null
+        },
+        {
+          "id": "cl_4",
+          "generator": {
+            "id": "fx_1",
+            "effect": "gradient",
+            "seed": 11208966,
+            "params": {
+              "kind": 0,
+              "colorCount": 0,
+              "color1": "#1B1464",
+              "color2": "#F5576C",
+              "color3": "#F9D423",
+              "color4": "#43E97B",
+              "angleDeg": 0,
+              "centerX": 0.5,
+              "centerY": 0.5,
+              "spread": 1,
+              "spin": 0
+            }
+          },
+          "startMs": 10000,
+          "durationMs": 2000,
+          "transform": {
+            "x": 0.5,
+            "y": 0.5,
+            "scale": 1,
+            "rotationDeg": 0,
+            "flipH": false,
+            "flipV": false,
+            "opacity": 1,
+            "crop": {
+              "l": 0,
+              "t": 0,
+              "r": 0,
+              "b": 0
+            }
+          },
+          "effects": [],
+          "mask": null
+        }
+      ]
+    },
+    {
+      "id": "trk_1",
+      "kind": "effects",
+      "items": [
+        {
+          "id": "fx_2",
+          "effect": "shake",
+          "label": null,
+          "startMs": 1000,
+          "seed": 5,
+          "intensity": 1,
+          "mix": 1,
+          "params": {
+            "amplitude": 12,
+            "frequency": 14
+          },
+          "envelope": {
+            "attackMs": 40,
+            "holdMs": 0,
+            "decayMs": 300,
+            "curve": "exp"
+          },
+          "sourcePackId": null
+        },
+        {
+          "id": "fx_3",
+          "effect": "flash",
+          "label": null,
+          "startMs": 2000,
+          "seed": 6,
+          "intensity": 1,
+          "mix": 1,
+          "params": {
+            "strength": 0.85,
+            "color": "#FFF2C0",
+            "shape": 0,
+            "cx": 0.5,
+            "cy": 0.5
+          },
+          "envelope": {
+            "attackMs": 33,
+            "holdMs": 0,
+            "decayMs": 250,
+            "curve": "exp"
+          },
+          "sourcePackId": null
+        }
+      ]
+    },
+    {
+      "id": "trk_a3",
+      "kind": "audio",
+      "items": [
+        {
+          "id": "cl_3",
+          "media": "md_2",
+          "startMs": 0,
+          "inMs": 0,
+          "outMs": 10000,
+          "speed": 1,
+          "volume": 1,
+          "fadeInMs": 0,
+          "fadeOutMs": 0
+        }
+      ]
+    },
+    {
+      "id": "trk_t4",
+      "kind": "text",
+      "items": [
+        {
+          "id": "tx_1",
+          "text": "Merhaba dünya",
+          "startMs": 1000,
+          "durationMs": 2000,
+          "transform": {
+            "x": 0.5,
+            "y": 0.85,
+            "scale": 1,
+            "rotationDeg": 0,
+            "opacity": 1
+          },
+          "style": {}
+        }
+      ]
+    }
+  ],
+  "groups": [],
+  "markers": [
+    {
+      "id": "mk_1",
+      "atMs": 3200,
+      "label": "vuruş"
+    }
+  ],
+  "idCounters": {
+    "fx": 3,
+    "mk": 1,
+    "md": 3,
+    "cl": 4,
+    "tx": 1,
+    "gr": 0,
+    "trk": 4
+  }
+}
+### {"command":
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_JSON",
+      "message": "Komut geçerli JSON değil (satır 1, konum 11): Unexpected end of content while loading JObject. Path 'command', line 1, position 11.",
+      "hint": "örn. {\"command\":\"addMarker\",\"args\":{\"atMs\":1000}} ya da bunların dizisi",
+      "path": "line 1, position 11"
+    }
+  ]
+}
+### 5
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "Komut nesne olmalı: {\"command\":\"...\",\"args\":{...}}.",
+      "path": "$"
+    }
+  ]
+}
+### {"komut":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Komut nesnesinde bilinmeyen alan: 'komut'.",
+      "hint": "geçerli alanlar: command, args",
+      "path": "komut"
+    },
+    {
+      "code": "MISSING_ARG",
+      "message": "'command' alanı eksik.",
+      "hint": "komut adını verin, ör. \"addEffect\"",
+      "path": "command"
+    }
+  ]
+}
+### {"command":5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "'command' metin olmalı.",
+      "path": "command"
+    }
+  ]
+}
+### {"command":"addMarker","args":3}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "'args' nesne olmalı.",
+      "path": "args"
+    }
+  ]
+}
+### []
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BATCH_FAILED",
+      "message": "Batch boş: en az bir komut gerekir.",
+      "hint": "[{\"command\":\"...\",\"args\":{...}}, ...] biçiminde verin",
+      "path": "batch"
+    }
+  ]
+}
+### [{"command":"addEfect"}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'addEfect'.",
+      "hint": "bunu mu demek istediniz: 'addEffect'?",
+      "path": "batch[0].command"
+    }
+  ]
+}
+### [{"command":"addMarker","args":{"atMs":1},"as":"a"},{"command":"addMarker","args":{"atMs":2},"as":"a"}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [
+    "mk_2"
+  ],
+  "aliases": {
+    "a": "mk_2"
+  },
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'a' takma adı bu Batch'te zaten kullanıldı.",
+      "hint": "her komuta farklı bir ad verin (ör. c1, c2)",
+      "path": "batch[1].as"
+    }
+  ]
+}
+### [{"command":"removeMarker","args":{"id":"mk_1"},"as":"a"}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'removeMarker' yeni öğe üretmez; 'as' yalnız ekleme komutlarında kullanılır.",
+      "hint": "takma adı addClip, addEffect, addText gibi kimlik üreten bir komuta verin",
+      "path": "batch[0].as"
+    }
+  ]
+}
+### [{"command":"addMarker","args":{"atMs":1},"as":"1"}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Geçersiz takma ad: '1'.",
+      "hint": "ad bir harfle başlar, harf/rakam/alt çizgi içerir, en çok 32 karakter olur (ör. c1, klip_1)",
+      "path": "batch[0].as"
+    }
+  ]
+}
+### [{"command":"removeMarker","args":{"id":"$yok"},"as":"a"}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'$yok' tanımlı değil; bu noktaya kadar hiçbir komut 'as' ile ad almadı.",
+      "hint": "adı önce bir ekleme komutunda \"as\":\"yok\" ile verin (komut sırası önemli); düz '$yok' metni istiyorsanız '$$yok' yazın",
+      "path": "batch[0].args.id"
+    }
+  ]
+}
+### [{"command":"addMarker","args":{"atMs":100}},{"command":"addMarker","args":{"atMs":200}}]
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "mk_2",
+    "mk_3"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: batch · 2 komut (addMarker, addMarker)
+### addEfect {}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'addEfect'.",
+      "hint": "bunu mu demek istediniz: 'addEffect'?",
+      "path": "command"
+    }
+  ]
+}
+### addEffect {"effect":"shak","startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_EFFECT",
+      "message": "'shak' adlı efekt bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'shake'?",
+      "path": "args.effect"
+    }
+  ]
+}
+### addEffect {"effect":"zzzzzzzz","startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_EFFECT",
+      "message": "'zzzzzzzz' adlı efekt bulunamadı.",
+      "hint": "geçerli efektler: blockglitch, bounce, bulge, cellglitch, chromaradial, colorgrade, colorkey, crt, digitalnoise, displace, dither, duotone, edges, emboss, exposure, …",
+      "path": "args.effect"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"params":{"amplitud":20}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PARAM",
+      "message": "'shake' efektinde 'amplitud' adlı parametre yok.",
+      "hint": "bunu mu demek istediniz: 'amplitude'?",
+      "path": "args.params.amplitud"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"params":{"amplitude":120}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'amplitude' 0..80 aralığında olmalı, verilen 120.",
+      "hint": "geçerli aralık 0..80, birim px",
+      "path": "args.params.amplitude"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"params":{"amplitude":"cok"}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "'amplitude' sayı olmalı, verilen \"cok\".",
+      "hint": "geçerli aralık 0..80, birim px",
+      "path": "args.params.amplitude"
+    }
+  ]
+}
+### addEffect {"effect":"shake","strtMs":0,"startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'strtMs'.",
+      "hint": "bunu mu demek istediniz: 'startMs'?",
+      "path": "args.strtMs"
+    }
+  ]
+}
+### addEffect {"effect":"shake"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'startMs' argümanı eksik.",
+      "hint": "'startMs' ekleyin (tür: tamsayı). Açıklama: Efektin başladığı an, milisaniye. Zaman çizgisindeki efektte zaman çizgisinin süresinden (son klip/yazı/üretici sonu ya da daha uzunsa tuval süresi; zaman çizgisi boşsa ana medyanın süresi) küçük olmalı; klibe bağlı efektte ('clip') klibin başına göredir ve klip süresinden küçük olmalı.",
+      "path": "args.startMs"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":"abc"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "'startMs' tamsayı olmalı, verilen \"abc\" (metin).",
+      "hint": "beklenen tür: tamsayı. Açıklama: Efektin başladığı an, milisaniye. Zaman çizgisindeki efektte zaman çizgisinin süresinden (son klip/yazı/üretici sonu ya da daha uzunsa tuval süresi; zaman çizgisi boşsa ana medyanın süresi) küçük olmalı; klibe bağlı efektte ('clip') klibin başına göredir ve klip süresinden küçük olmalı.",
+      "path": "args.startMs"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":-5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'startMs' en az 0 olmalı, verilen -5.",
+      "hint": "geçerli aralık en az 0",
+      "path": "args.startMs"
+    }
+  ]
+}
+### addEffect {"effect":"flash","startMs":0,"params":{"color":"kırmızı"}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_COLOR",
+      "message": "'kırmızı' geçerli bir renk değil.",
+      "hint": "renk \"#RRGGBB\" biçiminde olmalı (6 onaltılık hane), ör. \"#FFE0A0\"",
+      "path": "args.params.color"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":99999}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'startMs' zaman çizgisinin süresinden (12000 ms) küçük olmalı, verilen 99999.",
+      "hint": "geçerli aralık 0..11999 (son klip/yazı/üretici 12000 ms'de biter)",
+      "path": "args.startMs"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"intensity":5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'intensity' 0..4 aralığında olmalı, verilen 5.",
+      "hint": "geçerli aralık 0..4",
+      "path": "args.intensity"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"mix":2}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'mix' 0..1 aralığında olmalı, verilen 2.",
+      "hint": "geçerli aralık 0..1",
+      "path": "args.mix"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"envelope":{"curve":"zigzag"}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Zarf curve: bilinmeyen eğri 'zigzag'. Geçerli adlar: linear, smooth, exp, bounce, step, inSine, outSine, inOutSine, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, outQuart, inOutQuart, inQuint, outQuint, inOutQuint, inExpo, outExpo, inOutExpo, inCirc, outCirc, inOutCirc, inBack, outBack, inOutBack, inElastic, outElastic, inOutElastic, inBounce, outBounce, inOutBounce; ya da özel eğri: cubic-bezier(0.25, 0.1, 0.25, 1)",
+      "hint": "geçerli eğriler: linear, smooth, exp, bounce, step, inSine, outSine, inOutSine, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, … (özel eğri: cubic-bezier(x1, y1, x2, y2); tam liste: listCurves)",
+      "path": "args.envelope.curve"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"envelope":{"curve":"bezier(2,0,1,1)"}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Zarf curve: bilinmeyen eğri 'bezier(2,0,1,1)'. Geçerli adlar: linear, smooth, exp, bounce, step, inSine, outSine, inOutSine, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, outQuart, inOutQuart, inQuint, outQuint, inOutQuint, inExpo, outExpo, inOutExpo, inCirc, outCirc, inOutCirc, inBack, outBack, inOutBack, inElastic, outElastic, inOutElastic, inBounce, outBounce, inOutBounce; ya da özel eğri: cubic-bezier(0.25, 0.1, 0.25, 1)",
+      "hint": "geçerli eğriler: linear, smooth, exp, bounce, step, inSine, outSine, inOutSine, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, … (özel eğri: cubic-bezier(x1, y1, x2, y2); tam liste: listCurves)",
+      "path": "args.envelope.curve"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"envelope":{"attackMs":0,"holdMs":0,"decayMs":0}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "Zarf süresi (attackMs + holdMs + decayMs) 1..60000 ms olmalı, verilen 0.",
+      "hint": "geçerli aralık 1..60000 ms; toplam süre efektin ne kadar yaşadığını belirler",
+      "path": "args.envelope"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"envelope":{"atackMs":5}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'atackMs'.",
+      "hint": "bunu mu demek istediniz: 'attackMs'?",
+      "path": "args.envelope.atackMs"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"envelope":{"attackMs":-5}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'attackMs' 0..60000 aralığında olmalı, verilen -5.",
+      "hint": "geçerli aralık 0..60000",
+      "path": "args.envelope.attackMs"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"clipId":"cl_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "bunu mu demek istediniz: 'clip'?",
+      "path": "args.clipId"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"trackId":"trk_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'trackId'.",
+      "hint": "bunu mu demek istediniz: 'track'?",
+      "path": "args.trackId"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"blend":"mult"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'blend'.",
+      "hint": "geçerli argümanlar: effect, startMs, params, envelope, intensity, mix, seed, label, index, durationMs, untilEnd, track, layer, clip, copyFrom",
+      "path": "args.blend"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":1,"untilEnd":true}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "fx_4"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: addEffect · shake 0,001 sn'de
+### addEffect {"effect":"shake","startMs":"beat:2"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "Vuruş birimi için medya okunamadı: Medya dosyası bulunamadı: C:\\v\\klip.mp4 (md_1). Dosyayı geri koyun ya da projeyi yeniden içe aktarın. Medya dosyası bulunamadı: C:\\v\\muzik.wav (md_2). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.",
+      "hint": "eksik dosyayı geri koyun",
+      "path": "args.startMs"
+    }
+  ]
+}
+### addMarker {"atMs":"beat:x"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "\"beat:x\": 'beat:' ardından sayı gelmeli.",
+      "hint": "örn. \"beat:3.5\", \"bar:4\" ya da \"beat:3.5@cl_4\"",
+      "path": "args.atMs"
+    }
+  ]
+}
+### addMarker {"atMs":"bar:2"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "Vuruş birimi için medya okunamadı: Medya dosyası bulunamadı: C:\\v\\klip.mp4 (md_1). Dosyayı geri koyun ya da projeyi yeniden içe aktarın. Medya dosyası bulunamadı: C:\\v\\muzik.wav (md_2). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.",
+      "hint": "eksik dosyayı geri koyun",
+      "path": "args.atMs"
+    }
+  ]
+}
+### removeItem {"id":"fx_99"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'fx_99' kimlikli öğe bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'fx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### removeItem {"id":"trk_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'trk_1' kimlikli öğe bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'tx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### setParam {"id":"fx_2","name":"amplitude","value":"çok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "'amplitude' sayı olmalı, verilen \"çok\".",
+      "hint": "geçerli aralık 0..80, birim px",
+      "path": "args.value"
+    }
+  ]
+}
+### setParam {"id":"fx_2","name":"amplitud","value":3}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PARAM",
+      "message": "'shake' efektinde 'amplitud' adlı parametre yok.",
+      "hint": "bunu mu demek istediniz: 'amplitude'?",
+      "path": "args.name"
+    }
+  ]
+}
+### setParam {"id":"fx_2","name":"amplitude","value":1000.5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'amplitude' 0..80 aralığında olmalı, verilen 1000.5.",
+      "hint": "geçerli aralık 0..80, birim px",
+      "path": "args.value"
+    }
+  ]
+}
+### setParam {"id":"fx_2","name":"amplitude","value":12.5}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setParam · fx_2 amplitude = 12,5
+### setParam {"id":"fx_99","name":"amplitude","value":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'fx_99' kimlikli efekt öğesi bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'fx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### setParam {"id":"fx_3","name":"cx","value":0.25}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setParam · fx_3 cx = 0,25
+### setParam {"id":"fx_3","name":"color","value":"#zz"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_COLOR",
+      "message": "'#zz' geçerli bir renk değil.",
+      "hint": "renk \"#RRGGBB\" biçiminde olmalı (6 onaltılık hane), ör. \"#FFE0A0\"",
+      "path": "args.value"
+    }
+  ]
+}
+### setItem {"id":"fx_2"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setItem' için en az bir değiştirilecek alan gerekir.",
+      "hint": "şunlardan en az birini verin: startMs, intensity, mix, blend, seed, label, envelope",
+      "path": "args"
+    }
+  ]
+}
+### setItem {"id":"fx_2","startMs":99999}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'startMs' zaman çizgisinin süresinden (12000 ms) küçük olmalı, verilen 99999.",
+      "hint": "geçerli aralık 0..11999 (son klip/yazı/üretici 12000 ms'de biter)",
+      "path": "args.startMs"
+    }
+  ]
+}
+### setItem {"id":"fx_2","intensity":3.9}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setItem · fx_2
+### setItem {"id":"fx_2","startMs":1500}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setItem · fx_2 1,5 sn
+### setItem {"id":"cl_1","intensity":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_1' kimlikli efekt öğesi bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'fx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### applyStyle {"id":"fx_2","style":"yok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'shake' efektinde 'yok' adlı stil yok.",
+      "hint": "geçerli stiller: Titrek, Deprem, Yumruk, Hafif el",
+      "path": "args.style"
+    }
+  ]
+}
+### applyStyle {"id":"fx_2","style":"Deprem"}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: applyStyle · fx_2 Deprem
+### randomizeParams {"id":"fx_99"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'fx_99' kimlikli efekt öğesi bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'fx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### randomizeParams {"id":"fx_3","seed":3}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: randomizeParams · fx_3
+### moveItem {"id":"fx_2","toIndex":9}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'toIndex' 0..1 aralığında olmalı, verilen 9.",
+      "hint": "geçerli aralık 0..1 (zincirde 2 efekt var)",
+      "path": "args.toIndex"
+    }
+  ]
+}
+### moveItem {"id":"fx_2","toIndex":1}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: moveItem · fx_2 sıra 1
+### placePack {"atMs":0,"items":[{"effect":"nope","offsetMs":0}]}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_EFFECT",
+      "message": "'nope' adlı efekt bulunamadı.",
+      "hint": "geçerli efektler: blockglitch, bounce, bulge, cellglitch, chromaradial, colorgrade, colorkey, crt, digitalnoise, displace, dither, duotone, edges, emboss, exposure, …",
+      "path": "args.items[0].effect"
+    }
+  ]
+}
+### placePack {"atMs":50000,"items":[{"effect":"shake","offsetMs":0}]}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'atMs' zaman çizgisinin süresinden (12000 ms) küçük olmalı, verilen 50000.",
+      "hint": "geçerli aralık 0..11999 (son klip/yazı/üretici 12000 ms'de biter)",
+      "path": "args.atMs"
+    }
+  ]
+}
+### placePack {"atMs":0,"label":"Darbe","items":[{"effect":"shake","offsetMs":0}]}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "fx_4"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: placePack · Darbe 0,0 sn'de
+### addMarker {"atMs":99999}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'atMs' zaman çizgisinin süresinden (12000 ms) küçük olmalı, verilen 99999.",
+      "hint": "geçerli aralık 0..11999 (son klip/yazı/üretici 12000 ms'de biter)",
+      "path": "args.atMs"
+    }
+  ]
+}
+### setMarker {"id":"mk_9","label":"a"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'mk_9' kimlikli işaret bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'mk_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### setMarker {"id":"mk_1","label":""}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setMarker · mk_1 adsız
+### removeMarker {"id":"mk_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'mk_9' kimlikli işaret bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'mk_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### setMedia {"path":"a.mp4","fps":"abc","durationMs":5,"width":100,"height":100}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'fps' anlaşılamadı: \"abc\".",
+      "hint": "kesir olarak verin: \"30/1\", \"30000/1001\", \"25/1\"",
+      "path": "args.fps"
+    }
+  ]
+}
+### setMedia {"path":"a.mp4","fps":"30","durationMs":500,"width":1920,"height":1080}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [
+    "'fx_2' efektinin başlangıcı (1000 ms) yeni medya süresinin (500 ms) dışında kalıyor.",
+    "'fx_3' efektinin başlangıcı (2000 ms) yeni medya süresinin (500 ms) dışında kalıyor."
+  ],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'setMedia' belgeyi geçersiz bırakırdı: 'tracks[0].items[1]' kaynak aralığı geçersiz: inMs 6000, outMs 10000 (medya 500 ms).",
+      "hint": "0 ≤ inMs < outMs ≤ 500 olmalı",
+      "path": "args → tracks[0].items[1].outMs"
+    }
+  ]
+}
+### addMedia {"path":"C:\\v\\x.xyz"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'.xyz' uzantısından medya türü anlaşılamadı.",
+      "hint": "'kind' verin: video, audio, image (video: .mp4 .mov .mkv .webm .avi .m4v; ses: .mp3 .m4a .wav .aac .ogg .flac .opus; görüntü: .png .jpg .jpeg .bmp .gif .webp)",
+      "path": "args.kind"
+    }
+  ]
+}
+### addMedia {"path":"C:\\v\\x.mp4"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'video' medyası için 'durationMs' gerekir.",
+      "hint": "ffprobe'un verdiği süreyi ms olarak verin",
+      "path": "args.durationMs"
+    }
+  ]
+}
+### addMedia {"path":"C:\\v\\x.png"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'image' medyası için 'width' ve 'height' gerekir.",
+      "hint": "döndürme uygulanmış görüntü boyutunu verin",
+      "path": "args.width"
+    }
+  ]
+}
+### addMedia {"path":"C:\\v\\x.wav","durationMs":100,"fps":30}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'fps' yalnız PNG dizisinde verilir.",
+      "hint": "dizi için {\"sequence\":true,\"fps\":30} yazın; video ve sesin kare hızı dosyadan gelir",
+      "path": "args.fps"
+    }
+  ]
+}
+### addMedia {"path":"C:\\v\\x_0001.png","sequence":true,"durationMs":100}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "PNG dizisinde 'durationMs' verilmez: süre ve boyut dosyalardan okunur.",
+      "hint": "örnek: {\"command\":\"addMedia\",\"args\":{\"path\":\"C:\\\\kareler\\\\kare_0001.png\",\"sequence\":true,\"fps\":30}}",
+      "path": "args.durationMs"
+    }
+  ]
+}
+### addClip {"media":"md_9","startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'md_9' kimlikli medya havuzda yok.",
+      "hint": "bunu mu demek istediniz: 'md_1'? (önce addMedia)",
+      "path": "args.media"
+    }
+  ]
+}
+### addClip {"media":"md_1","startMs":0,"track":"trk_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'trk_9' kimlikli iz bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'trk_1'?",
+      "path": "args.track"
+    }
+  ]
+}
+### addClip {"media":"md_1","startMs":0,"track":"trk_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'video' medyası 'effects' izine konamaz.",
+      "hint": "video izleri: trk_v2 (ya da 'track' vermeyin: uygun yeni iz açılır)",
+      "path": "args.track"
+    }
+  ]
+}
+### addClip {"media":"md_1","startMs":2000,"track":"trk_v2"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OVERLAP",
+      "message": "2000–14000 ms aralığı 'trk_v2' izinde 'cl_1' ile üst üste biniyor.",
+      "hint": "en yakın boş yer: 12000 ms (ya da başka bir iz verin)",
+      "path": "args.startMs"
+    }
+  ]
+}
+### addClip {"media":"md_1","startMs":20000,"inMs":5000,"outMs":100}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "Kaynak aralığı geçersiz: inMs 5000, outMs 100 ('md_1' 12000 ms).",
+      "hint": "0 ≤ inMs < outMs ≤ 12000 olmalı",
+      "path": "args.inMs"
+    }
+  ]
+}
+### addClip {"media":"md_1","startMs":20000,"outMs":99000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "Kaynak aralığı geçersiz: inMs 0, outMs 99000 ('md_1' 12000 ms).",
+      "hint": "0 ≤ inMs < outMs ≤ 12000 olmalı",
+      "path": "args.outMs"
+    }
+  ]
+}
+### addClip {"media":"md_1","startMs":20000,"durationMs":100}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'durationMs' yalnız görüntü klibinde verilir.",
+      "hint": "video/ses klibinin süresini 'inMs'/'outMs' belirler",
+      "path": "args.durationMs"
+    }
+  ]
+}
+### addClip {"media":"md_3","startMs":20000,"inMs":100}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Görüntü klibinde 'inMs'/'outMs' yok.",
+      "hint": "süre için 'durationMs' verin (varsayılan 3000)",
+      "path": "args.inMs"
+    }
+  ]
+}
+### addClip {"media":"md_2","startMs":0}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "cl_5"
+  ],
+  "warnings": [
+    "Yeni iz oluşturuldu: 'trk_a5' (audio)."
+  ],
+  "errors": []
+}
+geçmiş: addClip · md_2 0,0 sn'de
+### moveClip {"id":"cl_9","startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_9' kimlikli klip bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'cl_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### moveClip {"id":"cl_2","startMs":1000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OVERLAP",
+      "message": "1000–5000 ms aralığı 'trk_v2' izinde 'cl_1' ile üst üste biniyor.",
+      "hint": "en yakın boş yer: 5000 ms (ya da başka bir iz verin)",
+      "path": "args.startMs"
+    }
+  ]
+}
+### moveClip {"id":"cl_2","startMs":20000,"track":"trk_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'video' medyası 'effects' izine konamaz.",
+      "hint": "video izleri: trk_v2 (ya da 'track' vermeyin: uygun yeni iz açılır)",
+      "path": "args.track"
+    }
+  ]
+}
+### moveClip {"id":"fx_2","startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'fx_2' kimlikli klip bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'cl_2'?",
+      "path": "args.id"
+    }
+  ]
+}
+### moveClip {"id":"cl_2","startMs":5200}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: moveClip · cl_2 5,2 sn
+### trimClip {"id":"cl_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'trimClip' için en az bir alan gerekir.",
+      "hint": "'inMs' ve/veya 'outMs' verin",
+      "path": "args"
+    }
+  ]
+}
+### trimClip {"id":"cl_1","outMs":99000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "Kaynak aralığı geçersiz: inMs 0, outMs 99000 ('md_1' 12000 ms).",
+      "hint": "0 ≤ inMs < outMs ≤ 12000 olmalı",
+      "path": "args.outMs"
+    }
+  ]
+}
+### trimClip {"id":"cl_1","inMs":6000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "Kaynak aralığı geçersiz: inMs 6000, outMs 5000 ('md_1' 12000 ms).",
+      "hint": "0 ≤ inMs < outMs ≤ 12000 olmalı",
+      "path": "args.inMs"
+    }
+  ]
+}
+### trimClip {"id":"cl_1","durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'durationMs' yalnız görüntü klibinde verilir.",
+      "hint": "video/ses klibinde 'inMs'/'outMs' verin",
+      "path": "args.durationMs"
+    }
+  ]
+}
+### trimClip {"id":"cl_1","outMs":200}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: trimClip · cl_1
+### splitAt {"id":"cl_1","atMs":9000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'atMs' klibin içinde olmalı (1..4999), verilen 9000.",
+      "hint": "geçerli aralık 1..4999 ms (zaman çizgisinde)",
+      "path": "args.atMs"
+    }
+  ]
+}
+### splitAt {"id":"cl_9","atMs":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_9' kimlikli klip bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'cl_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### splitAt {"id":"cl_1","atMs":2000}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "cl_5"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: splitAt · cl_1 2,0 sn
+### setClip {"id":"cl_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setClip' için en az bir değiştirilecek alan gerekir.",
+      "hint": "şunlardan en az birini verin: speed, volume, fadeInMs, fadeOutMs, blend",
+      "path": "args"
+    }
+  ]
+}
+### setClip {"id":"cl_1","speed":100}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'speed' 0.1..10 aralığında olmalı, verilen 100.",
+      "hint": "geçerli aralık 0.1..10",
+      "path": "args.speed"
+    }
+  ]
+}
+### setClip {"id":"cl_1","speed":0.5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OVERLAP",
+      "message": "0–10000 ms aralığı 'trk_v2' izinde 'cl_2' ile üst üste biniyor.",
+      "hint": "en yakın boş yer: 12000 ms (ya da başka bir iz verin)",
+      "path": "args.speed"
+    }
+  ]
+}
+### setClip {"id":"cl_1","fadeInMs":90000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'fadeInMs' klip süresinden (5000 ms) uzun olamaz, verilen 90000.",
+      "hint": "geçerli aralık 0..5000",
+      "path": "args.fadeInMs"
+    }
+  ]
+}
+### setClip {"id":"cl_1","blend":"mult"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'blend' için 'mult' geçerli değil.",
+      "hint": "geçerli değerler: normal, screen, add, multiply, overlay, softlight, darken, lighten",
+      "path": "args.blend"
+    }
+  ]
+}
+### setClip {"id":"cl_3","blend":"add"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Ses klibinin ('cl_3') karışım modu yok.",
+      "hint": "karışım modu video/görüntü klibinde, yazıda ve efekt öğesinde olur",
+      "path": "args.blend"
+    }
+  ]
+}
+### setTransform {"id":"cl_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setTransform' için en az bir alan gerekir.",
+      "hint": "şunlardan en az birini verin: x, y, scale, rotationDeg, opacity, flipH, flipV, crop, anchorX, anchorY",
+      "path": "args"
+    }
+  ]
+}
+### setTransform {"id":"cl_3","x":0.5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Ses klibinin ('cl_3') görüntü dönüşümü yok.",
+      "hint": "dönüşüm video/görüntü klibinde ve yazıda olur",
+      "path": "args.id"
+    }
+  ]
+}
+### setTransform {"id":"tx_1","flipH":true}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Yazıda 'flipH' yok.",
+      "hint": "yazıda x, y, scale, rotationDeg, opacity değişir",
+      "path": "args.flipH"
+    }
+  ]
+}
+### setTransform {"id":"cl_1","crop":{"l":0.9,"r":0.9}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "Kırpma görüntünün tamamını kesiyor: l+r = 1.8, t+b = 0.",
+      "hint": "l+r ve t+b 1'den küçük olmalı",
+      "path": "args.crop"
+    }
+  ]
+}
+### setTransform {"id":"cl_1","x":9}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'x' -2..3 aralığında olmalı, verilen 9.",
+      "hint": "geçerli aralık -2..3",
+      "path": "args.x"
+    }
+  ]
+}
+### setCanvas {}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setCanvas' için 'aspect', 'width'+'height' ya da 'background' gerekir.",
+      "hint": "örn. {\"aspect\":\"9:16\"} ya da {\"width\":1080,\"height\":1920}",
+      "path": "args"
+    }
+  ]
+}
+### setCanvas {"width":1001,"height":1000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'width' çift sayı olmalı (video kodlayıcı tek boyutu kabul etmez), verilen 1001.",
+      "hint": "bunu mu demek istediniz: 1002?",
+      "path": "args.width"
+    }
+  ]
+}
+### setCanvas {"width":1000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'width' ve 'height' birlikte verilmeli.",
+      "hint": "ya da hazır oran: \"aspect\": \"9:16\" | \"16:9\" | \"1:1\" | \"4:5\"",
+      "path": "args.height"
+    }
+  ]
+}
+### setCanvas {"background":"mavi"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_COLOR",
+      "message": "'mavi' geçerli bir renk değil.",
+      "hint": "renk \"#RRGGBB\" biçiminde olmalı, ör. \"#000000\"",
+      "path": "args.background"
+    }
+  ]
+}
+### setCamera {}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setCamera' için en az bir alan gerekir.",
+      "hint": "şunlardan en az birini verin: x, y, zoom, rotationDeg, shake",
+      "path": "args"
+    }
+  ]
+}
+### setCamera {"zoom":99}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'zoom' 0.1..20 aralığında olmalı, verilen 99.",
+      "hint": "geçerli aralık 0.1..20",
+      "path": "args.zoom"
+    }
+  ]
+}
+### setMask {"id":"cl_1","mask":{}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Maskede 'shape' gerekir.",
+      "hint": "geçerli şekiller: rect, ellipse",
+      "path": "args.mask.shape"
+    }
+  ]
+}
+### setMask {"id":"cl_1","mask":{"type":"yuvarlak"}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Maskede bilinmeyen alan: 'type'.",
+      "hint": "geçerli alanlar: shape, x, y, w, h, feather, invert",
+      "path": "args.mask.type"
+    }
+  ]
+}
+### setMask {"id":"tx_1","mask":{"type":"circle"}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'tx_1' kimlikli efekt ya da klip bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'fx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### setMask {"id":"cl_1","mask":{"type":"circle","width":99}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Maskede bilinmeyen alan: 'type'.",
+      "hint": "geçerli alanlar: shape, x, y, w, h, feather, invert",
+      "path": "args.mask.type"
+    }
+  ]
+}
+### setKeyframe {"id":"cl_1","path":"transform.z","tMs":0,"v":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PATH",
+      "message": "'cl_1' öğesinde 'transform.z' keyframe'lenebilir bir alan değil.",
+      "hint": "bunu mu demek istediniz: 'transform.x'? (geçerli yollar: transform.x, transform.y, transform.scale, transform.rotationDeg, transform.opacity, transform.crop.l, transform.crop.t, transform.crop.r, transform.crop.b, volume, speed)",
+      "path": "args.path"
+    }
+  ]
+}
+### setKeyframe {"id":"cl_1","path":"transform.x","tMs":90000,"v":1}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setKeyframe · cl_1
+### setKeyframe {"id":"cl_1","path":"transform.x","tMs":0,"v":"a"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "BAD_TYPE",
+      "message": "'v' sayı olmalı, verilen \"a\" (metin).",
+      "hint": "beklenen tür: sayı. Açıklama: O andaki değer (alanın aralığında).",
+      "path": "args.v"
+    }
+  ]
+}
+### setKeyframe {"id":"cl_1","path":"transform.x","tMs":0,"v":99}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'transform.x' -2..3 aralığında olmalı, verilen 99.",
+      "hint": "geçerli aralık -2..3",
+      "path": "args.v"
+    }
+  ]
+}
+### setKeyframe {"id":"cl_1","path":"transform.x","tMs":0,"v":1,"ease":"yok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Bilinmeyen eğri: 'yok'.",
+      "hint": "geçerli eğriler: linear, smooth, exp, bounce, step, inSine, outSine, inOutSine, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, … (özel: cubic-bezier(x1, y1, x2, y2); ayrıntı: listCurves)",
+      "path": "args.ease"
+    }
+  ]
+}
+### setKeyframe {"id":"fx_3","path":"params.shape","tMs":0,"v":1}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setKeyframe · fx_3
+### setKeyframe {"id":"cl_1","path":"transform.x","tMs":1000,"v":0.2}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setKeyframe · cl_1
+### removeKeyframe {"id":"cl_1","path":"transform.x","tMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_1' öğesinin 'transform.x' alanında keyframe yok.",
+      "hint": "keyframe'li alanlar: (hiç yok)",
+      "path": "args.path"
+    }
+  ]
+}
+### clearKeyframes {"id":"cl_1","path":"transform.x"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_1' öğesinin 'transform.x' alanında keyframe yok.",
+      "hint": "keyframe'li alanlar: (hiç yok)",
+      "path": "args.path"
+    }
+  ]
+}
+### moveKeyframe {"id":"cl_1","path":"transform.x","fromMs":0,"toMs":5}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_1' öğesinde 0 ms'de 'transform.x' yolunda anahtar yok.",
+      "hint": "öğede hiç keyframe yok (önce setKeyframe)",
+      "path": "args.fromMs"
+    }
+  ]
+}
+### addText {"text":"","startMs":0,"durationMs":500}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "tx_2"
+  ],
+  "warnings": [
+    "Yeni iz oluşturuldu: 'trk_t5' (text)."
+  ],
+  "errors": []
+}
+geçmiş: addText · "" 0,0 sn'de
+### addText {"text":"a","startMs":0,"track":"trk_v2","durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Yazı yalnız \"text\" türünde bir ize konur; 'trk_v2' video izi.",
+      "hint": "yazı izleri: trk_t4 (ya da 'track' vermeyin: yeni yazı izi açılır)",
+      "path": "args.track"
+    }
+  ]
+}
+### addText {"text":"a","startMs":1500,"track":"trk_t1","durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'trk_t1' kimlikli iz bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'trk_1'?",
+      "path": "args.track"
+    }
+  ]
+}
+### addText {"text":"a","startMs":0,"style":{"font":"yok"},"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'args.style.font' için 'yok' geçersiz.",
+      "hint": "geçerli değerler: Inter, NotoSans, Anton, BebasNeue",
+      "path": "args.style.font"
+    }
+  ]
+}
+### addText {"text":"a","startMs":0,"style":{"colr":"#fff"},"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen yazı stili alanı 'colr'.",
+      "hint": "bunu mu demek istediniz: 'color'?",
+      "path": "args.style.colr"
+    }
+  ]
+}
+### addText {"text":"a","startMs":0,"style":{"size":99},"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen yazı stili alanı 'size'.",
+      "hint": "bunu mu demek istediniz: 'sizePx'?",
+      "path": "args.style.size"
+    }
+  ]
+}
+### addText {"text":"a","startMs":0,"style":{"color":"red"},"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_COLOR",
+      "message": "'args.style.color' renk \"#RRGGBB\" olmalı, verilen \"red\".",
+      "hint": "örn. \"#FFFFFF\", \"#FFD400\"",
+      "path": "args.style.color"
+    }
+  ]
+}
+### addText {"text":"a ☂ 中","startMs":20000,"durationMs":500}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "tx_2"
+  ],
+  "warnings": [
+    "Yeni iz oluşturuldu: 'trk_t5' (text).",
+    "FONT_FALLBACK: Yazıdaki şu harfler gömülü yazı tiplerinde yok: ☂, 中. Bu bilgisayardaki 'Segoe UI Emoji', 'Microsoft YaHei UI' kullanıldı; başka bilgisayarda görünüm değişebilir."
+  ],
+  "errors": []
+}
+geçmiş: addText · "a ☂ 中" 20,0 sn'de
+### setText {"id":"cl_1","text":"a"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_1' kimlikli yazı bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'tx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### setText {"id":"tx_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setText' için en az bir alan gerekir.",
+      "hint": "şunlardan en az birini verin: text, startMs, durationMs, style, blend",
+      "path": "args"
+    }
+  ]
+}
+### setText {"id":"tx_1","text":"Yeni yazı"}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setText · tx_1
+### setTextStyle {"id":"tx_1","style":{}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "'setTextStyle' için 'style' en az bir alan taşımalı.",
+      "hint": "alanlar: font, weight, sizePx, color, stroke, shadow, box, align, maxWidth, lineHeight, letterSpacingPx, case, in, out, highlight, upcomingOpacity, halo, tiltDeg; alanı varsayılana döndürmek için değerini null verin",
+      "path": "args.style"
+    }
+  ]
+}
+### setTextStyle {"id":"tx_9","style":{"size":0.1}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'tx_9' kimlikli yazı bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'tx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### splitWords {"id":"cl_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'cl_1' kimlikli yazı bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'tx_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### importSrt {"path":"C:\\yok\\a.srt"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "SRT dosyası bulunamadı: C:\\yok\\a.srt",
+      "hint": "yolu ve uzantıyı (.srt) denetleyin",
+      "path": "args.path"
+    }
+  ]
+}
+### groupItems {"ids":["fx_2","fx_99"]}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'fx_99' kimlikli öğe bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'fx_1'?",
+      "path": "args.ids[1]"
+    }
+  ]
+}
+### groupItems {"ids":["fx_2"]}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "gr_1"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: groupItems
+### groupItems {"ids":["fx_2","fx_3"],"label":"g"}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "gr_1"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: groupItems
+### ungroup {"id":"gr_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'gr_9' kimlikli grup bulunamadı.",
+      "hint": "mevcut gruplar: (hiç yok)",
+      "path": "args.id"
+    }
+  ]
+}
+### addTrack {"kind":"resim"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'kind' için 'resim' geçerli değil.",
+      "hint": "geçerli değerler: video, effects, audio, text",
+      "path": "args.kind"
+    }
+  ]
+}
+### moveTrack {"id":"trk_9","toIndex":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'index' argümanı eksik.",
+      "hint": "'index' ekleyin (tür: tamsayı). Açıklama: Yeni sıra, 0 tabanlı.",
+      "path": "args.index"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'toIndex'.",
+      "hint": "bunu mu demek istediniz: 'index'?",
+      "path": "args.toIndex"
+    }
+  ]
+}
+### moveTrack {"id":"trk_1","toIndex":99}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'index' argümanı eksik.",
+      "hint": "'index' ekleyin (tür: tamsayı). Açıklama: Yeni sıra, 0 tabanlı.",
+      "path": "args.index"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'toIndex'.",
+      "hint": "bunu mu demek istediniz: 'index'?",
+      "path": "args.toIndex"
+    }
+  ]
+}
+### setTrack {"id":"trk_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'trk_1' bir effects izi: ses ayarı (volume/muted/solo) yok.",
+      "hint": "ses ayarı yalnız video ve ses izlerinde geçerlidir: trk_v2, trk_a3",
+      "path": "args.id"
+    }
+  ]
+}
+### setTrack {"id":"trk_1","volume":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'trk_1' bir effects izi: ses ayarı (volume/muted/solo) yok.",
+      "hint": "ses ayarı yalnız video ve ses izlerinde geçerlidir: trk_v2, trk_a3",
+      "path": "args.id"
+    }
+  ]
+}
+### setTrack {"id":"trk_9","muted":true}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'trk_9' kimlikli iz bulunamadı.",
+      "hint": "bunu mu demek istediniz: 'trk_1'?",
+      "path": "args.id"
+    }
+  ]
+}
+### [{"command":"setTrack","args":{"id":"trk_v2","locked":true}},{"command":"moveClip","args":{"id":"cl_2","startMs":20000}}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "TRACK_LOCKED",
+      "message": "'trk_v2' izi kilitli: 'moveClip' onu değiştiremez.",
+      "hint": "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"trk_v2\",\"locked\":false}}",
+      "path": "batch[1].args"
+    }
+  ]
+}
+### [{"command":"setTrack","args":{"id":"trk_1","locked":true}},{"command":"removeItem","args":{"id":"fx_2"}}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "TRACK_LOCKED",
+      "message": "'trk_1' izi kilitli: 'removeItem' onu değiştiremez.",
+      "hint": "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"trk_1\",\"locked\":false}}",
+      "path": "batch[1].args"
+    }
+  ]
+}
+### [{"command":"setTrack","args":{"id":"trk_1","locked":true}},{"command":"addEffect","args":{"effect":"shake","startMs":0}}]
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "TRACK_LOCKED",
+      "message": "'trk_1' izi kilitli: 'addEffect' onu değiştiremez.",
+      "hint": "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"trk_1\",\"locked\":false}}",
+      "path": "batch[1].args"
+    }
+  ]
+}
+### setPlatform {"platform":"yok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'preset' argümanı eksik.",
+      "hint": "'preset' ekleyin (tür: metin). Açıklama: reels (Instagram Reels, 9:16) | tiktok (9:16) | shorts (YouTube Shorts, 9:16) | youtube (16:9) | square (1:1) | portrait45 (4:5).",
+      "path": "args.preset"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'platform'.",
+      "hint": "geçerli argümanlar: preset, fit",
+      "path": "args.platform"
+    }
+  ]
+}
+### setPlatform {"platform":"tiktok","fit":"fill"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'preset' argümanı eksik.",
+      "hint": "'preset' ekleyin (tür: metin). Açıklama: reels (Instagram Reels, 9:16) | tiktok (9:16) | shorts (YouTube Shorts, 9:16) | youtube (16:9) | square (1:1) | portrait45 (4:5).",
+      "path": "args.preset"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'platform'.",
+      "hint": "geçerli argümanlar: preset, fit",
+      "path": "args.platform"
+    }
+  ]
+}
+### duplicateClip {"id":"cl_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'duplicateClip'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### setModulator {"id":"fx_2","target":"yok","source":"lfo","amount":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PATH",
+      "message": "'yok' bu öğede modüle edilebilen bir sayı değil.",
+      "hint": "geçerli hedefler: intensity, mix, params.amplitude, params.frequency",
+      "path": "args.target"
+    }
+  ]
+}
+### setModulator {"id":"fx_2","target":"intensity","source":"beat","amount":1}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setModulator · fx_2
+### setModulator {"id":"fx_2","target":"intensity","source":"lfoo","amount":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'source' için 'lfoo' geçerli değil.",
+      "hint": "bunu mu demek istediniz: 'lfo'?",
+      "path": "args.source"
+    }
+  ]
+}
+### setModulator {"id":"fx_2","target":"intensity","source":"lfo","amount":9}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setModulator · fx_2
+### removeModulator {"id":"fx_2","target":"intensity"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'fx_2' öğesinde 'intensity' hedefine bağlı modülatör yok.",
+      "hint": "öğede hiç modülatör yok (önce setModulator)",
+      "path": "args.target"
+    }
+  ]
+}
+### freezeFrame {"id":"cl_9","atMs":0,"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'atMs' en az 1 olmalı, verilen 0.",
+      "hint": "geçerli aralık en az 1",
+      "path": "args.atMs"
+    }
+  ]
+}
+### freezeFrame {"id":"cl_1","atMs":9000,"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'atMs' klibin içinde olmalı (1..4999), verilen 9000.",
+      "hint": "geçerli aralık 1..4999 ms (zaman çizgisinde); klibin ilk karesini dondurmak için atMs 40",
+      "path": "args.atMs"
+    }
+  ]
+}
+### freezeFrame {"id":"cl_3","atMs":100,"durationMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'cl_3' bir ses klibi: dondurulacak görüntüsü yok.",
+      "hint": "video izindeki video klibinin kimliğini verin (video klipleri: cl_1, cl_2)",
+      "path": "args.id"
+    }
+  ]
+}
+### freezeFrame {"id":"cl_1","atMs":2000,"durationMs":500}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "cl_6",
+    "cl_5"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: freezeFrame · cl_1 2,0 sn'de 0,5 sn dondur
+### freezeFrame {"id":"cl_1","atMs":2000,"durationMs":500,"ripple":false}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "cl_6",
+    "cl_7"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: freezeFrame · cl_1 2,0 sn'de 0,5 sn dondur (kaydırmadan)
+### setSpeedRamp {"id":"cl_1","ramp":"yok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'setSpeedRamp'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### setSpeedRamp {"id":"cl_1","ramp":"montage"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'setSpeedRamp'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### setSpeedRamp {"id":"cl_1","remove":true}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'setSpeedRamp'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### setReverse {"id":"cl_3","reverse":true}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'setReverse'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### setReverse {"id":"cl_1","reverse":true}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'setReverse'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### addGenerator {"generator":"gradyan","startMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_EFFECT",
+      "message": "Bilinmeyen üretici: 'gradyan'. Geçerli üreticiler: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid, bokehkure.",
+      "hint": "geçerli üreticiler: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid, bokehkure",
+      "path": "args.generator"
+    }
+  ]
+}
+### addGenerator {"generator":"gradient","startMs":0,"params":{"yok":1}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PARAM",
+      "message": "'gradient' efektinde 'yok' adlı parametre yok.",
+      "hint": "geçerli parametreler: kind, colorCount, color1, color2, color3, color4, angleDeg, centerX, centerY, spread, spin",
+      "path": "args.params.yok"
+    }
+  ]
+}
+### addGenerator {"generator":"gradient","startMs":0,"track":"trk_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Üretici klibi yalnız \"video\" izine konur; 'trk_1' effects izi.",
+      "hint": "video izleri: trk_v2 (ya da 'track' vermeyin)",
+      "path": "args.track"
+    }
+  ]
+}
+### addGenerator {"generator":"particles","startMs":20000,"durationMs":1000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_EFFECT",
+      "message": "Bilinmeyen üretici: 'particles'. Geçerli üreticiler: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid, bokehkure.",
+      "hint": "geçerli üreticiler: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid, bokehkure",
+      "path": "args.generator"
+    }
+  ]
+}
+### setGenerator {"id":"cl_1","generator":"gradient"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'clip' argümanı eksik.",
+      "hint": "'clip' ekleyin (tür: metin). Açıklama: Üretici klibinin kimliği, ör. \"cl_4\".",
+      "path": "args.clip"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'id'.",
+      "hint": "geçerli argümanlar: clip, generator",
+      "path": "args.id"
+    }
+  ]
+}
+### trimClip {"id":"cl_4","outMs":500}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Görüntü klibinde 'inMs'/'outMs' yok.",
+      "hint": "süreyi 'durationMs' ile değiştirin",
+      "path": "args.outMs"
+    }
+  ]
+}
+### splitAt {"id":"cl_4","atMs":11000}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [
+    "cl_5",
+    "fx_4"
+  ],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: splitAt · cl_4 11,0 sn
+### setClip {"id":"cl_4","speed":2}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Üretici klibinin oynatma hızı yok.",
+      "hint": "hareket hızı üreticinin parametresidir (setParam {\"id\":\"fx_1\",\"name\":\"speed\", …}); süre için trimClip durationMs",
+      "path": "args.speed"
+    }
+  ]
+}
+### setItem {"id":"fx_1","intensity":0.5}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: setItem · fx_1
+### setParam {"id":"fx_1","name":"yok","value":1}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PARAM",
+      "message": "'gradient' efektinde 'yok' adlı parametre yok.",
+      "hint": "geçerli parametreler: kind, colorCount, color1, color2, color3, color4, angleDeg, centerX, centerY, spread, spin",
+      "path": "args.name"
+    }
+  ]
+}
+### addEffect {"effect":"shake","startMs":0,"clipId":"cl_3"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "bunu mu demek istediniz: 'clip'?",
+      "path": "args.clipId"
+    }
+  ]
+}
+### addTransition {"clipId":"cl_1","type":"crossfade","durationMs":400}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'transition' argümanı eksik.",
+      "hint": "'transition' ekleyin (tür: metin). Açıklama: Geçiş kodu: fade, dipblack, dipwhite, push, slide, wipe, circle, zoomin, zoomout, spin, whip, glitch, paint, shatter, sc_kapi, sc_jaluzi, sc_dilim, sc_saat, sc_halka, sc_elmas, sc_dama, sc_blok, sc_cubuk, sc_gurultu, sc_sayfa, lightsweep, push_smooth, whip_smooth, zoom_smooth. Ayrıntı ve parametreler için kataloğa (transitions) bakın.",
+      "path": "args.transition"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.clipId"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'type'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.type"
+    }
+  ]
+}
+### addTransition {"clipId":"cl_2","type":"crossfade","durationMs":400}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'transition' argümanı eksik.",
+      "hint": "'transition' ekleyin (tür: metin). Açıklama: Geçiş kodu: fade, dipblack, dipwhite, push, slide, wipe, circle, zoomin, zoomout, spin, whip, glitch, paint, shatter, sc_kapi, sc_jaluzi, sc_dilim, sc_saat, sc_halka, sc_elmas, sc_dama, sc_blok, sc_cubuk, sc_gurultu, sc_sayfa, lightsweep, push_smooth, whip_smooth, zoom_smooth. Ayrıntı ve parametreler için kataloğa (transitions) bakın.",
+      "path": "args.transition"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.clipId"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'type'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.type"
+    }
+  ]
+}
+### addTransition {"clipId":"cl_9","type":"crossfade"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'transition' argümanı eksik.",
+      "hint": "'transition' ekleyin (tür: metin). Açıklama: Geçiş kodu: fade, dipblack, dipwhite, push, slide, wipe, circle, zoomin, zoomout, spin, whip, glitch, paint, shatter, sc_kapi, sc_jaluzi, sc_dilim, sc_saat, sc_halka, sc_elmas, sc_dama, sc_blok, sc_cubuk, sc_gurultu, sc_sayfa, lightsweep, push_smooth, whip_smooth, zoom_smooth. Ayrıntı ve parametreler için kataloğa (transitions) bakın.",
+      "path": "args.transition"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.clipId"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'type'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.type"
+    }
+  ]
+}
+### addTransition {"clipId":"cl_2","type":"crosfade"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'transition' argümanı eksik.",
+      "hint": "'transition' ekleyin (tür: metin). Açıklama: Geçiş kodu: fade, dipblack, dipwhite, push, slide, wipe, circle, zoomin, zoomout, spin, whip, glitch, paint, shatter, sc_kapi, sc_jaluzi, sc_dilim, sc_saat, sc_halka, sc_elmas, sc_dama, sc_blok, sc_cubuk, sc_gurultu, sc_sayfa, lightsweep, push_smooth, whip_smooth, zoom_smooth. Ayrıntı ve parametreler için kataloğa (transitions) bakın.",
+      "path": "args.transition"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.clipId"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'type'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.type"
+    }
+  ]
+}
+### addTransition {"clipId":"cl_2","type":"wipe","durationMs":9000}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'transition' argümanı eksik.",
+      "hint": "'transition' ekleyin (tür: metin). Açıklama: Geçiş kodu: fade, dipblack, dipwhite, push, slide, wipe, circle, zoomin, zoomout, spin, whip, glitch, paint, shatter, sc_kapi, sc_jaluzi, sc_dilim, sc_saat, sc_halka, sc_elmas, sc_dama, sc_blok, sc_cubuk, sc_gurultu, sc_sayfa, lightsweep, push_smooth, whip_smooth, zoom_smooth. Ayrıntı ve parametreler için kataloğa (transitions) bakın.",
+      "path": "args.transition"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'clipId'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.clipId"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'type'.",
+      "hint": "geçerli argümanlar: fromClip, toClip, track, atMs, transition, durationMs, params, align",
+      "path": "args.type"
+    }
+  ]
+}
+### setTransition {"id":"tr_9","durationMs":400}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'tr_9' kimlikli geçiş bulunamadı.",
+      "hint": "belgede hiç geçiş yok (önce addTransition)",
+      "path": "args.id"
+    }
+  ]
+}
+### setTransition {"id":"tr_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'tr_1' kimlikli geçiş bulunamadı.",
+      "hint": "belgede hiç geçiş yok (önce addTransition)",
+      "path": "args.id"
+    }
+  ]
+}
+### setTransition {"id":"tr_1","align":"orta"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'align' için 'orta' geçerli değil.",
+      "hint": "geçerli değerler: center, start, end",
+      "path": "args.align"
+    }
+  ]
+}
+### setTransition {"id":"tr_1","params":{"yok":1}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'tr_1' kimlikli geçiş bulunamadı.",
+      "hint": "belgede hiç geçiş yok (önce addTransition)",
+      "path": "args.id"
+    }
+  ]
+}
+### removeTransition {"id":"tr_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "'tr_9' kimlikli geçiş bulunamadı.",
+      "hint": "belgede hiç geçiş yok (önce addTransition)",
+      "path": "args.id"
+    }
+  ]
+}
+### removeItem {"id":"cl_2"}
+{
+  "ok": true,
+  "revision": 1,
+  "createdIds": [],
+  "warnings": [],
+  "errors": []
+}
+geçmiş: removeItem · cl_2
+### placeOnBeats {"effect":"shake"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NO_MEDIA",
+      "message": "Projedeki hiçbir klibin ses izi yok ya da klipler zaman çizgisine konmamış. Medya dosyası bulunamadı: C:\\v\\klip.mp4 (md_1). Dosyayı geri koyun ya da projeyi yeniden içe aktarın. Medya dosyası bulunamadı: C:\\v\\muzik.wav (md_2). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.",
+      "hint": "önce analiz edin: vfxcli analyze proje.vfxproj (MCP: analyze aracı) ya da editörde ♪ Vuruşlar → Vuruşları bul; sonra komutu yeniden deneyin",
+      "path": "args"
+    }
+  ]
+}
+### alignToBeats {"ids":["fx_2"]}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NO_MEDIA",
+      "message": "Projedeki hiçbir klibin ses izi yok ya da klipler zaman çizgisine konmamış. Medya dosyası bulunamadı: C:\\v\\klip.mp4 (md_1). Dosyayı geri koyun ya da projeyi yeniden içe aktarın. Medya dosyası bulunamadı: C:\\v\\muzik.wav (md_2). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.",
+      "hint": "önce analiz edin: vfxcli analyze proje.vfxproj (MCP: analyze aracı) ya da editörde ♪ Vuruşlar → Vuruşları bul; sonra komutu yeniden deneyin",
+      "path": "args"
+    }
+  ]
+}
+### cutSilences {}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NO_MEDIA",
+      "message": "Projedeki hiçbir klibin ses izi yok ya da klipler zaman çizgisine konmamış. Medya dosyası bulunamadı: C:\\v\\klip.mp4 (md_1). Dosyayı geri koyun ya da projeyi yeniden içe aktarın. Medya dosyası bulunamadı: C:\\v\\muzik.wav (md_2). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.",
+      "hint": "önce analiz edin: vfxcli analyze proje.vfxproj (MCP: analyze aracı) ya da editörde ♪ Vuruşlar → Vuruşları bul; sonra komutu yeniden deneyin",
+      "path": "args.media"
+    }
+  ]
+}
+### snapCutsToBeats {}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NO_MEDIA",
+      "message": "Projedeki hiçbir klibin ses izi yok ya da klipler zaman çizgisine konmamış. Medya dosyası bulunamadı: C:\\v\\klip.mp4 (md_1). Dosyayı geri koyun ya da projeyi yeniden içe aktarın. Medya dosyası bulunamadı: C:\\v\\muzik.wav (md_2). Dosyayı geri koyun ya da projeyi yeniden içe aktarın.",
+      "hint": "önce analiz edin: vfxcli analyze proje.vfxproj (MCP: analyze aracı) ya da editörde ♪ Vuruşlar → Vuruşları bul; sonra komutu yeniden deneyin",
+      "path": "args"
+    }
+  ]
+}
+### placeTransitionsOnBeats {"type":"crossfade"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'transition' argümanı eksik.",
+      "hint": "'transition' ekleyin (tür: metin). Açıklama: Geçiş kodu (ör. \"push\" = kaydırma/itme, \"whip\", \"zoomin\", \"dipwhite\" = flaş): fade, dipblack, dipwhite, push, slide, wipe, circle, zoomin, zoomout, spin, whip, glitch, paint, shatter, sc_kapi, sc_jaluzi, sc_dilim, sc_saat, sc_halka, sc_elmas, sc_dama, sc_blok, sc_cubuk, sc_gurultu, sc_sayfa, lightsweep, push_smooth, whip_smooth, zoom_smooth.",
+      "path": "args.transition"
+    },
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'type'.",
+      "hint": "geçerli argümanlar: transition, every, fromMs, toMs, track, durationMs, media, minConfidence",
+      "path": "args.type"
+    }
+  ]
+}
+### placeSfxOnCuts {"kind":"whoosh"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'on' argümanı eksik.",
+      "hint": "'on' ekleyin (tür: metin). Açıklama: Nereye: cuts = video izlerindeki kesmeler (bitişik klip çiftleri), transitions = geçişler, markers = işaretler, beats = müziğin vuruşları (analiz önbelleğinden).",
+      "path": "args.on"
+    }
+  ]
+}
+### placeSfxOnCuts {"kind":"yok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "MISSING_ARG",
+      "message": "Zorunlu 'on' argümanı eksik.",
+      "hint": "'on' ekleyin (tür: metin). Açıklama: Nereye: cuts = video izlerindeki kesmeler (bitişik klip çiftleri), transitions = geçişler, markers = işaretler, beats = müziğin vuruşları (analiz önbelleğinden).",
+      "path": "args.on"
+    }
+  ]
+}
+### hitFrame {"atMs":99999}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "NOT_FOUND",
+      "message": "99999 ms'de video klibi yok.",
+      "hint": "video klipleri: cl_1 0–5000 ms, cl_2 5000–9000 ms, cl_4 10000–12000 ms",
+      "path": "args.atMs"
+    }
+  ]
+}
+### hitFrame {"atMs":1000,"label":"Bang"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'label'.",
+      "hint": "geçerli argümanlar: atMs, clip, freezeMs, freeze, ripple, look, text, style",
+      "path": "args.label"
+    }
+  ]
+}
+### punchIn {"id":"cl_9"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_COMMAND",
+      "message": "Bilinmeyen komut: 'punchIn'.",
+      "hint": "geçerli komutlar: setMedia, addEffect, removeItem, setParam, setItem, applyStyle, randomizeParams, moveItem, placePack, addMarker, setMarker, removeMarker, addMedia, addClip, moveClip, …",
+      "path": "command"
+    }
+  ]
+}
+### addSfx {"kind":"yok","atMs":0}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Bilinmeyen ses efekti türü: 'yok'. Geçerli türler: whoosh, impact, riser, downlifter, bassdrop, glitch, shutter, swoosh_rev.",
+      "hint": "geçerli türler: whoosh, impact, riser, downlifter, bassdrop, glitch, shutter, swoosh_rev",
+      "path": "args.kind"
+    }
+  ]
+}
+### addSfx {"kind":"whoosh","atMs":0,"params":{"yok":1}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_PARAM",
+      "message": "'whoosh' ses efektinde 'yok' ayarı yok.",
+      "hint": "geçerli ayarlar: durationMs, pitch, tone, intensity, pan",
+      "path": "args.params.yok"
+    }
+  ]
+}
+### addSfx {"kind":"whoosh","atMs":0,"params":{"durationMs":999999}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "OUT_OF_RANGE",
+      "message": "'durationMs' 60..10000 aralığında olmalı, verilen 999999.",
+      "hint": "geçerli aralık 60..10000 (varsayılan 900)",
+      "path": "args.params.durationMs"
+    }
+  ]
+}
+### addSfx {"kind":"whoosh","atMs":0,"track":"trk_1"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [
+    "md_4"
+  ],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "'audio' medyası 'effects' izine konamaz.",
+      "hint": "audio izleri: trk_a3 (ya da 'track' vermeyin: uygun yeni iz açılır)",
+      "path": "args.track"
+    }
+  ]
+}
+### addMusic {"style":"yok"}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "INVALID_VALUE",
+      "message": "Bilinmeyen müzik tarzı: 'yok'. Geçerli tarzlar: phonk, trap.",
+      "hint": "geçerli tarzlar: phonk, trap",
+      "path": "args.style"
+    }
+  ]
+}
+### addMusic {"style":"phonk","params":{"bpm":999}}
+{
+  "ok": false,
+  "revision": 0,
+  "createdIds": [],
+  "warnings": [],
+  "errors": [
+    {
+      "code": "UNKNOWN_ARG",
+      "message": "Bilinmeyen argüman: 'params'.",
+      "hint": "geçerli argümanlar: style, atMs, bpm, key, seed, durationMs, energy, volume, track",
+      "path": "args.params"
+    }
+  ]
+}
+### belge 0
+INVALID_JSON @ line 1, position 22: Proje geçerli JSON değil (satır 1, konum 22): Unexpected end of content while loading JObject. Path 'schemaVersion', line 1, position 22. (virgül, tırnak ve parantezleri kontrol edin)
+### belge 1
+SCHEMA_VERSION @ schemaVersion: schemaVersion alanı eksik. (dosyanın başına "schemaVersion": 2 ekleyin)
+### belge 2
+INVALID_JSON @ line 1, position 1: Proje geçerli JSON değil (satır 1, konum 1): Error reading JObject from JsonReader. Current JsonReader item is not an object: StartArray. Path '', line 1, position 1. (virgül, tırnak ve parantezleri kontrol edin)
+### belge 3
+SCHEMA_VERSION @ schemaVersion: Bu proje daha yeni bir sürümle kaydedilmiş (v9); bu sürüm v2'e kadar açabilir. (uygulamayı güncelleyin)
+### belge 4
+SCHEMA_VERSION @ schemaVersion: schemaVersion tamsayı olmalı, verilen "a". (örn. "schemaVersion": 2)
+### belge 5
+INVALID_VALUE @ fps: fps anlaşılamadı: "abc". (örn. "30/1" ya da "30000/1001")
+### belge 6
+INVALID_VALUE @ tracks[1].kind: Bilinmeyen iz türü: 'ses'. (geçerli türler: video, effects, audio, text)
+### belge 7
+INVALID_VALUE @ media[0].kind: Bilinmeyen medya türü: 'resim'. (geçerli türler: video, audio, image)
+INVALID_VALUE @ tracks[0].kind: Bilinmeyen iz türü: 'resim'. (geçerli türler: video, effects, audio, text)
+### belge 8
+INVALID_VALUE @ tracks[1].items[0].id: Kimlik 'fx_1' birden fazla yerde kullanılmış. (her öğenin kimliği benzersiz olmalı)
+### belge 9
+INVALID_VALUE @ tracks[1].items[0].id: Kimlik 'fx_<sayı>' biçiminde olmalı, verilen 'zz'. (örn. fx_1)
+### belge 10
+OUT_OF_RANGE @ tracks[1].items[1].startMs: 'tracks[1].items[1].startMs' en az 0 olmalı, verilen -1. (geçerli aralık 0 ve üstü)
+### belge 11
+BAD_TYPE @ tracks[1].items[1].startMs: 'tracks[1].items[1].startMs' tamsayı olmalı, verilen "a".
+### belge 12
+### belge 13
+NOT_FOUND @ tracks[2].items[0].media: 'tracks[2].items[0].media' medya havuzunda olmayan 'md_9' kimliğine başvuruyor. (bunu mu demek istediniz: 'md_1'?)
+### belge 14
+MISSING_ARG @ tracks: 'tracks' dizisi eksik ya da dizi değil. (en az bir "effects" izi gerekir)
+uyarı: Bilinmeyen alan yok sayıldı: 'trackz'.
+### belge 15
+BAD_TYPE @ canvas: 'canvas' nesne olmalı. ({"width":1080,"height":1920,"background":"#000000"})
+uyarı: Bilinmeyen alan yok sayıldı: 'x'.
+### belge 16
+BAD_TYPE @ markers: 'markers' dizi olmalı.
+uyarı: Bilinmeyen alan yok sayıldı: 'y'.

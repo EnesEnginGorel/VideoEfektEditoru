@@ -79,6 +79,7 @@ namespace ExportUiSandbox
                 T09_PreviewEqualsOutput(doc, mp4);
                 T06_Cancel(doc);
                 T07_Silent();
+                T16_ClipAudio(m);
                 T08_BadEffect(m);
                 T13_CorruptSource(m);
                 T12_Controls(doc);
@@ -459,6 +460,38 @@ namespace ExportUiSandbox
                 Check("dışa aktarma Ok (" + string.Join("; ", r.Errors.Select(e => e.Message)) + ")", r.Ok && File.Exists(mp4));
                 if (File.Exists(mp4)) Check("çıktıda ses yok", !VideoInfo.Probe(mp4).HasAudio);
             }
+        }
+
+        /// <summary>G94-A3: çok klipli projede ses anahtarı ilk videoya değil zaman çizgisindeki kliplere bakar.</summary>
+        private static void T16_ClipAudio(Media loud)
+        {
+            Section("16) G94-A3 ses anahtarı: sessiz video + müzik, hiç ses yok, sesli medya ama klibi yok");
+            string silent = System.IO.Path.Combine(_dir, "cache_a3_sessiz.mp4"), music = System.IO.Path.Combine(_dir, "a3_muzik.wav");
+            Ffmpeg("-f lavfi -i \"testsrc2=size=1280x720:rate=30:duration=3\" -c:v libx264 -pix_fmt yuv420p \"" + silent + "\"");
+            Ffmpeg("-f lavfi -i \"sine=frequency=330:duration=3\" \"" + music + "\"");
+            var sm = new Media { Path = silent, Width = 1280, Height = 720, DurationMs = 3000, Fps = new FrameRate(30, 1) };
+            Func<string, string, string> media = (path, kind) => new Newtonsoft.Json.Linq.JObject
+            {
+                ["command"] = "addMedia",
+                ["args"] = kind == "audio" ? new Newtonsoft.Json.Linq.JObject { ["path"] = path, ["durationMs"] = 3000 }
+                                           : new Newtonsoft.Json.Linq.JObject { ["path"] = path, ["durationMs"] = 3000, ["width"] = 1280, ["height"] = 720 }
+            }.ToString();
+            const string clip = "{\"command\":\"addClip\",\"args\":{\"media\":\"md_2\",\"startMs\":0}}";
+
+            string mp4 = System.IO.Path.Combine(_dir, "a3_muzikli.mp4");
+            using (var d = new TestDialog(MakeDoc(sm, media(music, "audio"), clip), "a3"))
+            {
+                Check("sessiz video + müzik: ses anahtarı açık ve etkin", d.AudioCheck.Enabled && d.AudioCheck.Checked && d.BuildOptions().IncludeAudio);
+                d.OutputPath = mp4;
+                SelectResolution(d, "480p");
+                ExportResult r = Pump(Start(d), null);
+                Check("sessiz video + müzik: çıkan dosyada ses akışı var", r.Ok && File.Exists(mp4) && VideoInfo.Probe(mp4).HasAudio, string.Join("; ", r.Errors.Select(e => e.Message)));
+            }
+            const string second = "{\"command\":\"addClip\",\"args\":{\"media\":\"md_2\",\"startMs\":3000}}";
+            using (var d = new TestDialog(MakeDoc(sm, media(silent, "video"), second), "a3"))
+                Check("iki sessiz video: ses anahtarı kapalı", !d.AudioCheck.Enabled && !d.AudioCheck.Checked);
+            using (var d = new TestDialog(MakeDoc(loud, media(silent, "video"), second, "{\"command\":\"removeItem\",\"args\":{\"id\":\"cl_1\"}}"), "a3"))
+                Check("ilk videonun sesi var ama klibi zaman çizgisinde değil: ses anahtarı kapalı", !d.AudioCheck.Enabled && !d.AudioCheck.Checked);
         }
 
         private static void T12_Controls(ProjectDocument doc)

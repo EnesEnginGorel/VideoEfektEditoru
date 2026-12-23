@@ -110,8 +110,8 @@ uniform float uEnv;
 uniform float uIntensity;
 uniform float intensity;
 uniform float angleDeg;   // @label "Yön (°)" @min 0 @max 360 @default 0 @desc "Bulanıklığın arttığı yön; 0 sağa, 90 aşağı, 180 sola, 270 yukarı."
-uniform float cx;         // @label "Başlangıç X" @min 0 @max 1 @default 0 @group advanced @desc "Bulanıklığın başladığı noktanın yatay yeri."
-uniform float cy;         // @label "Başlangıç Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Bulanıklığın başladığı noktanın dikey yeri."
+uniform float cx;         // @label "Başlangıç X" @min 0 @max 1 @default 0 @group advanced @showIf "angleDeg!=90|270" @desc "Bulanıklığın başladığı noktanın yatay yeri."
+uniform float cy;         // @label "Başlangıç Y" @min 0 @max 1 @default 0.5 @group advanced @showIf "angleDeg!=0|180|360" @desc "Bulanıklığın başladığı noktanın dikey yeri."
 uniform float falloff;    // @label "Geçiş uzunluğu" @min 0.05 @max 1 @default 0.5 @desc "Netten tam bulanığa geçişin uzunluğu (kare yüksekliğine göre)."
 
 half4 main(float2 p) {

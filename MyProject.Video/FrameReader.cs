@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 
@@ -7,12 +8,18 @@ namespace MyProject.Video
     /// <summary>
     /// Videoyu ffmpeg ile kare kare, ham BGRA bayt olarak okur (ffmpeg stdout -> boru -> bu sınıf).
     /// Kareler SABİT kare hızında gelir: değişken kare hızlı (VFR) videoda da n. kare = start + n*Den/Num sn.
+    /// G83: kaynak ŞEFFAFSA kareler "önceden çarpılmış" (premultiplied) alfayla gelir: renk kanalları alfa ile çarpılmıştır
+    /// (yarı saydam kırmızı = B 0, G 0, R 128, A 128). Alfasız kaynakta baytlar ffmpeg'in verdiği gibidir (A = 255).
     /// </summary>
     public sealed class FrameReader : IDisposable
     {
         private readonly FfmpegProcess _ffmpeg;
         private readonly Stream _stdout;
+        private readonly bool _premultiply;   // G83: şeffaf kaynak: her okunan kare önceden çarpılmış alfaya çevrilir
         private bool _disposed;
+
+        // Alfalı kaynağın görünen boyutu (yol + boyut + zaman → bir kez ffprobe): ölçekleme gerekip gerekmediğini bilmek için
+        private static readonly ConcurrentDictionary<string, FrameSize> AlphaSizes = new ConcurrentDictionary<string, FrameSize>(StringComparer.OrdinalIgnoreCase);
 
         public FrameRate Fps { get; private set; }
         public int Width { get; private set; }
@@ -67,24 +74,79 @@ namespace MyProject.Video
             FrameSizeBytes = (int)bytes;
 
             // Kaynak renk matrisi etiketsizse ffmpeg BT.601 varsayar; HD video için BT.709 doğrusu. Etiketliyse etikete güveniriz.
-            if (probeColorSpace) sourceColorSpace = VideoInfo.ProbeColorSpace(path);
+            string decoder = "";
+            if (probeColorSpace)
+            {
+                VideoInfo probe = VideoInfo.ProbeForReading(path);   // renk matrisi + alfa: tek ffprobe
+                sourceColorSpace = probe.ColorSpace;
+                _premultiply = probe.HasAlpha;
+                decoder = MediaImporter.AlphaDecoderArguments(probe, FfmpegCapabilities.HasDecoder);   // alfalı VP8/VP9: "-c:v libvpx…"
+            }
+            else _premultiply = MediaImporter.IsAlphaWorkingCopy(path);   // ffprobe'suz yol: alfayı çalışma kopyasının adı söyler
             string matrix = string.IsNullOrEmpty(sourceColorSpace) ? ":in_color_matrix=bt709" : "";
 
             // fps filtresi kareleri sabit aralığa oturtur; scale boyutu verilen boyuta çeker; setsar=1 kare piksel yapar.
             // Döndürmeyi ffmpeg kendiliğinden uygular (-noautorotate KULLANILMAZ), bu yüzden outWidth/outHeight görüntü boyutudur.
-            string filter = "fps=" + fps + ",scale=" + FfmpegProcess.Inv(outWidth) + ":" + FfmpegProcess.Inv(outHeight)
-                + ":flags=bilinear" + matrix + ",setsar=1";
+            string scale = "scale=" + FfmpegProcess.Inv(outWidth) + ":" + FfmpegProcess.Inv(outHeight) + ":flags=bilinear";
+            string filter = "fps=" + fps + "," + scale + matrix + ",setsar=1";
+            if (_premultiply && NeedsResize(path, outWidth, outHeight))
+            {
+                // Şeffaf kareyi DÜZ alfayla küçültmek, saydam piksellerin rengini kenara karıştırır (koyu saçak). Önce renk alfa ile
+                // çarpılır, ölçeklenir, geri bölünür; aşağıdaki Premultiply son adımı her zamanki gibi yapar.
+                filter = "fps=" + fps + "," + (matrix.Length > 0 ? "scale=in_color_matrix=bt709," : "")
+                    + "format=gbrap,premultiply=inplace=1," + scale + ",unpremultiply=inplace=1,setsar=1";
+            }
 
             // -ss girişten ÖNCE: hızlı arama ve kare olarak tam doğru. -nostdin: ffmpeg konsoldan tuş beklemesin.
             string seek = startSeconds > 0
                 ? "-ss " + startSeconds.ToString("0.######", CultureInfo.InvariantCulture) + " "
                 : "";
-            string args = "-nostdin -v error " + seek + "-i " + FfmpegProcess.Quote(path)
+            string args = "-nostdin -v error " + seek + decoder + "-i " + FfmpegProcess.Quote(path)
                 + " -an -sn -dn -vf " + FfmpegProcess.Quote(filter) + " -f rawvideo -pix_fmt bgra pipe:1";
 
             _ffmpeg = FfmpegProcess.Start(FfmpegLocator.FfmpegPath, args, false, true);
             // Ham kare akışı: metin okuyucu değil BaseStream
             _stdout = _ffmpeg.Process.StandardOutput.BaseStream;
+        }
+
+        private static bool NeedsResize(string path, int width, int height)
+        {
+            var file = new FileInfo(path);
+            string key = file.FullName + "|" + file.Length.ToString(CultureInfo.InvariantCulture) + "|" + file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            FrameSize size = AlphaSizes.GetOrAdd(key, k =>
+            {
+                VideoInfo info = VideoInfo.Probe(path);
+                return new FrameSize(info.DisplayWidth, info.DisplayHeight);
+            });
+            return size.Width != width || size.Height != height;
+        }
+
+        /// <summary>
+        /// Düz (straight) alfayı önceden çarpılmışa (premultiplied) çevirir, YERİNDE (yeni tampon yok).
+        /// Kural: renk = (renk × alfa + 127) / 255 → renk × alfa / 255'in en yakın tam sayısı. Alfa baytı değişmez.
+        /// ffmpeg düz alfa verir; Skia kareyi önceden çarpılmış sayar. Bu adım atlanırsa yarı saydam kenarlar fazla parlak birleşir.
+        /// </summary>
+        public static void Premultiply(byte[] bgra, int length)
+        {
+            if (bgra == null) throw new ArgumentNullException("bgra");
+            if (length < 0 || length > bgra.Length || length % 4 != 0)
+                throw new ArgumentOutOfRangeException("length", "Uzunluk 4'ün katı ve tampondan küçük/eşit olmalı (verilen: " + length + ").");
+
+            for (int i = 0; i < length; i += 4)
+            {
+                int a = bgra[i + 3];
+                if (a == 255) continue;   // opak piksel (çoğunluk): iş yok
+                if (a == 0)
+                {
+                    bgra[i] = 0;
+                    bgra[i + 1] = 0;
+                    bgra[i + 2] = 0;
+                    continue;
+                }
+                bgra[i] = (byte)((bgra[i] * a + 127) / 255);
+                bgra[i + 1] = (byte)((bgra[i + 1] * a + 127) / 255);
+                bgra[i + 2] = (byte)((bgra[i + 2] * a + 127) / 255);
+            }
         }
 
         /// <summary>n. karenin saniyesi (başlangıç saniyesi dahil değil: yalnız n * Den / Num).</summary>
@@ -123,6 +185,7 @@ namespace MyProject.Video
                 read += n;
             }
 
+            if (_premultiply) Premultiply(buffer, FrameSizeBytes);
             FramesRead++;
             return true;
         }

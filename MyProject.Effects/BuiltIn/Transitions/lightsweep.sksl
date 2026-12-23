@@ -1,0 +1,51 @@
+/*{
+  "schemaVersion": 1,
+  "code": "lightsweep",
+  "name": "Işık süpürmesi",
+  "category": "Geçiş",
+  "description": "Yumuşak kenarlı parlak bir ışık bandı kareyi süpürür; kesme bandın altında gizlenir, arkasında yeni klip kalır.",
+  "kind": "transition",
+  "durationMs": 400,
+  "curve": "inOutSine"
+}*/
+// IŞIK SÜPÜRMESİ. Gözle: eğik, yumuşak kenarlı bir ışık bandı bir kenardan girip öbür kenardan çıkar. Bandın henüz
+// geçmediği yerde eski klip, geçtiği yerde yeni klip görünür; ikisinin sınırı bandın en parlak yerinde olduğu için seçilmez.
+//   u      = pikselin süpürme yönündeki yeri (0 → 1) + eğim × (dik yöndeki yeri − ½)
+//   merkez = ilerlemeyle −(yarı en + |eğim|/2) → 1 + (yarı en + |eğim|/2): band uçlarda tamamen kare DIŞINDA
+//   ışık   = güç × (1 − (uzaklık/yarı en)²)²        band dışında tam 0 → iki klip de bozulmadan görünür
+//   renk   = ana ton, merkeze yaklaştıkça beyaza (çekirdek)
+// Işık LİNEER uzayda 'screen' ile eklenir (kare² ve ışık², sonra karekök): asla 1'i aşmaz, kareyi silmez.
+// Flaş güvenliği: beyaza yakın çekirdek bandın ortadaki üçte biridir; en geniş ayarda bile karenin %25'ini geçmez.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float dir;        // @choice "Sağa|Sola|Aşağı|Yukarı" @label "Yön" @default 0 @desc "Bandın ilerlediği yön."
+uniform float width;      // @label "Band genişliği" @min 0.15 @max 0.6 @default 0.4 @desc "Bandın toplam eni, süpürme yönündeki kare boyuna oranla."
+uniform float tilt;       // @label "Eğim" @min -0.6 @max 0.6 @default 0.25 @desc "Bandın yatıklığı; 0 = dimdik, + ve − iki yana yatırır."
+uniform float strength;   // @label "Işık gücü" @min 0.4 @max 1 @default 1 @desc "Bandın ortasındaki parlaklık; 1 = kesme tamamen gizli."
+uniform half3 color;      // @color @label "Işık rengi" @default #FFE3B0 @desc "Bandın ana tonu; çekirdek beyaza yakındır."
+
+half4 main(float2 p) {
+    float2 q = p / uResolution;
+    float along = q.x;
+    float across = q.y;
+    if (dir > 2.5) { along = 1.0 - q.y; across = q.x; }
+    else if (dir > 1.5) { along = q.y; across = q.x; }
+    else if (dir > 0.5) { along = 1.0 - q.x; }
+    float hw = width * 0.5;
+    float reach = hw + 0.5 * abs(tilt);
+    float u = along + tilt * (across - 0.5);
+    float center = mix(-reach, 1.0 + reach, uProgress);
+    float d = (u - center) / hw;                                       // −1…1 = bandın içi, − = arkada
+    float x = clamp(1.0 - d * d, 0.0, 1.0);
+    float glow = x * x * strength;
+    // kesme: bandın tam ortasında, dar bir yumuşak geçişle (ışığın en parlak yeri; sert çizgi seçilmesin)
+    float behind = clamp(0.5 - d * 4.0, 0.0, 1.0);
+    half4 a = from.eval(p);
+    half4 b = to.eval(p);
+    float3 base = mix(float3(a.rgb), float3(b.rgb), behind);
+    float3 light = mix(float3(color), float3(1.0), x * x * x) * glow;
+    float3 lin = 1.0 - (1.0 - base * base) * (1.0 - light * light);
+    return half4(half3(glow > 0.0 ? sqrt(lin) : base), 1.0);
+}

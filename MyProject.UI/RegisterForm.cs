@@ -15,6 +15,7 @@ namespace MyProject.UI
         public RegisterForm()
         {
             InitializeComponent();
+            ApplyTexts();
             _userService = new UserService();
             UiTheme.ApplyColorsOnly(this);
         }
@@ -60,7 +61,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Hata: " + ex.Message);
+                MessageHelper.Error(UiText.F("account.error", ex.Message));
                 btnSave.Enabled = true;
             }
         }
@@ -69,6 +70,22 @@ namespace MyProject.UI
         {
             this.DialogResult = DialogResult.Cancel;
             this.Close();
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("register.title");
+            lblFirstName.Text = UiText.T("account.firstName");
+            lblLastName.Text = UiText.T("account.lastName");
+            lblEmail.Text = UiText.T("account.email");
+            lblBirthDate.Text = UiText.T("account.birthDate");
+            chkNoBirthDate.Text = UiText.T("account.noBirthDate");
+            lblPassword.Text = UiText.T("account.password");
+            lblPasswordConfirm.Text = UiText.T("account.passwordAgain");
+            chkShowPassword.Text = UiText.T("account.showPassword");
+            btnSave.Text = UiText.T("account.save");
+            btnCancel.Text = UiText.T("account.cancel");
         }
     }
 }

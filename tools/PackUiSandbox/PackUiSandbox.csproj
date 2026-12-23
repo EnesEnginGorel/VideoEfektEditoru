@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- G87: motor hata örnekleri (EngineSandbox ile ortak liste) -->
+    <Compile Include="..\EngineSandbox\G87Samples.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 </Project>

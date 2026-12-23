@@ -1,0 +1,177 @@
+/*{
+  "schemaVersion": 1,
+  "code": "streak",
+  "name": "Anamorfik çizgi",
+  "category": "Işık",
+  "description": "Lamba, far, güneş yansıması gibi KÜÇÜK parlak noktalardan iki yana uzanan ince yatay ışık çizgisi (anamorfik sinema merceği). Beyaz gökyüzü ya da duvar gibi geniş yüzeyler çizgi üretmez.",
+  "blend": "normal",
+  "envelope": { "attackMs": 200, "holdMs": 5000, "decayMs": 300, "curve": "smooth" },
+  "styles": [
+    { "name": "Sinema mavisi", "params": { "lineLength": 700, "intensity": 1.0, "color": "#4F8CFF", "threshold": 0.75 } },
+    { "name": "Altın gece", "params": { "lineLength": 420, "intensity": 1.2, "color": "#FFB45A", "threshold": 0.7 } },
+    { "name": "İnce gümüş", "params": { "lineLength": 260, "intensity": 0.8, "color": "#DDE8FF", "threshold": 0.82 } }
+  ]
+}*/
+// ANAMORFİK ÇİZGİ — ÇOK GEÇİŞLİ. Sinema merceği parlak bir noktayı yatayda uzun, ince bir ışık çizgisine yayar.
+// Gözle: küçük parlak her noktadan iki yana uzanan, kaynağın yanında beyaza yakın ve kalın (ince çekirdek + geniş soluk hale),
+// uca doğru soluklaşan, incelen ve rengine bürünen yatay bir çizgi; kare başka yerde aynen kalır.
+//
+// 'Küçük kaynak' nasıl anlaşılır: her noktanın çevresinin (≈ ±50 px) ne kadarı da parlak? Lamba küçüktür → çevresi karanlık.
+// Beyaz gökyüzü, duvar, yazı bandı geniştir → çevresi de parlak → ağırlığı 0. Ayrıca kaynak KOYU bir çevrede ve ondan belirgin
+// parlak olmalıdır: gündüz sahnesindeki yazı, yol çizgisi, beyaz pencere (çevresi aydınlık) çizgi üretmez.
+//
+// Geçişler: area (1/8) çevre · bright (1/2) yalnız küçük parlaklar · seed (1/4) her sütunu TEK satıra toplar (çizginin çekirdeği
+//   kaynağın boyu ne olursa olsun 1 doku pikseli kalınlığında) · s1, s2, s3 (1/4) üç aşamalı yatay yayma
+//   · renk (1/4) çekirdek + hale + renk · final (lineer ışıkta ekle).
+// BONCUK OLMAMASI: yayma tam doku pikseli adımlarıyla ve üstel ağırlıkla yapılır (a, a², a³…). s1 0..5, s2 0,6,..,30, s3 0,36,..,180
+//   adım okur; üçünün çarpımı 0..215 arasındaki HER pikseli bir kez ve a^m ağırlığıyla toplar. Yani parlaklık kaynaktan uca
+//   tekdüze azalır (ara tepe olamaz). R kanalı sağa, G kanalı sola giden ışıktır.
+// 8 bitlik dokuya değerin 1/8'inin KAREKÖKÜ yazılır: sönük kuyruğun basamağı sıklaşır, CPU = GPU.
+
+// @pass area scale=0.125
+uniform shader image;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uPassScale;
+uniform float threshold;  // @label "Eşik" @min 0.3 @max 0.95 @default 0.75 @dice 0.65 0.85 @desc "Hangi parlaklıktan sonra çizgi çıkacağı; 0.75 = yalnız beyaza yakın noktalar."
+half4 main(float2 p) {
+    float gap = 32.0 * uScale * uPassScale;                       // 32 px (1080p) → bu dokunun pikseli
+    float cover = 0.0;
+    float mean = 0.0;
+    for (int j = 0; j < 4; j++) {
+        for (int i = 0; i < 4; i++) {
+            float2 q = clamp(p + float2(float(i) - 1.5, float(j) - 1.5) * gap, float2(0.5), uResolution - 0.5);
+            float l = float(luma(image.eval(q).rgb));
+            cover += smoothstep(threshold - 0.08, threshold + 0.08, l);
+            mean += l;
+        }
+    }
+    return half4(half(cover * 0.0625), half(mean * 0.0625), 0.0, 1.0);   // r: parlak oranı, g: ortalama parlaklık
+}
+
+// @pass bright scale=0.5 in=area
+uniform shader image;
+uniform shader area;
+uniform float threshold;
+half4 main(float2 p) {
+    half3 c = image.eval(p).rgb;
+    float l = float(luma(c));
+    float w = smoothstep(threshold - 0.11, threshold + 0.11, l);
+    // çevrenin %6'sından azı parlaksa küçük kaynak (dokunma); %22'sinden çoğu parlaksa geniş yüzey (tam kıs)
+    float2 around = float2(area.eval(p).rg);
+    w *= 1.0 - smoothstep(0.06, 0.22, around.x);
+    // ışık kaynağı çevresinden BELİRGİN parlaktır ve çevresi karanlıktır (gece lambası). Gündüzün beyaz yazısı, yol çizgisi değil.
+    w *= smoothstep(0.46, 0.66, l - around.y);
+    w *= 1.0 - smoothstep(0.28, 0.42, around.y);
+    return half4(half3(l * w), 1.0);
+}
+
+// @pass seed scale=0.25 in=bright
+uniform shader bright;
+uniform float uScale;
+uniform float uPassScale;
+uniform float2 uResolution;
+half4 main(float2 p) {
+    // Sütundaki ışığı (±4 doku px) topla ve ağırlık merkezine yaz: komşu satırlar 'üçgen' ağırlıkla paylaşır (toplam korunur).
+    float sum = 0.0;
+    float moment = 0.0;
+    for (int j = -4; j <= 4; j++) {
+        float2 q = p + float2(0.0, float(j));
+        float b = float(bright.eval(q).r) * step(0.0, q.y) * step(q.y, uResolution.y);
+        sum += b;
+        moment += b * float(j);
+    }
+    float tent = max(0.0, 1.0 - abs(moment / max(sum, 0.0001)));
+    float ref = max(2.5 * uScale * uPassScale * 4.0, 0.6);      // 10 px'lik (1080p) lambanın doku pikseli cinsinden boyu
+    float v = sum / ref;
+    v = v / (1.0 + v / 3.0) * tent;                               // büyük kaynak patlamasın (en çok 3)
+    float e = sqrt(v * 0.125) * step(1.0, p.x) * step(p.x, uResolution.x - 1.0);   // kenar sütunu boş: dışarısı yinelenmesin
+    return half4(half(e), half(e), 0.0, 1.0);
+}
+
+// @pass s1 scale=0.25 in=seed
+uniform shader seed;
+uniform float uPassScale;
+uniform float lineLength; // @label "Uzunluk (px)" @unit px @min 60 @max 900 @default 560 @dice 300 750 @desc "Çizginin her iki yana uzanma boyu (1080p pikseli)."
+half4 main(float2 p) {
+    float a = exp(-5.2 / max(lineLength * uPassScale, 1.0));       // 1 doku pikselinde kalan pay
+    float2 sum = float2(0.0);
+    float w = 1.0;
+    for (int k = 0; k < 6; k++) {
+        float2 d = float2(float(k), 0.0);
+        float2 v = float2(seed.eval(p - d).r, seed.eval(p + d).g);
+        sum += v * v * w;
+        w *= a;
+    }
+    return half4(half2(sqrt(min(sum, float2(1.0)))), 0.0, 1.0);
+}
+
+// @pass s2 scale=0.25 in=s1
+uniform shader s1;
+uniform float uPassScale;
+uniform float lineLength;
+half4 main(float2 p) {
+    float a = exp(-31.2 / max(lineLength * uPassScale, 1.0));       // 6 doku pikselinde kalan pay
+    float2 sum = float2(0.0);
+    float w = 1.0;
+    for (int k = 0; k < 6; k++) {
+        float2 d = float2(6.0 * float(k), 0.0);
+        float2 v = float2(s1.eval(p - d).r, s1.eval(p + d).g);
+        sum += v * v * w;
+        w *= a;
+    }
+    return half4(half2(sqrt(min(sum, float2(1.0)))), 0.0, 1.0);
+}
+
+// @pass s3 scale=0.25 in=s2,seed
+uniform shader s2;
+uniform shader seed;
+uniform float uPassScale;
+uniform float lineLength;
+half4 main(float2 p) {
+    float a = exp(-187.2 / max(lineLength * uPassScale, 1.0));       // 36 doku pikselinde kalan pay
+    float2 sum = float2(0.0);
+    float w = 1.0;
+    for (int k = 0; k < 6; k++) {
+        float2 d = float2(36.0 * float(k), 0.0);
+        float2 v = float2(s2.eval(p - d).r, s2.eval(p + d).g);
+        sum += v * v * w;
+        w *= a;
+    }
+    float c = float(seed.eval(p).r);
+    float line = max(sum.x + sum.y - c * c, 0.0);                  // iki yön (ortadaki piksel bir kez)
+    return half4(half3(sqrt(min(line, 1.0))), 1.0);
+}
+
+// @pass renk scale=0.25 in=s3
+uniform shader s3;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float intensity;  // @label "Şiddet" @min 0 @max 3 @default 1 @dice 0.6 1.6 @desc "Çizginin parlaklığı."
+uniform half3 color;      // @color @label "Renk" @default #4F8CFF @desc "Çizginin uçlarındaki renk (sinema merceklerinde mavi); ortası beyaza yakındır."
+half4 main(float2 p) {
+    // Geniş soluk hale: çekirdeğin KARESİ dikeyde yayılır. Kare olduğundan uçlarda çok daha hızlı söner → çizgi uca doğru incelir.
+    float sum = 0.0;
+    float core = 0.0;
+    for (int j = -4; j <= 4; j++) {
+        float v = float(s3.eval(p + float2(0.0, float(j))).r);
+        v *= v;
+        if (j == 0) { core = v; }
+        sum += v * v / (v + 0.06) * exp(-float(j * j) / 8.0);
+    }
+    float e = core * 12.0 + sum * (6.0 / 5.0);                    // 5.0 = hale ağırlıklarının toplamı
+    float3 t = float3(color);
+    float white = smoothstep(0.5, 4.0, e) * 0.9;                    // orta neredeyse beyaz, uçlar renkli
+    float3 g = mix(t * t, float3(1.0), white) * (e * 1.3 * intensity * uIntensity * uEnv);
+    g = g / (1.0 + 0.4 * g);                                       // yumuşak tavan (en çok 2.5)
+    return half4(half3(sqrt(g * 0.4)), 1.0);                        // 8 bitlik dokuya 0..1 arası, karekök
+}
+
+// @pass final in=renk
+uniform shader image;
+uniform shader renk;
+half4 main(float2 p) {
+    half3 c = image.eval(p).rgb;
+    half3 g = renk.eval(p).rgb;
+    return half4(sqrt(c * c + g * g * 2.5), 1.0);                   // lineer ışıkta ekle
+}

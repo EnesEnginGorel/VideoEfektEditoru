@@ -3,7 +3,7 @@
 Bu dosya, **kendi yazmadığımız ama matematiğini/algoritmasını C#'a çevirip projeye aldığımız** açık kaynak işleri listeler.
 İkisi de **MIT** lisanslıdır: kopyalamak, değiştirmek, kullanmak serbesttir; tek koşul telif satırının ve lisans metninin kalmasıdır.
 Alınan kod, ilgili kaynak dosyanın başında tek satır `// Kaynak: <depo>, MIT (docs\LISANSLAR.md)` ile işaretlidir.
-(Paket olarak eklenen kütüphaneler — SkiaSharp, Newtonsoft.Json — NuGet üzerinden gelir ve kendi lisanslarıyla dağıtılır; burada değildir.)
+(Paket olarak eklenen kütüphaneler ve ffmpeg en alttaki "Dağıtım paketi" bölümündedir.)
 
 | Ne | Nereden | Projede nerede | Ne için |
 |---|---|---|---|
@@ -266,3 +266,20 @@ SHA-256 (dosya bütünlüğü; G44 raporunda da yazılı):
 
 Her dosyada `ğüşıöçĞÜŞİÖÇ` glifleri vardır (RenderSandbox G44 denetler). Anton ve Bebas Neue tek kalınlıktadır: `weight: bold` istenince normal dosya kullanılır
 (yapay kalınlaştırma yok). Noto Sans'ın değişken yazı tipi (variable) sürümü yerine sabit Regular/Bold dosyaları alındı: Skia'nın bu sürümü değişken eksen seçemiyor.
+
+---
+
+## Dağıtım paketi (G108 · `tools\paket\paketle.ps1`)
+
+Kurulum paketinde uygulamayla birlikte dağıtılan, bize ait olmayan dosyalar. Lisans metinleri paketin `lisanslar\` ve `ffmpeg\` klasörlerindedir.
+
+| Ne | Dosyalar | Lisans | Kaynak |
+|---|---|---|---|
+| ffmpeg, ffprobe ("full" derleme, gyan.dev) | `ffmpeg\ffmpeg.exe`, `ffmpeg\ffprobe.exe` | **GPL v3** (`ffmpeg\LICENSE.txt`) | Derleme: https://www.gyan.dev/ffmpeg/builds/ · kaynak kodunun tam sürümü `ffmpeg\KAYNAK.txt` içinde |
+| SkiaSharp 3.116.1 | `SkiaSharp*.dll`, `libSkiaSharp.dll` | MIT | https://github.com/mono/SkiaSharp |
+| Newtonsoft.Json 13.0.3 | `Newtonsoft.Json.dll` | MIT | https://github.com/JamesNK/Newtonsoft.Json |
+| OpenTK 3.1.0, OpenTK.GLControl 3.1.0 | `OpenTK*.dll` | Open Toolkit lisansı (MIT türü) | https://github.com/opentk/opentk/blob/master/License.txt |
+| .NET yardımcı kitaplıkları | `System.Memory.dll`, `System.Buffers.dll`, `System.Numerics.Vectors.dll`, `System.Runtime.CompilerServices.Unsafe.dll` | MIT | https://github.com/dotnet/corefx |
+
+ffmpeg uygulamanın koduna bağlanmaz: ayrı bir program olarak, **değiştirilmeden** çalıştırılır. GPL, ffmpeg'i dağıtanın lisans metnini ve
+kaynak koduna giden yolu vermesini ister; paket script'i bu iki dosyayı bulamazsa paket üretmez.

@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -71,7 +72,7 @@ namespace MyProject.Engine
             if (owner != null) return owner;
             var ids = c.Doc.AllEffectItems().Select(i => i.Id).Concat(c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Transform != null).Select(x => x.Id))
                 .Concat(c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id)).Concat(new[] { CameraData.Id });
-            c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli öğe bulunamadı.", Suggest.Hint(id, ids, "modülatör alabilen öğeler"), p + ".id");
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noItemWithId", "'{0}' kimlikli öğe bulunamadı.", id), Suggest.Hint(id, ids, Msg.T("engine.label.modulatableItems", "modülatör alabilen öğeler")), p + ".id");
             return null;
         }
 
@@ -88,8 +89,8 @@ namespace MyProject.Engine
             foreach (string other in ModulatorSpec.Sources)
                 if (other != source && a[other] != null)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + other + "' ayarları verildi ama source '" + source + "'.",
-                        "source'u '" + other + "' yapın ya da '" + other + "' nesnesini kaldırıp '" + source + "' ayarlarını verin", p + "." + other);
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.modulator.settingsWereGivenButSourceIs", "'{0}' ayarları verildi ama source '{1}'.", other, source),
+                        Msg.T("engine.modulator.setSourceToOrRemoveThe", "source'u '{0}' yapın ya da '{1}' nesnesini kaldırıp '{2}' ayarlarını verin", other, other, source), p + "." + other);
                     return;
                 }
 
@@ -100,7 +101,7 @@ namespace MyProject.Engine
 
             if (spec.Media != null && c.Doc.FindMedia(spec.Media) == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + spec.Media + "' kimlikli medya havuzda yok.", Suggest.Hint(spec.Media, c.Doc.MediaPool.Select(x => x.Id), "havuzdaki medyalar"), p + "." + source + ".media");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.clipTime.mediaIsNotInThePool", "'{0}' kimlikli medya havuzda yok.", spec.Media), Suggest.Hint(spec.Media, c.Doc.MediaPool.Select(x => x.Id), Msg.T("engine.label.poolMedia", "havuzdaki medyalar")), p + "." + source + ".media");
                 return;
             }
 
@@ -120,8 +121,8 @@ namespace MyProject.Engine
             int i = owner.Modulators.FindIndex(m => m.Target == target);
             if (i < 0)
             {
-                c.Err(ErrorCodes.NotFound, "'" + id + "' öğesinde '" + (string)a["target"] + "' hedefine bağlı modülatör yok.",
-                    owner.Modulators.Count == 0 ? "öğede hiç modülatör yok (önce setModulator)" : Suggest.Hint(target ?? "", owner.Modulators.Select(m => m.Target), "modülatörlü hedefler"), p + ".target");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.modulator.noModulatorOnThatTarget", "'{0}' öğesinde '{1}' hedefine bağlı modülatör yok.", id, (string)a["target"]),
+                    owner.Modulators.Count == 0 ? Msg.T("engine.modulator.itemHasNoModulatorYet", "öğede hiç modülatör yok (önce setModulator)") : Suggest.Hint(target ?? "", owner.Modulators.Select(m => m.Target), Msg.T("engine.label.modulatedTargets", "modülatörlü hedefler")), p + ".target");
                 return;
             }
             owner.Modulators.RemoveAt(i);
@@ -134,7 +135,7 @@ namespace MyProject.Engine
             if (owner == null) return;
             if (owner.Modulators.Count == 0)
             {
-                c.Err(ErrorCodes.NotFound, "'" + id + "' öğesinde modülatör yok.", "modülatör eklemek için setModulator", p + ".id");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.modulator.itemHasNoModulators", "'{0}' öğesinde modülatör yok.", id), Msg.T("engine.modulator.useSetmodulatorToAddAModulator", "modülatör eklemek için setModulator"), p + ".id");
                 return;
             }
             owner.Modulators.Clear();

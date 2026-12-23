@@ -20,41 +20,41 @@ namespace MyProject.UI
         public Color Background, Surface, SurfaceRaised, SurfaceHover, InputBackground, Border;
         public Color Text, MutedText, Accent, AccentHover, AccentText, Danger, DangerText, Success, Warning, PreviewBackground;
         public Color TimelineBackground, TimelineLane, TimelineLaneAlt, TimelineRuler, TimelineRulerText, TimelineGrid;
-        public Color TimelineBarText, TimelineVideoBar, TimelineMarker, TimelineSnapGuide, TimelineGhost, TimelinePackLine;
+        public Color TimelineBarText, TimelineVideoBar, TimelineMarker, TimelineSnapGuide, TimelinePlayhead, TimelineGhost, TimelinePackLine;
         public Color GutterBackground, GutterText;
         // G57-B: önizleme tutamakları (videonun üstüne çizilir: dolgu iki temada da açık, çizgi vurgu rengi)
         public Color GizmoHandleFill, GizmoLocked;
 
         public static readonly ThemePalette Dark = new ThemePalette
         {
-            Background = UiTheme.Hex("#1B1C20"), Surface = UiTheme.Hex("#23252B"), SurfaceRaised = UiTheme.Hex("#2C2F36"),
-            SurfaceHover = UiTheme.Hex("#353943"), InputBackground = UiTheme.Hex("#191A1E"), Border = UiTheme.Hex("#3E424C"),
-            Text = UiTheme.Hex("#E8E9ED"), MutedText = UiTheme.Hex("#A0A4AE"),
+            Background = UiTheme.Hex("#15161A"), Surface = UiTheme.Hex("#1E2026"), SurfaceRaised = UiTheme.Hex("#282B33"),
+            SurfaceHover = UiTheme.Hex("#323640"), InputBackground = UiTheme.Hex("#15161A"), Border = UiTheme.Hex("#434857"),
+            Text = UiTheme.Hex("#ECEDF1"), MutedText = UiTheme.Hex("#A6ABB8"),
             Accent = UiTheme.Hex("#5B8CFF"), AccentHover = UiTheme.Hex("#7AA2FF"), AccentText = UiTheme.Hex("#0B1020"),
             Danger = UiTheme.Hex("#FF6B6B"), DangerText = UiTheme.Hex("#1A0B0B"), Success = UiTheme.Hex("#3CCB7F"), Warning = UiTheme.Hex("#F5B841"),
             PreviewBackground = UiTheme.Hex("#000000"),
-            // Zaman çizgisi (G10a) koyu değerleri
-            TimelineBackground = Color.FromArgb(40, 40, 46), TimelineLane = Color.FromArgb(48, 48, 55), TimelineLaneAlt = Color.FromArgb(44, 44, 51),
-            TimelineRuler = Color.FromArgb(32, 32, 37), TimelineRulerText = Color.FromArgb(190, 190, 200), TimelineGrid = Color.FromArgb(70, 70, 80),
+            // Zaman çizgisi: G98'de kartın kendisiyle aynı yüzey (cetvel ve başlık ayrı renkli şerit değil); satırları yalnız ince çizgi ayırır
+            TimelineBackground = UiTheme.Hex("#1E2026"), TimelineLane = UiTheme.Hex("#21232A"), TimelineLaneAlt = UiTheme.Hex("#1E2026"),
+            TimelineRuler = UiTheme.Hex("#1E2026"), TimelineRulerText = UiTheme.Hex("#B9BDC9"), TimelineGrid = UiTheme.Hex("#30343E"),
             TimelineBarText = Color.White, TimelineVideoBar = Color.FromArgb(70, 80, 100), TimelineMarker = Color.FromArgb(240, 190, 40),
-            TimelineSnapGuide = Color.FromArgb(255, 255, 255), TimelineGhost = Color.FromArgb(200, 255, 255, 255), TimelinePackLine = Color.FromArgb(240, 190, 40),
+            TimelineSnapGuide = Color.FromArgb(255, 255, 255), TimelinePlayhead = UiTheme.Hex("#FFFFFF"), TimelineGhost = Color.FromArgb(200, 255, 255, 255), TimelinePackLine = Color.FromArgb(240, 190, 40),
             GutterBackground = UiTheme.Hex("#1F2025"), GutterText = UiTheme.Hex("#8A8E98"),
             GizmoHandleFill = UiTheme.Hex("#FFFFFF"), GizmoLocked = UiTheme.Hex("#9AA0AB")
         };
 
         public static readonly ThemePalette Light = new ThemePalette
         {
-            Background = UiTheme.Hex("#F3F4F6"), Surface = UiTheme.Hex("#FFFFFF"), SurfaceRaised = UiTheme.Hex("#FFFFFF"),
-            SurfaceHover = UiTheme.Hex("#EEF0F3"), InputBackground = UiTheme.Hex("#FFFFFF"), Border = UiTheme.Hex("#D5D9E0"),
+            Background = UiTheme.Hex("#EEF0F4"), Surface = UiTheme.Hex("#FFFFFF"), SurfaceRaised = UiTheme.Hex("#FFFFFF"),
+            SurfaceHover = UiTheme.Hex("#E9ECF1"), InputBackground = UiTheme.Hex("#FFFFFF"), Border = UiTheme.Hex("#D5D9E0"),
             Text = UiTheme.Hex("#1F2328"), MutedText = UiTheme.Hex("#5F6672"),
             Accent = UiTheme.Hex("#2F5BD8"), AccentHover = UiTheme.Hex("#2449B8"), AccentText = UiTheme.Hex("#FFFFFF"),
             Danger = UiTheme.Hex("#C62F35"), DangerText = UiTheme.Hex("#FFFFFF"), Success = UiTheme.Hex("#1A7F49"), Warning = UiTheme.Hex("#A86B00"),
             PreviewBackground = UiTheme.Hex("#000000"),
             // Zaman çizgisi: koyu temanın aynı anlamdaki açık karşılıkları
-            TimelineBackground = UiTheme.Hex("#E9EBEF"), TimelineLane = UiTheme.Hex("#F4F5F7"), TimelineLaneAlt = UiTheme.Hex("#EDEFF2"),
-            TimelineRuler = UiTheme.Hex("#DEE1E6"), TimelineRulerText = UiTheme.Hex("#3A3F47"), TimelineGrid = UiTheme.Hex("#C9CED6"),
+            TimelineBackground = UiTheme.Hex("#FFFFFF"), TimelineLane = UiTheme.Hex("#F7F8FA"), TimelineLaneAlt = UiTheme.Hex("#FFFFFF"),
+            TimelineRuler = UiTheme.Hex("#FFFFFF"), TimelineRulerText = UiTheme.Hex("#4A505A"), TimelineGrid = UiTheme.Hex("#DDE1E8"),
             TimelineBarText = Color.White, TimelineVideoBar = UiTheme.Hex("#8C9AB3"), TimelineMarker = UiTheme.Hex("#C98A00"),
-            TimelineSnapGuide = UiTheme.Hex("#1F2328"), TimelineGhost = Color.FromArgb(200, 31, 35, 40), TimelinePackLine = UiTheme.Hex("#C98A00"),
+            TimelineSnapGuide = UiTheme.Hex("#1F2328"), TimelinePlayhead = UiTheme.Hex("#1F2328"), TimelineGhost = Color.FromArgb(200, 31, 35, 40), TimelinePackLine = UiTheme.Hex("#C98A00"),
             GutterBackground = UiTheme.Hex("#E9EBEF"), GutterText = UiTheme.Hex("#5F6672"),
             GizmoHandleFill = UiTheme.Hex("#FFFFFF"), GizmoLocked = UiTheme.Hex("#7B818C")
         };
@@ -132,6 +132,8 @@ namespace MyProject.UI
         public static Color GizmoLine { get { return _palette.Accent; } }
         public static Color GizmoHandleFill { get { return _palette.GizmoHandleFill; } }
         public static Color GizmoLocked { get { return _palette.GizmoLocked; } }
+        // G96: seçili efektin etkilediği kliplerin çerçevesi. Küçük resmin üstünde durduğu için temadan bağımsız AYNI parlak sarı (açık temadaki Warning hardal kalıyordu)
+        public static readonly Color TimelineReach = Hex("#F5B841");
         public static Color GizmoMask { get { return _palette.Warning; } }
         public static Color GizmoGuide { get { return _palette.Accent; } }
 
@@ -146,6 +148,8 @@ namespace MyProject.UI
         public static Color TimelineVideoBar { get { return _palette.TimelineVideoBar; } }
         public static Color TimelineMarker { get { return _palette.TimelineMarker; } }
         public static Color TimelineSnapGuide { get { return _palette.TimelineSnapGuide; } }
+        /// <summary>Oynatma kafası: G98'de kırmızı değil yazı kadar açık/koyu (kırmızı yalnız hata ve silme).</summary>
+        public static Color TimelinePlayhead { get { return _palette.TimelinePlayhead; } }
         public static Color TimelineGhost { get { return _palette.TimelineGhost; } }
         public static Color TimelinePackLine { get { return _palette.TimelinePackLine; } }
 
@@ -178,6 +182,10 @@ namespace MyProject.UI
                 default: return Color.FromArgb(110, 110, 120);          // Genel: nötr gri
             }
         }
+
+        /// <summary>G89: tür renkleri (kombo çipleri): yazı ve ses; zaman çizgisindeki yazı/ses çubuğuyla aynı hesap.</summary>
+        public static Color TextItemColor { get { return Hex("#7B56AD"); } }   // G98: yazı mor (efektin kategori renklerinden ve videodan ayrışır); beyaz yazıyla ≥ 4,5
+        public static Color SoundItemColor { get { return Blend(Success, TimelineVideoBar, 0.55); } }
 
         // ---------------------------------------------------------------- Renk yardımcıları (kit kontrolleri için)
 
@@ -237,16 +245,16 @@ namespace MyProject.UI
         /// <summary>Küçük açıklama yazısı.</summary>
         public static readonly Font CaptionFont = new Font("Segoe UI", 8.25f);
 
-        private static Font MakeTitleFont()
+        private static Font MakeTitleFont(float size = 14f)
         {
             try
             {
-                var semibold = new Font("Segoe UI Semibold", 14f);
+                var semibold = new Font("Segoe UI Semibold", size);
                 if (semibold.Name == "Segoe UI Semibold") return semibold;
                 semibold.Dispose();
             }
             catch (ArgumentException) { }
-            return new Font("Segoe UI", 14f, FontStyle.Bold);
+            return new Font("Segoe UI", size, FontStyle.Bold);
         }
 
         // ---------------------------------------------------------------- Boşluklar ve boyutlar (piksel, 96 dpi)
@@ -298,6 +306,12 @@ namespace MyProject.UI
         // G57-A: hızlı stil kartı (küçük resim 96×54, 16:9)
         public const int StyleCardWidth = 96;
         public const int StyleCardImageHeight = 54;
+
+        // G89: kombo kartları ve kaydetme penceresi
+        public const int ComboCardWidth = 240;        // Kütüphanem › Kombolar ızgarasında en küçük kart genişliği
+        public const int ComboPreviewWidth = 480;     // kaydetme penceresindeki canlı önizleme (16:9)
+        public const int ComboPreviewHeight = 270;
+        public const int ComboHighlightMs = 1800;     // yeni kaydedilen kartın vurgulandığı süre
 
         // Kontrol kitinin kendi ölçüleri
         public const int FocusRingWidth = 2;          // klavye odağı halkası kalınlığı
@@ -376,7 +390,6 @@ namespace MyProject.UI
         public const int ToolbarHeight = 48;               // üst araç şeridi
         public const int SplitterThickness = 4;            // bölücüler (Border renginde)
         public const int PlayheadHandleSize = 12;          // zaman çizgisi cetvelindeki yuvarlak tutamak
-        public const int CategoryDotSize = 8;              // kart adının solundaki kategori noktası
         public const int MiniStripHeight = 18;             // paket kartındaki mini zaman şeridi
         public const int LibraryThreeColumnWidth = 480;    // kütüphane bu kadar genişse 3 sütun
         public const int ScrollBarAllowance = 18;          // dikey kaydırma çubuğuna ayrılan genişlik
@@ -384,7 +397,9 @@ namespace MyProject.UI
         // G25: ThinScrollBar (kendi çizdiğimiz ince kaydırma çubuğu)
         // G43-c: zaman çizgisinin kaydırma çubukları kalın ve tutulabilir
         public const int CompactToolbarWidth = 1100;         // pencere bundan darsa araç metinleri gizlenir (yalnız simge)
-        public const int TimelineHeaderWidth = 140;        // iz başlığı sütunu: "Video 1" + Sessiz/Solo/Kilit/Göz düğmeleri sığsın (eskiden 110)
+        public const int TimelineHeaderWidth = 212;        // katman başlığı sütunu: ad + M, S, Kilit, Göz, "+" TEK satırda (G98; G96'da 176 ve iki satırdı)
+        public const int TimelineRulerHeight = 24;         // cetvel satırı (G98: işaret satırıyla birlikte 56 → 42 px, yer katmanlara kalır)
+        public const int TimelineMarkerHeight = 18;        // cetvelin altındaki işaret adları satırı
         public const int TimelineScrollBarSize = 16;       // çubuğun kalınlığı (tıklama alanı)
         public const int TimelineScrollThumb = 10;         // tutamak (en az 10 px)
         public const int TimelineScrollThumbHover = 14;    // üzerine gelince / sürüklerken
@@ -398,6 +413,9 @@ namespace MyProject.UI
         public const int ScrollBarMinThumb = 24;           // tutamak bundan kısa olmaz
         public const int ScrollBarWheelLines = 3;          // bir tekerlek adımı = 3 × SmallChange
         public const int LoopHoverFrameMs = 67;            // kart üstündeyken döngü kare aralığı (ThumbnailRenderer 15 fps)
+        public const double ThumbEffectIntensity = 1.6;    // efekt kartının durağan resmi: etki, küçük resimde seçilsin diye biraz güçlü
+        public const double ThumbPixelBoost = 3;           // ve piksel ayarları (kayma, titreme) bu kadar büyük: küçük resimde de görünsün
+        public const int ThumbDarkLimit = 28;              // video karesinin ortalama parlaklığı (0–255) bunun altındaysa kartlar örnek kareyle çizilir
         public const int ThumbStillSeconds = 1;            // oynatma kafası bu kadar sn durursa küçük resim kaynağı yenilenir
         public const int ThumbSourceMinDistanceMs = 500;   // ... ve önceki kaynaktan en az bu kadar uzaksa
         public const int ThumbSourceFirstMs = 1000;        // video açılınca ilk kaynak an (süre/3 ile küçüğü)
@@ -406,8 +424,12 @@ namespace MyProject.UI
         public const int IconButtonSize = 32;              // simge düğmesi (kare)
         public const int IconButtonSmallSize = 24;         // satır içi küçük simge düğmesi (Göster, zar)
         public const float IconGlyphSize = 12f;            // simge yazı tipi boyu (pt) → 16 px glif
+        public const int InputGlyphWidth = 20;             // kutunun başındaki simge + boşluğu (arama büyüteci)
         public const float IconGlyphSmallSize = 9f;        // küçük düğmede 12 px glif
         public const int ScrubHeight = 32;                 // kaydırma alanı satırı
+        public const int ScrubStackedHeight = 40;          // iki satırlı ayar: üstte ad + değer, altta ince çizgi
+        public const int ScrubTopLine = 24;                // üst satır
+        public const int ScrubValueWidth = 60;             // sağdaki değer sütunu (en az)
         public const int ScrubDragThresholdPx = 3;         // fare bu kadar kayınca tıklama değil sürükleme
         public const double ScrubFillOpacity = 0.25;       // değer dolgusu: Accent %25
         public const double ScrubFineFactor = 0.1;         // Shift: 1/10 hassasiyet
@@ -439,7 +461,57 @@ namespace MyProject.UI
         public const int ProjectThumbHeight = 160;         // küçük resim kutusu (16:9 ya da 9:16 buna sığdırılır)
         public const int ProjectCardTextLines = 3;         // ad · "2 saat önce düzenlendi" · süre ve tuval
         public const int ProjectMenuButtonSize = 24;       // kartın sağ üstündeki ⋯ menü alanı
+        // G98 "Sakin" editör kabuğu
+        public const int InspectorTabHeight = 36;          // sağ paneldeki sekme çubuğu (odak halkasına yer kalsın diye ControlHeight'tan uzun)
+        public const int ShellTopBarHeight = 54;           // geri, ad, arama, geri al, oran, Dışa aktar
+        public const int ShellGap = 8;                     // kartların arası ve pencere kenarı
+        public const int ShellCardPadding = 12;
+        public const int RailWidth = 66;                   // sol şerit
+        public const int RailItemMaxHeight = 54;
+        public const int RailItemMinTextHeight = 36;       // bundan alçak öğede yalnız simge kalır
+        public const int RailCapacity = 9;                 // şerit 1280×720'de bu kadar öğeyi yazısıyla sığdırır
+        public const int ShellLeftWidth = 292, ShellRightWidth = 324;             // ≥ 1360 px
+        public const int ShellLeftWidthMedium = 268, ShellRightWidthMedium = 320; // 1280 px dolayı
+        public const int ShellLeftWidthNarrow = 232, ShellRightWidthNarrow = 276; // en küçük pencere
+        public const int ShellMediumWidth = 1360, ShellNarrowWidth = 1160;        // bu genişliklerin ALTINDA orta / dar ölçü
+        public const int StatusVisibleMs = 6000;           // bilgi iletisi araç satırında bu kadar durur (hata kalıcıdır)
+        public const int TimelineToolbarHeight = 42;
+        public const int TransportHeight = 52;
+        public const int PlayButtonSize = 40;              // yuvarlak oynat düğmesi
+        public const int SearchBoxWidth = 400;
+        public const int SearchRowHeight = 40;
+        public const int SearchCardWidth = 620, SearchCardHeight = 516, SearchCardBoxHeight = 38;   // Ctrl+K: ortada açılan arama
+        public const int SearchKeysWidth = 96;             // sağdaki kısayol sütunu
+        public const double SearchDim = 0.55;              // arama açıkken arkasındaki karartma
+        public const int ToolCardHeight = 48;              // başlık + alt yazı (Vuruş araçları, "Ne yapalım?" adımları)
+        public const int ChipHeight = 28;
+        /// <summary>Tuvalin hazır arka plan renkleri: projeye yazılan VERİ (temayla değişmez).</summary>
+        public static readonly string[] CanvasSwatches = { "#000000", "#FFFFFF", "#F5B841", "#FF6B6B", "#5B8CFF", "#3CCB7F" };
         public const int ProjectNameMaxWidth = 165;        // editör araç şeridindeki proje adı düğmesi en çok bu kadar
+
+        // G88: ana ekran (sol ray + içerik)
+        public const int HomeRailWidth = 184;              // sol ray: simge + yazı
+        public const int HomeRailItemHeight = 40;
+        public const int HomeRailMarkWidth = 3;            // seçili satırın solundaki Accent çizgi
+        public const int HomePagePadding = 32;             // içeriğin sol/sağ boşluğu
+        public const int HomeTopCardHeight = 216;          // "Kaldığın yerden devam et" ve "Yeni proje" kartları (geniş pencerede uzar)
+        public const int HomeTopCardMaxHeight = 280;
+        public const int HomeNewCardWidth = 344;           // en az; geniş pencerede satırın HomeNewCardShare kadarı, en çok HomeNewCardMaxWidth
+        public const int HomeNewCardMaxWidth = 520;
+        public const double HomeNewCardShare = 0.30;
+        public const int HomeCardMinWidth = 224;           // ızgara kartı bundan dar olmaz; kalan genişlik kartlara bölünür
+        public const int LabelInset = 3;                   // AutoSize etiketin yazıdan önce bıraktığı boşluk: yazı karta hizalansın diye geri alınır
+        public const int HomeActionHeight = 40;            // büyük düğmeler
+        public const int HomeTileHeight = 72;              // oran karoları
+        public const int HomeRatioIconSize = 40;           // oran karosundaki çerçevenin uzun kenarı
+        public const int HomePreviewTileHeight = 112;      // tema / dil karoları
+        public const int HomeFormWidth = 560;              // Ayarlar ve Hesabım kartlarının en çok genişliği
+        public const int HomeAvatarSize = 64;
+        public const float HomeIconSize = 24f;             // boş durum ve küçük resimsiz kart simgesi (pt)
+        public const double HomeBackdropDim = 0.55;        // küçük resmin kutuyu dolduran bulanık kopyası bu kadar karartılır
+        public const int HomeCardBatch = 12;               // ekran dışındaki kartlar bu kadarlık gruplarla sonradan kurulur
+        /// <summary>Sayfa başlığı: Segoe UI Semibold 18.</summary>
+        public static readonly Font PageTitleFont = MakeTitleFont(18f);
 
         private static readonly Dictionary<float, Font> IconFonts = new Dictionary<float, Font>();
 

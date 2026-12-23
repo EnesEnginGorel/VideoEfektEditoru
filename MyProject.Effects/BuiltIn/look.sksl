@@ -1,0 +1,170 @@
+/*{
+  "schemaVersion": 1,
+  "code": "look",
+  "name": "Görünüm",
+  "category": "Renk",
+  "description": "Bütün videoya tek bir kimlik verir: gölgeye ve ışığa ayrı renk, kontrast, gama, hafif parlama, keskinlik, ince renk ayrışması, gren ve vinyet tek efektte.",
+  "blend": "normal",
+  "intensityMax": 1,
+  "envelope": { "attackMs": 0, "holdMs": 5000, "decayMs": 0, "curve": "linear" },
+  "styles": [
+    { "name": "Mürekkep + kırmızı", "params": { "shadowColor": "#5A78FF", "shadowTint": 0.07, "lightColor": "#FF8050", "lightTint": 0.079, "contrast": 1.12, "saturation": 1.12, "gamma": 1, "bloom": 0.25, "sharpness": 0.35, "chroma": 0.65, "grain": 0.035, "vignette": 0.36 } },
+    { "name": "Soğuk çelik", "params": { "shadowColor": "#4E8CFF", "shadowTint": 0.3, "lightColor": "#8CC4FF", "lightTint": 0.16, "contrast": 1.24, "saturation": 0.25, "gamma": 1, "bloom": 0.2, "sharpness": 0.7, "chroma": 0.8, "grain": 0.09, "vignette": 0.48 } },
+    { "name": "Kızıl", "params": { "shadowColor": "#FF2020", "shadowTint": 0.75, "lightColor": "#FF6A40", "lightTint": 0.3, "contrast": 1.2, "saturation": 1.15, "gamma": 1, "bloom": 0.4, "sharpness": 0.5, "chroma": 2, "grain": 0.06, "vignette": 0.5 } },
+    { "name": "Sıcak film", "params": { "shadowColor": "#B07030", "shadowTint": 0.35, "lightColor": "#FFB870", "lightTint": 0.27, "contrast": 1.05, "saturation": 0.9, "gamma": 1.08, "bloom": 0.45, "sharpness": 0.2, "chroma": 0.8, "grain": 0.07, "vignette": 0.42 } },
+    { "name": "Gece mavisi", "params": { "shadowColor": "#2050FF", "shadowTint": 0.8, "lightColor": "#4A78FF", "lightTint": 0.4, "contrast": 1.05, "saturation": 0.7, "gamma": 0.68, "bloom": 0.3, "sharpness": 0.4, "chroma": 1.4, "grain": 0.06, "vignette": 0.75 } },
+    { "name": "Solgun", "params": { "shadowColor": "#7090A0", "shadowTint": 0.4, "lightColor": "#FFE0C0", "lightTint": 0.25, "contrast": 0.72, "saturation": 0.5, "gamma": 1.12, "bloom": 0.15, "sharpness": 0.2, "chroma": 0.5, "grain": 0.05, "vignette": 0.15 } },
+    { "name": "Sert siyah-beyaz", "params": { "shadowTint": 0, "lightTint": 0, "contrast": 1.75, "saturation": 0, "gamma": 1, "bloom": 0.2, "sharpness": 0.9, "chroma": 0, "grain": 0.1, "vignette": 0.45 } },
+    { "name": "Nötr temiz", "params": { "shadowTint": 0, "lightTint": 0, "contrast": 1.05, "saturation": 1.08, "gamma": 1, "bloom": 0.1, "sharpness": 0.5, "chroma": 0, "grain": 0, "vignette": 0.12 } }
+  ]
+}*/
+// GÖRÜNÜM. Bir editi "aynı elden çıkmış" gösteren şey tek tek efektler değil, HER kareye aynı son işlemin uygulanmasıdır.
+// Sıra (her adım öncekinin sonucunu alır):
+//   gama → doygunluk → kontrast → renk ayrışması → keskinlik → parlak yer halesi → gölge/ışık rengi → uç parlama → vinyet → gren
+// Güç 0 → kare bayt bayt aynı. Renk ayrışması ayrı bir ayardır: vuruşlara anahtar kare (◆) konarak artırılabilir, gerisi sabit kalır.
+//
+// Hız: tam boyutta yalnız keskin kalması gereken iş yapılır (gama, doygunluk, kontrast). Renk, saçak, parlama, vinyet ve gren YARI boyutta
+// hesaplanır ve "tam boyuta eklenecek FARK" olarak saklanır (0,5 = fark yok). Göz renk ayrıntısını parlaklık kadar keskin görmez; video
+// kodlayıcıları da rengi yarı boyutta tutar. Dört kat az piksel → aynı görüntü yarıdan kısa sürede.
+
+// @pass bright scale=0.125
+uniform shader image;
+half4 main(float2 p) {
+    // Yalnız EN parlak yerler kalır (0,75 altı siyah). 8×8 piksellik kutudan 4 nokta: küçük bir parıltı kare kare yanıp sönmesin.
+    // (Kare dışına taşan okuma kenar pikselini verir: motor dokuları kenara sabitler, ayrıca kırpmak gerekmez.)
+    half3 s = image.eval(p + float2(-0.25, -0.25)).rgb + image.eval(p + float2(0.25, -0.25)).rgb
+            + image.eval(p + float2(-0.25, 0.25)).rgb + image.eval(p + float2(0.25, 0.25)).rgb;
+    float b = clamp(float(luma(s)) - 3.0, 0.0, 1.0);                  // dört örneğin toplamı 0..4: 3 = 0,75'lik ortalama
+    return half4(half3(half(b)), 1.0);
+}
+
+// @pass spread scale=0.125 in=bright
+uniform shader bright;
+uniform float uScale;
+uniform float uPassScale;
+half4 main(float2 p) {
+    // Parlak yerlerin çevreye yayılması: iki halkada 12 örnek (≈ 14 ve 30 px). Yakın halka ağır basar → kenardan dışa sönen ince ışıma.
+    float a = 14.0 * uScale * uPassScale;
+    float b = 30.0 * uScale * uPassScale;
+    float d = b * 0.7071;
+    float n = float(bright.eval(p).r) * 2.0;
+    n += float(bright.eval(p + float2(a, 0.0)).r + bright.eval(p - float2(a, 0.0)).r + bright.eval(p + float2(0.0, a)).r + bright.eval(p - float2(0.0, a)).r);
+    float f = float(bright.eval(p + float2(b, 0.0)).r + bright.eval(p - float2(b, 0.0)).r + bright.eval(p + float2(0.0, b)).r + bright.eval(p - float2(0.0, b)).r);
+    f += float(bright.eval(p + float2(d, d)).r + bright.eval(p - float2(d, d)).r + bright.eval(p + float2(d, -d)).r + bright.eval(p + float2(-d, d)).r);
+    return half4(half3(half((n + f * 0.5) * 0.1)), 1.0);
+}
+
+// @pass small scale=0.5
+uniform shader image;
+half4 main(float2 p) {
+    // Karenin yarı boy kopyası (2×2 ortalama). Sonraki geçiş onu KENDİ boyutunda okur: motor o zaman tek pikseli alır, süzme yapmaz
+    // (≈ 4 kat ucuz). Merkez ve keskinlik komşuları buradan gelir.
+    return image.eval(p);
+}
+
+// @pass delta scale=0.5 in=small,spread
+uniform shader image;
+uniform shader small;
+uniform shader spread;
+uniform float2 uResolution;
+uniform float uScale;
+uniform float uPassScale;
+uniform float uFrame;
+uniform float uSeed;
+uniform half3 shadowColor;   // @color @label "Gölge rengi" @default #5A78FF @desc "Koyu yerlere sürülen renk; gri seçilirse boya yok."
+uniform float shadowTint;    // @label "Gölge boyası" @min 0 @max 1 @default 0.07 @dice 0 0.6 @desc "Gölge renginin gücü; 0 = gölgeler kendi renginde."
+uniform half3 lightColor;    // @color @label "Işık rengi" @default #FF8050 @desc "Açık yerlere sürülen renk; gri seçilirse boya yok."
+uniform float lightTint;     // @label "Işık boyası" @min 0 @max 1 @default 0.079 @dice 0 0.4 @desc "Işık renginin gücü; 0 = açık yerler kendi renginde."
+uniform float contrast;      // @label "Kontrast" @min 0.5 @max 2 @default 1.12 @dice 0.85 1.4 @desc "1 = değişmez; büyüdükçe koyular siyaha, açıklar beyaza yaklaşır."
+uniform float saturation;    // @label "Doygunluk" @min 0 @max 2 @default 1.12 @dice 0.3 1.4 @desc "0 = siyah-beyaz, 1 = değişmez, 2 = çok canlı."
+uniform float gamma;         // @label "Gama" @min 0.5 @max 2 @default 1 @dice 0.85 1.2 @desc "Orta tonların parlaklığı; 1 = değişmez, büyük = aydınlık, küçük = karanlık (siyah ve beyaz yerinde kalır)."
+uniform float bloom;         // @label "Uç parlama" @min 0 @max 1 @default 0.25 @dice 0 0.6 @desc "En parlak yerlerin hafifçe taşıp çevresini aydınlatması."
+uniform float sharpness;     // @label "Keskinlik" @min 0 @max 2 @default 0.35 @dice 0.2 0.9 @desc "İnce ayrıntının ne kadar öne çıkacağı; 0 = değişmez."
+uniform float chroma;        // @label "Renk ayrışması (px)" @unit px @min 0 @max 16 @default 0.65 @dice 0 3 @desc "Kırmızı/mavinin köşedeki kayması; sürekli 0,5–1 yeter, vuruşa anahtar kare ile 6–10 verin."
+uniform float grain;         // @label "Gren" @min 0 @max 0.3 @default 0.035 @dice 0 0.1 @desc "Her karede değişen, film gibi yumuşak taneli kumlanma."
+uniform float vignette;      // @label "Vinyet" @min 0 @max 1 @default 0.36 @dice 0.1 0.6 @desc "Köşelerin kararması; 0 = yok."
+
+half4 main(float2 p) {
+    float3 w = float3(0.2126, 0.7152, 0.0722);
+    float3 c = float3(small.eval(p).rgb);
+
+    // (1) Gama, doygunluk, kontrast: son geçişteki adımların AYNISI (b). Son geçişe yalnız "bundan sonra ne değişti" gönderilir.
+    float3 b = c;
+    if (gamma != 1.0) for (int once = 0; once < 1; once++) {
+        float bend = (gamma - 1.0) * (2.39 - 0.78 * gamma);
+        b *= (1.0 + bend) - b * bend;
+    }
+    b = b * (saturation * contrast) + ((dot(b, w) * (1.0 - saturation) - 0.5) * contrast + 0.5);
+
+    // (2) Renk ayrışması: kırmızı merkezden dışa, mavi içe kayar. Kayma merkezde 0'dır ama çabuk büyür (yarı yolda köşedekinin
+    // %87'si) → yüzün kenarında da incecik turuncu/mavi saçak seçilir, yalnız köşelerde değil. (0,707: köşede tam 'chroma' piksel.)
+    float2 v = p / uResolution * 2.0 - 1.0;                           // merkez (0,0), köşe (±1,±1)
+    float2 q = p - uResolution * 0.5;
+    float r2 = 4.0 * dot(q, q) / dot(uResolution, uResolution);       // merkez 0, köşe 1; DAİRE biçimli (dar kenar uzun kenardan az etkilenir)
+    float2 off = v * (chroma * uPassScale * 0.7071 * (2.0 - r2));
+    float red = float(image.eval(p + off).r) - c.r;                   // kayan kanalın yerindekinden farkı = saçak
+    float blue = float(image.eval(p - off).b) - c.b;
+
+    // (3) Keskinlik: nokta ile çevresindeki üç noktanın (120° aralıklı) ortalaması arasındaki fark = ince ayrıntı; geri eklenir
+    // (en çok ±0,12: beyaz hale çıkmaz).
+    float o = max(2.0 * uScale * uPassScale, 1.0);                    // en az bir komşu piksel (küçük karede de çalışsın)
+    float soft = float(small.eval(p + float2(0.0, -o)).g + small.eval(p + float2(0.866, 0.5) * o).g + small.eval(p + float2(-0.866, 0.5) * o).g) * 0.33333;
+    float3 g = clamp(b + (float3(red * saturation, 0.0, blue * saturation) + clamp(c.g - soft, -0.12, 0.12) * sharpness) * contrast, 0.0, 1.0);
+    float l = dot(g, w);
+
+    // (4) Parlak yerlerin halesi: çevresine ince bir ışıma taşar (screen: kalan karanlığın bir payı kadar, asla patlamaz).
+    g += (1.0 - g) * (float(spread.eval(p).r) * 0.28 * bloom);
+
+    // (5) Gölge/ışık rengi: koyu piksel gölge rengiyle, açık piksel ışık rengiyle ÇARPILIR; arası yumuşak geçer.
+    // Çarpan = 1 + güç × (renk − rengin kendi parlaklığı): yalnız TON değişir, parlaklık yerinde kalır; tam siyah siyah kalır.
+    float bright = smoothstep(0.0, 0.8, l);                           // 0 = gölge, 1 = ışık
+    float3 tone = float3(shadowColor) * (shadowTint * (1.0 - bright)) + float3(lightColor) * (lightTint * bright);
+    g *= 1.0 + tone - dot(tone, w);
+    // Bir kanal 1'i aşarsa üçü birden küçültülür: yalnız o kanal kırpılsaydı mavi ışık beyaz yerde turkuaza, sarı ışık yeşile kayardı.
+    g /= max(max(g.r, max(g.g, g.b)), 1.0);
+    // Uç parlama RENKTEN SONRA: hafif boyalı kâğıt beyazı yeniden bembeyaz parlar, sıcaklık yalnız ara tonlarda ve gölgeli kenarda kalır.
+    // Güçlü boyada (Kızıl, Gece mavisi) boyanan kanal 0,82'nin altında olduğu için renk silinmez.
+    g = min(g + max(g - 0.82, 0.0) * bloom, 1.0);
+
+    // (6) Vinyet: orta daire tertemiz (yarıçapın %45'i), oradan köşeye doğru yumuşakça kararır (uzun kenarın ortası ~%55, köşe %80 pay).
+    float dark = max(r2 - 0.2, 0.0) * 1.25;
+    g *= 1.0 - vignette * dark * dark * (2.2 - 1.4 * dark);
+
+    // (7) Gren: her noktaya, her karede yeni bir ± sayı (siyahta ve beyazda da vardır: "kâğıt" hissi buradan gelir).
+    // Yarı boyutta üretildiği için taneler film gibi ~2 piksel ve yumuşaktır.
+    if (grain > 0.0) for (int once = 0; once < 1; once++) {
+        // Ucuz rastgele sayı: konum + kare + tohum kesirli sayıya çevrilir, kendisiyle çarpılıp karıştırılır, yine yalnız kesri alınır.
+        // (hash12'nin iki boyutlu, daha ucuz kardeşi.)
+        float2 f = fract(floor(p) * float2(0.1031, 0.1137) + fract(uFrame * float2(0.618034, 0.754877) + uSeed * 0.0137));
+        f += dot(f, f.yx + 33.33);
+        g += (fract((f.x + f.y) * f.x) - 0.5) * grain;
+    }
+    return half4(half3((g - b) * 0.5 + 0.50196), 1.0);                // fark −1..1 → 0..1; 128/255 = "fark yok" tam saklanır
+}
+
+// @pass final in=delta
+uniform shader image;
+uniform shader delta;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float contrast;
+uniform float saturation;
+uniform float gamma;
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float3 g = float3(c.rgb);
+    // Gama: siyah ve beyaz yerinde kalır, yalnız orta tonlar açılır/kararır. x + x·(1 − x)·bükme: üs almanın (pow) ucuz benzeri;
+    // 0,5 grisi pow ile aynı yere gider. (Tek turluk döngü: gama 1 iken bu bölüm hiç hesaplanmaz.)
+    if (gamma != 1.0) for (int once = 0; once < 1; once++) {
+        float bend = (gamma - 1.0) * (2.39 - 0.78 * gamma);
+        g *= (1.0 + bend) - g * bend;
+    }
+    // Doygunluk (gri ↔ renk) ve kontrast (orta griden uzağa itme) ikisi de "çarp + topla": tek adımda birleşir.
+    // Yarı boyutta hesaplanan her şey (renk, saçak, parlama, vinyet, gren) tek toplamada gelir; kırpma en sonda bir kez.
+    float l = dot(g, float3(0.2126, 0.7152, 0.0722));
+    g = clamp(g * (saturation * contrast) + ((l * (1.0 - saturation) - 0.5) * contrast - 0.50392) + float3(delta.eval(p).rgb) * 2.0, 0.0, 1.0);
+    // Güç 1'in altındaysa asıl kareyle karıştır (0 → kare bayt bayt aynı). Çoğu kare Güç 1'dir: o zaman bu adım atlanır.
+    if (uEnv * uIntensity < 1.0) for (int once = 0; once < 1; once++) g = mix(float3(c.rgb), g, max(uEnv * uIntensity, 0.0));
+    return half4(half3(g), c.a);
+}

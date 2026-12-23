@@ -54,17 +54,17 @@ namespace MyProject.UI.Editor
         {
             if (_session == null) return false;
             ItemInfo it = FindInfo(id);
-            if (it == null || it.Kind != ItemKind.VideoClip) { Report("Kareyi dondurmak için bir video klibi seçin.", true); return false; }
+            if (it == null || it.Kind != ItemKind.VideoClip) { Report(UiText.T("timeline.freezeNeedsVideo"), true); return false; }
             long at = PlayheadNow;
             if (at <= it.Start || at >= it.End)
             {
-                Report("Kareyi dondurmak için oynatma kafasını " + id + " klibinin içine getirin (" + Sec(it.Start) + "–" + Sec(it.End) + " sn; kafa " + Sec(at) + " sn).", true);
+                Report(UiText.F("timeline.freezeNeedsPlayhead", ItemName(it), Sec(it.Start), Sec(it.End), Sec(at)), true);
                 return false;
             }
             int counter;
             _session.Document.IdCounters.TryGetValue("cl", out counter);
             if (!Send("freezeFrame", new JObject { ["id"] = id, ["atMs"] = at, ["durationMs"] = durationMs },
-                    Sec(at) + " sn'deki kare " + Sec(durationMs) + " sn donduruldu (sağdaki klipler kaydı).")) return false;
+                    UiText.F("timeline.frozen", Sec(at), Sec(durationMs)))) return false;
             // Yeni donmuş parça: komuttan sonra doğan, freezeAtMs'li klip
             ClipItem frozen = _session.Document.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.FreezeAtMs.HasValue && IdNumber(c.Id) > counter);
             if (frozen != null) SelectById(frozen.Id);
@@ -83,7 +83,7 @@ namespace MyProject.UI.Editor
         {
             if (_session == null) return false;
             ItemInfo anchor = FindInfo(anchorId);
-            if (anchor == null || anchor.Clip == null || anchor.Clip.IsImage) { Report("Ters oynatma için video ya da ses klibi seçin.", true); return false; }
+            if (anchor == null || anchor.Clip == null || anchor.Clip.IsImage) { Report(UiText.T("timeline.reverseNeedsClip"), true); return false; }
             bool value = !anchor.Clip.Reverse;
             var ids = IsSelected(anchorId) ? _selected.ToList() : new System.Collections.Generic.List<string> { anchorId };
             var cmds = new JArray();
@@ -92,8 +92,8 @@ namespace MyProject.UI.Editor
                 ItemInfo it = FindInfo(id);
                 if (it != null && it.Clip != null && !it.Clip.IsImage) cmds.Add(Cmd("setClip", new JObject { ["id"] = id, ["reverse"] = value }));
             }
-            string who = cmds.Count == 1 ? anchorId : cmds.Count + " klip";
-            return SendBatch(cmds, value ? who + " ters oynuyor." : who + " düz oynuyor.");
+            string who = cmds.Count == 1 ? anchorId : UiText.F("timeline.clipCount", cmds.Count);
+            return SendBatch(cmds, value ? UiText.F("timeline.playsReverse", who) : UiText.F("timeline.playsForward", who));
         }
     }
 }

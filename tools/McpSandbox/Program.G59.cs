@@ -17,7 +17,7 @@ namespace McpSandbox
                 && !plain.Json["effects"].Any(e => (string)e["code"] == "gradient" || (string)e["code"] == "lensflare"), plain.Summary);
             ToolCall gl = c.Call("list_effects", new JObject { ["generators"] = true });
             var gens = gl.Json == null ? null : gl.Json["generators"] as JArray;
-            Check("generators=true: 8 üretici (gradient … solid), her birinde ad ve parametre listesi", gl.Ok && gens != null && gens.Count == 8
+            Check("generators=true: 9 üretici (gradient … solid), her birinde ad ve parametre listesi", gl.Ok && gens != null && gens.Count == 9
                 && (string)gens[0]["code"] == "gradient" && (string)gens[7]["code"] == "solid" && gens.All(g => ((string)g["name"] ?? "").Length > 0 && g["params"] is JArray), gl.Raw);
             Check("generators=true efekt listesini değiştirmez", gl.Ok && gl.Json["effects"].Count() == plain.Json["effects"].Count());
 

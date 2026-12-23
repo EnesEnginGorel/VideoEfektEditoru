@@ -60,6 +60,7 @@ namespace MyProject.Engine.Render
             public int CharStart;     // bloktaki ilk harfin sırası (daktilo animasyonu için)
             public int WordIndex;     // item.Words içindeki sıra; kelimesiz metinde -1
             public float[] Advances;  // harf aralığı ≠ 0 ise harf başına ilerleme
+            public List<GlyphFallback.Run> Runs;   // G82: yedek tip gereken kelimede parçalar; null = hepsi ana tipte (eski çizim yolu)
         }
 
         internal sealed class LineBox
@@ -110,9 +111,9 @@ namespace MyProject.Engine.Render
             return l;
         }
 
-        internal static SKFont MakeFont(TextStyleSpec spec)
+        internal static SKFont MakeFont(TextStyleSpec spec, SKTypeface face = null)
         {
-            var font = new SKFont(FontLibrary.Get(spec.Font, spec.Bold), (float)spec.SizePx)
+            var font = new SKFont(face ?? FontLibrary.Get(spec.Font, spec.Bold), (float)spec.SizePx)
             {
                 Subpixel = true,                       // alt piksel konumlama: ölçekli çizimde harf aralıkları titremez
                 Hinting = SKFontHinting.None,          // ızgaraya oturtma yok: 480p ve 1080p aynı biçimi ölçekler
@@ -154,6 +155,7 @@ namespace MyProject.Engine.Render
                     }
                 }
 
+                string language = GlyphFallback.Language(item);   // G82: Han harflerinde yedek tip seçimi için
                 int line = 0;
                 float curW = 0;
                 int countInLine = 0;
@@ -171,7 +173,8 @@ namespace MyProject.Engine.Render
                     }
                     string text = TextStyleSpec.ApplyCase(t.Key, spec.Case);
                     float[] adv;
-                    float textW = MeasureWord(font, text, ls, out adv);
+                    List<GlyphFallback.Run> runs = GlyphFallback.Split(spec.Font, spec.Bold, text, language);
+                    float textW = MeasureWord(spec, font, text, ls, runs, out adv);
                     // Vurgu ölçeği > 1 ise kelime büyüyünce komşusuna girmesin: her kelimeye büyümüş hâli kadar YER ayrılır (yazı yerinde ortalanır).
                     // Yer her karede aynıdır (vurgu gelip gidince kelimeler kaymaz); boşluk yine yazı tipinin boşluğu + harf aralığıdır.
                     float w = textW;
@@ -183,7 +186,7 @@ namespace MyProject.Engine.Render
                         line++; curW = 0; countInLine = 0; lineWordStart.Add(l.Words.Count);
                     }
                     float x = countInLine > 0 ? curW + space : 0;
-                    l.Words.Add(new WordBox { Text = text, X = x, Width = w, TextW = textW, Line = line, CharStart = chars, WordIndex = t.Value, Advances = adv });
+                    l.Words.Add(new WordBox { Text = text, X = x, Width = w, TextW = textW, Line = line, CharStart = chars, WordIndex = t.Value, Advances = adv, Runs = runs });
                     chars += text.Length;
                     curW = x + w;
                     countInLine++;
@@ -206,18 +209,36 @@ namespace MyProject.Engine.Render
             return l;
         }
 
-        private static float MeasureWord(SKFont font, string text, float ls, out float[] advances)
+        /// <summary>Kelimenin genişliği. Yedek tip gerekiyorsa (runs != null) her parça KENDİ tipiyle ölçülür; çizim aynı parçaları kullanır.</summary>
+        private static float MeasureWord(TextStyleSpec spec, SKFont font, string text, float ls, List<GlyphFallback.Run> runs, out float[] advances)
         {
             advances = null;
-            if (ls == 0f || text.Length == 0) return font.MeasureText(text);
-            advances = new float[text.Length];
+            if (runs == null && (ls == 0f || text.Length == 0)) return font.MeasureText(text);
+            if (ls != 0f) advances = new float[text.Length];
             float sum = 0;
-            for (int i = 0; i < text.Length; i++)
+            if (runs == null) MeasurePart(font, text, 0, text.Length, ls, advances, ref sum);
+            else
+                foreach (GlyphFallback.Run run in runs)
+                {
+                    using (SKFont f = MakeFont(spec, run.Face))
+                    {
+                        float before = sum;
+                        MeasurePart(f, text, run.Start, run.Length, ls, advances, ref sum);
+                        run.Width = sum - before;
+                    }
+                }
+            return advances == null ? sum : sum - ls;   // son harften sonra aralık yok
+        }
+
+        private static void MeasurePart(SKFont font, string text, int start, int length, float ls, float[] advances, ref float sum)
+        {
+            if (advances == null) { sum += font.MeasureText(text.Substring(start, length)); return; }
+            // harf harf: emoji gibi çift kod birimli karakter tek harftir (ikinci yarının ilerlemesi 0 kalır)
+            for (int i = start; i < start + length; i += GlyphFallback.CharLength(text, i))
             {
-                advances[i] = font.MeasureText(text[i].ToString()) + ls;
+                advances[i] = font.MeasureText(text.Substring(i, GlyphFallback.CharLength(text, i))) + ls;
                 sum += advances[i];
             }
-            return sum - ls;   // son harften sonra aralık yok
         }
 
         // ---------------------------------------------------------------- Çizim
@@ -280,6 +301,7 @@ namespace MyProject.Engine.Render
                         if (shown != int.MaxValue)
                         {
                             int vis = Math.Min(text.Length, shown - wb.CharStart);
+                            if (vis > 0 && vis < text.Length && char.IsHighSurrogate(text[vis - 1])) vis--;   // daktilo emojiyi ortadan bölmesin
                             if (vis <= 0) continue;
                             text = vis < text.Length ? text.Substring(0, vis) : text;
                         }
@@ -360,6 +382,25 @@ namespace MyProject.Engine.Render
             dx = Math.Cos(angle) * ShakePx;
             dy = Math.Sin(angle) * ShakePx;
             deg = (step == 0 ? 1.0 : -1.0) * ((h & 1024u) != 0u ? ShakeDeg : -ShakeDeg);
+        }
+
+        /// <summary>Yazı bloğunun tuval pikselindeki boyu (kenar payı dahil).</summary>
+        internal SKSize BlockSize(Prepared p, int canvasW, int canvasH, double scale)
+        {
+            Layout l = GetLayout(p, canvasW, canvasH);
+            float k = (float)(canvasH / RefHeight * scale), m = Margin(p.Spec, l);
+            return new SKSize((l.BlockW + 2 * m) * k, (l.BlockH + 2 * m) * k);
+        }
+
+        /// <summary>G101: tuval ortasına çizilen yazının (eğim, giriş/çıkış canlandırması ve gölge payı dahil) taşmadan sığdığı en büyük ölçek.</summary>
+        internal double LargestScaleInside(Prepared p, int canvasW, int canvasH)
+        {
+            SKSize b = BlockSize(p, canvasW, canvasH, 1.0);
+            double grow = 1.0, slack = ShakePx;
+            if (p.Spec.In != null || p.Spec.Out != null) { grow = 1.2; slack += SlideDistancePx; }   // outBack/outElastic 1'i aşar; kayma 60 px
+            double pad = 2 * slack * canvasH / RefHeight, w = b.Width + pad, h = b.Height + pad;
+            double a = Math.Abs(p.Spec.TiltDeg) * Math.PI / 180.0, cos = Math.Abs(Math.Cos(a)), sin = Math.Abs(Math.Sin(a));
+            return Math.Min(canvasW / ((w * cos + h * sin) * grow), canvasH / ((w * sin + h * cos) * grow));
         }
 
         private static float Margin(TextStyleSpec s, Layout l)
@@ -466,7 +507,7 @@ namespace MyProject.Engine.Render
                     paint.Color = Col(sh.Rgb, sh.Opacity);
                     SKMaskFilter blur = sh.BlurPx > 0 ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, (float)(sh.BlurPx / 2.0)) : null;
                     paint.MaskFilter = blur;
-                    DrawString(canvas, text, wb, tx + (float)sh.DxPx, baseline + (float)sh.DyPx, font, paint);
+                    DrawString(canvas, spec, text, wb, tx + (float)sh.DxPx, baseline + (float)sh.DyPx, font, paint);
                     paint.MaskFilter = null;
                     if (blur != null) blur.Dispose();
                 }
@@ -481,7 +522,7 @@ namespace MyProject.Engine.Render
                     paint.StrokeWidth = (float)(2.0 * (strokeW + spec.Halo.WidthPx));
                     paint.StrokeJoin = SKStrokeJoin.Round;
                     paint.Color = Col(spec.Halo.Rgb, 1.0);
-                    DrawString(canvas, text, wb, tx, baseline, font, paint);
+                    DrawString(canvas, spec, text, wb, tx, baseline, font, paint);
                 }
                 if (!over) return;   // finally bloğu Restore'ları yine yapar
 
@@ -494,7 +535,7 @@ namespace MyProject.Engine.Render
                     paint.StrokeWidth = (float)(2.0 * spec.Stroke.WidthPx);
                     paint.StrokeJoin = SKStrokeJoin.Round;
                     paint.Color = Col(spec.Stroke.Rgb, 1.0);
-                    DrawString(canvas, text, wb, tx, baseline, font, paint);
+                    DrawString(canvas, spec, text, wb, tx, baseline, font, paint);
                 }
 
                 // dolgu
@@ -502,7 +543,7 @@ namespace MyProject.Engine.Render
                 paint.IsAntialias = true;
                 paint.Style = SKPaintStyle.Fill;
                 paint.Color = Col(rgb, 1.0);
-                DrawString(canvas, text, wb, tx, baseline, font, paint);
+                DrawString(canvas, spec, text, wb, tx, baseline, font, paint);
             }
             finally
             {
@@ -512,15 +553,37 @@ namespace MyProject.Engine.Render
         }
 
         // layer = true iken Save + SaveLayer iki kez Restore ister; yukarıdaki finally ikisini de yapar
-        private static void DrawString(SKCanvas canvas, string text, WordBox wb, float x, float baseline, SKFont font, SKPaint paint)
+        private static void DrawString(SKCanvas canvas, TextStyleSpec spec, string text, WordBox wb, float x, float baseline, SKFont font, SKPaint paint)
         {
-            if (wb.Advances == null) { canvas.DrawText(text, x, baseline, font, paint); return; }
-            // harf aralığı ≠ 0: harfleri tek tek, ölçümdeki ilerlemelerle diz
-            float cx = x;
-            for (int i = 0; i < text.Length; i++)
+            if (wb.Runs == null)
             {
-                canvas.DrawText(text[i].ToString(), cx, baseline, font, paint);
-                cx += wb.Advances[i];
+                if (wb.Advances == null) canvas.DrawText(text, x, baseline, font, paint);
+                else DrawLetters(canvas, text, 0, text.Length, wb.Advances, x, baseline, font, paint);
+                return;
+            }
+            // yedek tipli kelime: parça parça, ölçümdeki genişliklerle diz (text daktiloda kısalmış olabilir)
+            float cx = x;
+            foreach (GlyphFallback.Run run in wb.Runs)
+            {
+                if (run.Start >= text.Length) break;
+                int length = Math.Min(run.Length, text.Length - run.Start);
+                using (SKFont f = MakeFont(spec, run.Face))
+                {
+                    if (wb.Advances == null) canvas.DrawText(text.Substring(run.Start, length), cx, baseline, f, paint);
+                    else DrawLetters(canvas, text, run.Start, length, wb.Advances, cx, baseline, f, paint);
+                }
+                cx += run.Width;
+            }
+        }
+
+        // harf aralığı ≠ 0: harfleri tek tek, ölçümdeki ilerlemelerle diz
+        private static void DrawLetters(SKCanvas canvas, string text, int start, int length, float[] advances, float x, float baseline, SKFont font, SKPaint paint)
+        {
+            float cx = x;
+            for (int i = start; i < start + length; i += GlyphFallback.CharLength(text, i))
+            {
+                canvas.DrawText(text.Substring(i, GlyphFallback.CharLength(text, i)), cx, baseline, font, paint);
+                cx += advances[i];
             }
         }
     }

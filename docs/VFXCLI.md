@@ -3,6 +3,11 @@
 Proje belgesini ve görüntü üretimini komut satırından yönetir; formla aynı `EditorSession` komutlarını ve aynı `Renderer`'ı kullanır
 (önizleme ile çıktı aynı koddan geçer). İnsan ve yapay zekâ aynı komutları kullanır. Exe: `tools\vfxcli\bin\Debug\net48\vfxcli.exe`.
 
+## Önce bunu okuyun (3 satır)
+- **Taslak** (düzenleme turları): `vfxcli render proje.vfxproj --out taslak.mp4 --height 480 --gpu` — küçük kare + GPU (ölçüm: 1080p, 5 efekt: CPU 172 ms → GPU 18 ms/kare). GPU yoksa CPU'da çizilir.
+- **Son çıktı**: `--height` ve `--gpu` VERMEDEN (tam boyut, CPU, belirlenimli: aynı proje = bayt bayt aynı kareler) ya da `--preset reels|tiktok|youtube`.
+- **Müziğe göre zaman**: `vfxcli analyze proje.vfxproj`, sonra komutlarda ms yerine `"beat:8"`, `"bar:2"`, süre için `"beats:2"` — [ayrıntı](#g84-vuruş-birimi-beat35).
+
 ## Alt komutlar
 | Komut | Ne yapar |
 |---|---|
@@ -18,18 +23,19 @@ Proje belgesini ve görüntü üretimini komut satırından yönetir; formla ayn
 | `vfxcli apply <proje> <komut.json\|-> [--dry-run]` | Komut ya da komut DİZİSİ (atomik) uygular, kaydeder; `-` = stdin (UTF-8) |
 | `vfxcli describe <proje>` | Projenin metin özeti (JSON değil) |
 | `vfxcli frame <proje> --at <ms> --out <png> [--height N]` | Tek kareyi efektlerle PNG yazar |
-| `vfxcli render <proje> --out <mp4> [--height N] [--no-audio]` | Tüm videoyu efektlerle mp4 yazar; ilerleme stderr'e `%37` |
+| `vfxcli render <proje> --out <mp4> [--height N] [--no-audio] [--gpu]` | Tüm videoyu efektlerle mp4 yazar; ilerleme stderr'e `%37`. `--gpu`: GPU varsa GPU'da çizer (hızlı taslak); varsayılan CPU (belirlenimli) |
 | `vfxcli render <proje> --out <x.gif> [--fps 15] [--width 480] [--height N]` | Uzantı `.gif` ise: önce %TEMP%'e sessiz mp4, sonra iki geçişli paletle GIF (geçici mp4 silinir). `--fps` 5–30, `--width` 120–1080 |
 | `vfxcli scenes <video\|proje.vfxproj> [--threshold 0.4] [--json]` | Sahne kesmelerini bulur. `--json`: `[{"atMs":1000,"score":0.724}]` (`score` yoksa `null`); yoksa metin liste |
 | `vfxcli scenes <proje> --add-markers [--label kesme]` | Her kesmeye `addMarker`; hepsi TEK Batch (atomik, tek geri alma adımı), proje atomik kaydedilir |
 | `vfxcli scenes <proje> --place <efekt> [--offset-ms -40]` | Her kesmeye `addEffect` (tek Batch); başlangıç = kesme + offset (0'ın altı 0'a kıstırılır). `--add-markers` ile birlikte verilebilir |
-| `vfxcli analyze <video\|proje> [--force]` | (G45) Sesi/görüntüyü bir kez analiz eder → `analysis.json` yolu + özet (BPM, güven, vuruş/sessizlik sayısı, LUFS, sahne kesmesi); önbellekli. Ayrıntı: [ANALIZ.md](ANALIZ.md) |
+| `vfxcli analyze <video\|proje> [--force] [--score]` | (G45, `--score` G86: video medyalarına an puanı; [ANALIZ.md](ANALIZ.md) "Klip an puanı") Sesi/görüntüyü bir kez analiz eder → `analysis.json` yolu + özet (BPM, güven, vuruş/sessizlik sayısı, LUFS, sahne kesmesi); önbellekli. Ayrıntı: [ANALIZ.md](ANALIZ.md) |
 | `vfxcli beats <video\|proje> [--json] [--min-strength 0.3] [--accents-only] [--every 1\|2\|4] [--media md_2]` | (G45) Müziğin vuruşları: BPM, güven, `{atMs, strength, downbeat, accent}`; projede PROJE zamanında |
+| `vfxcli beats <proje> --cuts [--json] [--media md_2]` | (G86) Kesim–vuruş raporu: her kesmenin en yakın vuruşa **işaretli** sapması (ms; artı = geç), ≤ 70 ms oranı, medyan, en kötü 5. Yalnız okur. MCP: `beats` + `cuts: true` |
 | `vfxcli beats <proje> --add-markers [--label vuruş]` · `--place <efekt> [--offset-ms -40] [--every 2\|4] [--min-confidence 0.3]` | (G45) Vuruşlara işaret / efekt (tek Batch, atomik, kaydeder; `scenes` ile aynı desen). Güven < eşik ise `LOW_CONFIDENCE` ile durur |
 | `vfxcli structure <video\|proje> [--json] [--add-markers] [--media md_2]` | (G77) Müziğin yapısı: bölümler `{startMs,endMs,kind,energy}` (`intro`, `build`, `drop`, `break`, `outro`, `verse`) + drop anları `{atMs,strength}`; projede PROJE zamanında. `--add-markers` (proje): bölüm başlarına ve drop'lara `giriş`/`yükseliş`/`drop`/`kırılma`/`çıkış` işareti, tek Batch (atomik, tek geri al), proje kaydedilir. `analyze` özetinde `sectionCount` + `firstDropMs`. Yöntem: [ANALIZ.md](ANALIZ.md) "Müzik yapısı" |
 | `vfxcli silence <video\|proje> [--threshold-db -35] [--min-ms 400] [--json]` | (G45) Sessiz aralıklar `{startMs,endMs,durationMs}` — YALNIZ ÖNERİ, kesme uygulanmaz |
 | `vfxcli loudness <video\|proje> [--media md_1]` | (G45) Entegre LUFS, LRA, gerçek tepe dBTP, 1 sn'lik seri, en yüksek an — JSON |
-| `vfxcli lint <proje> [--fast] [--json]` | (G45) Proje denetimi; `error` varsa çıkış 1. `--fast` yalnız render'sız kontroller; yoksa ≤ 480p render + ilk/son kare, donmuş görüntü, çıktı sesi |
+| `vfxcli lint <proje> [--fast] [--json]` | (G45) Proje denetimi; `error` varsa çıkış 1. `--fast` yalnız render'sız kontroller; yoksa ≤ 480p render + ilk/son kare, ortadaki siyah aralık, **ölçülen flaş** (resmî uygunluk testi değildir), donmuş görüntü, müzikli projede iç sessizlik, çıktı sesi (bulgu türleri: [ANALIZ.md](ANALIZ.md) "Lint") |
 | `vfxcli moments <proje> [--count 6] [--sheet out.png] [--cols 3] [--height 360]` | (G45) En önemli N an (güçlü vuruş, sahne kesmesi, en yüksek ses, efekt başlangıcı) + isteğe bağlı contact sheet |
 | `vfxcli keycolor <proje> --clip cl_1 [--at 1500]` | (G63) Klibin EFEKTSİZ karesinin kenar şeridinden zemin rengini tahmin eder (renk anahtarı için); JSON `{ok, clip, atMs, color, coverage, confidence, warning?}`. Projeyi DEĞİŞTİRMEZ |
 
@@ -103,6 +109,10 @@ Geçerliyse çıkış 0 ve `{"ok":true,"code":"benim_efektim","name":...,"params
 Hatalıysa çıkış 1 ve `{"ok":false,"errors":[{"code":"COMPILE_ERROR","line":12,"message":"...","hint":"docs\\EFEKT_YAZMA.md §9"}]}`;
 `code` `COMPILE_ERROR` (SkSL derlenmedi) ya da `INVALID_EFFECT_FILE` (üst bilgi/parametre hatası) olur, `line` KENDİ dosyanın satırıdır (0 = satıra bağlanamadı).
 Dosya yoksa çıkış 2. `weight`: hafif (≤ 40 ms/kare, 1080p) · orta (≤ 120) · ağır · çok ağır.
+
+**Etkisiz ayar taraması (G80):** `check-effect` sayı parametrelerini uçtan uca dener; hiçbir değerde görüntüyü değiştirmeyen ya da aralığının
+%35'inden fazlası ölü olan parametre `warnings` listesine yazılır (hata değildir, çıkış 0 kalır). `params[]` içinde koşullu ayarın `showIf`
+alanı da görünür (`docs\EFEKT_YAZMA.md` §5.1). Çok ağır efektte tarama atlanır.
 
 Katman komutları (G57-B): `{"command":"fitClip","args":{"id":"cl_1","mode":"fill"}}` (tuvali doldur) · `{"command":"applyAnimation","args":{"id":"cl_1","preset":"fade","kind":"in","durationMs":500}}` (hazır giriş/çıkış, `kenBurns`) · karışım modu: `setClip`/`setText`/`setItem` içinde `"blend":"multiply"` (`normal, screen, add, multiply, overlay, softlight, darken, lighten`).
 
@@ -192,6 +202,9 @@ tools\vfxcli\bin\Debug\net48\vfxcli.exe render motion.vfxproj --out motion.mp4 -
 
 - `addGenerator {generator, startMs?=0, durationMs?=5000, track?, params?, blend?, seed?}` → `createdIds` = `[cl_N, fx_N]` (klip + üretici öğesi). `track` verilmezse aralığı boş video izi, yoksa üstte yeni iz.
 - Karışım verilmezse üreticinin kendi varsayılanı yazılır (`aurora`, `lensflare` = `screen`; ötekiler `normal`). Video üstüne ışık katmanı: yalnız `addGenerator lensflare` yeter.
+- Hareketli öğeye gerçek kamera izi (G101): `{"command":"setMotionBlur","args":{"amount":0.8}}` bütün projeye; `"id"` ile tek klip, yazı ya da `camera`. Ayrı bulanıklık efekti gerekmez, hareket bitince kendiliğinden keskinleşir.
+- Bir öğeye birçok anahtar tek komutta (G101): `{"command":"setKeyframes","args":{"id":"cl_1","keys":[{"path":"transform.scale","tMs":0,"v":1.4,"ease":"outExpo"},{"path":"transform.scale","tMs":300,"v":1}]}}`.
+- Zoom ve dönme bir noktanın (ör. yüzün) çevresinde olsun (G101): `{"command":"setTransform","args":{"id":"cl_1","anchorX":0.5,"anchorY":0.3}}`.
 - Üretici parametreleri `fx_N` kimliğiyle değişir: `setParam {"id":"fx_2","name":"size","value":1.4}`, `setKeyframe`, `setModulator`. Klibin kendisi (`cl_N`) sıradan kliptir: `moveClip`, `trimClip`, `splitAt`, `setTransform`, `setMask`, `setClip {blend}`, klip efekti (`addEffect {"clip":"cl_1",…}`), geçiş.
 - `setGenerator {clip, generator}`: tür değişir; aynı adlı uyumlu ayarlar korunur, elle değiştirdiğin ama yeni türe uymayanlar uyarıda sayılır.
 - `describe` satırı: `cl_1 · üretici Gradyan (Doğrusal) · 0.000–5.000 sn · fx_1 gradient …`. `lint`: `GENERATOR_HIDES_BELOW` (bilgi): opak üretici alttaki videoyu tamamen örtüyorsa "karışımı Ekran/Topla yapın ya da opaklığı düşürün".
@@ -220,6 +233,7 @@ vfxcli new proje.vfxproj klip.mp4
 vfxcli analyze proje.vfxproj                                  # BPM 120.0, güven 0.98, 60 vuruş, LUFS, sessizlik … → klip.mp4.analysis.json
 vfxcli beats proje.vfxproj --every 4                          # önce bak: ölçü başı vuruşlar (metin); --json makine biçimi
 vfxcli beats proje.vfxproj --place flash --every 2            # her ikinci vuruşa flash, TEK atomik adım, kaydedildi (40 ms önce başlar)
+vfxcli beats proje.vfxproj --cuts                             # (G86) kesmeler vuruşa oturdu mu: sapma listesi + oran + medyan
 vfxcli lint proje.vfxproj --fast                              # art arda efekt? saniyede > 3 flaş? boşluk? (render'sız, anında)
 vfxcli moments proje.vfxproj --count 6 --sheet anlar.png      # nereye bakmalı: 6 an + tek PNG
 vfxcli contact-sheet proje.vfxproj --every 2000 --out sheet.png
@@ -231,10 +245,10 @@ vfxcli lint proje.vfxproj                                     # render'lı: ilk 
   **Güven** < 0,3 ise (vuruşsuz ses: konuşma, gürültü) `LOW_CONFIDENCE` ile durur, proje değişmez, çıkış 1; vuruşları yine de koymak için `--min-confidence 0`. Seçilen vuruş yoksa proje değişmez, çıkış 0, `warnings`'te açıklama.
 - **`silence`:** `--json` `{"ok","source","timeBase","thresholdDb","minMs","count","silences":[{"startMs","endMs","durationMs"}],"note"}`. Varsayılan ayar (−35 dB, 400 ms) önbellekten gelir, başka ayar yeniden taranır.
 - **`loudness`:** `{"ok","source","timeBase","integratedLufs","lra","truePeakDbtp","shortTermLufs":[{"atMs","lufs"}],"loudest":{"atMs","lufs"}}`. Ses izi yoksa çıkış 1, kod `NO_AUDIO`.
-- **`lint`:** metin ya da `--json` `{"ok","fast","errorCount","warningCount","infoCount","findings":[{"kind","severity","atMs","message"}]}`; çıkış kodu: `error` varsa 1, yoksa 0. `--fast` ffmpeg çalıştırmaz (yalnız önbellekteki analizi kullanır).
+- **`lint`:** metin ya da `--json` `{"ok","fast","errorCount","warningCount","infoCount","findings":[{"kind","severity","atMs","endMs?","message"}]}`; çıkış kodu: `error` varsa 1, yoksa 0. `--fast` ffmpeg çalıştırmaz (yalnız önbellekteki analizi kullanır).
   Render'lı kontroller projeyi ≤ 480p geçici dosyaya yazar (süre ≈ proje süresinin %10'u), Ctrl+C iptal eder.
 - **`moments`:** `{"ok","count","moments":[{"atMs","reasons":["güçlü vuruş (accent), güç 0.93","efekt başlangıcı: flash (fx_3)"]}],"sheet","sheetWidth","sheetHeight"}`.
-- **`analyze`:** `{"ok","media":[{"id","kind","path","analysisPath","fromCache","durationMs","hasAudio","bpm","confidence","beatCount","downbeatCount","accentCount","onsetCount","silenceCount","loudness","sceneCutCount","warnings"}],"errors"}`. `--force` önbelleği yok sayar.
+- **`analyze`:** `{"ok","media":[{"id","kind","path","analysisPath","fromCache","durationMs","hasAudio","bpm","confidence","beatCount","downbeatCount","accentCount","onsetCount","silenceCount","loudness","sceneCutCount","warnings"}],"errors"}`. `--force` önbelleği yok sayar (kodla üretilen müziğin kesin analizi hariç: o korunur).
 - Ses izi olmayan videoda `analyze` başarılıdır (`hasAudio:false`); `beats/silence/loudness` ise `NO_AUDIO` (çıkış 1, hint: ses izli klip ekleyin).
 
 ## G46: niyet komutları (`apply` ile)
@@ -309,9 +323,128 @@ Projeye koymak `apply` ile (komutlar `commands` çıktısında):
 vfxcli apply proje.vfxproj komut.json
 ```
 - `addSfx {kind, atMs, params?, seed?, volume?, track?}`: sesi üretir (önbellek: `%LOCALAPPDATA%\VideoEfektEditoru\sfx`), ses izine klip koyar. Medya havuzuna `synth` tarifiyle girer: WAV silinirse ya da proje başka makineye taşınırsa aynı ses yeniden üretilir. Tek geri al adımı.
-- `placeSfxOnCuts {kind, on: cuts|transitions|markers|beats, every?, offsetMs?, fromMs?, toMs?, params?, seed?, volume?, track?}`: her kesmeye/geçişe/işarete/vuruşa bir ses. Yerleşim türe göre: `whoosh` geçişin/kesmenin ORTASINA ortalanır; `impact`, `bassdrop`, `shutter`, `glitch` kesme anında başlar; `riser`, `swoosh_rev` kesmede BİTER (süresi kadar önce başlar); `downlifter` kesmede başlar. i. sesin tohumu `seed + i`. En çok 200 ses; başa sığmayan ses uyarıyla atlanır. `on: beats` için önce `analyze` gerekir. Tek geri al adımı.
+- `placeSfxOnCuts {kind, on: cuts|transitions|markers|beats, every?, offsetMs?, fromMs?, toMs?, params?, seed?, volume?, track?}`: her kesmeye/geçişe/işarete/vuruşa bir ses. Yerleşim türe göre: `whoosh` geçişin/kesmenin ORTASINA ortalanır; `impact`, `bassdrop`, `shutter`, `glitch` kesme anında başlar; `riser`, `swoosh_rev` kesmede BİTER (süresi kadar önce başlar); `downlifter` kesmede başlar. `on=beats`: projenin tam sonundaki (son karedeki) vuruşa ses konmaz, uyarıda sayısı yazar (G106). i. sesin tohumu `seed + i`. En çok 200 ses; başa sığmayan ses uyarıyla atlanır. `on: beats` için önce `analyze` gerekir. Tek geri al adımı.
 - Bilinmeyen tür/ayar hatası "bunu mu demek istediniz" der; aralık dışı ayar geçerli aralığı söyler.
 
 ### G76: iki düzeltme
 - Efekt zamanı sınırı artık ana medyanın değil ZAMAN ÇİZGİSİNİN süresidir (son klip/üretici/yazının sonu): 3 sn video + sonrasında 5 sn üretici varsa 6000 ms'ye efekt konabilir. Çizgide hiçbir şey yoksa eski davranış.
 - `vfxcli check-effect` geçiş ya da üretici `.sksl` dosyasında yığın izi basmaz: `{"ok":true,"kind":"transition"|"generator","note":"…"}` döner (ağırlık yalnız efektler için ölçülür).
+
+### G83: şeffaf video ve PNG dizisi
+
+```powershell
+vfxcli import animasyon.webm --cache-dir .\onbellek          # şeffafsa çalışma kopyası .alpha.mov olur
+# komut.json: PNG dizisini ekle (herhangi bir karesi yeter) ve klip yap
+#   [{"command":"addMedia","as":"a","args":{"path":"C:\\render\\kare_0001.png","sequence":true,"fps":30}},
+#    {"command":"addClip","args":{"media":"$a","startMs":0}}]
+vfxcli apply proje.vfxproj komut.json --cache-dir .\onbellek
+```
+
+Ayrıntı ve sınırlar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G83".
+
+## G84: vuruş birimi (`beat:3.5`)
+
+Komutlarda zaman, tamsayı ms yerine müziğe göre de yazılabilir (`apply`, MCP `apply_commands`, Batch; editör komut kutusu da aynı komutları kullanır).
+
+| Yazım | Anlamı |
+|---|---|
+| `"beat:4"` | 4. vuruşun anı (0 = zaman çizgisinde duyulan İLK vuruş; kırpılıp atılan vuruşlar sayılmaz) |
+| `"beat:3.5"` | 3. ile 4. vuruşun ortası (kesirli = iki komşu vuruş arasında doğrusal); ondalık ayırıcı NOKTA |
+| `"bar:2"` | 2. ölçü başı (downbeat, 0 tabanlı; yalnız tam sayı) |
+| `"beats:2"` | SÜRE: o andaki vuruş aralığının 2 katı |
+| `"beat:8@cl_4"` | müzik birden çoksa hangi klibin vuruşu (`"beats:2@cl_4"` de olur) |
+
+```
+vfxcli analyze proje.vfxproj
+#   [{"command":"addEffect","args":{"effect":"flash","startMs":"beat:8","durationMs":"beats:1"}},
+#    {"command":"addText","args":{"text":"DROP","startMs":"bar:4","durationMs":"beats:4"}}]
+vfxcli apply proje.vfxproj komut.json
+```
+
+- **An argümanları:** `startMs`, `atMs`, `fromMs`, `toMs`, `tMs` (ilgili komutlarda). Öğeye göre olanlarda (`setKeyframe.tMs`, `moveKeyframe`, `setWord.startMs`, klip efektinin `startMs`'i) yine
+  **vuruşun zaman çizgisindeki anını** yazarsınız; öğenin başı kendiliğinden düşülür (vuruş öğeden önceyse hata).
+- **Süre argümanları:** `durationMs`, `envelope.attackMs/holdMs/decayMs`, `placePack` `offsetMs`, `fadeInMs/fadeOutMs`, `freezeMs`, `addSfx` `params.durationMs`, geçiş süresi.
+  Süre hangi ana göre ölçüleceği belli değilse (ör. `addGenerator`'da `startMs` yok) hata. `vfxcli commands` şemasında vuruş kabul eden alanlar `["integer","string"]` türündedir.
+- **Kabul etmeyenler:** kaynak zamanı (`inMs`, `outMs`, `freezeAtMs`), her vuruşa ayrı uygulanan ya da tolerans olan değerler (`placeOnBeats.offsetMs`, `maxShiftMs`, `minMs`…).
+- **Belgeye her zaman tamsayı ms yazılır.** Müzik sonradan taşınır/değişirse eklenmiş öğe KAYMAZ (yeniden hizalamak için `alignToBeats`).
+- Müzik: vuruşu olan tek duyulur medya kullanılır (konuşma sesi gibi güveni < 0,3 olanlar, güvenilir tek bir müzik varsa elenir). Analiz yoksa `ANALYSIS_MISSING` (önce `analyze`);
+  son vuruştan sonrası hata (uydurma yok). Geçmiş listesi vuruşu da söyler: `flash 4,0 sn'de · vuruş 8`.
+
+## T5-1: kodla müzik (`music`, `addMusic`)
+
+Arka plan müziği de telifsiz olarak KODLA üretilir: örnek ses dosyası yoktur, gerçek bir şarkı ya da melodi taklit edilmez. İki tarz:
+
+| Tarz | Ne duyulur | Tempo (varsayılan) |
+|---|---|---|
+| `phonk` | cowbell melodisi, distorsiyonlu 808, sert kick, 2. ve 4. vuruşta clap, sekizlik hat | 110–170 (140) |
+| `trap` | kayan 808, hat ruloları, 3. vuruşta clap, seyrek yankılı melodi, yaylı zemin | 110–180 (140) |
+
+```
+vfxcli music list                                              # tarzlar, tempo aralıkları, ayarlar (JSON)
+vfxcli music render phonk --out muzik.wav                      # 30 sn; yanına muzik.wav.analysis.json
+vfxcli music render trap --out m.wav --seed 7 --bpm 150 --key F# --durationMs 45000 --energy 0.9
+#   komut.json: [{"command":"addMusic","args":{"style":"phonk","seed":3}}]
+vfxcli apply proje.vfxproj komut.json
+```
+- `addMusic {style, atMs?, bpm?, key?, seed?, durationMs?, energy?, volume?, track?}`: parçayı üretir (önbellek: ses efektleriyle aynı klasör), ses izine klip koyar.
+  `durationMs` verilmezse `atMs`'ten zaman çizgisinin sonuna kadar (çizgi boşsa 30 sn); en az 8 ölçü, en çok 180 sn. Tek geri al adımı.
+- Yapı: giriş → yükseliş → drop → ara → drop → çıkış; bölümlerin hepsi ölçü başında başlar. Yükselişin son yarım vuruşu davulsuzdur.
+- Ses: 48 kHz stereo, hedef −14 LUFS, gerçek tepe ≤ −1 dBTP, DC yok, bas mono, kick'te bas ve melodi kısılır (sidechain).
+- **Aynı tarz + ayar + tohum = bayt bayt aynı WAV.** `key` yalnız minördür; verilmezse tohumdan seçilir.
+- **Vuruş, ölçü, bölüm ve drop anları KESİNDİR** (besteden gelir, tahmin edilmez): `analyze` gerekmez; `beats`, `structure`, `placeOnBeats`, `"beat:8"` hemen çalışır.
+  `analyze --force` de tahmin yapmaz (projede ya da WAV tek dosya verilse de): kesin analiz (`analysis.json` içinde `"exact": true`) dosya değişmedikçe ezilmez, raporun `warnings` alanı bunu söyler.
+- Arayüzde: Ses panelinde "Ses efekti ekle…" altında "Müzik üret…" (deneysel; dinle, başka bir tane, drop işaretleri).
+
+## G94: katmanlar (`layer`, `moveToLayer`; `apply` ile)
+```
+#   Efekti boş bir katmana koy, sonra bir katman aşağı al (üstteki video artık etkilenmez):
+#   [{"command":"addEffect","as":"f","args":{"effect":"mono","startMs":0,"layer":"free"}},
+#    {"command":"moveToLayer","args":{"ids":["$f"],"direction":"down"}}]
+vfxcli apply proje.vfxproj komut.json
+```
+- `addEffect`, `placePack`, `placeCombo`: `"layer":"free"` = videoların üstünde, yazıların altında, o sürede boş effects izi; yoksa yeni iz. Verilmezse eskisi gibi ilk effects izi.
+- `moveToLayer {ids, track | newTrackAt | direction, deltaMs?}`: efekt, klip, yazı, ses. Yer doluysa yeni iz açar, hiçbir öğeyi silmez. `addTrack` isteğe bağlı `index` alır.
+- İz sırasını `vfxcli describe` gösterir (alttan üste). Kuralların tamamı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G94".
+
+## G89: kombo bırakma (`placeCombo`)
+```
+#   komut.json: [{"command":"placeCombo","args":{"atMs":2000,"label":"Sert darbe","content":{ … }}}]
+vfxcli apply proje.vfxproj komut.json
+```
+`content`, editörde "Kombo olarak kaydet…" ile saklanan ve `.pkt.json` (schemaVersion 2) dosyasında duran nesnenin aynısıdır: [PAKET_BICIMI.md](PAKET_BICIMI.md).
+
+## G95: vuruş grubu (`placeOnBeats` `layer`, `replaceGroup`, `dryRun`; `apply` ile)
+```
+# önce bak (dosyaya yazmaz): kaç yere, nereye, hangileri neden atlanır → sonuçta "beatPlans"
+#   {"command":"placeOnBeats","args":{"effect":"flash","every":2,"layer":"free","dryRun":true}}
+# koy: hepsi tek grup, tek katman (grup kimliği beatPlans[0].group)
+#   {"command":"placeOnBeats","args":{"effect":"flash","every":2,"layer":"free"}}
+# sonradan "her 4 vuruş" yap; hepsinin gücünü ayarla
+#   {"command":"placeOnBeats","args":{"replaceGroup":"gr_1","every":4}}
+#   {"command":"placeOnBeats","args":{"replaceGroup":"gr_1","intensity":0.6}}
+vfxcli apply proje.vfxproj komut.json
+```
+- Elle değiştirilmiş parça varsa `dryRun` sayısını (`editedCount`) söyler; yeniden dizince o değişiklikler silinir ve uyarı yazılır.
+- `layer` verilmezse eskisi gibi: her vuruşa bağımsız efekt, çıktıda `beatPlans` yok. Kuralların tamamı: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G95".
+
+## G99: elle tempo (`setTempo`; `apply` ile)
+```
+vfxcli analyze proje.vfxproj                                   # "bpm" yanlış mı? (yarım tempo zararsızdır; 2/3 tempo vuruşları kaydırır)
+#   {"command":"setTempo","args":{"media":"md_1","bpm":180}}                      başlangıcı motor bulur
+#   {"command":"setTempo","args":{"media":"md_1","bpm":180,"firstBeatMs":334}}    ikisi de aynen kullanılır
+#   {"command":"setTempo","args":{"media":"md_1","clear":true}}                   otomatiğe dön
+vfxcli apply proje.vfxproj komut.json                          # sonuçta "tempos": bpm, firstBeatMs, alternativeFirstBeatMs, staleGroups
+vfxcli beats proje.vfxproj                                     # düzeltilmiş vuruşlar
+```
+- Projede saklanır; `analyze --force` silmez. Yalnız proje girdisinde geçerlidir: tek ses dosyası verilen `analyze`/`beats` otomatik tempoyu gösterir.
+- Konmuş efektler oynamaz. `staleGroups`'taki grupları `placeOnBeats {"replaceGroup":"gr_1"}` ile yeniden dizin. Kurallar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G99".
+
+## G106: klibin dosyasını değiştirme, medya silme, yazı bölme (`apply` ile)
+```
+#   [{"command":"addMedia","as":"y","args":{"path":"C:\\v\\yeni.mp4","durationMs":8000,"width":1920,"height":1080}},
+#    {"command":"replaceClipMedia","args":{"id":"cl_1","media":"$y"}}]            # sonuçta "replacedClips": eski ve yeni süre
+#   {"command":"removeMedia","args":{"id":"md_1"}}                                 # yalnız hiçbir klipte kullanılmıyorsa; dosyaya dokunmaz
+#   {"command":"splitAt","args":{"id":"tx_1","atMs":1500}}                         # yazı da bölünür
+vfxcli apply proje.vfxproj komut.json
+```
+Kurallar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G106" ve "`splitAt` kuralı".

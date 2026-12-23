@@ -1,0 +1,161 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tanıtım sahneleri</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<!-- README tanıtımının ham 3B sahneleri. ?s=vadi|kup|tunel|kristal ; &canli=1 tarayıcıda oynatır. Kareler cek.mjs ile çekilir.
+     Zaman yalnız kare numarasından gelir ve rastgelelik tohumludur: aynı kare hep aynı görüntü. -->
+<script type="importmap">{"imports":{"three":"/three/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const q = new URLSearchParams(location.search), ad = q.get('s') || 'vadi';
+const W = 1280, H = 720, FPS = 30, KARE = 90, VURUS = 0.5;            // 120 BPM
+const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, W / H, 0.1, 900);
+let tohum = 7; const rnd = () => { tohum = (tohum * 16807) % 2147483647; return tohum / 2147483647; };
+const vurus = t => Math.exp(-7 * ((t % VURUS) / VURUS));              // her vuruşta 1'e sıçrar, hızla söner
+const yumusak = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const hdr = (h, k) => new THREE.Color(h).multiplyScalar(k);
+const isik = (c, k = 1, ek = {}) => new THREE.MeshBasicMaterial({ color: hdr(c, k), ...ek });
+
+// Metal yüzeylere yansıyacak küçük stüdyo: karanlık oda + renkli ışık panelleri
+function ortam(paneller, zemin = 0x0b0820) {
+  const s = new THREE.Scene(); s.background = new THREE.Color(zemin);
+  for (const [x, y, z, en, boy, c, k] of paneller) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(en, boy), isik(c, k, { side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
+  }
+  return new THREE.PMREMGenerator(r).fromScene(s, 0.02).texture;
+}
+// Yumuşak ışık lekesi (motor, çekirdek, parçacık)
+const leke = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const d = g.createRadialGradient(64, 64, 0, 64, 64, 64); d.addColorStop(0, '#fff'); d.addColorStop(.25, 'rgba(255,255,255,.55)'); d.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = d; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const hale = (c, boy, k = 1) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: leke, color: hdr(c, k), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.setScalar(boy); return s; };
+
+const sahneler = {
+  // ------------------------------------------------ 1) Neon vadi: güneşe doğru uçan gemi
+  vadi() {
+    scene.background = new THREE.Color(0x07021a);
+    const gok = new THREE.Mesh(new THREE.PlaneGeometry(1500, 620), new THREE.ShaderMaterial({ depthWrite: false, uniforms: { uT: { value: 0 }, uV: { value: 0 } },
+      vertexShader: 'varying vec2 v; void main(){ v = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec2 v; uniform float uT,uV; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        void main(){ float y = clamp((v.y+10.)/230.,0.,1.);
+          vec3 c = mix(vec3(.95,.16,.42), vec3(.20,.03,.36), smoothstep(0.,.34,y)); c = mix(c, vec3(.012,.006,.05), smoothstep(.25,1.,y));
+          vec2 g = floor(v/2.6); float s = h(g); vec2 f = fract(v/2.6)-.5; c += step(.988,s)*smoothstep(.22,0.,length(f))*(.5+.5*sin(uT*4.+s*900.))*smoothstep(.2,.6,y)*1.6;
+          vec2 p = v-vec2(0.,74.); float d = length(p), R = 104.+uV*3.;
+          float bant = smoothstep(.0,.06, abs(fract((p.y-uT*7.)/13.)-.5) - .30*smoothstep(40.,-90.,p.y));
+          vec3 gunes = mix(vec3(1.1,.03,.30), vec3(1.5,.62,.08), smoothstep(-90.,90.,p.y));
+          c = mix(c, gunes, smoothstep(R,R-1.2,d)*mix(1.,bant,step(p.y,40.)));
+          c += vec3(1.,.22,.5)*exp(-max(d-R,0.)/38.)*(.42+.35*uV);
+          gl_FragColor = vec4(c,1.);
+#include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }` }));
+    gok.position.set(0, 0, -520); scene.add(gok);
+    const zemin = new THREE.Mesh(new THREE.PlaneGeometry(340, 560, 170, 280).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: { uS: { value: 0 }, uV: { value: 0 } },
+      vertexShader: `varying vec3 w; varying float vH,vD; uniform float uS;
+        float h(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*45758.5453); }
+        float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+        void main(){ vec3 p = position; float z = floor(p.z/2.)*2. - uS; p.z = position.z + mod(uS,2.);  z = p.z-uS;
+          float k = smoothstep(9.,70.,abs(p.x)); float y = k*(n(vec2(p.x,z)*.055)*46. + n(vec2(p.x,z)*.16)*12.);
+          p.y += y; w = vec3(p.x,y,z); vec4 m = modelViewMatrix*vec4(p,1.); vH = y; vD = -m.z; gl_Position = projectionMatrix*m; }`,
+      fragmentShader: `varying vec3 w; varying float vH,vD; uniform float uV;
+        float cizgi(float x){ float d = fwidth(x); float a = abs(fract(x-.5)-.5); return (1.-smoothstep(d*.6,d*1.7,a))*(1.-smoothstep(.25,.7,d)); }
+        void main(){ float g = max(cizgi(w.x/4.),cizgi(w.z/4.)); float u = smoothstep(0.,46.,vH);
+          vec3 kenar = mix(vec3(.05,.75,1.5), vec3(1.6,.12,.95), u); vec3 c = mix(vec3(.002,.001,.012), vec3(.035,.003,.06), u);
+          c += kenar*g*(.55+.9*uV); c += kenar*.008; c += vec3(.9,.15,.4)*smoothstep(.75,1.,1.-abs(w.x)/11.)*0.012;
+          float s = exp(-vD*.0042); c = mix(vec3(.34,.03,.2), c, s);
+          gl_FragColor = vec4(c,1.);
+#include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }` }));
+    zemin.position.z = -240; scene.add(zemin);
+    scene.environment = ortam([[0, 3, -8, 14, 6, 0xff4d8d, 9], [-8, 4, 3, 5, 5, 0x31c6ff, 6], [7, 6, 4, 4, 4, 0x8a5bff, 5]]);
+    const gemi = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: 0x4a5280, metalness: .9, roughness: .34, flatShading: true });
+    const uc = (n, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(n.flat(), 3)); g.computeVertexNormals(); return new THREE.Mesh(g, m); };
+    const B = [0, .1, -3.4], U = [0, .62, .7], A = [0, -.28, .9], S = [-.62, .08, 1.2], T = [.62, .08, 1.2], KS = [-2.9, -.12, 1.7], KT = [2.9, -.12, 1.7], KO = [-.4, .06, -1.0], KP = [.4, .06, -1.0];
+    metal.side = THREE.DoubleSide;
+    gemi.add(uc([B, S, U, B, U, T, B, A, S, B, T, A, S, A, T, S, T, U, KO, KS, S, KP, T, KT], metal));
+    const neon = isik(0x35d6ff, 3.2);
+    for (const y of [-1, 1]) { const p1 = new THREE.Vector3(y * .4, .07, -1), p2 = new THREE.Vector3(y * 2.95, -.12, 1.72), c = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, p1.distanceTo(p2), 6), neon); c.position.copy(p1).lerp(p2, .5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p2.clone().sub(p1).normalize()); gemi.add(c);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(.16, .2, .3, 12).rotateX(Math.PI / 2), isik(0xff7ad0, 5)); m.position.set(y * .34, .1, 1.3); gemi.add(m); const h = hale(0xff4fb4, 1.15, 1.1); h.position.set(y * .34, .1, 1.6); gemi.add(h);
+      const iz = new THREE.Mesh(new THREE.PlaneGeometry(.12, 4).rotateX(-Math.PI / 2), isik(0xff4fb4, 1.4, { transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false })); iz.position.set(y * .34, .1, 3.4); gemi.add(iz); }
+    scene.add(gemi, new THREE.DirectionalLight(0xff8fc0, .8));
+    return t => { const v = vurus(t), s = t * 74;
+      gok.material.uniforms.uT.value = t; gok.material.uniforms.uV.value = v; zemin.material.uniforms.uS.value = s; zemin.material.uniforms.uV.value = v;
+      const x = Math.sin(t * 1.9) * 2.7; gemi.position.set(x, 5.5 + Math.sin(t * 2.6) * .55, -8.2); gemi.rotation.set(.05 + Math.cos(t * 2.6) * .05, 0, -Math.cos(t * 1.9) * .62);
+      cam.position.set(x * .45, 7.4, 0); cam.rotation.set(-.085, 0, -Math.cos(t * 1.9) * .09); cam.fov = 64 + v * 3; };
+  },
+  // ------------------------------------------------ 2) Küp dalgası
+  kup() {
+    scene.background = new THREE.Color(0x05030f); scene.fog = new THREE.Fog(0x05030f, 22, 58);
+    scene.environment = ortam([[0, 9, 0, 9, 9, 0xffffff, 3], [-10, 3, -4, 6, 9, 0xff2f86, 9], [10, 3, 3, 6, 9, 0x1fa8ff, 9], [0, 2, 11, 10, 3, 0x7a3cff, 7]], 0x1c1238); scene.environmentIntensity = .7;
+    const N = 58, g = new THREE.BoxGeometry(.86, 7, .86), m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ metalness: .72, roughness: .26 }), N * N);
+    const kapak = new THREE.InstancedMesh(new THREE.BoxGeometry(.6, .03, .6), new THREE.MeshBasicMaterial(), N * N); scene.add(m, kapak);
+    const kure = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: .12, flatShading: true, emissive: 0xff2f86, emissiveIntensity: .22, envMapIntensity: 2.2 })), ic = hale(0xff5aa0, 13, .9); scene.add(ic, kure);
+    const l1 = new THREE.PointLight(0xff3d8f, 260, 30), l2 = new THREE.PointLight(0x25b4ff, 260, 34); scene.add(l1, l2);
+    const M = new THREE.Matrix4(), c = new THREE.Color(), a = new THREE.Color(0xff2d7e), b = new THREE.Color(0x18b6ff), k = new THREE.Color();
+    return t => { const v = vurus(t); let i = 0;
+      for (let x = 0; x < N; x++) for (let z = 0; z < N; z++, i++) { const X = x - N / 2 + .5, Z = z - N / 2 + .5, d = Math.hypot(X, Z);
+        // Her vuruşta merkezden bir halka çıkar
+        let h = Math.sin(d * .55 - t * 5.2) * .55, isi = 0; for (let n = 0; n < 5; n++) { const y = t - (Math.floor(t / VURUS) - n) * VURUS, e = Math.exp(-(((d - y * 13 - 2.4) / 1.5) ** 2)) * Math.exp(-y * .95); h += e * 2.7; isi += e; }
+        h -= 1.5 * Math.exp(-d * d / 14);
+        M.makeTranslation(X, h - 3.5, Z); m.setMatrixAt(i, M); k.copy(a).lerp(b, yumusak((X + Z) / 40 + .5)); c.copy(k).multiplyScalar(.16).addScalar(.02); m.setColorAt(i, c);
+        M.makeTranslation(X, h + .02, Z); kapak.setMatrixAt(i, M); c.copy(k).multiplyScalar(.04 + isi * 1.7); kapak.setColorAt(i, c); }
+      for (const o of [m, kapak]) { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; }
+      kure.position.y = ic.position.y = 4.1 + Math.sin(t * 2.2) * .3; kure.scale.setScalar(1 + v * .16); kure.rotation.set(t * .9, t * 1.3, 0); ic.material.opacity = .35 + v * .6;
+      l1.position.set(Math.cos(t * 1.6) * 8, 5, Math.sin(t * 1.6) * 8); l2.position.set(-Math.cos(t * 1.6) * 8, 5, -Math.sin(t * 1.6) * 8);
+      const A = .5 + t * .42; cam.position.set(Math.sin(A) * 19, 9.6 - t * .9, Math.cos(A) * 19); cam.lookAt(0, 1.7, 0); cam.fov = 48 - v * 1.6; };
+  },
+  // ------------------------------------------------ 3) Halka tüneli
+  tunel() {
+    scene.background = new THREE.Color(0x02030b); scene.fog = new THREE.FogExp2(0x02030b, .0125);
+    scene.environment = ortam([[0, 8, 0, 8, 8, 0x2bd0ff, 7], [0, -8, 0, 8, 8, 0xff3fa0, 7], [9, 0, 0, 5, 8, 0xffa13d, 6], [-9, 0, 0, 5, 8, 0x7b5bff, 6]], 0x141029);
+    const govde = new THREE.MeshStandardMaterial({ color: 0x7d86ad, metalness: .95, roughness: .28, flatShading: true }), kiris = new THREE.MeshStandardMaterial({ color: 0x232846, metalness: .9, roughness: .4, flatShading: true }), halkalar = [], R = 9, ARA = 5.5, renk = [0x22d3ff, 0x7b5bff, 0xff3f9d, 0xff9a3d];
+    const yol = z => [Math.sin(z * .021) * 9, Math.cos(z * .017) * 6];
+    for (let i = 0; i < 80; i++) { const g = new THREE.Group(), z = -i * ARA; g.add(new THREE.Mesh(new THREE.TorusGeometry(R, .62, 4, 6), govde));
+      const e = isik(renk[Math.floor(i / 3) % 4], 2.2); const s = new THREE.Mesh(new THREE.TorusGeometry(R - .66, .07, 4, 6), e); g.add(s);
+      for (let k = 0; k < 6; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, .7, 5.2), kiris), a = k / 6 * Math.PI * 2; b.position.set(Math.cos(a) * (R + .35), Math.sin(a) * (R + .35), 0); b.rotation.z = a + Math.PI / 2; g.add(b);
+        const c = new THREE.Mesh(new THREE.BoxGeometry(.16, .06, 5.2), e); c.position.set(Math.cos(a) * (R - .04), Math.sin(a) * (R - .04), 0); c.rotation.z = a + Math.PI / 2; g.add(c); }
+      const [x, y] = yol(z); g.position.set(x, y, z); halkalar.push([g, e, renk[Math.floor(i / 3) % 4], i]); scene.add(g); }
+    const cizgi = []; for (let i = 0; i < 260; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(.014, .014, 4 + rnd() * 9), isik(rnd() > .5 ? 0xbfefff : 0xffc0e2, 1.5, { transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false })), a = rnd() * 6.283, d = 2.4 + rnd() * 5, z = -rnd() * 430, [x, y] = yol(z); m.position.set(x + Math.cos(a) * d, y + Math.sin(a) * d, z); m.lookAt(...yol(z - 8), z - 8); m.position.set(x + Math.cos(a) * d, y + Math.sin(a) * d, z); cizgi.push(m); scene.add(m); }
+    const uc = hale(0x9fe6ff, 60, .8); scene.add(uc); const l = new THREE.PointLight(0xffffff, 500, 60); scene.add(l);
+    return t => { const v = vurus(t), z = -t * 62 - v * -2;
+      for (const [g, e, c, i] of halkalar) { g.rotation.z = i * .045 + t * .35; const dalga = Math.exp(-(((-z + 90 * ((t % VURUS) / VURUS)) - i * ARA) ** 2) / 220); e.color.set(c).multiplyScalar(1.1 + dalga * 7 + v * .7); }
+      const [x, y] = yol(z), [a, b] = yol(z - 26); cam.position.set(x, y, z); cam.up.set(Math.sin(t * .9) * .5, 1, 0); cam.lookAt(a, b, z - 26); cam.fov = 78 + v * 9;
+      const [p, s] = yol(z - 210); uc.position.set(p, s, z - 210); l.position.set(...yol(z - 14), z - 14); };
+  },
+  // ------------------------------------------------ 4) Kristal: vuruşta dağılır, sonra toplanır
+  kristal() {
+    scene.background = new THREE.Color(0x04030c);
+    scene.environment = ortam([[0, 9, 2, 9, 5, 0xffffff, 8], [-9, 1, 3, 5, 9, 0x2ab8ff, 11], [9, 0, 2, 5, 9, 0xff2f8a, 11], [0, -7, -5, 9, 5, 0xff9b3a, 6], [-5, 5, 8, 6, 6, 0x6a5cff, 5], [6, -5, 7, 6, 6, 0xff5c9a, 4], [0, 3, 10, 5, 4, 0x4fd2ff, 4]], 0x2a1b52);
+    const arka = new THREE.Mesh(new THREE.PlaneGeometry(90, 50), new THREE.ShaderMaterial({ depthWrite: false, uniforms: { uV: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec2 v; uniform float uV; void main(){ vec2 p=(v-.5)*vec2(1.8,1.); float d=length(p); vec3 c=mix(vec3(.13,.012,.13),vec3(.003,.002,.012),smoothstep(0.,.52,d)); c+=vec3(.008,.035,.09)*exp(-pow(length(p-vec2(-.35,.12))/.26,2.)); c*=.75+.5*uV; gl_FragColor=vec4(c,1.);
+#include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` })); arka.position.z = -18; scene.add(arka);
+    const kok = new THREE.Group(), taban = new THREE.IcosahedronGeometry(2.6, 2).toNonIndexed(), P = taban.attributes.position, parcalar = []; scene.add(kok);
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0xbfc8ff, metalness: 1, roughness: .16, flatShading: true, iridescence: .45, iridescenceIOR: 1.5, iridescenceThicknessRange: [180, 420], envMapIntensity: 1.25, side: THREE.DoubleSide });
+    for (let i = 0; i < P.count; i += 3) { const a = new THREE.Vector3().fromBufferAttribute(P, i), b = new THREE.Vector3().fromBufferAttribute(P, i + 1), c = new THREE.Vector3().fromBufferAttribute(P, i + 2), o = a.clone().add(b).add(c).divideScalar(3), n = o.clone().normalize();
+      const k = .97, A = a.clone().sub(o).multiplyScalar(k), B = b.clone().sub(o).multiplyScalar(k), C = c.clone().sub(o).multiplyScalar(k), D = n.clone().multiplyScalar(-.85 - rnd() * .5), T = n.clone().multiplyScalar(.12 + rnd() * .22), g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([A, B, T, B, C, T, C, A, T, A, D, B, B, D, C, C, D, A].flatMap(p => [p.x, p.y, p.z]), 3)); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat); kok.add(m); parcalar.push({ m, o, n, h: .5 + rnd() * 1.1, e: new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize(), d: 1.5 + rnd() * 3 }); }
+    const oz = new THREE.Mesh(new THREE.IcosahedronGeometry(.62, 3), isik(0xffa0c8, 5)), h1 = hale(0xff3f95, 9, 1.4), h2 = hale(0xffc27a, 4.2, 1.6); kok.add(oz, h1, h2);
+    const ic = new THREE.PointLight(0xff5aa8, 90, 14); kok.add(ic);
+    const n = 1500, tp = new Float32Array(n * 3), yon = []; for (let i = 0; i < n; i++) yon.push([new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize(), 2.6 + rnd() * rnd() * 11]);
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); const toz = new THREE.Points(tg, new THREE.PointsMaterial({ map: leke, size: .11, color: hdr(0xffb0d8, 1.7), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); toz.frustumCulled = false; scene.add(toz);
+    const Q = new THREE.Quaternion();
+    return t => { const v = vurus(t), y = t - VURUS, ac = y < 0 ? 0 : (1 - Math.exp(-y * 5)) * (1 - yumusak((y - .75) / 1.05)), f = ac * 2.7 + v * .10;   // 0,5 sn'de patlar, sonra geri toplanır
+      for (const p of parcalar) { p.m.position.copy(p.o).addScaledVector(p.n, f * p.h); Q.setFromAxisAngle(p.e, f * p.d * .55); p.m.quaternion.copy(Q); }
+      kok.rotation.set(.25 + t * .25, t * .75, 0); oz.scale.setScalar(.8 + ac * .35 + v * .15); h1.material.opacity = .25 + ac * .75; h2.material.opacity = .15 + ac * .8; ic.intensity = 30 + ac * 320;
+      for (let i = 0; i < n; i++) { const [d, u] = yon[i], R = u * (.45 + ac * .75) + .4; tp[i * 3] = d.x * R; tp[i * 3 + 1] = d.y * R; tp[i * 3 + 2] = d.z * R; } tg.attributes.position.needsUpdate = true; toz.rotation.y = t * .3;
+      arka.material.uniforms.uV.value = Math.max(v * .5, ac); cam.position.set(Math.sin(t * .4) * 1.6, .5, 10.2 - t * .55); cam.lookAt(0, 0, 0); cam.fov = 46; };
+  }
+};
+const guncelle = sahneler[ad]();
+const ciz = i => { guncelle(i / FPS); cam.updateProjectionMatrix(); r.render(scene, cam); };
+if (q.get('canli')) { const t0 = performance.now(); (function d() { ciz(((performance.now() - t0) / 1000 * FPS) % KARE); requestAnimationFrame(d); })(); }
+else { try { for (let i = 0; i < KARE; i++) { ciz(i); const b = await new Promise(k => r.domElement.toBlob(k, 'image/jpeg', .96)); await fetch(`/kare?s=${ad}&i=${i}`, { method: 'POST', body: b }); } await fetch('/bitti?s=' + ad, { method: 'POST' }); }
+  catch (e) { await fetch('/hata?s=' + ad, { method: 'POST', body: String(e.stack || e) }); } }
+</script>

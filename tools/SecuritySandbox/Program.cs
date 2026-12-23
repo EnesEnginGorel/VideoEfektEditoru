@@ -16,6 +16,7 @@ namespace SecuritySandbox
 {
     /// <summary>
     /// G55 güvenlik uyumu testi (DB'li). Test kullanıcıları g55_*@sandbox.local; başta ve sonda kendi kayıtlarını siler.
+    /// "--deneme-db": hepsi yeni açılan ve sonda silinen G108_Deneme_… veritabanında koşar (asıl veritabanına hiç bağlanmaz).
     /// Gerçek hesaplara DOKUNMAZ. Parolalar sentetiktir (rastgele üretilir, yalnız bellekte).
     /// </summary>
     internal static partial class Program
@@ -34,9 +35,25 @@ namespace SecuritySandbox
             Console.WriteLine((ok ? "GEÇTİ  " : "KALDI  ") + name + (!ok && detail != null ? "\n         -> " + detail : ""));
         }
 
-        private static int Main()
+        private static int Main(string[] args)
         {
             Console.OutputEncoding = new UTF8Encoding(false);
+            if (!args.Contains("--deneme-db")) return Run();
+
+            string trial = TrialConnection();
+            try
+            {
+                var setup = new DatabaseSetupService(trial, new string[0]);
+                var installed = setup.Install(setup.Find());   // başarılıysa bütün bağlantılar deneme veritabanına yönelir
+                if (!installed.Success) { Console.WriteLine("Deneme veritabanı kurulamadı: " + installed.Message); return 1; }
+                Console.WriteLine("Deneme veritabanı: " + installed.Data.DatabaseName);
+                return Run();
+            }
+            finally { DropTrial(trial); }
+        }
+
+        private static int Run()
+        {
             MyProject.Video.PowerThrottling.DisableForCurrentProcess(); // Windows güç kısmasından çık (B-006): yoksa hız ölçümü E-çekirdekte 5× yavaş
             try { DbConnectionFactory.ExecuteScalar("SELECT 1;"); }
             catch (Exception ex)
@@ -164,6 +181,7 @@ namespace SecuritySandbox
             Test11_NoticeEmail();
             Test12_Setup();
             Test13_FormScenarios(roleUser);
+            Test14_DatabaseSetup();
         }
     }
 }

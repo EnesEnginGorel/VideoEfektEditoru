@@ -17,7 +17,7 @@ namespace MyProject.Engine
         /// <summary>Üretici öğesinin (fx_N) parametrelerini/keyframe'lerini okuyup yazan komutlar: efekt tanımı üretici kitaplığından da çözülür.</summary>
         private static readonly HashSet<string> ItemCommands = new HashSet<string>(StringComparer.Ordinal)
         {
-            "setParam", "applyStyle", "randomizeParams", "setItem", "setKeyframe", "removeKeyframe", "clearKeyframes", "moveKeyframe",
+            "setParam", "applyStyle", "randomizeParams", "setItem", "setKeyframe", "setKeyframes", "removeKeyframe", "clearKeyframes", "moveKeyframe",
             "setModulator", "removeModulator", "clearModulators"
         };
 
@@ -25,7 +25,7 @@ namespace MyProject.Engine
         {
             return new JObject
             {
-                ["generator"] = S.Str("Üretici kodu: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid (liste ve parametreler: vfxcli catalog --generators; kullanıcınınki \"user/<kod>\")."),
+                ["generator"] = S.Str("Üretici kodu: gradient, meshgrad, pattern, noise, plasma, aurora, lensflare, solid, bokehkure (liste ve parametreler: vfxcli catalog --generators; kullanıcınınki \"user/<kod>\")."),
                 ["startMs"] = S.Int("Zaman çizgisinde başladığı an, ms (varsayılan 0).", 0),
                 ["durationMs"] = S.Int("Süre, ms (varsayılan " + DefaultDurationMs + ").", 1, ProjectDocument.MaxVideolessDurationMs),
                 ["track"] = S.Str("İsteğe bağlı video izi kimliği. Verilmezse aralığı boş MEVCUT video izi (en üstteki), yoksa üstte yeni iz."),
@@ -61,13 +61,13 @@ namespace MyProject.Engine
                 track = c.Doc.FindTrack(trackId);
                 if (track == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + trackId + "' kimlikli iz bulunamadı.", Suggest.Hint(trackId, c.Doc.Tracks.Select(t => t.Id), "mevcut izler"), p + ".track");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId), Suggest.Hint(trackId, c.Doc.Tracks.Select(t => t.Id), Msg.T("engine.label.existingTracks", "mevcut izler")), p + ".track");
                     return;
                 }
                 if (track.Kind != ProjectDocument.VideoKind)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "Üretici klibi yalnız \"video\" izine konur; '" + trackId + "' " + track.Kind + " izi.",
-                        Suggest.Hint("", c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), "video izleri") + " (ya da 'track' vermeyin)", p + ".track");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.aGeneratorClipCanOnlyGo", "Üretici klibi yalnız \"video\" izine konur; '{0}' {1} izi.", trackId, track.Kind),
+                        Msg.Concat(Suggest.Hint("", c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), Msg.T("engine.label.videoTracks", "video izleri")), Msg.T("engine.common.orOmitTrack", " (ya da 'track' vermeyin)")), p + ".track");
                     return;
                 }
                 if (!TimelineCommands.CheckFree(c, track, start, duration, null, p + ".startMs")) return;
@@ -75,6 +75,8 @@ namespace MyProject.Engine
 
             EffectItem item = BuildItem(c, code, d, a["params"] as JObject, a["seed"], p);
             if (item == null) return;
+            JObject setParams = a["params"] as JObject;
+            if (setParams != null) EffectCommands.WarnInactive(c, d, item, setParams.Properties().Select(x => x.Name));   // G80 (BuildItem'ın alt bağlamındaki uyarılar atılır)
 
             if (track == null)
             {
@@ -89,7 +91,7 @@ namespace MyProject.Engine
                 {
                     track = new Track { Id = c.Doc.NextTrackId(ProjectDocument.VideoKind), Kind = ProjectDocument.VideoKind };
                     TimelineCommands.InsertTrack(c.Doc, track);
-                    c.Warnings.Add("Yeni iz oluşturuldu: '" + track.Id + "' (" + track.Kind + ").");
+                    c.Warnings.Add(Msg.T("engine.generator.newTrackCreated", "Yeni iz oluşturuldu: '{0}' ({1}).", track.Id, track.Kind));
                 }
             }
 
@@ -104,7 +106,7 @@ namespace MyProject.Engine
             track.Clips.Add(clip);
             c.Created.Add(clip.Id);
             c.Created.Add(item.Id);
-            c.HistorySummary = d.Meta.Name + " " + (start / 1000.0).ToString("0.0##", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " sn'de";
+            c.HistorySummary = Msg.T("engine.history.nameAtSeconds", "{0} {1} sn'de", Msg.Name("effect", d.Meta.Code, d.Meta.Name), Msg.Dec(start / 1000.0, "0.0##"));
         }
 
         // ---------------------------------------------------------------- setGenerator
@@ -120,8 +122,8 @@ namespace MyProject.Engine
             ClipItem clip = c.Doc.FindClip(id);
             if (clip == null || clip.Generator == null)
             {
-                c.Err(ErrorCodes.NotFound, clip == null ? "'" + id + "' kimlikli klip bulunamadı." : "'" + id + "' bir üretici klibi değil (kaynağı medya).",
-                    Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Generator != null).Select(x => x.Id), "üretici klipleri") + " (yeni üretici için addGenerator)", p + ".clip");
+                c.Err(ErrorCodes.NotFound, clip == null ? Msg.T("engine.beat.noClipWithId", "'{0}' kimlikli klip bulunamadı.", id) : Msg.T("engine.generator.isNotAGeneratorClip", "'{0}' bir üretici klibi değil (kaynağı medya).", id),
+                    Msg.Concat(Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Where(x => x.Generator != null).Select(x => x.Id), Msg.T("engine.label.generatorClips", "üretici klipleri")), Msg.T("engine.common.addGeneratorForNew", " (yeni üretici için addGenerator)")), p + ".clip");
                 return;
             }
             string code = (string)a["generator"];
@@ -169,9 +171,9 @@ namespace MyProject.Engine
             string oldDefault = prev != null ? prev.Meta.Blend : BlendModes.Normal;
             if (string.Equals(clip.Blend ?? BlendModes.Normal, oldDefault, StringComparison.Ordinal)) clip.Blend = next.Meta.Blend;
             clip.Generator = fresh;
-            if (dropped.Count > 0) c.Warnings.Add("'" + id + "' üreticisi " + next.Meta.Name + " oldu; uymayan parametreler varsayılana döndü: " + string.Join(", ", dropped) + ".");
-            if (lostModulators > 0) c.Warnings.Add("Uymayan parametrelere bağlı " + lostModulators + " modülatör kaldırıldı.");
-            c.HistorySummary = id + " → " + next.Meta.Name;
+            if (dropped.Count > 0) c.Warnings.Add(Msg.T("engine.generator.generatorBecameParametersThatDoNot", "'{0}' üreticisi {1} oldu; uymayan parametreler varsayılana döndü: {2}.", id, Msg.Name("effect", next.Meta.Code, next.Meta.Name), string.Join(", ", dropped)));
+            if (lostModulators > 0) c.Warnings.Add(Msg.T("engine.generator.modulatorsBoundToParametersThatDo", "Uymayan parametrelere bağlı {0} modülatör kaldırıldı.", lostModulators));
+            c.HistorySummary = Msg.Concat(id + " → ", Msg.Name("effect", next.Meta.Code, next.Meta.Name));
         }
 
         private static bool IsDefaultValue(JToken value, EffectParam p)
@@ -213,8 +215,8 @@ namespace MyProject.Engine
 
             if (name == "addClip" && string.IsNullOrEmpty(StringOf(a, "media")))
             {
-                c.Err(ErrorCodes.InvalidValue, "'addClip' için 'media' boş. Üretici (formülle çizilen) klip bu komutla eklenmez ve kopyalanamaz.",
-                    "üretici klip için addGenerator {\"generator\":\"gradient\"} (editörde \"Üretici ▾\")", p + ".media");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.mediaOfAddclipIsEmptyA", "'addClip' için 'media' boş. Üretici (formülle çizilen) klip bu komutla eklenmez ve kopyalanamaz."),
+                    Msg.T("engine.generator.forAGeneratorClipUseAddgenerator", "üretici klip için addGenerator {\"generator\":\"gradient\"} (editörde \"Üretici ▾\")"), p + ".media");
                 return;
             }
             if (name == "groupItems" && a["ids"] is JArray)
@@ -222,7 +224,7 @@ namespace MyProject.Engine
                 string bad = ((JArray)a["ids"]).Select(t => t.Type == JTokenType.String ? (string)t : null).FirstOrDefault(x => x != null && c.Doc.FindGeneratorClip(x) != null);
                 if (bad != null)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + bad + "' bir üretici öğesi; tek başına gruplanmaz.", "klibini gruplayın: " + c.Doc.FindGeneratorClip(bad).Id, p + ".ids");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.isAGeneratorItemItCannot", "'{0}' bir üretici öğesi; tek başına gruplanmaz.", bad), Msg.T("engine.generator.groupItsClip", "klibini gruplayın: {0}", c.Doc.FindGeneratorClip(bad).Id), p + ".ids");
                     return;
                 }
             }
@@ -246,15 +248,15 @@ namespace MyProject.Engine
             c.Doc.FindClip(owner.Id, out track);
             if (track.Locked)
             {
-                c.Err(ErrorCodes.TrackLocked, "'" + track.Id + "' izi kilitli: '" + name + "' onu değiştiremez.",
-                    "önce kilidi açın: {\"command\":\"setTrack\",\"args\":{\"id\":\"" + track.Id + "\",\"locked\":false}}", p);
+                c.Err(ErrorCodes.TrackLocked, Msg.T("engine.generator.trackIsLockedCannotChangeIt", "'{0}' izi kilitli: '{1}' onu değiştiremez.", track.Id, name),
+                    Msg.T("engine.generator.unlockItFirstCommandSettrackArgs", "önce kilidi açın: {{\"command\":\"setTrack\",\"args\":{{\"id\":\"{0}\",\"locked\":false}}}}", track.Id), p);
                 return;
             }
             if (name == "removeItem" || name == "moveItem" || name == "setMask")
             {
                 string why = name == "removeItem" ? "tek başına silinemez" : name == "moveItem" ? "efekt zincirinde değildir, sırası yoktur" : "maske almaz (maske klibe konur)";
                 string hint = name == "removeItem" ? "klibi silin: removeItem {\"id\":\"" + owner.Id + "\"}" : name == "setMask" ? "setMask {\"id\":\"" + owner.Id + "\", …}" : "klip sırası için moveClip";
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' " + owner.Id + " klibinin üretici öğesidir; " + why + ".", hint, p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.isTheGeneratorItemOfClip", "'{0}' {1} klibinin üretici öğesidir; {2}.", id, owner.Id, why), hint, p + ".id");
                 return;
             }
             if (!ItemCommands.Contains(name)) { original(c, a, p); return; }
@@ -264,21 +266,21 @@ namespace MyProject.Engine
                 foreach (string f in new[] { "startMs", "durationMs", "untilEnd" })
                     if (a[f] != null)
                     {
-                        c.Err(ErrorCodes.InvalidValue, "'" + id + "' üretici öğesinin kendi zamanı yoktur ('" + f + "').",
-                            "zaman klibindir: moveClip / trimClip {\"id\":\"" + owner.Id + "\", …}", p + "." + f);
+                        c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.generatorItemHasNoTimeOf", "'{0}' üretici öğesinin kendi zamanı yoktur ('{1}').", id, f),
+                            Msg.T("engine.generator.timeBelongsToTheClipMoveclip", "zaman klibindir: moveClip / trimClip {{\"id\":\"{0}\", …}}", owner.Id), p + "." + f);
                         return;
                     }
                 if (a["blend"] != null)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "'" + id + "' üretici öğesinin kendi karışım modu yoktur.",
-                        "karışım klibindir: setClip {\"id\":\"" + owner.Id + "\",\"blend\":\"screen\"}", p + ".blend");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.generatorItemHasNoBlendMode", "'{0}' üretici öğesinin kendi karışım modu yoktur.", id),
+                        Msg.T("engine.generator.blendingBelongsToTheClipSetclip", "karışım klibindir: setClip {{\"id\":\"{0}\",\"blend\":\"screen\"}}", owner.Id), p + ".blend");
                     return;
                 }
                 if (a["envelope"] != null)
                 {
                     a = (JObject)a.DeepClone();
                     a.Remove("envelope");
-                    c.Warnings.Add("Üreticinin zarfı yoktur (klip boyunca tam güç); zarf yok sayıldı.");
+                    c.Warnings.Add(Msg.T("engine.generator.aGeneratorHasNoEnvelopeFull", "Üreticinin zarfı yoktur (klip boyunca tam güç); zarf yok sayıldı."));
                     if (!a.Properties().Any(x => x.Name != "id")) { c.NoChange = true; return; }
                 }
             }
@@ -290,12 +292,12 @@ namespace MyProject.Engine
         {
             if (name == "setParam" || name == "applyStyle" || name == "randomizeParams")
             {
-                c.Err(ErrorCodes.NotFound, "'" + clip.Id + "' bir klip; '" + name + "' üretici öğesine uygulanır.", "üretici öğesinin kimliğini verin: \"" + clip.Generator.Id + "\"", p + ".id");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.generator.isAClipAppliesToThe", "'{0}' bir klip; '{1}' üretici öğesine uygulanır.", clip.Id, name), Msg.T("engine.generator.giveTheIdOfTheGenerator", "üretici öğesinin kimliğini verin: \"{0}\"", clip.Generator.Id), p + ".id");
                 return;
             }
             if (name == "setClip" && a["speed"] != null)
             {
-                c.Err(ErrorCodes.InvalidValue, "Üretici klibinin oynatma hızı yok.", "hareket hızı üreticinin parametresidir (setParam {\"id\":\"" + clip.Generator.Id + "\",\"name\":\"speed\", …}); süre için trimClip durationMs", p + ".speed");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.aGeneratorClipHasNoPlayback", "Üretici klibinin oynatma hızı yok."), Msg.T("engine.generator.motionSpeedIsAGeneratorParameter", "hareket hızı üreticinin parametresidir (setParam {{\"id\":\"{0}\",\"name\":\"speed\", …}}); süre için trimClip durationMs", clip.Generator.Id), p + ".speed");
                 return;
             }
             if (name == "fitClip")
@@ -307,6 +309,7 @@ namespace MyProject.Engine
                 clip.Transform.X = 0.5;
                 clip.Transform.Y = 0.5;
                 clip.Transform.RotationDeg = 0;
+                clip.Transform.AnchorX = clip.Transform.AnchorY = 0.5;   // odak ortada değilken "ortala + doldur" kenarda boşluk bırakırdı
                 return;
             }
             if (name == "moveClip" && a["track"] != null)
@@ -315,8 +318,8 @@ namespace MyProject.Engine
                 Track to = c.Doc.FindTrack(trackId);
                 if (to == null || to.Kind != ProjectDocument.VideoKind)
                 {
-                    c.Err(to == null ? ErrorCodes.NotFound : ErrorCodes.InvalidValue, to == null ? "'" + trackId + "' kimlikli iz bulunamadı." : "Üretici klibi yalnız \"video\" izine taşınır; '" + trackId + "' " + to.Kind + " izi.",
-                        Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), "video izleri"), p + ".track");
+                    c.Err(to == null ? ErrorCodes.NotFound : ErrorCodes.InvalidValue, to == null ? Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId) : Msg.T("engine.generator.generatorClipOnlyMovesToVideo", "Üretici klibi yalnız \"video\" izine taşınır; '{0}' {1} izi.", trackId, to.Kind),
+                        Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), Msg.T("engine.label.videoTracks", "video izleri")), p + ".track");
                     return;
                 }
                 long start = CommandContext.Long(a, "startMs");
@@ -345,8 +348,8 @@ namespace MyProject.Engine
             foreach (var kv in codes)
             {
                 if (kv.Key == null || GeneratorLibrary.Resolve(c.Effects, kv.Key) == null) continue;
-                c.Err(ErrorCodes.InvalidValue, "'" + kv.Key + "' bir üreticidir (girdisi yok); efekt olarak eklenemez.",
-                    "üretici klip olarak ekleyin: addGenerator {\"generator\":\"" + kv.Key + "\"}", kv.Value);
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.generator.isAGeneratorItHasNo", "'{0}' bir üreticidir (girdisi yok); efekt olarak eklenemez.", kv.Key),
+                    Msg.T("engine.generator.addItAsAGeneratorClip", "üretici klip olarak ekleyin: addGenerator {{\"generator\":\"{0}\"}}", kv.Key), kv.Value);
                 return false;
             }
             return true;
@@ -365,7 +368,7 @@ namespace MyProject.Engine
             EffectDescriptor d = GeneratorLibrary.Resolve(c.Effects, code);
             if (d != null) return d;
             List<string> codes = GeneratorLibrary.AllCodes(c.Effects);
-            c.Err(ErrorCodes.UnknownEffect, "Bilinmeyen üretici: '" + code + "'. Geçerli üreticiler: " + string.Join(", ", codes) + ".", Suggest.Hint(code, codes, "geçerli üreticiler"), path);
+            c.Err(ErrorCodes.UnknownEffect, Msg.T("engine.generator.unknownGeneratorValidGenerators", "Bilinmeyen üretici: '{0}'. Geçerli üreticiler: {1}.", code, string.Join(", ", codes)), Suggest.Hint(code, codes, Msg.T("engine.label.validGenerators", "geçerli üreticiler")), path);
             return null;
         }
 
@@ -378,7 +381,7 @@ namespace MyProject.Engine
             var probe = ProjectDocument.CreateEmpty(new MyProject.Video.FrameRate(30, 1));
             var sub = new CommandContext
             {
-                Doc = probe, Effects = new Single(code, d), Rng = c.Rng, Errors = c.Errors, Warnings = new List<string>(), Created = new List<string>()
+                Doc = probe, Effects = new Single(code, d), Rng = c.Rng, Errors = c.Errors, Warnings = new WarningList(), Created = new List<string>()
             };
             var args = new JObject { ["effect"] = code, ["startMs"] = 0 };
             if (prms != null) args["params"] = prms.DeepClone();

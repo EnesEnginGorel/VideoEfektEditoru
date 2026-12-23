@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -29,19 +30,20 @@ namespace MyProject.Engine
             if (clip == null) { NotFound(c, id, p + ".id"); return; }
             if (clip.IsAudioOnly)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' bir ses klibi: dondurulacak görüntüsü yok.", "video izindeki video klibinin kimliğini verin (" + VideoClipList(c.Doc) + ")", p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.isAnAudioClipItHas", "'{0}' bir ses klibi: dondurulacak görüntüsü yok.", id), Msg.T("engine.clipTime.giveTheIdOfAVideo", "video izindeki video klibinin kimliğini verin ({0})", VideoClipList(c.Doc)), p + ".id");
                 return;
             }
             if (clip.FreezeAtMs.HasValue)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' zaten donmuş bir parça.", "süresini değiştirmek için trimClip {\"id\":\"" + id + "\",\"durationMs\":1500}", p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.isAlreadyAFrozenPiece", "'{0}' zaten donmuş bir parça.", id), Msg.T("engine.clipTime.toChangeItsLengthUseTrimclip", "süresini değiştirmek için trimClip {{\"id\":\"{0}\",\"durationMs\":1500}}", id), p + ".id");
                 return;
             }
             MediaRef media = clip.Generator != null ? null : c.Doc.FindMedia(clip.Media);
             if (clip.IsImage || media == null || media.Kind != MediaRef.VideoKind)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' bir " + (clip.Generator != null ? "üretici" : "görüntü") + " klibi: yalnız video klibinin karesi dondurulur.",
-                    (clip.Generator != null ? "üretici zaten süreli bir katmandır" : "fotoğraf zaten sabit durur") + "; süresi trimClip durationMs ile uzatılır. Video klipleri: " + VideoClipList(c.Doc), p + ".id");
+                c.Err(ErrorCodes.InvalidValue, clip.Generator != null ? Msg.T("engine.clipTime.cannotFreezeAGeneratorClip", "'{0}' bir üretici klibi: yalnız video klibinin karesi dondurulur.", id) : Msg.T("engine.clipTime.cannotFreezeAnImageClip", "'{0}' bir görüntü klibi: yalnız video klibinin karesi dondurulur.", id),
+                    clip.Generator != null ? Msg.T("engine.clipTime.generatorAlreadyHasDuration", "üretici zaten süreli bir katmandır; süresi trimClip durationMs ile uzatılır. Video klipleri: {0}", VideoClipList(c.Doc))
+                        : Msg.T("engine.clipTime.photoAlreadyStaysStill", "fotoğraf zaten sabit durur; süresi trimClip durationMs ile uzatılır. Video klipleri: {0}", VideoClipList(c.Doc)), p + ".id");
                 return;
             }
 
@@ -49,20 +51,20 @@ namespace MyProject.Engine
             long start = clip.StartMs, end = Timeline.ClipEndMs(clip);
             if (at <= start || at >= end)
             {
-                c.Err(ErrorCodes.OutOfRange, "'atMs' klibin içinde olmalı (" + (start + 1) + ".." + (end - 1) + "), verilen " + at + ".",
-                    "geçerli aralık " + (start + 1) + ".." + (end - 1) + " ms (zaman çizgisinde); klibin ilk karesini dondurmak için atMs " + Math.Min(end - 1, start + 40), p + ".atMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.clipTime.atmsMustBeInsideTheClip", "'atMs' klibin içinde olmalı ({0}..{1}), verilen {2}.", (start + 1), (end - 1), at),
+                    Msg.T("engine.clipTime.validRangeMsOnTheTimeline", "geçerli aralık {0}..{1} ms (zaman çizgisinde); klibin ilk karesini dondurmak için atMs {2}", (start + 1), (end - 1), Math.Min(end - 1, start + 40)), p + ".atMs");
                 return;
             }
             long duration = CommandContext.Long(a, "durationMs");
             if (duration < FreezeMinMs || duration > FreezeMaxMs)
             {
-                c.Err(ErrorCodes.OutOfRange, "'durationMs' " + FreezeMinMs + ".." + FreezeMaxMs + " aralığında olmalı, verilen " + duration + ".", "örn. 1000 (1 saniye)", p + ".durationMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.clipTime.durationmsMustBeInGot", "'durationMs' {0}..{1} aralığında olmalı, verilen {2}.", FreezeMinMs, FreezeMaxMs, duration), Msg.T("engine.clipTime.eG10001Second", "örn. 1000 (1 saniye)"), p + ".durationMs");
                 return;
             }
             FrameRate fps;
             if (!FrameRate.TryParse(c.Doc.Fps, out fps) || !fps.IsValid)
             {
-                c.Err(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + c.Doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", c.Doc.Fps), Msg.T("engine.clipTime.giveItAsAFraction30", "kesir olarak verin: \"30/1\""), "fps");
                 return;
             }
 
@@ -71,8 +73,8 @@ namespace MyProject.Engine
             bool ripple = a["ripple"] == null || (bool)a["ripple"];
             if (!ripple && end - at < FreezeMinMs)
             {
-                c.Err(ErrorCodes.OutOfRange, "ripple:false iken donmuş parça klibin devamının üstüne yazar; '" + id + "' klibinde " + at + " ms'den sonra yalnız " + (end - at) + " ms kalıyor (en az " + FreezeMinMs + " gerekir).",
-                    "atMs'yi en çok " + (end - FreezeMinMs) + " verin ya da ripple:true bırakın (sağdakiler kayar)", p + ".atMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.clipTime.withRippleFalseTheFrozenPiece", "ripple:false iken donmuş parça klibin devamının üstüne yazar; '{0}' klibinde {1} ms'den sonra yalnız {2} ms kalıyor (en az {3} gerekir).", id, at, (end - at), FreezeMinMs),
+                    Msg.T("engine.clipTime.setAtmsToAtMostOr", "atMs'yi en çok {0} verin ya da ripple:true bırakın (sağdakiler kayar)", (end - FreezeMinMs)), p + ".atMs");
                 return;
             }
 
@@ -106,6 +108,7 @@ namespace MyProject.Engine
                 Transform = right.Transform != null ? right.Transform.Clone() : new TransformData(),
                 Mask = right.Mask != null ? right.Mask.Clone() : null,
                 Blend = right.Blend,
+                MotionBlur = right.MotionBlur,
                 Effects = new List<EffectItem>()
             };
             foreach (ModulatorSpec m in right.Modulators) frozen.Modulators.Add(m.Clone());
@@ -122,9 +125,9 @@ namespace MyProject.Engine
             {
                 OverwriteWithFrozen(c, track, left, right, frozen, end, Math.Max(1, (long)Math.Ceiling(1000.0 * fps.Den / fps.Num)), before, p);
                 if (c.Errors.Count > 0) return;
-                c.HistorySummary = id + " " + Seconds(at) + " sn'de " + Seconds(frozen.DurationMs.Value) + " sn dondur (kaydırmadan)";
+                c.HistorySummary = Msg.T("engine.history.frozenNoShift", "{0} {1} sn'de {2} sn dondur (kaydırmadan)", id, Msg.Dec(at / 1000.0, "0.0##"), Msg.Dec(frozen.DurationMs.Value / 1000.0, "0.0##"));
                 if (frozen.DurationMs.Value < CommandContext.Long(a, "durationMs") - 1)
-                    c.Warnings.Add("Donmuş parça " + CommandContext.Long(a, "durationMs") + " ms yerine " + frozen.DurationMs.Value + " ms oldu: ripple:false iken klibin sonunu aşamaz.");
+                    c.Warnings.Add(Msg.T("engine.clipTime.frozenPartWasShortened", "Donmuş parça {0} ms yerine {1} ms oldu: ripple:false iken klibin sonunu aşamaz.", CommandContext.Long(a, "durationMs"), frozen.DurationMs.Value));
                 return;
             }
 
@@ -143,7 +146,7 @@ namespace MyProject.Engine
             foreach (TransitionItem tr in track.Transitions)
                 if (tr.FromClip == left.Id) tr.FromClip = right.Id;
 
-            c.HistorySummary = id + " " + Seconds(at) + " sn'de " + Seconds(duration) + " sn dondur";
+            c.HistorySummary = Msg.T("engine.history.frozen", "{0} {1} sn'de {2} sn dondur", id, Msg.Dec(at / 1000.0, "0.0##"), Msg.Dec(duration / 1000.0, "0.0##"));
         }
 
         /// <summary>
@@ -217,22 +220,22 @@ namespace MyProject.Engine
             if (clip.IsImage)
             {
                 string what = clip.FreezeAtMs.HasValue ? "donmuş parça" : clip.Generator != null ? "üretici klibi" : "görüntü klibi";
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' bir " + what + ": oynatma hızı yok.", "hız rampası video ve ses klibinde olur (" + VideoClipList(c.Doc) + "); süreyi trimClip durationMs ile değiştirin", p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.isItHasNoPlaybackSpeed", "'{0}' bir {1}: oynatma hızı yok.", id, what), Msg.T("engine.clipTime.speedRampsApplyToVideoAnd", "hız rampası video ve ses klibinde olur ({0}); süreyi trimClip durationMs ile değiştirin", VideoClipList(c.Doc)), p + ".id");
                 return;
             }
             string code = (string)a["ramp"];
             bool remove = code == SpeedRamps.None;
             if (clip.IsAudioOnly && !remove)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + id + "' bir ses klibi: hızı değişen klipte ses henüz çalınmıyor, rampa klibi tamamen sustururdu.",
-                    "rampayı video klibine uygulayın; ses klibinde sabit hız setClip {\"id\":\"" + id + "\",\"speed\":1.5} ile verilir", p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.isAnAudioClipAudioIs", "'{0}' bir ses klibi: hızı değişen klipte ses henüz çalınmıyor, rampa klibi tamamen sustururdu.", id),
+                    Msg.T("engine.clipTime.applyTheRampToTheVideo", "rampayı video klibine uygulayın; ses klibinde sabit hız setClip {{\"id\":\"{0}\",\"speed\":1.5}} ile verilir", id), p + ".id");
                 return;
             }
             SpeedRamp ramp = remove ? null : SpeedRamps.Find(code);
             if (!remove && ramp == null)
             {
                 var codes = SpeedRamps.Codes.Concat(new[] { SpeedRamps.None }).ToList();
-                c.Err(ErrorCodes.InvalidValue, "Bilinmeyen hız rampası: '" + code + "'.", Suggest.Hint(code, codes, "geçerli rampalar"), p + ".ramp");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.unknownSpeedRamp", "Bilinmeyen hız rampası: '{0}'.", code), Suggest.Hint(code, codes, Msg.T("engine.label.validRamps", "geçerli rampalar")), p + ".ramp");
                 return;
             }
             bool ripple = a["ripple"] == null || (bool)a["ripple"];
@@ -245,7 +248,7 @@ namespace MyProject.Engine
             {
                 if (!hadKeys)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + id + "' klibinde hız rampası (hız anahtarı) yok.", "sabit hız setClip {\"id\":\"" + id + "\",\"speed\":1} ile değişir", p + ".ramp");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.clipTime.clipHasNoSpeedRampSpeed", "'{0}' klibinde hız rampası (hız anahtarı) yok.", id), Msg.T("engine.clipTime.aConstantSpeedIsChangedWith", "sabit hız setClip {{\"id\":\"{0}\",\"speed\":1}} ile değişir", id), p + ".ramp");
                     return;
                 }
                 clip.Animations.Remove("speed");
@@ -257,8 +260,8 @@ namespace MyProject.Engine
                 long to = a["toMs"] != null ? CommandContext.Long(a, "toMs") : end;
                 if (from < start || to > end || to - from < RampMinMs)
                 {
-                    c.Err(ErrorCodes.OutOfRange, "Rampa aralığı geçersiz: fromMs " + from + ", toMs " + to + " (klip " + start + ".." + end + " ms).",
-                        "klibin içinde en az " + RampMinMs + " ms'lik bir aralık verin (zaman çizgisinde ms) ya da fromMs/toMs vermeyin (tüm klip)", p + (a["fromMs"] != null && (from < start || from > end - RampMinMs) ? ".fromMs" : ".toMs"));
+                    c.Err(ErrorCodes.OutOfRange, Msg.T("engine.clipTime.invalidRampRangeFrommsTomsClip", "Rampa aralığı geçersiz: fromMs {0}, toMs {1} (klip {2}..{3} ms).", from, to, start, end),
+                        Msg.T("engine.clipTime.giveARangeOfAtLeast", "klibin içinde en az {0} ms'lik bir aralık verin (zaman çizgisinde ms) ya da fromMs/toMs vermeyin (tüm klip)", RampMinMs), p + (a["fromMs"] != null && (from < start || from > end - RampMinMs) ? ".fromMs" : ".toMs"));
                     return;
                 }
                 long source = clip.OutMs - clip.InMs;
@@ -284,7 +287,7 @@ namespace MyProject.Engine
                 }
                 clip.Animations["speed"] = keys;
                 clip.Speed = keys[0].V;   // taban değer = ilk anahtar (setKeyframe ile aynı kural)
-                if (hadKeys) c.Warnings.Add("'" + id + "' klibinin önceki hız anahtarları rampayla değiştirildi.");
+                if (hadKeys) c.Warnings.Add(Msg.T("engine.clipTime.thePreviousSpeedKeysOfClip", "'{0}' klibinin önceki hız anahtarları rampayla değiştirildi.", id));
             }
 
             long newEnd = Timeline.ClipEndMs(clip);
@@ -304,8 +307,8 @@ namespace MyProject.Engine
                 string other = Timeline.OverlapWith(track, clip.StartMs, newEnd - clip.StartMs, clip.Id);
                 if (other != null)
                 {
-                    c.Err(ErrorCodes.Overlap, "Rampa klibi " + (newEnd - clip.StartMs) + " ms'ye uzatıyor ve '" + other + "' ile üst üste biniyor.",
-                        "\"ripple\": true verin (sağdaki klipler kayar) ya da önce sağda yer açın", p + ".ripple");
+                    c.Err(ErrorCodes.Overlap, Msg.T("engine.clipTime.theRampStretchesTheClipTo", "Rampa klibi {0} ms'ye uzatıyor ve '{1}' ile üst üste biniyor.", (newEnd - clip.StartMs), other),
+                        Msg.T("engine.clipTime.giveRippleTrueClipsToThe", "\"ripple\": true verin (sağdaki klipler kayar) ya da önce sağda yer açın"), p + ".ripple");
                     return;
                 }
             }
@@ -315,9 +318,9 @@ namespace MyProject.Engine
 
             MediaRef media = c.Doc.FindMedia(clip.Media);
             if (!remove && media != null && (media.Kind == MediaRef.AudioKind || media.HasAudio != false) && clip.Volume > 0)
-                c.Warnings.Add("'" + id + "': hızı değişen (rampalı) klipte ses henüz çalınmıyor; görüntü etkilenmez.");
+                c.Warnings.Add(Msg.T("engine.clipTime.audioIsNotPlayedYetIn", "'{0}': hızı değişen (rampalı) klipte ses henüz çalınmıyor; görüntü etkilenmez.", id));
 
-            c.HistorySummary = id + " " + (remove ? "hız rampası kaldırıldı" : ramp.Name);
+            c.HistorySummary = Msg.Concat(id + " ", remove ? Msg.T("engine.history.rampRemoved", "hız rampası kaldırıldı") : ramp.NameText);
         }
 
         // ---------------------------------------------------------------- setClip reverse
@@ -342,8 +345,8 @@ namespace MyProject.Engine
                 if (clip.IsImage || media == null || media.Kind == MediaRef.ImageKind)
                 {
                     string what = clip.FreezeAtMs.HasValue ? "donmuş parça" : clip.Generator != null ? "üretici klibi" : "görüntü klibi";
-                    c.Err(ErrorCodes.InvalidValue, "'" + clip.Id + "' bir " + what + ": ters oynatılacak hareketli kaynağı yok.",
-                        "ters oynatma video ve ses klibinde olur (" + VideoClipList(c.Doc) + ")", p);
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.isItHasNoMovingSource", "'{0}' bir {1}: ters oynatılacak hareketli kaynağı yok.", clip.Id, what),
+                        Msg.T("engine.clipTime.reversePlaybackAppliesToVideoAnd", "ters oynatma video ve ses klibinde olur ({0})", VideoClipList(c.Doc)), p);
                     return false;
                 }
             }
@@ -373,21 +376,21 @@ namespace MyProject.Engine
             MediaRef media = c.Doc.FindMedia(mediaId);
             if (media == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + mediaId + "' kimlikli medya havuzda yok.", Suggest.Hint(mediaId, c.Doc.MediaPool.Select(x => x.Id), "havuzdaki medyalar") + " (önce addMedia)", p + ".media");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.clipTime.mediaIsNotInThePool", "'{0}' kimlikli medya havuzda yok.", mediaId), Msg.Concat(Suggest.Hint(mediaId, c.Doc.MediaPool.Select(x => x.Id), Msg.T("engine.label.poolMedia", "havuzdaki medyalar")), Msg.T("engine.common.addMediaFirst", " (önce addMedia)")), p + ".media");
                 return;
             }
             if (media.Kind != MediaRef.VideoKind)
             {
-                c.Err(ErrorCodes.InvalidValue, "'freezeAtMs' yalnız video medyasında olur; '" + mediaId + "' " + media.Kind + " medyası.", "video medyası verin", p + ".freezeAtMs");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.freezeatmsOnlyWorksWithVideoMedia", "'freezeAtMs' yalnız video medyasında olur; '{0}' {1} medyası.", mediaId, media.Kind), Msg.T("engine.clipTime.giveVideoMedia", "video medyası verin"), p + ".freezeAtMs");
                 return;
             }
             foreach (string f in new[] { "inMs", "outMs", "reverse" })
-                if (a[f] != null) { c.Err(ErrorCodes.InvalidValue, "Donmuş parçada '" + f + "' olmaz.", "yalnız freezeAtMs ve durationMs verin", p + "." + f); return; }
-            if (a["durationMs"] == null) { c.Err(ErrorCodes.MissingArg, "Donmuş parça için 'durationMs' gerekir.", "örn. 1000", p + ".durationMs"); return; }
+                if (a[f] != null) { c.Err(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.isNotAllowedOnAFrozen", "Donmuş parçada '{0}' olmaz.", f), Msg.T("engine.clipTime.giveOnlyFreezeatmsAndDurationms", "yalnız freezeAtMs ve durationMs verin"), p + "." + f); return; }
+            if (a["durationMs"] == null) { c.Err(ErrorCodes.MissingArg, Msg.T("engine.clipTime.durationmsIsRequiredForAFrozen", "Donmuş parça için 'durationMs' gerekir."), Msg.T("engine.clipTime.eG1000", "örn. 1000"), p + ".durationMs"); return; }
             long freezeAt = CommandContext.Long(a, "freezeAtMs");
             if (freezeAt >= media.DurationMs)
             {
-                c.Err(ErrorCodes.OutOfRange, "'freezeAtMs' " + freezeAt + " medyanın dışında (" + media.DurationMs + " ms).", "geçerli aralık 0.." + (media.DurationMs - 1), p + ".freezeAtMs");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.clipTime.freezeatmsIsOutsideTheMediaMs", "'freezeAtMs' {0} medyanın dışında ({1} ms).", freezeAt, media.DurationMs), Msg.T("engine.clipTime.validRange0", "geçerli aralık 0..{0}", (media.DurationMs - 1)), p + ".freezeAtMs");
                 return;
             }
             var clip = new ClipItem
@@ -402,8 +405,8 @@ namespace MyProject.Engine
                 track = c.Doc.FindTrack(trackId);
                 if (track == null || track.Kind != ProjectDocument.VideoKind)
                 {
-                    c.Err(track == null ? ErrorCodes.NotFound : ErrorCodes.InvalidValue, track == null ? "'" + trackId + "' kimlikli iz bulunamadı." : "Donmuş parça yalnız \"video\" izine konur; '" + trackId + "' " + track.Kind + " izi.",
-                        Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), "video izleri"), p + ".track");
+                    c.Err(track == null ? ErrorCodes.NotFound : ErrorCodes.InvalidValue, track == null ? Msg.T("engine.generator.noTrackWithId", "'{0}' kimlikli iz bulunamadı.", trackId) : Msg.T("engine.clipTime.frozenPartOnlyGoesOnVideo", "Donmuş parça yalnız \"video\" izine konur; '{0}' {1} izi.", trackId, track.Kind),
+                        Suggest.Hint(trackId, c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.VideoKind).Select(t => t.Id), Msg.T("engine.label.videoTracks", "video izleri")), p + ".track");
                     return;
                 }
                 if (!TimelineCommands.CheckFree(c, track, clip.StartMs, clip.DurationMs.Value, null, p + ".startMs")) return;
@@ -418,7 +421,7 @@ namespace MyProject.Engine
             {
                 track = new Track { Kind = ProjectDocument.VideoKind, Id = c.Doc.NextTrackId(ProjectDocument.VideoKind) };
                 TimelineCommands.InsertTrack(c.Doc, track);
-                c.Warnings.Add("Yeni iz oluşturuldu: '" + track.Id + "' (video).");
+                c.Warnings.Add(Msg.T("engine.clipTime.newTrackCreatedVideo", "Yeni iz oluşturuldu: '{0}' (video).", track.Id));
             }
             clip.Id = c.Doc.NextId("cl");
             track.Clips.Add(clip);
@@ -429,13 +432,13 @@ namespace MyProject.Engine
 
         private static void NotFound(CommandContext c, string id, string p)
         {
-            c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli klip bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Select(x => x.Id), "mevcut klipler"), p);
+            c.Err(ErrorCodes.NotFound, Msg.T("engine.beat.noClipWithId", "'{0}' kimlikli klip bulunamadı.", id), Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Clips).Select(x => x.Id), Msg.T("engine.label.existingClips", "mevcut klipler")), p);
         }
 
-        private static string VideoClipList(ProjectDocument doc)
+        private static MessageText VideoClipList(ProjectDocument doc)
         {
             List<string> ids = doc.Tracks.SelectMany(t => t.Clips).Where(x => !x.IsImage && x.Transform != null).Select(x => x.Id).Take(10).ToList();
-            return ids.Count == 0 ? "projede video klibi yok" : "video klipleri: " + string.Join(", ", ids);
+            return ids.Count == 0 ? Msg.T("engine.clipTime.noVideoClips", "projede video klibi yok") : Msg.T("engine.intent.videoClipList", "video klipleri: {0}", string.Join(", ", ids));
         }
 
         private static string Seconds(long ms)

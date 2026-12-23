@@ -17,7 +17,7 @@ namespace MyProject.UI.Effects
 
         public EffectManagerForm()
         {
-            Text = "Efektlerim";
+            Text = UiText.T("menu.effects");
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(UiTheme.SidePanelWidth * 3 + UiTheme.LabelWidth, UiTheme.SidePanelWidth * 2);
             MinimumSize = new Size(UiTheme.SidePanelWidth * 3, UiTheme.SidePanelWidth * 2 - UiTheme.LabelWidth);

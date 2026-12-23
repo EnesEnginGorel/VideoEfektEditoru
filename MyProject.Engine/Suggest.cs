@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -26,13 +27,13 @@ namespace MyProject.Engine
         }
 
         /// <summary>"bunu mu demek istediniz: 'x'?" ya da (aday yoksa) geçerli değerlerin listesi.</summary>
-        public static string Hint(string input, IEnumerable<string> valid, string validLabel)
+        public static MessageText Hint(string input, IEnumerable<string> valid, MessageText validLabel)
         {
             var list = valid.ToList();
             string near = Closest(input, list);
-            if (near != null) return "bunu mu demek istediniz: '" + near + "'?";
-            if (list.Count == 0) return validLabel + ": (hiç yok)";
-            return validLabel + ": " + string.Join(", ", list.Take(15)) + (list.Count > 15 ? ", …" : "");
+            if (near != null) return Msg.T("engine.common.didYouMean", "bunu mu demek istediniz: '{0}'?", near);
+            if (list.Count == 0) return Msg.T("engine.common.noValidValues", "{0}: (hiç yok)", validLabel);
+            return Msg.T("engine.common.validList", "{0}: {1}", validLabel, string.Join(", ", list.Take(15)) + (list.Count > 15 ? ", …" : ""));
         }
 
         private static int Distance(string a, string b)

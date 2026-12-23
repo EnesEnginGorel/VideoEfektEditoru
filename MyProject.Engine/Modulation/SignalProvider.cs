@@ -72,16 +72,16 @@ namespace MyProject.Engine.Modulation
                     MediaRef media = ResolveMedia(doc, m, p.Warnings, warned);
                     if (media == null) continue;
                     MediaAnalysis a;
-                    if (!analyses.TryGetValue(media.Id, out a)) { a = loader(media); analyses[media.Id] = a; }
+                    if (!analyses.TryGetValue(media.Id, out a)) { a = ManualTempo.Apply(media, loader(media)); analyses[media.Id] = a; }   // G99: elle tempo
                     if (a == null)
                     {
-                        Warn(p, warned, "MODULATOR_NO_ANALYSIS|" + media.Id, media.Id + " için analiz yok; modülatör sinyali 0 sayılıyor (efekt çalışır ama müziği izlemez).",
-                            "vfxcli analyze çalıştırın (editörde: Vuruşlar → analiz) ve yeniden çizin; analiz dosyası: " + MediaAnalysis.SidecarPath(media.Path ?? ""));
+                        Warn(p, warned, "MODULATOR_NO_ANALYSIS|" + media.Id, Msg.T("engine.signal.noAnalysisForTheModulatorSignal", "{0} için analiz yok; modülatör sinyali 0 sayılıyor (efekt çalışır ama müziği izlemez).", media.Id),
+                            Msg.T("engine.signal.runVfxcliAnalyzeInTheEditor", "vfxcli analyze çalıştırın (editörde: Vuruşlar → analiz) ve yeniden çizin; analiz dosyası: {0}", MediaAnalysis.SidecarPath(media.Path ?? "")));
                         continue;
                     }
                     if (!a.HasAudio)
                     {
-                        Warn(p, warned, "MODULATOR_NO_AUDIO|" + media.Id, media.Id + " medyasında ses izi yok; modülatör sinyali 0 sayılıyor.", "ses taşıyan bir medya seçin (modulator.media) ya da müzik ekleyin");
+                        Warn(p, warned, "MODULATOR_NO_AUDIO|" + media.Id, Msg.T("engine.signal.theMediaHasNoAudioTrack", "{0} medyasında ses izi yok; modülatör sinyali 0 sayılıyor.", media.Id), Msg.T("engine.signal.pickAMediaWithAudioModulator", "ses taşıyan bir medya seçin (modulator.media) ya da müzik ekleyin"));
                         continue;
                     }
 
@@ -92,8 +92,8 @@ namespace MyProject.Engine.Modulation
                         if (!beatCache.TryGetValue(key, out bt)) { bt = BuildBeats(doc, media, a, m); beatCache[key] = bt; }
                         c.Beats = bt;
                         if (bt.Times.Length == 0)
-                            Warn(p, warned, "MODULATOR_NO_BEATS|" + key, media.Id + " için bu ayarla (every " + m.Every + (m.AccentsOnly ? ", yalnız vurgular" : "") + ") projede hiç vuruş yok; sinyal 0.",
-                                "klip kırpılmış olabilir, güven düşük olabilir (vfxcli beats) ya da accentsOnly çok seçici");
+                            Warn(p, warned, "MODULATOR_NO_BEATS|" + key, m.AccentsOnly ? Msg.T("engine.signal.noBeatsWithAccentsOnly", "{0} için bu ayarla (every {1}, yalnız vurgular) projede hiç vuruş yok; sinyal 0.", media.Id, m.Every) : Msg.T("engine.signal.noBeatsWithTheseSettings", "{0} için bu ayarla (every {1}) projede hiç vuruş yok; sinyal 0.", media.Id, m.Every),
+                                Msg.T("engine.signal.theClipMayBeTrimmedConfidence", "klip kırpılmış olabilir, güven düşük olabilir (vfxcli beats) ya da accentsOnly çok seçici"));
                     }
                     else
                     {
@@ -109,7 +109,7 @@ namespace MyProject.Engine.Modulation
             return p;
         }
 
-        private static void Warn(SignalProvider p, HashSet<string> warned, string key, string message, string hint)
+        private static void Warn(SignalProvider p, HashSet<string> warned, string key, MessageText message, MessageText hint)
         {
             if (!warned.Add(key)) return;
             p.Warnings.Add(new EngineError(key.Substring(0, key.IndexOf('|')), message, hint, "modulators"));
@@ -125,14 +125,14 @@ namespace MyProject.Engine.Modulation
             {
                 MediaRef found = doc.FindMedia(m.Media);
                 if (found == null && warned != null && warned.Add("MODULATOR_NO_MEDIA|" + m.Media))
-                    warnings.Add(new EngineError("MODULATOR_NO_MEDIA", "Modülatörün medyası '" + m.Media + "' havuzda yok; sinyal 0 sayılıyor.",
-                        Suggest.Hint(m.Media, doc.MediaPool.Select(x => x.Id), "havuzdaki medyalar"), "modulators"));
+                    warnings.Add(new EngineError("MODULATOR_NO_MEDIA", Msg.T("engine.signal.theModulatorMediaIsNotIn", "Modülatörün medyası '{0}' havuzda yok; sinyal 0 sayılıyor.", m.Media),
+                        Suggest.Hint(m.Media, doc.MediaPool.Select(x => x.Id), Msg.T("engine.label.poolMedia", "havuzdaki medyalar")), "modulators"));
                 return found;
             }
             MediaRef pick = doc.MediaPool.FirstOrDefault(x => x.Kind == MediaRef.AudioKind)
                 ?? doc.MediaPool.FirstOrDefault(x => x.Kind == MediaRef.VideoKind && x.HasAudio != false);
             if (pick == null && warned != null && warned.Add("MODULATOR_NO_AUDIO|*"))
-                warnings.Add(new EngineError("MODULATOR_NO_AUDIO", "Projede ses taşıyan medya yok; müziğe bağlı modülatörün sinyali 0 sayılıyor.", "bir müzik/video dosyası ekleyin (addMedia)", "modulators"));
+                warnings.Add(new EngineError("MODULATOR_NO_AUDIO", Msg.T("engine.signal.theProjectHasNoMediaWith", "Projede ses taşıyan medya yok; müziğe bağlı modülatörün sinyali 0 sayılıyor."), Msg.T("engine.signal.addAMusicVideoFileAddmedia", "bir müzik/video dosyası ekleyin (addMedia)"), "modulators"));
             return pick;
         }
 
@@ -206,10 +206,31 @@ namespace MyProject.Engine.Modulation
         private sealed class Compiled
         {
             public BeatTrack Beats;
+            /// <summary>Vuruşların kareye oturmuş anları (yalnız çizimde; null = Beats.Times).</summary>
+            public double[] BeatFrameMs;
             public float[] Level;
             public int StepMs;
             public ClipItem[] Clips;
             public long[] Ends;
+        }
+
+        private FrameGrid _grid;
+
+        /// <summary>
+        /// G100: çizim için vuruş anlarını ve klip başlarını en yakın kareye oturtur (efektlerle aynı kural). Yoksa 67 ms'deki vuruşun tepesi
+        /// 30 fps'te 66,67 ms'deki kareyi kaçırır, sinyal bir kare geç ve tepesiz başlardı.
+        /// </summary>
+        internal void SnapToFrames(FrameGrid grid)
+        {
+            _grid = grid;
+            var done = new Dictionary<BeatTrack, double[]>();
+            foreach (Compiled c in _compiled.Values)
+            {
+                if (c.Beats == null) continue;
+                double[] snapped;
+                if (!done.TryGetValue(c.Beats, out snapped)) done[c.Beats] = snapped = c.Beats.Times.Select(t => grid.SnapMs(t)).ToArray();
+                c.BeatFrameMs = snapped;
+            }
         }
 
         /// <summary>Sinyal: beat ve level için 0–1, lfo ve noise için −1–1. Analiz yoksa 0.</summary>
@@ -260,22 +281,61 @@ namespace MyProject.Engine.Modulation
         {
             Compiled c;
             if (!_compiled.TryGetValue(m, out c) || c.Beats == null) return 0.0;
-            long[] times = c.Beats.Times;
-            int n = times.Length;
-            if (n == 0 || t < times[0]) return 0.0;
-            // İkili arama: times[i] ≤ t < times[i+1]
+            long[] raw = c.Beats.Times;
+            double[] snapped = c.BeatFrameMs;
+            int n = raw.Length;
+            if (n == 0 || t < (snapped != null ? snapped[0] : raw[0])) return 0.0;
+            // İkili arama: vuruş[i] ≤ t < vuruş[i+1]
             int lo = 0, hi = n - 1;
             while (lo < hi)
             {
                 int mid = (lo + hi + 1) >> 1;
-                if (times[mid] <= t) lo = mid; else hi = mid - 1;
+                if ((snapped != null ? snapped[mid] : raw[mid]) <= t) lo = mid; else hi = mid - 1;
             }
-            double dt = t - times[lo];
+            double dt = t - (snapped != null ? snapped[lo] : raw[lo]);
             if (dt >= m.DecayMs) return 0.0;
             // Vuruş anında 1, decayMs sonunda 0: 1 − ilerleme(eğri). outQuad gibi "out" eğrilerde hızlı düşüp yavaş biter (vuruş hissi).
             double env = 1.0 - Easing.Progress(m.Curve, dt / m.DecayMs);
             return m.UseStrength ? env * c.Beats.Strength[lo] : env;
         }
+
+        /// <summary>
+        /// G101: [fromMs, toMs] aralığını atMs çevresindeki SIÇRAMALARIN öte yanına taşırmaz. Vuruşta sinyal 0'dan 1'e bir anda çıkar, kare ve testere dalga
+        /// bir anda atlar: bunlar hareket değildir, hareket bulanıklığı iki yeri birbirine sürüklememeli. Zamanlar proje ms'si.
+        /// </summary>
+        internal void LimitToJumps(IAnimatable owner, string[] paths, double atMs, ref double fromMs, ref double toMs)
+        {
+            const double eps = 0.001;
+            foreach (ModulatorSpec m in owner.Modulators)
+            {
+                if (Array.IndexOf(paths, m.Target) < 0) continue;
+                Compiled c;
+                if (m.Source == ModulatorSpec.Beat && _compiled.TryGetValue(m, out c) && c.Beats != null)
+                {
+                    for (int i = 0; i < c.Beats.Times.Length; i++)
+                    {
+                        double t = c.BeatFrameMs != null ? c.BeatFrameMs[i] : c.Beats.Times[i];
+                        if (t > toMs) break;
+                        Limit(t, atMs, eps, ref fromMs, ref toMs);
+                    }
+                }
+                else if (m.Source == ModulatorSpec.Lfo && m.LfoHz > 0 && (m.LfoShape == "square" || m.LfoShape == "saw"))
+                {
+                    // yarım turlar: testere yalnız tek olanlarda (evre 0,5), kare dalga hepsinde atlar
+                    double half = 500.0 / m.LfoHz, start = -m.LfoPhase * 1000.0 / m.LfoHz;
+                    for (double k = Math.Ceiling((fromMs - start) / half); start + k * half <= toMs; k++)
+                        if (m.LfoShape == "square" || k % 2 != 0) Limit(start + k * half, atMs, eps, ref fromMs, ref toMs);
+                }
+            }
+        }
+
+        private static void Limit(double jump, double atMs, double eps, ref double fromMs, ref double toMs)
+        {
+            if (jump <= atMs + eps) fromMs = Math.Max(fromMs, Math.Min(atMs, jump + eps));
+            else toMs = Math.Min(toMs, jump - eps);
+        }
+
+        private double Origin(ClipItem clip) { return _grid != null ? _grid.Of(clip).OriginMs : clip.StartMs; }
 
         private double LevelSignal(ModulatorSpec m, double t)
         {
@@ -286,10 +346,11 @@ namespace MyProject.Engine.Modulation
             for (int i = 0; i < c.Clips.Length; i++)
             {
                 ClipItem k = c.Clips[i];
-                if (t >= k.StartMs && t < c.Ends[i]) { clip = k; break; }
+                double from = Origin(k), to = _grid != null ? _grid.SnapMs(c.Ends[i]) : c.Ends[i];
+                if (t >= from && t < to) { clip = k; break; }
             }
             if (clip == null) return 0.0;
-            double local = t - clip.StartMs;
+            double local = t - Origin(clip);
             double src;
             List<Keyframe> keys;
             if (clip.Animations.TryGetValue("speed", out keys) && keys.Count > 0) src = clip.InMs + Animatable.Integrate(clip.Speed, keys, local);

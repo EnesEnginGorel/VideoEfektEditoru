@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace MyProject.Video
 {
-    /// <summary>ffmpeg.exe ve ffprobe.exe'nin yerini bulur (önce PATH, istenirse elle verilen yol).</summary>
+    /// <summary>ffmpeg.exe ve ffprobe.exe'nin yerini bulur: önce exe'nin yanındaki "ffmpeg" klasörü (dağıtım paketi), sonra exe klasörü,
+    /// en son PATH. İstenirse yol elle verilir (Override).</summary>
     public static class FfmpegLocator
     {
         private static readonly object Sync = new object();
@@ -34,7 +36,7 @@ namespace MyProject.Video
             }
         }
 
-        /// <summary>İleride ayarlardan yol verebilmek için: PATH araması yerine bu yolları kullanır.</summary>
+        /// <summary>İleride ayarlardan yol verebilmek için: arama yerine bu yolları kullanır.</summary>
         public static void Override(string ffmpegPath, string ffprobePath)
         {
             if (string.IsNullOrWhiteSpace(ffmpegPath)) throw new ArgumentException("ffmpeg yolu boş olamaz.", "ffmpegPath");
@@ -51,8 +53,26 @@ namespace MyProject.Video
 
         private static string Find(string exeName)
         {
-            string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-            foreach (string rawDir in path.Split(Path.PathSeparator))
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string found = Search(exeName, baseDir, Environment.GetEnvironmentVariable("PATH"));
+            if (found != null) return found;
+
+            string tool = Path.GetFileNameWithoutExtension(exeName);
+            throw new FileNotFoundException(
+                tool + " bulunamadı. Uygulama klasöründeki 'ffmpeg' klasörü eksik: paketi zip'ten yeniden, bütün klasörüyle çıkarın (aranan yer: "
+                + Path.Combine(baseDir, PackageFolder) + "). Paketsiz kullanıyorsanız kurulum: winget install Gyan.FFmpeg (sonra uygulamayı yeniden başlatın).",
+                exeName);
+        }
+
+        /// <summary>Dağıtım paketinde ffmpeg'in durduğu alt klasör.</summary>
+        public const string PackageFolder = "ffmpeg";
+
+        /// <summary>Arama sırası (saf: ortamı okumaz, sınanabilir). Bulunamazsa null.</summary>
+        public static string Search(string exeName, string baseDirectory, string pathVariable)
+        {
+            var dirs = new List<string> { Path.Combine(baseDirectory, PackageFolder), baseDirectory };
+            dirs.AddRange((pathVariable ?? "").Split(Path.PathSeparator));
+            foreach (string rawDir in dirs)
             {
                 string dir = rawDir.Trim().Trim('"');
                 if (dir.Length == 0) continue;
@@ -66,11 +86,7 @@ namespace MyProject.Video
                     // PATH içindeki geçersiz karakterli girdiyi atla
                 }
             }
-
-            string tool = Path.GetFileNameWithoutExtension(exeName);
-            throw new FileNotFoundException(
-                tool + " bulunamadı. Kurulum: winget install Gyan.FFmpeg (kurduktan sonra uygulamayı yeniden başlatın ki PATH yenilensin).",
-                exeName);
+            return null;
         }
     }
 }

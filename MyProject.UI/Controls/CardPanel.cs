@@ -79,7 +79,25 @@ namespace MyProject.UI.Controls
         }
 
         /// <summary>Başlık şeridinin yüksekliği (başlık yoksa 0).</summary>
-        public int HeaderHeight { get { return _headerText.Length == 0 ? 0 : UiTheme.ControlHeight; } }
+        public int HeaderHeight { get { return _headerText.Length == 0 || !_showHeader ? 0 : UiTheme.ControlHeight; } }
+
+        private bool _flat, _showHeader = true;
+        private string _headerNote = string.Empty;
+
+        /// <summary>
+        /// Düz bölüm (G98 Aşama 2, sağ panel): kendi zemini, kenarı ve yan boşluğu yoktur; panelin üstünde yalnız başlık ve satırlar durur ("kutu içinde
+        /// kutu" olmaz). Açılıp kapananın oku sağdadır.
+        /// </summary>
+        [DefaultValue(false)]
+        public bool Flat { get { return _flat; } set { _flat = value; ApplyTheme(); UpdatePadding(); PositionActions(); } }
+
+        /// <summary>false: başlık ekranda çizilmez (sekmenin adı zaten söylüyorsa); HeaderText erişilebilir ad olarak durur.</summary>
+        [DefaultValue(true)]
+        public bool ShowHeader { get { return _showHeader; } set { _showHeader = value; UpdatePadding(); Invalidate(); } }
+
+        /// <summary>Düz ve kapalı bölümde başlığın sağında, içinde ne olduğunu söyleyen soluk kısa yazı ("karışım, etiket").</summary>
+        [DefaultValue("")]
+        public string HeaderNote { get { return _headerNote; } set { _headerNote = value ?? string.Empty; Invalidate(); } }
 
         /// <summary>Başlığın sağına bir eylem kontrolü (ör. küçük Ghost düğme) ekler; sağdan sola dizilir.</summary>
         public void AddHeaderAction(Control action)
@@ -92,7 +110,7 @@ namespace MyProject.UI.Controls
 
         public void ApplyTheme()
         {
-            BackColor = UiTheme.SurfaceRaised;
+            BackColor = _flat ? UiTheme.Surface : UiTheme.SurfaceRaised;
             ForeColor = UiTheme.Text;
             Invalidate();
         }
@@ -101,6 +119,7 @@ namespace MyProject.UI.Controls
 
         private void UpdatePadding()
         {
+            if (_flat) { Padding = new Padding(0, HeaderHeight, 0, 0); return; }
             int top = HeaderHeight == 0 ? UiTheme.Space3 : HeaderHeight + UiTheme.Space1;
             Padding = new Padding(UiTheme.Space3, top, UiTheme.Space3, UiTheme.Space3);
         }
@@ -197,6 +216,7 @@ namespace MyProject.UI.Controls
             // Köşelerin dışı ebeveyn rengi, içi kart rengi (düz Panel olsaydı kare köşeli dolardı)
             Graphics g = e.Graphics;
             g.Clear(RoundRect.ParentBack(this));
+            if (_flat) return;
             RoundRect.Smooth(g);
             var body = new RectangleF(0, 0, Width, Height);
             RoundRect.Fill(g, body, UiTheme.Radius, UiTheme.SurfaceRaised);
@@ -209,9 +229,10 @@ namespace MyProject.UI.Controls
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (_headerText.Length == 0) return;
+            if (HeaderHeight == 0) return;
             Graphics g = e.Graphics;
             RoundRect.Smooth(g);
+            if (_flat) { PaintFlatHeader(g); return; }
 
             int x = UiTheme.Space3;
             if (_collapsible)
@@ -228,6 +249,25 @@ namespace MyProject.UI.Controls
             if (_collapsible && Focused && ShowFocusCues)
                 RoundRect.Stroke(g, new RectangleF(UiTheme.FocusRingWidth, UiTheme.FocusRingWidth, Width - 2 * UiTheme.FocusRingWidth, HeaderHeight - UiTheme.FocusRingWidth),
                     UiTheme.Radius, UiTheme.Accent, UiTheme.FocusRingWidth);
+        }
+
+        /// <summary>Düz bölüm: ad solda, (kapalıysa) ne olduğu soluk, ok en sağda.</summary>
+        private void PaintFlatHeader(Graphics g)
+        {
+            const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            int right = Width;
+            if (_collapsible)
+            {
+                right -= UiTheme.CollapseArrowSize + UiTheme.Space1;
+                DrawArrow(g, new Rectangle(right, (HeaderHeight - UiTheme.CollapseArrowSize) / 2, UiTheme.CollapseArrowSize, UiTheme.CollapseArrowSize), _collapsed);
+                right -= UiTheme.Space2;
+            }
+            foreach (Control a in _actions) right = Math.Min(right, a.Left - UiTheme.Space1);
+            Color color = _headerHover || (Focused && ShowFocusCues) ? UiTheme.Accent : UiTheme.Text;
+            int textW = Math.Min(right, TextRenderer.MeasureText(g, _headerText, UiTheme.BoldFont, new Size(int.MaxValue, HeaderHeight), flags).Width);
+            TextRenderer.DrawText(g, _headerText, UiTheme.BoldFont, new Rectangle(0, 0, textW, HeaderHeight), color, flags | TextFormatFlags.Left);
+            if (_collapsed && _headerNote.Length > 0)
+                TextRenderer.DrawText(g, _headerNote, UiTheme.CaptionFont, new Rectangle(textW + UiTheme.Space3, 0, Math.Max(0, right - textW - UiTheme.Space3), HeaderHeight), UiTheme.MutedText, flags | TextFormatFlags.Right);
         }
 
         /// <summary>Açıkken aşağı (▾), kapalıyken sağa (▸) bakan üçgen.</summary>

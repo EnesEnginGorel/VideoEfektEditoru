@@ -170,7 +170,7 @@ namespace MyProject.Engine
         /// ("geçiş 'tr_1' kaldırıldı: 'cl_2' ile 'cl_3' artık bitişik değil"). Klibin hızı/boyu değişince geçiş kalır, penceresi (Window) yeniden hesaplanır.
         /// Komşuluk bozulmadıysa hiçbir şeye dokunmaz. Dönüş: kaldırılan geçiş sayısı.
         /// </summary>
-        public static int Reconcile(ProjectDocument doc, List<string> warnings)
+        internal static int Reconcile(ProjectDocument doc, WarningList warnings)
         {
             int removed = 0;
             foreach (Track t in doc.Tracks)
@@ -181,14 +181,14 @@ namespace MyProject.Engine
                     TransitionItem tr = t.Transitions[i];
                     ClipItem a = t.Clips.FirstOrDefault(c => c.Id == tr.FromClip);
                     ClipItem b = t.Clips.FirstOrDefault(c => c.Id == tr.ToClip);
-                    string why = null;
-                    if (a == null) why = "'" + tr.FromClip + "' klibi bu izde artık yok";
-                    else if (b == null) why = "'" + tr.ToClip + "' klibi bu izde artık yok";
-                    else if (!AreAdjacent(a, b)) why = "'" + tr.FromClip + "' (" + Timeline.ClipEndMs(a) + " ms'de bitiyor) ile '" + tr.ToClip + "' (" + b.StartMs + " ms'de başlıyor) artık bitişik değil";
+                    MessageText why = null;
+                    if (a == null) why = Msg.T("engine.transition.clipIsNoLongerOnTheTrack", "'{0}' klibi bu izde artık yok", tr.FromClip);
+                    else if (b == null) why = Msg.T("engine.transition.clipIsNoLongerOnTheTrack", "'{0}' klibi bu izde artık yok", tr.ToClip);
+                    else if (!AreAdjacent(a, b)) why = Msg.T("engine.transition.clipsAreNoLongerAdjacent", "'{0}' ({1} ms'de bitiyor) ile '{2}' ({3} ms'de başlıyor) artık bitişik değil", tr.FromClip, Timeline.ClipEndMs(a), tr.ToClip, b.StartMs);
                     if (why == null) continue;
                     t.Transitions.RemoveAt(i);
                     removed++;
-                    if (warnings != null) warnings.Add("Geçiş '" + tr.Id + "' (" + tr.Transition + ") kaldırıldı: " + why + ". Geri almak için undo; yeniden eklemek için addTransition.");
+                    if (warnings != null) warnings.Add(Msg.T("engine.transition.transitionRemoved", "Geçiş '{0}' ({1}) kaldırıldı: {2}. Geri almak için undo; yeniden eklemek için addTransition.", tr.Id, tr.Transition, why));
                 }
             }
             return removed;

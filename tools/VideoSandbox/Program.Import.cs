@@ -218,12 +218,14 @@ namespace VideoSandbox
             Ffmpeg("-y -f lavfi -i testsrc2=size=1920x1080:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 10 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac " + Q(_big));
         }
 
+        /// <summary>Bu test sürecinin KENDİ ffmpeg çocukları (G86: makinedeki başka ffmpeg'ler sayılmaz).</summary>
         private static int FfmpegProcessCount()
         {
-            Process[] all = Process.GetProcessesByName("ffmpeg");
-            int n = all.Length;
-            foreach (Process p in all) p.Dispose();
-            return n;
+            int me;
+            using (Process self = Process.GetCurrentProcess()) me = self.Id;
+            using (var searcher = new System.Management.ManagementObjectSearcher("SELECT ProcessId FROM Win32_Process WHERE Name='ffmpeg.exe' AND ParentProcessId=" + me.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            using (System.Management.ManagementObjectCollection c = searcher.Get())
+                return c.Count;
         }
 
         private static void Step20Cancel()
@@ -251,7 +253,17 @@ namespace VideoSandbox
 
             Thread.Sleep(500);
             int after = FfmpegProcessCount();
-            Check("Yetim ffmpeg süreci yok", after <= before, "önce " + before + ", sonra " + after + " (paralel görev ffmpeg çalıştırıyorsa yanıltıcı olabilir)");
+            Check("Yetim ffmpeg süreci yok", after <= before, "önce " + before + ", sonra " + after + " (yalnız bu testin çocukları)");
+            // bilerek-boz: sayaç gerçekten kendi çocuğumuzu görüyor (hep 0 dönen bir sayaç yukarıdaki kontrolü boşuna geçirirdi)
+            var psi = new ProcessStartInfo(FfmpegLocator.FfmpegPath, "-v error -f lavfi -i testsrc2=size=64x36:rate=30 -f null -") { UseShellExecute = false, CreateNoWindow = true };
+            using (Process child = Process.Start(psi))
+            {
+                Thread.Sleep(300);
+                int during = FfmpegProcessCount();
+                try { child.Kill(); child.WaitForExit(5000); }
+                catch (InvalidOperationException) { }
+                Check("G86 bilerek-boz: çalışan kendi ffmpeg çocuğumuz sayılıyor", during == before + 1, "önce " + before + ", çalışırken " + during);
+            }
 
             // Daha başlamadan iptal edilmiş belirteç
             var pre = new CancellationTokenSource();

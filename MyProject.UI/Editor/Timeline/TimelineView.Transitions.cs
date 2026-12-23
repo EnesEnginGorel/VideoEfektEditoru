@@ -87,7 +87,7 @@ namespace MyProject.UI.Editor
         private static string TransitionTitle(string code)
         {
             EffectDescriptor d = TransitionLibrary.Resolve(code);
-            return d != null ? d.Meta.Name : code;
+            return d != null ? EffectText.Name(d) : code;
         }
 
         private IEnumerable<TransitionHit> AllTransitionHits()
@@ -253,7 +253,7 @@ namespace MyProject.UI.Editor
                 {
                     using (var b = new SolidBrush(UiTheme.Accent)) g.FillPath(b, path);
                 }
-                TextRenderer.DrawText(g, "⇄ Bırak", UiTheme.CaptionFont, tip, UiTheme.AccentText,
+                TextRenderer.DrawText(g, UiText.T("timeline.dropTransition"), UiTheme.CaptionFont, tip, UiTheme.AccentText,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             }
             g.SmoothingMode = old;
@@ -315,7 +315,7 @@ namespace MyProject.UI.Editor
             _trDrag = null;
             Invalidate();
             if (drag == null || drag.NewDurationMs == drag.OldDurationMs) return;
-            Send("setTransition", new JObject { ["id"] = drag.Id, ["durationMs"] = drag.NewDurationMs }, "Geçiş süresi " + drag.NewDurationMs.ToString(CultureInfo.InvariantCulture) + " ms.");
+            Send("setTransition", new JObject { ["id"] = drag.Id, ["durationMs"] = drag.NewDurationMs }, UiText.F("timeline.transitionDuration", drag.NewDurationMs.ToString(CultureInfo.InvariantCulture)));
         }
 
         /// <summary>Sağ tuş bırakıldı: rozetteyse menü açılır (true).</summary>
@@ -337,8 +337,8 @@ namespace MyProject.UI.Editor
             Cursor = h.Part == TransitionPart.Badge ? Cursors.Hand : Cursors.SizeWE;
             TransitionWindow w = h.Window;
             string tip = h.Part == TransitionPart.Badge
-                ? TransitionTitle(w.Item.Transition) + " · " + w.DurationMs.ToString(CultureInfo.InvariantCulture) + " ms" + (w.Shortened ? " (klipler kısa: " + w.Item.DurationMs + " ms yerine kısaltıldı)" : "") + " — tıkla: seç · çift tık / sağ tık: menü"
-                : "Süreyi değiştirmek için sürükleyin";
+                ? UiText.F("timeline.transitionTip", TransitionTitle(w.Item.Transition), w.DurationMs.ToString(CultureInfo.InvariantCulture), (w.Shortened ? UiText.F("timeline.transitionShortened", w.Item.DurationMs) : ""))
+                : UiText.T("timeline.dragDuration");
             SetHoverTip(tip);
             return true;
         }
@@ -357,26 +357,29 @@ namespace MyProject.UI.Editor
             if (!IsSelected(id)) SetSelection(new[] { id });
             string trackId = t.Id;
             bool locked = t.Locked;
-            var change = new ToolStripMenuItem("Geçişi değiştir…") { Enabled = !locked };
+            var change = new ToolStripMenuItem(UiText.T("timeline.changeTransition")) { Enabled = !locked };
             foreach (string code in TransitionLibrary.Codes)
             {
                 string c = code;
-                ToolStripMenuItem mi = Item(change.DropDownItems, TransitionTitle(c), null, () => Send("setTransition", new JObject { ["id"] = id, ["transition"] = c }, TransitionTitle(c) + " geçişi uygulandı."));
+                ToolStripMenuItem mi = Item(change.DropDownItems, TransitionTitle(c), null, () => Send("setTransition", new JObject { ["id"] = id, ["transition"] = c }, UiText.F("timeline.transitionApplied", TransitionTitle(c))));
                 mi.Checked = c == tr.Transition;
             }
             menu.Items.Add(change);
             menu.Items.Add(new ToolStripSeparator());
-            Item(menu.Items, "Sil", ShortcutMap.Delete, () => Send("removeTransition", new JObject { ["id"] = id }, "Geçiş silindi."), !locked);
-            Item(menu.Items, "Bu izdeki tüm kesmelere uygula", null, () =>
-            {
-                Track now;
-                TransitionItem cur = TransitionRules.Find(_session.Document, id, out now);
-                if (cur == null) return;
-                var args = new JObject { ["track"] = trackId, ["transition"] = cur.Transition, ["durationMs"] = cur.DurationMs, ["align"] = cur.Align, ["params"] = cur.Params.DeepClone() };
-                int cuts = TransitionRules.Cuts(now).Count;
-                Send("setTransitionAll", args, TransitionTitle(cur.Transition) + " geçişi bu izdeki " + cuts + " kesmeye uygulandı.");
-            }, !locked);
+            Item(menu.Items, UiText.T("common.delete"), ShortcutMap.Delete, () => Send("removeTransition", new JObject { ["id"] = id }, UiText.T("timeline.transitionDeleted")), !locked);
+            Item(menu.Items, UiText.T("timeline.applyAllCuts"), null, () => ApplyTransitionToAllCuts(id), !locked);
             return menu;
+        }
+
+        /// <summary>Geçişi ayarlarıyla birlikte aynı katmandaki bütün kesimlere koyar (sağ tık menüsü ve arama).</summary>
+        public void ApplyTransitionToAllCuts(string id)
+        {
+            Track now;
+            TransitionItem cur = TransitionRules.Find(_session.Document, id, out now);
+            if (cur == null) return;
+            var args = new JObject { ["track"] = now.Id, ["transition"] = cur.Transition, ["durationMs"] = cur.DurationMs, ["align"] = cur.Align, ["params"] = cur.Params.DeepClone() };
+            int cuts = TransitionRules.Cuts(now).Count;
+            Send("setTransitionAll", args, UiText.F("timeline.transitionAppliedAll", TransitionTitle(cur.Transition), cuts));
         }
 
         // ---------------------------------------------------------------- Bırakma (Kütüphane → Geçişler kartı)
@@ -423,8 +426,8 @@ namespace MyProject.UI.Editor
         {
             bool anyCut = _session != null && _session.Document.Tracks.Any(t => t.Kind == ProjectDocument.VideoKind && TransitionRules.Cuts(t).Count > 0);
             return anyCut
-                ? "Geçiş iki klibin birleştiği yere bırakılır: kartı video izinde iki klibin değdiği noktaya (kesmeye) sürükleyin."
-                : "Geçiş için iki klip lazım: önce aynı izde ardı ardına iki klip koyun (klipler değmeli), sonra geçişi aralarına bırakın.";
+                ? UiText.T("timeline.transitionDropOnCut")
+                : UiText.T("timeline.transitionNeedsTwo");
         }
 
         private void TransitionDragLeave()
@@ -445,7 +448,7 @@ namespace MyProject.UI.Editor
             _trDropHintShown = false;
             Invalidate();
             if (cut == null) { Report(NoCutHint(), true); return; }
-            if (cut.Track.Locked) { Report("Bu iz kilitli: önce kilidini açın.", true); return; }
+            if (cut.Track.Locked) { Report(UiText.T("timeline.trackLockedUnlockFirst"), true); return; }
             TransitionItem existing = cut.Track.Transitions.FirstOrDefault(x => x.FromClip == cut.From.Id && x.ToClip == cut.To.Id);
             CommandResult r;
             string name = TransitionTitle(data.TransitionCode);
@@ -453,12 +456,12 @@ namespace MyProject.UI.Editor
                 r = _session.Execute("setTransition", new JObject { ["id"] = existing.Id, ["transition"] = data.TransitionCode });
             else
                 r = _session.Execute("addTransition", new JObject { ["fromClip"] = cut.From.Id, ["toClip"] = cut.To.Id, ["transition"] = data.TransitionCode });
-            bool ok = Finish(r, name + " geçişi " + (existing != null ? "değiştirildi." : "eklendi."));
+            bool ok = Finish(r, UiText.F("timeline.transitionResult", name, (existing != null ? UiText.T("timeline.changed") : UiText.T("timeline.added"))));
             if (ok)
             {
                 string id = existing != null ? existing.Id : r.CreatedIds.FirstOrDefault();
                 if (id != null) SelectTransition(id);
-                foreach (string w in r.Warnings) Report(w, false);
+                foreach (string w in EngineText.Warnings(r)) Report(w, false);
             }
         }
     }

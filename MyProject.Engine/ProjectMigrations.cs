@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Globalization;
 using System.Linq;
@@ -20,27 +21,27 @@ namespace MyProject.Engine
             JToken vt = root["schemaVersion"];
             if (vt == null || vt.Type == JTokenType.Null)
             {
-                errors.Add(new EngineError(ErrorCodes.SchemaVersion, "schemaVersion alanı eksik.",
-                    "dosyanın başına \"schemaVersion\": " + ProjectDocument.CurrentSchemaVersion + " ekleyin", "schemaVersion"));
+                errors.Add(new EngineError(ErrorCodes.SchemaVersion, Msg.T("engine.project.theSchemaversionFieldIsMissing", "schemaVersion alanı eksik."),
+                    Msg.T("engine.project.addSchemaversionAtTheTopOf", "dosyanın başına \"schemaVersion\": {0} ekleyin", ProjectDocument.CurrentSchemaVersion), "schemaVersion"));
                 return null;
             }
             if (vt.Type != JTokenType.Integer)
             {
-                errors.Add(new EngineError(ErrorCodes.SchemaVersion, "schemaVersion tamsayı olmalı, verilen " + vt.ToString(Newtonsoft.Json.Formatting.None) + ".",
-                    "örn. \"schemaVersion\": " + ProjectDocument.CurrentSchemaVersion, "schemaVersion"));
+                errors.Add(new EngineError(ErrorCodes.SchemaVersion, Msg.T("engine.project.schemaversionMustBeAWholeNumber", "schemaVersion tamsayı olmalı, verilen {0}.", vt.ToString(Newtonsoft.Json.Formatting.None)),
+                    Msg.T("engine.project.eGSchemaversion", "örn. \"schemaVersion\": {0}", ProjectDocument.CurrentSchemaVersion), "schemaVersion"));
                 return null;
             }
             long v = (long)vt;
             if (v > ProjectDocument.CurrentSchemaVersion)
             {
                 errors.Add(new EngineError(ErrorCodes.SchemaVersion,
-                    "Bu proje daha yeni bir sürümle kaydedilmiş (v" + v + "); bu sürüm v" + ProjectDocument.CurrentSchemaVersion + "'e kadar açabilir.",
-                    "uygulamayı güncelleyin", "schemaVersion"));
+                    Msg.T("engine.project.thisProjectWasSavedWithA", "Bu proje daha yeni bir sürümle kaydedilmiş (v{0}); bu sürüm v{1}'e kadar açabilir.", v, ProjectDocument.CurrentSchemaVersion),
+                    Msg.T("engine.project.updateTheApplication", "uygulamayı güncelleyin"), "schemaVersion"));
                 return null;
             }
             if (v < 1)
             {
-                errors.Add(new EngineError(ErrorCodes.SchemaVersion, "schemaVersion 1 ya da daha büyük olmalı, verilen " + v + ".", null, "schemaVersion"));
+                errors.Add(new EngineError(ErrorCodes.SchemaVersion, Msg.T("engine.project.schemaversionMustBe1OrHigher", "schemaVersion 1 ya da daha büyük olmalı, verilen {0}.", v), null, "schemaVersion"));
                 return null;
             }
             while (v < ProjectDocument.CurrentSchemaVersion)
@@ -48,7 +49,7 @@ namespace MyProject.Engine
                 Func<JObject, JObject> step = (v < Steps.Length) ? Steps[v] : null;
                 if (step == null)
                 {
-                    errors.Add(new EngineError(ErrorCodes.SchemaVersion, "v" + v + " projesini yükseltecek adım tanımlı değil.", null, "schemaVersion"));
+                    errors.Add(new EngineError(ErrorCodes.SchemaVersion, Msg.T("engine.project.noStepIsDefinedToUpgrade", "v{0} projesini yükseltecek adım tanımlı değil.", v), null, "schemaVersion"));
                     return null;
                 }
                 root = step(root);

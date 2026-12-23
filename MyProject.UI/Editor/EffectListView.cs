@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 using MyProject.Effects;
@@ -31,17 +32,22 @@ namespace MyProject.UI.Editor
             public string Code;
             public long StartMs;
             public string Text;
+            /// <summary>Efektin görünen adı (iletilerde; iç kimlik kullanıcıya gösterilmez).</summary>
+            public string Name;
+            /// <summary>Efektin izi ve o izin zincirindeki sırası (moveItem sırası izin içindedir).</summary>
+            public string TrackId;
+            public int Index;
             public override string ToString() { return Text; }
         }
 
-        private readonly ComboBox _picker = new ComboBox();
+        private readonly RoundComboBox _picker = new RoundComboBox();
         private readonly Button _add = new RoundButton();
         private readonly Button _remove = new RoundButton();
         private readonly Button _up = new RoundButton();
         private readonly Button _down = new RoundButton();
         private readonly ListBox _list = new ListBox();
 
-        private readonly ComboBox _presetPicker = new ComboBox();
+        private readonly RoundComboBox _presetPicker = new RoundComboBox();
         private readonly Button _presetApply = new RoundButton();
         private readonly TableLayoutPanel _presetRow = new TableLayoutPanel();
 
@@ -55,9 +61,8 @@ namespace MyProject.UI.Editor
 
         public EffectListView()
         {
-            _presetPicker.DropDownStyle = ComboBoxStyle.DropDownList;
             _presetPicker.Dock = DockStyle.Fill;
-            _presetApply.Text = "Uygula";
+            _presetApply.Text = UiText.T("fxList.apply");
             _presetApply.Dock = DockStyle.Fill;
             _presetApply.Height = UiTheme.ButtonHeight;
             _presetRow.Dock = DockStyle.Top;
@@ -68,17 +73,16 @@ namespace MyProject.UI.Editor
             _presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             _presetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             _presetRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            _presetRow.Controls.Add(MakeRowLabel("Preset:"), 0, 0);
+            _presetRow.Controls.Add(MakeRowLabel(UiText.T("fxList.presetLabel")), 0, 0);
             _presetRow.Controls.Add(_presetPicker, 1, 0);
             _presetRow.Controls.Add(_presetApply, 2, 0);
             _presetRow.Visible = false;
 
-            _picker.DropDownStyle = ComboBoxStyle.DropDownList;
             _picker.Dock = DockStyle.Fill;
-            _add.Text = "Ekle";
-            _remove.Text = "Sil";
-            _up.Text = "Yukarı";
-            _down.Text = "Aşağı";
+            _add.Text = UiText.T("fxList.add");
+            _remove.Text = UiText.T("common.delete");
+            _up.Text = UiText.T("fxList.up");
+            _down.Text = UiText.T("fxList.down");
             foreach (Button b in new[] { _add, _remove, _up, _down })
             {
                 b.Dock = DockStyle.Fill;
@@ -86,6 +90,8 @@ namespace MyProject.UI.Editor
             }
             _list.Dock = DockStyle.Fill;
             _list.IntegralHeight = false;
+            _list.BorderStyle = BorderStyle.None;
+            _list.AccessibleName = UiText.T("shell.projectEffects");
             // G64: her satırın sağında efekt maliyet rozeti ("≈ 23 ms"); satırı biz çizeriz
             _list.DrawMode = DrawMode.OwnerDrawFixed;
             _list.ItemHeight = UiTheme.RowHeight;
@@ -97,7 +103,7 @@ namespace MyProject.UI.Editor
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.ButtonWidth));
             top.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            top.Controls.Add(MakeRowLabel("Efekt:"), 0, 0);
+            top.Controls.Add(MakeRowLabel(UiText.T("fxList.effectLabel")), 0, 0);
             top.Controls.Add(_picker, 1, 0);
             top.Controls.Add(_add, 2, 0);
 
@@ -116,7 +122,7 @@ namespace MyProject.UI.Editor
             Controls.Add(_presetRow);   // Top'lar: sonradan eklenen üstte olur → sıra yukarıdan: Efekt seçici, ipucu, Preset
             Controls.Add(new Label
             {
-                Text = "ya da zaman çizgisine sürükle",
+                Text = UiText.T("fxList.orDrag"),
                 Dock = DockStyle.Top,
                 Height = UiTheme.RowHeight / 2 + UiTheme.SmallGap,
                 ForeColor = UiTheme.MutedText,
@@ -137,9 +143,9 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- G70: seçili klibe efekt
 
-        public const string AddToClipText = "Seçili klibe ekle";
-        public const string AddPresetToClipText = "Preseti seçili klibe ekle";
-        public const string AddToTrackText = "Efekt izine ekle (altındaki her şeye)";
+        public static string AddToClipText { get { return UiText.T("fxList.addToClip"); } }
+        public static string AddPresetToClipText { get { return UiText.T("fxList.addPresetToClip"); } }
+        public static string AddToTrackText { get { return UiText.T("fxList.addToTrack"); } }
 
         private readonly Panel _clipPanel = new Panel();
         private readonly RoundButton _addToClip = new RoundButton { Text = AddToClipText, Kind = ButtonKind.Secondary };
@@ -187,7 +193,7 @@ namespace MyProject.UI.Editor
             _clipPanel.Controls.Add(_presetToClip);
             _clipPanel.Controls.Add(Spacer());
             _clipPanel.Controls.Add(_addToClip);
-            _costTip.SetToolTip(_addToClip, "Seçilen efekt yalnız seçili klibe uygulanır (klip taşınınca efekt de taşınır). Efekt izindeki efektler ise altındaki her şeye uygulanır.");
+            _costTip.SetToolTip(_addToClip, UiText.T("fxList.addToClipTip"));
             _addToClip.Click += (s, e) => AddSelectedToClip();
             _presetToClip.Click += (s, e) => ApplyPresetToClip();
         }
@@ -213,9 +219,9 @@ namespace MyProject.UI.Editor
                 _clipSignature = "";
                 return;
             }
-            _addToClip.Text = AddToClipText + " (" + clip.Id + ")";
+            _addToClip.Text = AddToClipText;
             _presetToClip.Visible = _library != null;
-            _clipCaption.Text = clip.Effects.Count == 0 ? clip.Id + " klibinde henüz efekt yok." : clip.Id + " klibinin efektleri:";
+            _clipCaption.Text = clip.Effects.Count == 0 ? UiText.F("fxList.clipEmpty", ClipTitle(clip)) : UiText.F("fxList.clipEffects", ClipTitle(clip));
 
             string signature = clip.Id;
             foreach (EffectItem e in clip.Effects) signature += "|" + e.Id + ":" + e.Effect + ":" + e.Label;
@@ -241,12 +247,12 @@ namespace MyProject.UI.Editor
             {
                 string id = item.Id;
                 EffectDescriptor d = _effects.Resolve(item.Effect);
-                string name = !string.IsNullOrEmpty(item.Label) ? item.Label : d != null ? d.Meta.Name : item.Effect;
-                var open = new RoundButton { Text = name + " · " + id + " — ayarla", Kind = ButtonKind.Secondary, Dock = DockStyle.Fill, AccessibleName = id + " efektini ayarla" };
-                var delete = new RoundButton { Text = "Sil", Kind = ButtonKind.Secondary, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth / 2 + UiTheme.Space3, AccessibleName = id + " efektini sil" };
+                string name = !string.IsNullOrEmpty(item.Label) ? item.Label : d != null ? EffectText.Name(d) : item.Effect;
+                var open = new RoundButton { Text = UiText.F("fxList.adjust", name), Kind = ButtonKind.Secondary, Dock = DockStyle.Fill, AccessibleName = UiText.F("fxList.adjustName", name) };
+                var delete = new RoundButton { Text = UiText.T("common.delete"), Kind = ButtonKind.Secondary, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth / 2 + UiTheme.Space3, AccessibleName = UiText.F("fxList.deleteName", name) };
                 open.Click += (s, e) => RaiseClipEffect(id, true);
                 // Silme bu satırı yok eder: komut tıklama bittikten sonra çalışsın
-                delete.Click += (s, e) => Later(() => Run("removeItem", new JObject { ["id"] = id }, id + " silindi."));
+                delete.Click += (s, e) => Later(() => Run("removeItem", new JObject { ["id"] = id }, UiText.F("timeline.deleted", name)));
                 var row = new Panel { Dock = DockStyle.Top, Height = UiTheme.ControlHeight + UiTheme.Space1, Padding = new Padding(0, 0, 0, UiTheme.Space1) };
                 row.Controls.Add(open);
                 row.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space1 });
@@ -280,18 +286,52 @@ namespace MyProject.UI.Editor
         private void AddSelectedToClip()
         {
             var choice = _picker.SelectedItem as Choice;
-            if (choice == null) { Report("Önce listeden bir efekt seçin.", true); return; }
+            if (choice == null) { Report(UiText.T("library.pickEffect"), true); return; }
             ClipItem clip = TargetClip();
-            if (clip == null) { Report("Önce zaman çizgisinde bir video / foto klibi seçin.", true); return; }
+            if (clip == null) { Report(UiText.T("fxList.pickClip"), true); return; }
             AddToClip(new JObject { ["effect"] = choice.Code }, clip, ClipLocalStart(clip, _playheadMs()), choice.Code);
+        }
+
+        /// <summary>Son açılan "Bu klibe efekt ekle" menüsü (test).</summary>
+        public ContextMenuStrip ClipMenu { get; private set; }
+
+        /// <summary>Klibin "Efektler" sekmesindeki "Bu klibe efekt ekle": kategorilere ayrılmış efekt menüsü; seçilen efekt seçili klibe eklenir.</summary>
+        public ContextMenuStrip ShowAddToClipMenu(Control below)
+        {
+            var menu = new ContextMenuStrip();
+            ThemeToolStripRenderer.Style(menu);
+            var groups = _effects.Codes.Select(code => new { Code = code, D = _effects.Resolve(code) }).Where(x => x.D != null && !x.D.IsGenerator)
+                .GroupBy(x => EffectCategories.Normalize(x.D.Meta.Category)).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (string category in EffectCategories.All.Where(groups.ContainsKey))
+            {
+                var parent = new ToolStripMenuItem(EffectText.Category(category));
+                ThemeToolStripRenderer.Style(parent.DropDown);
+                foreach (var x in groups[category].OrderBy(x => EffectText.Name(x.D), StringComparer.CurrentCulture))
+                {
+                    string code = x.Code, name = EffectText.Name(x.D);
+                    var item = new ToolStripMenuItem(name) { ToolTipText = EffectText.Description(x.D) };
+                    item.Click += (s, e) =>
+                    {
+                        ClipItem clip = TargetClip();
+                        if (clip == null) Report(UiText.T("fxList.pickClip"), true);
+                        else AddToClip(new JObject { ["effect"] = code }, clip, 0, name);
+                    };
+                    parent.DropDownItems.Add(item);
+                }
+                menu.Items.Add(parent);
+            }
+            ClipMenu = menu;
+            menu.Closed += (s, e) => { if (menu.IsHandleCreated) menu.BeginInvoke(new Action(menu.Dispose)); };
+            menu.Show(below, new Point(0, below.Height));
+            return menu;
         }
 
         private void ApplyPresetToClip()
         {
             var preset = _presetPicker.SelectedItem as PresetChoice;
-            if (preset == null) { Report("Önce listeden bir preset seçin.", true); return; }
+            if (preset == null) { Report(UiText.T("fxList.pickPreset"), true); return; }
             ClipItem clip = TargetClip();
-            if (clip == null) { Report("Önce zaman çizgisinde bir video / foto klibi seçin.", true); return; }
+            if (clip == null) { Report(UiText.T("fxList.pickClip"), true); return; }
             AddToClip(PresetArgs(preset, 0), clip, ClipLocalStart(clip, _playheadMs()), preset.Name);
         }
 
@@ -304,7 +344,7 @@ namespace MyProject.UI.Editor
             args.Remove("track");
             CommandResult result = _session.Execute("addEffect", args);
             if (!result.Ok) { Report(ErrorText(result), true); return; }
-            Report("'" + title + "' " + clipId + " klibine eklendi (klibin " + Seconds(localStartMs) + " sn'sinden). Ayarları Parametreler sekmesinde.", false);
+            Report(UiText.F("fxList.addedToClip", title, ClipTitle(clip), Seconds(localStartMs)), false);
             if (result.CreatedIds.Count > 0) RaiseClipEffect(result.CreatedIds[0], false);
         }
 
@@ -323,7 +363,7 @@ namespace MyProject.UI.Editor
             ThemeToolStripRenderer.Style(menu);
             var args = (JObject)addEffectArgs.DeepClone();
             string clipId = clip.Id;
-            menu.Items.Add(AddToClipText + " (" + clipId + ")", null, (s, e) =>
+            menu.Items.Add(AddToClipText, null, (s, e) =>
             {
                 ClipItem now = _session.Document.FindClip(clipId);
                 if (now != null) AddToClip(args, now, ClipLocalStart(now, atMs), title);
@@ -332,7 +372,9 @@ namespace MyProject.UI.Editor
             menu.Closed += (s, e) =>
             {
                 if (_clipDropMenu == menu) _clipDropMenu = null;
-                Later(() => menu.Dispose());
+                // Tık, Closed'dan SONRA biter: menü hemen yok edilirse seçilen iş hiç çalışmaz. Kuyruğa menünün kendisi alır;
+                // bu panel almaz, çünkü "Liste" sekmesi hiç açılmadıysa panelin penceresi yoktur (Later o zaman beklemeden çalışır).
+                menu.BeginInvoke(new Action(menu.Dispose));
             };
             _clipDropMenu = menu;
             menu.Show(Cursor.Position);
@@ -355,9 +397,9 @@ namespace MyProject.UI.Editor
         public Rectangle RowBadgeRect(int index)
         {
             double ms;
-            if (!TryGetRowCost(index, out ms)) return Rectangle.Empty;
+            if (!TryGetRowCost(index, out ms) || !CostBadge.IsHeavy(ms)) return Rectangle.Empty;
             Rectangle item = _list.GetItemRectangle(index);
-            Size size = CostBadge.Measure(ms);
+            Size size = CostBadge.Measure();
             return new Rectangle(item.Right - UiTheme.Space2 - size.Width, item.Top + (item.Height - size.Height) / 2, size.Width, size.Height);
         }
 
@@ -378,7 +420,7 @@ namespace MyProject.UI.Editor
             {
                 Rectangle area = new Rectangle(e.Bounds.Left, e.Bounds.Top, e.Bounds.Width - UiTheme.Space2, e.Bounds.Height);
                 Rectangle badge = CostBadge.DrawRight(e.Graphics, area, ms, selected);
-                textArea.Width = Math.Max(0, badge.Left - UiTheme.Space1 - textArea.Left);
+                if (!badge.IsEmpty) textArea.Width = Math.Max(0, badge.Left - UiTheme.Space1 - textArea.Left);
             }
             TextRenderer.DrawText(e.Graphics, row.Text, _list.Font, textArea, fore,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
@@ -387,7 +429,8 @@ namespace MyProject.UI.Editor
         private void OnListMouseMove(object sender, MouseEventArgs e)
         {
             int index = _list.IndexFromPoint(e.Location);
-            string tip = index >= 0 && RowBadgeRect(index).Contains(e.Location) ? CostBadge.Tooltip : "";
+            double ms;
+            string tip = index >= 0 && RowBadgeRect(index).Contains(e.Location) && TryGetRowCost(index, out ms) ? CostBadge.Tooltip(ms) : "";
             if (_costTip.GetToolTip(_list) != tip) _costTip.SetToolTip(_list, tip);
         }
 
@@ -410,7 +453,7 @@ namespace MyProject.UI.Editor
         /// <summary>Seçili efekt öğesinin kimliği (fx_2); seçim yoksa null.</summary>
         public string SelectedItemId { get { return _selectedId; } }
 
-        public ComboBox PresetPicker { get { return _presetPicker; } }
+        public RoundComboBox PresetPicker { get { return _presetPicker; } }
         public Button PresetApplyButton { get { return _presetApply; } }
 
         /// <summary>Kimlikle seçer (yoksa seçimi kaldırır).</summary>
@@ -433,7 +476,7 @@ namespace MyProject.UI.Editor
             }
             catch (Exception ex)
             {
-                Report("Presetler yüklenemedi: " + ex.Message, true);
+                Report(UiText.F("fxList.presetsFailed", ex.Message), true);
             }
             if (_presetPicker.Items.Count > 0) _presetPicker.SelectedIndex = 0;
         }
@@ -450,7 +493,7 @@ namespace MyProject.UI.Editor
         }
 
         public int RowCount { get { return _list.Items.Count; } }
-        public ComboBox Picker { get { return _picker; } }
+        public RoundComboBox Picker { get { return _picker; } }
         public Button AddButton { get { return _add; } }
         public Button RemoveButton { get { return _remove; } }
 
@@ -461,8 +504,8 @@ namespace MyProject.UI.Editor
 
         public void SelectEffect(string code)
         {
-            foreach (object o in _picker.Items)
-                if (((Choice)o).Code == code) { _picker.SelectedItem = o; return; }
+            for (int i = 0; i < _picker.Items.Count; i++)
+                if (((Choice)_picker.Items[i]).Code == code) { _picker.SelectedIndex = i; return; }
         }
 
         protected override void Dispose(bool disposing)
@@ -491,7 +534,7 @@ namespace MyProject.UI.Editor
             {
                 EffectDescriptor d = effects.Resolve(code);
                 if (d != null && d.IsGenerator) continue;   // G59-b: üretici efekt olarak eklenmez ("Üretici ▾" menüsünde)
-                _picker.Items.Add(new Choice { Code = code, Text = (d != null ? d.Meta.Name : code) + " (" + code + ")" });
+                _picker.Items.Add(new Choice { Code = code, Text = d != null ? EffectText.Name(d) : code });
             }
             if (_picker.Items.Count > 0) _picker.SelectedIndex = 0;
             RefreshList();
@@ -507,11 +550,12 @@ namespace MyProject.UI.Editor
             {
                 _list.BeginUpdate();
                 _list.Items.Clear();
-                Track track = _session.Document.EffectsTrack;
-                if (track != null)
-                    foreach (EffectItem item in track.Items)
+                // Bütün effects izleri, alttan üste (G94: eskiden yalnız ilk iz listeleniyordu)
+                foreach (Track track in _session.Document.Tracks)
+                    for (int i = 0; i < track.Items.Count; i++)
                     {
-                        var row = new Row { Id = item.Id, Code = item.Effect, StartMs = item.StartMs, Text = Describe(item) };
+                        EffectItem item = track.Items[i];
+                        var row = new Row { Id = item.Id, Code = item.Effect, StartMs = item.StartMs, Text = Describe(item), Name = NameOf(item), TrackId = track.Id, Index = i };
                         EffectCost.Request(_effects, item.Effect);   // ilk gösterimde bir kez, arka planda ölçülür
                         int at = _list.Items.Add(row);
                         if (item.Id == selectedId) _list.SelectedIndex = at;
@@ -537,12 +581,23 @@ namespace MyProject.UI.Editor
             if (handler != null) handler(this, EventArgs.Empty);
         }
 
-        private string Describe(EffectItem item)
+        private string NameOf(EffectItem item)
         {
             EffectDescriptor d = _effects.Resolve(item.Effect);
-            string name = d != null ? d.Meta.Name : item.Effect + " (bulunamadı)";
+            return d != null ? EffectText.Name(d) : UiText.F("fxList.notFound", item.Effect);
+        }
+
+        /// <summary>Klibin kullanıcıya görünen adı: dosyasının adı; dosyasız (üretici) klipte türü.</summary>
+        private string ClipTitle(ClipItem clip)
+        {
+            string file = InspectorHeader.ClipName(_session.Document, clip);
+            return file.Length > 0 ? file : UiText.T("layer.generator");
+        }
+
+        private string Describe(EffectItem item)
+        {
             long end = item.StartMs + (item.Envelope != null ? item.Envelope.TotalMs : 0);
-            return item.Id + " · " + name + " · " + Seconds(item.StartMs) + "–" + Seconds(end) + " sn";
+            return NameOf(item) + " · " + UiText.F("common.seconds", Seconds(item.StartMs) + "–" + Seconds(end));
         }
 
         private static string Seconds(long ms)
@@ -563,21 +618,21 @@ namespace MyProject.UI.Editor
         private void AddSelected()
         {
             var choice = _picker.SelectedItem as Choice;
-            if (choice == null) { Report("Önce listeden bir efekt seçin.", true); return; }
-            if (NothingToDrawOn) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
+            if (choice == null) { Report(UiText.T("library.pickEffect"), true); return; }
+            if (NothingToDrawOn) { Report(UiText.T("fxList.openVideoFirst"), true); return; }
             long start = _playheadMs();
-            Run("addEffect", new JObject { ["effect"] = choice.Code, ["startMs"] = start },
-                "'" + choice.Code + "' " + Seconds(start) + " sn'de eklendi.");
+            Run("addEffect", new JObject { ["effect"] = choice.Code, ["startMs"] = start, ["layer"] = "free" },
+                UiText.F("editor.addedAt", choice.Code, Seconds(start)));
         }
 
         /// <summary>Seçili preseti oynatma kafasına ekler: efekt + parametre + zarf presetten, etiket = preset adı.</summary>
         private void ApplyPreset()
         {
             var preset = _presetPicker.SelectedItem as PresetChoice;
-            if (preset == null) { Report("Önce listeden bir preset seçin.", true); return; }
-            if (NothingToDrawOn) { Report("Önce bir video açın: efekt videonun üstüne eklenir.", true); return; }
+            if (preset == null) { Report(UiText.T("fxList.pickPreset"), true); return; }
+            if (NothingToDrawOn) { Report(UiText.T("fxList.openVideoFirst"), true); return; }
             long start = _playheadMs();
-            Run("addEffect", PresetArgs(preset, start), "'" + preset.Name + "' preseti " + Seconds(start) + " sn'de eklendi.");
+            Run("addEffect", new JObject(PresetArgs(preset, start)) { ["layer"] = "free" }, UiText.F("fxList.presetAddedAt", preset.Name, Seconds(start)));
         }
 
         /// <summary>Presetten addEffect argümanları: efekt + parametre + zarf presetten, etiket = preset adı. Uygula düğmesi ve kütüphaneden bırakma aynı yolu kullanır.</summary>
@@ -597,19 +652,20 @@ namespace MyProject.UI.Editor
         private void RemoveSelected()
         {
             Row row = SelectedRow();
-            if (row == null) { Report("Silmek için listeden bir efekt seçin.", true); return; }
+            if (row == null) { Report(UiText.T("fxList.pickToDelete"), true); return; }
             int index = _list.SelectedIndex;
-            if (Run("removeItem", new JObject { ["id"] = row.Id }, row.Id + " silindi.") && _list.Items.Count > 0)
+            if (Run("removeItem", new JObject { ["id"] = row.Id }, UiText.F("timeline.deleted", row.Name)) && _list.Items.Count > 0)
                 _list.SelectedIndex = Math.Min(index, _list.Items.Count - 1);
         }
 
         private void MoveSelected(int delta)
         {
             Row row = SelectedRow();
-            if (row == null) { Report("Taşımak için listeden bir efekt seçin.", true); return; }
-            int to = _list.SelectedIndex + delta;
-            if (to < 0 || to >= _list.Items.Count) return;
-            Run("moveItem", new JObject { ["id"] = row.Id, ["toIndex"] = to }, row.Id + " taşındı.");
+            if (row == null) { Report(UiText.T("fxList.pickToMove"), true); return; }
+            Track track = _session.Document.FindTrack(row.TrackId);
+            int to = row.Index + delta;
+            if (track == null || to < 0 || to >= track.Items.Count) return;   // sıra yalnız kendi izinde değişir
+            Run("moveItem", new JObject { ["id"] = row.Id, ["toIndex"] = to }, UiText.F("fxList.moved", row.Name));
         }
 
         private void SeekToSelected()
@@ -635,11 +691,8 @@ namespace MyProject.UI.Editor
         /// <summary>İlk hatanın metni + ipucu (formun durum çubuğu için tek satır).</summary>
         public static string ErrorText(CommandResult result)
         {
-            var sb = new StringBuilder();
-            EngineError e = result.Errors[0];
-            sb.Append(e.Message);
-            if (!string.IsNullOrEmpty(e.Hint)) sb.Append(" (").Append(e.Hint).Append(')');
-            if (result.Errors.Count > 1) sb.Append(" [+").Append(result.Errors.Count - 1).Append(" hata daha]");
+            var sb = new StringBuilder(EngineText.Line(result.Errors[0]));   // G87: arayüz dilinde
+            if (result.Errors.Count > 1) sb.Append(UiText.F("common.moreErrors", result.Errors.Count - 1));
             return sb.ToString();
         }
 

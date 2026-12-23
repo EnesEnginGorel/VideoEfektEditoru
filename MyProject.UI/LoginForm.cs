@@ -18,6 +18,7 @@ namespace MyProject.UI
         public LoginForm()
         {
             InitializeComponent();
+            ApplyTexts();
             _authService = new AuthService();
 
             txtPassword.KeyUp += (s, e) => CheckCapsLock();
@@ -26,7 +27,7 @@ namespace MyProject.UI
             chkRemember = new CheckBox
             {
                 Name = "chkRemember",
-                Text = "Şifremi hatırla",
+                Text = UiText.T("login.remember"),
                 AutoSize = true,
                 Font = chkShowPassword.Font,
                 Left = chkShowPassword.Right + UiTheme.Space5,
@@ -38,9 +39,34 @@ namespace MyProject.UI
             chkRemember.CheckedChanged += (s, e) => { if (!chkRemember.Checked) RememberedCredentials.Clear(); };
             Controls.Add(chkRemember);
 
+            AddLanguageLink();
             FillRemembered();
             btnLogin.BackColor = UiTheme.Accent;   // ekranın tek birincil düğmesi; Apply rolü Accent olarak korur
             UiTheme.ApplyColorsOnly(this);
+        }
+
+        // İlk açılışta dil giriş ekranından da seçilebilsin: sağ üstte küçük bir bağlantı; yazılar hemen yenilenir
+        private void AddLanguageLink()
+        {
+            var link = new LinkLabel
+            {
+                Name = "lnkLanguage",
+                Text = "Türkçe · English",   // dil adları her dilde aynı yazılır
+                AutoSize = true,
+                Font = chkShowPassword.Font,
+                Top = lblEmail.Top,
+                TabIndex = 100
+            };
+            link.Links.Clear();
+            link.Links.Add(0, "Türkçe".Length, UiLanguage.Turkish);
+            link.Links.Add(link.Text.Length - "English".Length, "English".Length, UiLanguage.English);
+            link.LinkClicked += (s, e) =>
+            {
+                UiText.SetLanguage((UiLanguage)e.Link.LinkData);
+                ApplyTexts();
+            };
+            Controls.Add(link);
+            link.Left = txtEmail.Right - link.PreferredWidth;
         }
 
         /// <summary>Kayıtlı giriş varsa kutuları doldurur ve onayı işaretler. Otomatik giriş YOK: kullanıcı "Giriş Yap"a basar.</summary>
@@ -75,7 +101,7 @@ namespace MyProject.UI
         {
             if (IsKeyLocked(Keys.CapsLock))
             {
-                _capsTip.Show("Dikkat: Caps Lock açık!", txtPassword, 0, txtPassword.Height + 2, 2000);
+                _capsTip.Show(UiText.T("login.capsLock"), txtPassword, 0, txtPassword.Height + 2, 2000);
             }
             else
             {
@@ -95,14 +121,14 @@ namespace MyProject.UI
 
             if (string.IsNullOrWhiteSpace(email))
             {
-                MessageHelper.Warning("Lütfen e-posta adresinizi giriniz.");
+                MessageHelper.Warning(UiText.T("login.enterEmail"));
                 txtEmail.Focus();
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(password))
             {
-                MessageHelper.Warning("Lütfen parolanızı giriniz.");
+                MessageHelper.Warning(UiText.T("login.enterPassword"));
                 txtPassword.Focus();
                 return;
             }
@@ -124,14 +150,14 @@ namespace MyProject.UI
                 // Kılavuz Madde 8: İlk girişte zorunlu parola değişimi kontrolü
                 if (user.MustChangePassword)
                 {
-                    MessageHelper.Info("İlk girişiniz olduğu için güvenlik gereği parolanızı değiştirmeniz gerekmektedir.");
+                    MessageHelper.Info(UiText.T("login.firstLoginChange"));
 
                     using (var changeForm = new ChangePasswordForm(user, isFirstLogin: true))
                     {
                         var dr = changeForm.ShowDialog(this);
                         if (dr != DialogResult.OK)
                         {
-                            MessageHelper.Warning("Parolanızı değiştirmeden sisteme giriş yapamazsınız.");
+                            MessageHelper.Warning(UiText.T("login.mustChange"));
                             _authService.Logout();
                             return;
                         }
@@ -146,14 +172,14 @@ namespace MyProject.UI
 
                 if (user.RoleName == "Admin")
                 {
-                    using (var adminForm = new AdminMainForm())
+                    using (Form adminForm = MyProject.UI.Home.HomeForm.CreateMain())
                     {
                         adminForm.ShowDialog();
                     }
                 }
                 else
                 {
-                    using (var userForm = new UserMainForm())
+                    using (Form userForm = MyProject.UI.Home.HomeForm.CreateMain())
                     {
                         userForm.ShowDialog();
                     }
@@ -166,7 +192,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Sistem hatası: " + ex.Message);
+                MessageHelper.Error(UiText.F("login.systemError", ex.Message));
             }
         }
 
@@ -176,7 +202,7 @@ namespace MyProject.UI
             {
                 if (registerForm.ShowDialog(this) == DialogResult.OK)
                 {
-                    MessageHelper.Info("Hesabınız oluşturuldu, giriş yapabilirsiniz.");
+                    MessageHelper.Info(UiText.T("login.accountCreated"));
                     txtEmail.Text = registerForm.RegisteredEmail;
                     txtPassword.Clear();
                     txtPassword.Focus();
@@ -190,6 +216,21 @@ namespace MyProject.UI
             {
                 forgotForm.ShowDialog(this);
             }
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("login.title");
+            lblEmail.Text = UiText.T("login.email");
+            lblPassword.Text = UiText.T("login.password");
+            chkShowPassword.Text = UiText.T("login.showPassword");
+            btnLogin.Text = UiText.T("login.signIn");
+            lnkForgotPassword.Text = UiText.T("login.forgot");
+            lnkRegister.Text = UiText.T("login.createAccount");
+            if (chkRemember == null) return;   // kurucudaki ilk çağrı: kutu henüz eklenmedi
+            chkRemember.Text = UiText.T("login.remember");
+            chkRemember.Left = chkShowPassword.Right + UiTheme.Space5;
         }
     }
 }

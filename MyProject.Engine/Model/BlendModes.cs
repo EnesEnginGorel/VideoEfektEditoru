@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -49,10 +50,10 @@ namespace MyProject.Engine
         }
 
         /// <summary>Hata metni (geçersizse) ya da null. Yol, hatanın konumudur.</summary>
-        public static string Check(string name)
+        public static MessageText Check(string name)
         {
             if (IsValid(name)) return null;
-            return "karışım modu '" + name + "' geçersiz. " + Suggest.Hint(name, Names, "geçerli modlar");
+            return Msg.Concat(Msg.T("engine.blend.invalidMode", "karışım modu '{0}' geçersiz. ", name), Suggest.Hint(name, Names, Msg.T("engine.label.validModes", "geçerli modlar")));
         }
 
         /// <summary>null/"normal" → null (belgede yazılmaz); diğerleri olduğu gibi.</summary>

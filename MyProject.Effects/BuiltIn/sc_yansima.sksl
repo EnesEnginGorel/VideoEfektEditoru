@@ -57,7 +57,7 @@ uniform float uScale;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float floorY;      // @label "Zemin çizgisi" @min 0.2 @max 0.95 @default 0.65 @dice 0.55 0.8 @desc "Yansıyan zeminin başladığı yükseklik (0 üst, 1 alt)."
-uniform float reach;   // @label "Yansıma mesafesi" @min 0.05 @max 1 @default 0.5 @desc "Yansımanın tamamen söndüğü uzaklık (kare yüksekliğine göre)."
+uniform float reach;   // @label "Yansıma mesafesi" @min 0.05 @max 1 @default 0.5 @desc "Yansımanın tamamen söndüğü uzaklık (kare yüksekliğine göre). Zemin karenin alt kenarında bittiği için büyük değerler (yaklaşık 0,7 üstü) pek fark etmez."
 uniform float falloff;     // @label "Sönme bandı" @min 0 @max 1 @default 0.6 @group advanced @desc "Mesafenin ne kadarı yumuşak sönme."
 uniform float blurDistance;// @label "Bulanıklaşma mesafesi" @min 0.01 @max 1 @default 0.3 @group advanced @desc "Zeminden bu kadar aşağıda bulanıklık en yükseğe ulaşır."
 uniform float darken;      // @label "Zemin karartma" @min 0 @max 1 @default 0.3 @desc "Zeminin ne kadar koyu görüneceği."

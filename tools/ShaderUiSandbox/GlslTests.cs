@@ -206,6 +206,7 @@ namespace ShaderUiSandbox
                 ov.Compiled && MaxDiff(ovOff, input) <= 1 && ovOn[centre + 1] > input[centre + 1] + 20, Names(ov));
 
             RunG78(input, W, H);
+            RunG78b(input, W, H);
         }
 
         // ---------------------------------------------------------------- G78: çevirici v2 (önişlemci, while, dış sayaç, doku → gürültü, anlaşılır hatalar)
@@ -413,6 +414,300 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
             GlslConversionResult glBad = GlslConverter.Convert(glob.Replace("fragColor = vec4(cam, 1.0);", "fragColor = vec4(cam, 1.0) @@@;"), Opt("g78_glob2"));
             Check("G78 D: derleme başka sebeple başarısızsa GLOBAL_WRITE uyarısı + 'yerel değişkene çevirip parametreyle geçirin' ipucu görünür",
                 !glBad.Compiled && glBad.Warnings.Any(w => w.Code == "GLOBAL_WRITE" && w.Hint.Contains("Yerel değişkene çevirip parametreyle geçirin")), Names(glBad));
+        }
+
+        // ---------------------------------------------------------------- G78-b: gerçek dünya lehçeleri
+        // Girdilerin HEPSİ bu proje için elle yazıldı.
+
+        private const string Web2Head = "#version 300 es\nprecision highp float;\nuniform vec2 uResolution;\nuniform float uTime;\nlayout(location = 0) out vec4 fragColor;\n";
+
+        private static GlslConversionResult Conv(string source, string code) { return GlslConverter.Convert(source, Opt(code)); }
+
+        private static byte[] Draw(GlslConversionResult r, byte[] input, int w, int h, double t)
+        {
+            return r.Compiled ? Render(r.Sksl, input, w, h, t) : new byte[input.Length];
+        }
+
+        private static int[] At(byte[] frame, int w, int x, int y)
+        {
+            int i = (y * w + x) * 4;
+            return new[] { (int)frame[i + 2], (int)frame[i + 1], (int)frame[i] };
+        }
+
+        private static double Deviation(byte[] frame)
+        {
+            double sum = 0, sum2 = 0;
+            int n = 0;
+            for (int i = 0; i + 3 < frame.Length; i += 4)
+            {
+                double v = (frame[i] + frame[i + 1] + frame[i + 2]) / 3.0;
+                sum += v; sum2 += v * v; n++;
+            }
+            double mean = sum / n;
+            return Math.Sqrt(Math.Max(0, sum2 / n - mean * mean));
+        }
+
+        private static void RunG78b(byte[] input, int W, int H)
+        {
+            const double Peak = 0.030 + 0.2;
+
+            // ---- 1) "tek başına WebGL2": motor uniform'ları bağlanır
+            GlslConversionResult a = Conv(Web2Head + "void main() { vec2 q = gl_FragCoord.xy / uResolution; fragColor = vec4(q.x, fract(uTime), q.y, 1.0); }", "g78b_web2");
+            byte[] a1 = Draw(a, input, W, H, Peak), a2 = Draw(a, input, W, H, Peak + 0.2);
+            int[] ac = CentreRgb(a1, W, H);
+            Check("G78b-1: uResolution / uTime motora bağlanır → derlenir, RENAMED yok, uResolution'a bölme sıfıra bölme DEĞİL (R=" + ac[0] + " ≈ 128, B=" + ac[2] + " ≈ 128)",
+                a.Compiled && !a.Warnings.Any(w => w.Code == "RENAMED") && Math.Abs(ac[0] - 128) <= 3 && Math.Abs(ac[2] - 128) <= 3, Names(a) + "\n" + a.Sksl);
+            Check("G78b-1: uTime ilerleyince kare değişir (G " + ac[1] + " → " + CentreRgb(a2, W, H)[1] + ")", a.Compiled && CentreRgb(a2, W, H)[1] - ac[1] > 30);
+            byte[] broken = a.Compiled ? Render(a.Sksl.Replace("/ uResolution;", "/ float2(100000.0);"), input, W, H, Peak) : a1;
+            Check("bilerek-boz: çözünürlük bağlanmasa (başka değer) piksel testi bunu yakalar", Math.Abs(CentreRgb(broken, W, H)[0] - 128) > 3);
+
+            GlslConversionResult al = Conv("uniform vec3 u_resolution;\nuniform float u_time;\nuniform int uFrame;\nuniform vec2 u_mouse;\nvoid main() { gl_FragColor = vec4(gl_FragCoord.x / u_resolution.x, u_time, float(uFrame), 1.0) + vec4(u_mouse, 0.0, 0.0); }", "g78b_alias");
+            Check("G78b-1: u_resolution (vec3), u_time, uFrame (int), u_mouse → derlenir, yalnız IMOUSE uyarısı",
+                al.Compiled && al.Warnings.Any(w => w.Code == "IMOUSE") && !al.Warnings.Any(w => w.Code == "RENAMED" || w.Code == "UNIFORM_UNKNOWN"), Names(al) + "\n" + al.Sksl);
+
+            GlslConversionResult wrong = Conv("uniform vec4 uTime;\nvoid main() { gl_FragColor = vec4(uTime.rgb, 1.0); }", "g78b_wrong");
+            Check("G78b-1: tipi uymayan uniform (vec4 uTime) BAĞLANMAZ: yeniden adlandırılır + uyarı",
+                wrong.Warnings.Any(w => w.Code == "RENAMED") && wrong.Sksl.Contains("float4(uTime_glsl.rgb"), Names(wrong) + "\n" + wrong.Sksl);
+
+            GlslConversionResult unk = Conv("uniform float uZoom;\nuniform float uOffset;\nuniform vec3 uColor;\nuniform int uSteps;\nvoid main() { float s = 0.0; for (int i = 0; i < uSteps; i++) { s += 0.0625; } gl_FragColor = vec4(uColor.r * 0.5 / uZoom, s, 0.25 + uOffset, 1.0); }", "g78b_unknown");
+            DescriptorResult unkD = EffectDescriptor.Parse(unk.Sksl);
+            int[] uc = CentreRgb(Draw(unk, input, W, H, Peak), W, H);
+            Check("G78b-1: tanınmayan float → kaydırıcı (varsayılan 1, kaydırma 0), renk adlı vec3 → renk parametresi, döngü sınırı int → sabit 8 (rgb " + Rgb(uc) + " ≈ 128,128,64)",
+                unk.Compiled && unkD.Success && unkD.Descriptor.Params.Count == 3 && Near(uc[0], 0.5) && Near(uc[1], 0.5) && Near(uc[2], 0.25), Names(unk) + "\n" + unk.Sksl);
+
+            GlslConversionResult init = Conv("uniform float uGain = 0.5;\nuniform vec2 uResolution, uMouse;\nvoid main() { gl_FragColor = vec4(uGain, uMouse.x, 0.0, 1.0); }", "g78b_init");
+            Check("G78b-1: başlangıç değerli uniform sabit olur; tek satırda iki uniform bağlanır; bozuk '%' girdisi istisna atmaz",
+                init.Compiled && Near(CentreRgb(Draw(init, input, W, H, Peak), W, H)[0], 0.5) && !Conv("void main() { int a = % ; a %= ; }", "g78b_bad").Compiled, Names(init) + "\n" + init.Sksl);
+
+            GlslConversionResult vary = Conv("in vec2 v_uv;\nvoid main() { gl_FragColor = vec4(v_uv, 0.0, 1.0); }", "g78b_vary");
+            byte[] vf = Draw(vary, input, W, H, Peak);
+            Check("G78b-1: 'in vec2 v_uv' normalize koordinata bağlanır, y YUKARI (üst G=" + At(vf, W, W / 2, 1)[1] + ", alt G=" + At(vf, W, W / 2, H - 2)[1] + ")",
+                vary.Compiled && At(vf, W, W / 2, 1)[1] > 240 && At(vf, W, W / 2, H - 2)[1] < 15 && !vary.Warnings.Any(w => w.Code == "VARYING"), Names(vary) + "\n" + vary.Sksl);
+            GlslConversionResult normal = Conv("in vec3 vNormal;\nvoid main() { gl_FragColor = vec4(vNormal, 1.0); }", "g78b_vary2");
+            Check("G78b-1: başka varying (vNormal) eskisi gibi VARYING uyarısı verir", !normal.Compiled && normal.Warnings.Any(w => w.Code == "VARYING"), Names(normal));
+
+            // ---- 2) uint / PCG hash → float hash
+            const string pcg =
+@"uniform vec2 uResolution;
+const uint MULT = 1664525u;
+uvec2 pcg2d(uvec2 v) {
+    v = v * MULT + 1013904223u;
+    v.x += v.y * MULT;
+    v ^= v >> 16u;
+    return v;
+}
+vec2 hash22(vec2 p) {
+    uvec2 q = pcg2d(uvec2(p));
+    return vec2(q) * (1.0 / float(0xffffffffu));
+}
+float hashU(uint n) {
+    n = (n << 13u) ^ n;
+    return float(n & 0x7fffffffu) / float(0x7fffffff);
+}
+void main() {
+    vec2 h = hash22(gl_FragCoord.xy);
+    float k = hashU(uint(gl_FragCoord.x) + 40u * uint(gl_FragCoord.y));
+    gl_FragColor = vec4(h.x, h.y, k, 1.0);
+}";
+            GlslConversionResult pc = Conv(pcg, "g78b_pcg");
+            var noiseIn = new byte[40 * 25 * 4];
+            SampleFrame.Fill(noiseIn, 40, 25);
+            byte[] p1 = Draw(pc, noiseIn, 40, 25, Peak), p2 = Draw(pc, noiseIn, 40, 25, Peak);
+            var means = new double[3];
+            for (int i = 0; i < 1000; i++) for (int c = 0; c < 3; c++) means[c] += p1[i * 4 + c] / 255.0 / 1000.0;
+            Check("G78b-2: PCG + uint parametreli hash değiştirilir → derlenir; HASH_SUBSTITUTE 2 kez, UINT/INT_OP yok, pcg2d kalktı",
+                pc.Compiled && pc.Warnings.Count(w => w.Code == "HASH_SUBSTITUTE") == 2 && !pc.Warnings.Any(w => w.Code == "UINT" || w.Code == "INT_OP")
+                && !pc.Sksl.Contains("pcg2d(") && !pc.Sksl.Contains("MULT ="), Names(pc) + "\n" + pc.Sksl);
+            Check("G78b-2: belirlenimli (iki kez aynı) ve 1000 örnekte kanal ortalamaları 0,45–0,55: " + string.Join(" ", means.Select(m => m.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))),
+                pc.Compiled && p1.SequenceEqual(p2) && means.All(m => m > 0.45 && m < 0.55) && Deviation(p1) > 20);
+            Check("G78b-2: değiştirilen fonksiyonlardan sonraki satırlar kaymaz (satır eşlemesi)",
+                pc.OutputLineOf(LineOf(pcg, "vec2 h = hash22")) > 0 && pc.Sksl.Split('\n')[pc.OutputLineOf(LineOf(pcg, "vec2 h = hash22")) - 1].Contains("hash22("), pc.Sksl);
+            GlslConversionResult mixed = Conv("uint pcg(uint v) { return v * 747796405u + 2891336453u; }\nvoid main() { uint h = pcg(uint(gl_FragCoord.x)); gl_FragColor = vec4(float(h) / 4294967295.0); }", "g78b_mixed");
+            Check("G78b-2: uint hash görüntü mantığında doğrudan kullanılıyorsa DOKUNULMAZ (UINT uyarısı, değiştirme yok)",
+                !mixed.Compiled && mixed.Warnings.Any(w => w.Code == "UINT") && !mixed.Warnings.Any(w => w.Code == "HASH_SUBSTITUTE") && mixed.Sksl.Contains("pcg("), Names(mixed));
+
+            // ---- 3) tamsayı %
+            const string modSrc =
+@"void main() {
+    int a = 7 + 8 % 3 * 2;
+    int b = 23;
+    b %= 4 + 1;
+    ivec2 c = ivec2(9, 14) % ivec2(4, 5);
+    int d = (a + 2) % (b + 2) % 4;
+    int e[3];
+    e[1] = 17;
+    int f = e[1] % int(5.0) + c.y % 3;
+    gl_FragColor = vec4(float(a) / 20.0, float(b * 10 + c.x + c.y * 3) / 100.0, float(d * 10 + f) / 40.0, 1.0);
+}";
+            GlslConversionResult md = Conv(modSrc, "g78b_mod");
+            int[] mc = CentreRgb(Draw(md, input, W, H, Peak), W, H);
+            int ra = 7 + 8 % 3 * 2, rb = 23 % (4 + 1), rd = (ra + 2) % (rb + 2) % 4, rf = 17 % 5 + (14 % 5) % 3;
+            Check("G78b-3: '%', '%=', ivec2 %, zincir ve öncelik C#'la aynı (a=" + ra + " → R " + mc[0] + "; rgb " + Rgb(mc) + ")",
+                md.Compiled && ra == 11 && Near(mc[0], ra / 20.0, 2) && Near(mc[1], (rb * 10 + 9 % 4 + (14 % 5) * 3) / 100.0, 2) && Near(mc[2], (rd * 10 + rf) / 40.0, 2)
+                && md.Warnings.Any(w => w.Code == "INT_MOD") && !md.Warnings.Any(w => w.Code == "INT_OP"), Names(md) + "\n" + md.Sksl);
+            Check("bilerek-boz: yanlış öncelik (7 + 8) % 3 * 2 = 0 verirdi; test 11 bekliyor", (7 + 8) % 3 * 2 != ra && !Near(mc[0], ((7 + 8) % 3 * 2) / 20.0, 2));
+
+            // ---- 4) fwidth / dFdx
+            const string fw = "void main() { float x = gl_FragCoord.x / iResolution.y; float w = fwidth(x); vec2 g = fwidth(vec2(x)); float v = smoothstep(0.8 - w, 0.8 + g.y, x); gl_FragColor = vec4(v); }";
+            GlslConversionResult f4 = Conv(fw, "g78b_fwidth");
+            var big = new byte[320 * 180 * 4];
+            SampleFrame.Fill(big, 320, 180);
+            byte[] ff = Draw(f4, big, 320, 180, Peak);
+            int edge = 0;
+            for (int x = 0; x < 320; x++) { int v = At(ff, 320, x, 90)[0]; if (v > 5 && v < 250) edge++; }
+            Check("G78b-4: fwidth (float ve vec2) derlenir, DERIVATIVE_APPROX uyarısı, kenar geçişi " + edge + " px (1–4)",
+                f4.Compiled && f4.Warnings.Any(w => w.Code == "DERIVATIVE_APPROX" && w.Line == 1) && edge >= 1 && edge <= 4 && At(ff, 320, 10, 90)[0] == 0 && At(ff, 320, 310, 90)[0] == 255, Names(f4) + "\n" + f4.Sksl);
+            GlslConversionResult dx = Conv("void main() { vec2 uv = gl_FragCoord.xy / iResolution.y; float aa = length(dFdx(uv)) + length(dFdy(uv)); gl_FragColor = vec4(aa * 30.0); }", "g78b_dfdx");
+            Check("G78b-4: saf koordinat türevi dFdx/dFdy(uv) yaklaşık çevrilir", dx.Compiled && dx.Warnings.Any(w => w.Code == "DERIVATIVE_APPROX"), Names(dx));
+            GlslConversionResult dxBad = Conv("void main() { vec2 uv = gl_FragCoord.xy / iResolution.y; float s = sin(uv.x * 40.0); gl_FragColor = vec4(dFdx(s)); }", "g78b_dfdx2");
+            Check("G78b-4: koordinat olmayan dFdx(s) çevrilmez (yanlış görüntü üretilmez): DERIVATIVE uyarısı", !dxBad.Compiled && dxBad.Warnings.Any(w => w.Code == "DERIVATIVE"), Names(dxBad));
+
+            // ---- 5) matris fonksiyonları + dizi kurucusu
+            const string mats =
+@"void main() {
+    mat2 m = mat2(2.0, 1.0, 1.0, 1.0);
+    mat3 n = mat3(2.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 3.0);
+    mat2 i2 = inverse(m) * m;
+    mat3 i3 = inverse(n) * n;
+    float err = abs(i2[0][0] - 1.0) + abs(i2[1][0]) + abs(i2[0][1]) + abs(i2[1][1] - 1.0);
+    for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) err += abs(i3[c][r] - (c == r ? 1.0 : 0.0));
+    mat3 t = transpose(n);
+    float ok = abs(t[0][1] - n[1][0]) + abs(t[2][0] - n[0][2]) + abs(determinant(m) - 1.0) + abs(determinant(n) - 7.0);
+    mat2 o = outerProduct(vec2(1.0, 2.0), vec2(3.0, 4.0));
+    ok += abs(o[1][0] - 4.0) + abs(o[0][1] - 6.0);
+    gl_FragColor = vec4(err <= 0.001 ? 1.0 : 0.0, ok <= 0.001 ? 1.0 : 0.0, round(0.4) + tanh(0.0), 1.0);
+}";
+            GlslConversionResult mt = Conv(mats, "g78b_mats");
+            int[] tc = CentreRgb(Draw(mt, input, W, H, Peak), W, H);
+            Check("G78b-5: inverse(m)·m ≈ birim (≤ 1e-3), transpose/determinant/outerProduct doğru, round/tanh yardımcısı dosyaya eklenir (rgb " + Rgb(tc) + ")",
+                mt.Compiled && tc[0] == 255 && tc[1] == 255 && tc[2] == 0 && !mt.Warnings.Any(w => w.Code == "UNSUPPORTED_FUNC"), Names(mt) + "\n" + mt.Sksl);
+
+            const string arr =
+@"void main() {
+    float a[3] = float[](0.1, 0.2, 0.3);
+    const float[2] b = float[2](0.25,
+        0.5);
+    vec2 c[] = vec2[2](vec2(0.0, 0.1), vec2(0.2, 0.3));
+    float s = 0.0;
+    for (int i = 0; i < 3; i++) s += a[i];
+    gl_FragColor = vec4(s, b[0] + b[1], c[1].x + c[1].y, 1.0);
+}";
+            GlslConversionResult ar = Conv(arr, "g78b_array");
+            int[] arc = CentreRgb(Draw(ar, input, W, H, Peak), W, H);
+            Check("G78b-5: yerel dizi kurucusu (üç yazım biçimi) açılır, değerler doğru (rgb " + Rgb(arc) + " ≈ 153,191,128), satır eşlemesi korunur",
+                ar.Compiled && Near(arc[0], 0.6) && Near(arc[1], 0.75) && Near(arc[2], 0.5) && !ar.Warnings.Any(w => w.Code == "ARRAY_CTOR")
+                && ar.Sksl.Split('\n')[ar.OutputLineOf(LineOf(arr, "float s = 0.0")) - 1].Contains("float s"), Names(ar) + "\n" + ar.Sksl);
+            GlslConversionResult garr = Conv("const float K[2] = float[](1.0, 2.0);\nvoid main() { gl_FragColor = vec4(K[0]); }", "g78b_garray");
+            Check("G78b-5: global const dizi çevrilemez → ARRAY_CTOR, ipucu 'fonksiyonun İÇİNE taşıyın'",
+                !garr.Compiled && garr.Warnings.Any(w => w.Code == "ARRAY_CTOR" && w.Hint.Contains("İÇİNE")), Names(garr));
+
+            RunG78bSamples();
+        }
+
+        /// <summary>Kalıpları BİRLİKTE kullanan altı örnek: elle düzeltmesiz derlenmeli ve dolu bir kare vermeli.</summary>
+        private static void RunG78bSamples()
+        {
+            var samples = new[]
+            {
+                new[] { "SDF halka + fwidth", Web2Head +
+@"in vec2 vUv;
+void main() {
+    vec2 q = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
+    float d = abs(length(q) - 0.3 - 0.02 * sin(uTime * 3.0)) - 0.05;
+    float w = fwidth(d);
+    float ring = 1.0 - smoothstep(-w, w, d);
+    fragColor = vec4(mix(vec3(0.05, 0.1, 0.2), vec3(1.0, 0.6, 0.2), ring), 1.0);
+}" },
+                new[] { "PCG gürültülü duman", Web2Head +
+@"uniform float uDensity;
+uvec2 pcg2d(uvec2 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    return v ^ (v >> 16u);
+}
+float hash21(vec2 p) { return float(pcg2d(uvec2(ivec2(p))).x) * (1.0 / 4294967295.0); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + 1.0), u.x), u.y);
+}
+void main() {
+    vec2 q = gl_FragCoord.xy / uResolution.y * 4.0;
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { s += a * vnoise(q + vec2(0.0, -uTime)); q *= 2.0; a *= 0.5; }
+    fragColor = vec4(vec3(s * uDensity), 1.0);
+}" },
+                new[] { "% ile dama", Web2Head +
+@"void main() {
+    ivec2 cell = ivec2(gl_FragCoord.xy / (uResolution.y / 8.0));
+    int k = (cell.x + cell.y + int(uTime * 2.0)) % 2;
+    int hue = (cell.x * 3 + cell.y) % 5;
+    vec3 col = k == 0 ? vec3(0.1) : vec3(float(hue) / 4.0, 0.5, 1.0 - float(hue) / 4.0);
+    fragColor = vec4(col, 1.0);
+}" },
+                new[] { "vUv gradyan", Web2Head +
+@"in vec2 vUv;
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+void main() {
+    float stops[3] = float[](0.0, 0.5, 1.0);
+    float t = smoothstep(stops[0], stops[2], vUv.x + 0.15 * sin(vUv.y * 9.0 + uTime));
+    fragColor = vec4(mix(uColorA, uColorB, t), 1.0);
+}" },
+                new[] { "inverse(mat2) döndürme", Web2Head +
+@"mat2 rot(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
+void main() {
+    vec2 q = (2.0 * gl_FragCoord.xy - uResolution) / uResolution.y;
+    mat2 m = rot(0.6 + uTime * 0.5) * mat2(1.0, 0.0, 0.4, 1.0);
+    q = inverse(m) * q;
+    q = transpose(rot(0.2)) * q * abs(determinant(m));
+    vec2 g = step(0.5, fract(q * 4.0));
+    fragColor = vec4(g.x, g.y, 0.4, 1.0);
+}" },
+                new[] { "92 adımlı ışın yürüyüşü", Web2Head +
+@"float map(vec3 p) { return min(length(p - vec3(0.0, 0.0, 0.0)) - 1.0, p.y + 1.0); }
+vec3 normalAt(vec3 p) {
+    vec2 e = vec2(0.002, 0.0);
+    return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx)));
+}
+void main() {
+    vec2 q = (2.0 * gl_FragCoord.xy - uResolution) / uResolution.y;
+    vec3 ro = vec3(0.0, 0.3, -3.0), rd = normalize(vec3(q, 1.6));
+    float t = 0.0;
+    int i = 0;
+    while (i < 92) {
+        float d = map(ro + rd * t);
+        if (d < 0.001 || t > 20.0) break;
+        t += d;
+        i++;
+    }
+    vec3 col = vec3(0.1, 0.15, 0.3);
+    if (t < 20.0) col = vec3(0.9, 0.8, 0.6) * max(0.1, dot(normalAt(ro + rd * t), normalize(vec3(0.6, 0.7, -0.4))));
+    fragColor = vec4(col, 1.0);
+}" }
+            };
+
+            var small = new byte[320 * 180 * 4];
+            SampleFrame.Fill(small, 320, 180);
+            var full = new byte[1920 * 1080 * 4];
+            SampleFrame.Fill(full, 1920, 1080);
+            int index = 0;
+            foreach (string[] s in samples)
+            {
+                GlslConversionResult r = Conv(s[1], "g78b_ornek" + (++index));
+                double dev = 0;
+                long ms = -1;
+                if (r.Compiled)
+                {
+                    dev = Deviation(Render(r.Sksl, small, 320, 180, 0.030 + 0.2));
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    Render(r.Sksl, full, 1920, 1080, 0.030 + 0.2);
+                    ms = watch.ElapsedMilliseconds;
+                }
+                Console.WriteLine("         BİLGİ G78b örnek '" + s[0] + "': 1080p CPU " + ms + " ms/kare (derleme dahil), 320x180 sapma " + dev.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+                Check("G78b-6 '" + s[0] + "': elle düzeltmesiz çeviri → derleme → 320x180 kare dolu (tek renk değil)", r.Compiled && dev > 8, Names(r) + "\n" + r.Sksl);
+            }
         }
 
         // ---------------------------------------------------------------- Form (DB'siz)

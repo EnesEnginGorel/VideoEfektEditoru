@@ -59,8 +59,8 @@ namespace MyProject.UI.Presets
         private const string EnvelopeUnit = "ms";
         /// <summary>ESKİ API (geri uyum): ilk dört sönüm eğrisi; CurveTabs bu sırayla çalışır. Yeni arayüz eğri düğmeleri + galeridir.</summary>
         private static readonly string[] Curves = { "exp", "linear", "smooth", "bounce" };
-        private const string SweepTip = "Göster: değeri en küçükten en büyüğe kendisi gezdirir (yeniden bas / Esc: dur)";
-        private const string SweepStopTip = "Göstermeyi durdur (Esc)";
+        private static string SweepTip => UiText.T("params.sweepTip");
+        private static string SweepStopTip => UiText.T("params.sweepStopTip");
 
         private sealed class FloatRow
         {
@@ -68,13 +68,15 @@ namespace MyProject.UI.Presets
             public ScrubSlider Scrub;
             public IconButton Sweep;
             public Control Row;
+            public KeyframeRow Keys;   // G70 (ShowKeyframes açıkken); G80'de Row sarmalayıcı olabilir
         }
 
         private sealed class ColorRow
         {
             public EffectParam Param;
             public ColorSwatch Swatch;
-            public ParamRow Row;
+            public ParamRow Label;
+            public Control Row;
         }
 
         /// <summary>G57-A: seçim parametresi satırı (≤ 4 seçenekte SegmentedTabs, fazlasında RoundComboBox).</summary>
@@ -83,6 +85,7 @@ namespace MyProject.UI.Presets
             public EffectParam Param;
             public SegmentedTabs Tabs;
             public RoundComboBox Combo;
+            public ParamRow Label;
             public Control Row;
             public int Index { get { return Tabs != null ? Tabs.SelectedIndex : Combo.SelectedIndex; } }
         }
@@ -92,7 +95,7 @@ namespace MyProject.UI.Presets
 
         private readonly ToolTip _tips = new ToolTip();
         private readonly List<ChoiceRow> _choiceRows = new List<ChoiceRow>();
-        private readonly HashSet<Control> _advancedBlocks = new HashSet<Control>();   // "Gelişmiş" bölümündeki bloklar
+        private readonly HashSet<Control> _advancedBlocks = new HashSet<Control>();   // UiText.T("params.advanced") bölümündeki bloklar
         private readonly HashSet<Control> _collapsed = new HashSet<Control>();        // bunlardan şu an gizli (kapalı) olanlar: yükseklik hesabına girmez
         private readonly Dictionary<Control, int> _heights = new Dictionary<Control, int>();      // kapatılmadan önceki blok yükseklikleri
         private readonly StyleStrip _strip = new StyleStrip { Visible = false };
@@ -110,11 +113,11 @@ namespace MyProject.UI.Presets
         private readonly ScrubSlider _hold = new ScrubSlider();
         private readonly ScrubSlider _decay = new ScrubSlider();
         private readonly SegmentedTabs _curve = new SegmentedTabs();   // ESKİ API: kartta görünmez; kısa yol olarak dört klasik sönüm eğrisini ayarlar
-        private readonly CurveButton _attackBtn = new CurveButton { Caption = "Yükseliş eğrisi" };
-        private readonly CurveButton _decayBtn = new CurveButton { Caption = "Sönüm eğrisi" };
+        private readonly CurveButton _attackBtn = new CurveButton { Caption = UiText.T("params.attackCurve") };
+        private readonly CurveButton _decayBtn = new CurveButton { Caption = UiText.T("params.decayCurve") };
         private readonly ScrubSlider _holdEnd = new ScrubSlider();
-        private readonly CurveButton _holdBtn = new CurveButton { Caption = "Tutma eğrisi" };
-        private readonly ToggleSwitch _pulseOn = new ToggleSwitch { AccessibleName = "Nabız" };
+        private readonly CurveButton _holdBtn = new CurveButton { Caption = UiText.T("params.holdCurve") };
+        private readonly ToggleSwitch _pulseOn = new ToggleSwitch { AccessibleName = UiText.T("params.pulse") };
         private readonly ScrubSlider _pulseHz = new ScrubSlider();
         private readonly ScrubSlider _pulseDepth = new ScrubSlider();
         private readonly SegmentedTabs _pulseShape = new SegmentedTabs();
@@ -134,9 +137,12 @@ namespace MyProject.UI.Presets
         private bool _envelopeShown;     // Bind edildi mi (Control.Visible üst gizliyken false döner; yükseklik hesabı kendi bayrağını kullanır)
         private bool _sweepButtons;
         private bool _showKeyframes;
+        private readonly Dictionary<string, ConditionRow> _conditionRows = new Dictionary<string, ConditionRow>();   // G80: "@showIf"li satırlar
 
         /// <summary>G70: bir sayı satırında ◀ ◆ ▶ düğmesine basıldı (ShowKeyframes açıkken). Panel belgeyi bilmez: komutu kullanan yer gönderir.</summary>
         public event EventHandler<ParamKeyEventArgs> KeyRequested;
+        /// <summary>G107: ◆ sağ tık → o ayarın bütün anahtarları silinsin (ayar adı).</summary>
+        public event Action<string> ClearKeysRequested;
 
         /// <summary>G70: bir sayı satırında sürükleme / yazma / tuş başladı; ValueCommitted'e kadarki değişiklikler tek geri al adımıdır.</summary>
         public event EventHandler ValueStarted;
@@ -198,7 +204,7 @@ namespace MyProject.UI.Presets
 
         private KeyframeRow KeyRowOf(string paramName)
         {
-            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Row as KeyframeRow;
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Keys;
             return null;
         }
 
@@ -207,16 +213,16 @@ namespace MyProject.UI.Presets
         /// <summary>Satırdaki ◀ düğmesi (yalnız alan anahtarlıyken görünür).</summary>
         public EditStripButton GetPrevKeyButton(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.PrevButton; }
         public EditStripButton GetNextKeyButton(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.NextButton; }
-        /// <summary>Satırın ikinci satır yazısı ("Anahtarlı: 2 anahtar"); anahtarsızsa boş, satır yoksa null.</summary>
+        /// <summary>Satırın anahtar durumu, ◆ ipucunda yazar ("Anahtarlı: 2 anahtar"); anahtarsızsa boş, satır yoksa null.</summary>
         public string GetKeyStatus(string paramName) { var r = KeyRowOf(paramName); return r == null ? null : r.StatusText; }
 
-        /// <summary>Satırın keyframe gösterimini günceller; satır yüksekliği değişirse içerik yeniden ölçülür.</summary>
+        /// <summary>Satırın keyframe gösterimini günceller.</summary>
         public void SetKeyState(string paramName, KeyframeState state)
         {
             KeyframeRow row = KeyRowOf(paramName);
-            if (row == null || !row.SetState(state)) return;
-            if (_collapsed.Contains(row)) _heights[row] = row.NaturalHeight;
-            if (_envelopeShown) UpdateContentSize();
+            if (row == null) return;
+            row.SetState(state);
+            ApplyConditions();   // G80: anahtar eklenip silinince ◆'nin kilidi değişir
         }
 
         /// <summary>
@@ -239,6 +245,89 @@ namespace MyProject.UI.Presets
                 }
             }
             finally { _binding = was; }
+            ApplyConditions();   // G80: kontrol eden parametre anahtarlıysa koşul o andaki değere bakar
+        }
+
+        private static int NaturalHeightOf(Control block, int fallback)
+        {
+            var wrapper = block as ConditionRow;
+            return wrapper != null ? wrapper.NaturalHeight : fallback;
+        }
+
+        // ---------------------------------------------------------------- G80: "@showIf" koşulları
+
+        /// <summary>Kontrol eden parametrenin panelde ŞU AN görünen değeri (seçimde sıra numarası).</summary>
+        private double ShownValue(string paramName)
+        {
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return r.Index;
+            foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Param.Quantize(r.Scrub.Value);
+            foreach (var p in _descriptor.Params) if (p.Name == paramName) return p.Default;
+            return 0;
+        }
+
+        /// <summary>Koşulu sağlanmayan satır soluk ve kilitli olur, altında neden yazılır. Yalnız görünüm: değerler aynen kalır.</summary>
+        private void ApplyConditions()
+        {
+            if (_descriptor == null || _conditionRows.Count == 0) return;
+            foreach (var r in _floatRows)
+            {
+                if (r.Param.ShowIf == null) continue;
+                bool met = r.Param.ShowIf.IsMet(ShownValue(r.Param.ShowIf.Param));
+                bool range = r.Param.Max > r.Param.Min;
+                r.Scrub.Enabled = met && range;
+                if (r.Sweep != null) r.Sweep.Enabled = met && range;
+                // ◆ yalnız anahtarı olmayan kilitli satırda kapanır: var olan anahtar görülebilsin ve silinebilsin
+                if (r.Keys != null)
+                {
+                    r.Keys.KeyButton.Enabled = met || r.Keys.State.Count > 0;
+                    r.Keys.DisabledReason = r.Keys.KeyButton.Enabled ? null : UiText.F("params.keyDisabled", _conditionRows[r.Param.Name].Note);
+                }
+                _conditionRows[r.Param.Name].Locked = !met;
+            }
+            foreach (var r in _colorRows)
+            {
+                if (r.Param.ShowIf == null) continue;
+                bool met = r.Param.ShowIf.IsMet(ShownValue(r.Param.ShowIf.Param));
+                r.Swatch.Enabled = met;
+                r.Label.Dimmed = !met;
+                _conditionRows[r.Param.Name].Locked = !met;
+            }
+            foreach (var r in _choiceRows)
+            {
+                if (r.Param.ShowIf == null) continue;
+                bool met = r.Param.ShowIf.IsMet(ShownValue(r.Param.ShowIf.Param));
+                if (r.Tabs != null) r.Tabs.Enabled = met; else r.Combo.Enabled = met;
+                r.Label.Dimmed = !met;
+                _conditionRows[r.Param.Name].Locked = !met;
+            }
+        }
+
+        /// <summary>Satır koşul yüzünden kilitli mi (G80; test ve dış kullanım)?</summary>
+        public bool IsParamLocked(string paramName)
+        {
+            ConditionRow row;
+            return _conditionRows.TryGetValue(paramName, out row) && row.Locked;
+        }
+
+        /// <summary>Kilitli satırın altında yazan not (kilitli değilse ya da koşul yoksa boş).</summary>
+        public string GetConditionNote(string paramName)
+        {
+            ConditionRow row;
+            return _conditionRows.TryGetValue(paramName, out row) ? row.VisibleNote : string.Empty;
+        }
+
+        /// <summary>Parametrenin ◆ satırı (yoksa null) — test ve dış kullanım.</summary>
+        internal KeyframeRow GetKeyRow(string paramName)
+        {
+            var row = _floatRows.Find(r => r.Param.Name == paramName);
+            return row == null ? null : row.Keys;
+        }
+
+        /// <summary>Koşullu satırın panel içindeki bloğu (yoksa null) — test ve dış kullanım.</summary>
+        public Control GetConditionBlock(string paramName)
+        {
+            ConditionRow row;
+            return _conditionRows.TryGetValue(paramName, out row) ? row : null;
         }
 
         // ---------------------------------------------------------------- G57-A: seçim, gelişmiş grup, hızlı stil, zar
@@ -427,8 +516,8 @@ namespace MyProject.UI.Presets
         public string GetLabelText(string paramName)
         {
             foreach (var r in _floatRows) if (r.Param.Name == paramName) return r.Scrub.Label;
-            foreach (var r in _colorRows) if (r.Param.Name == paramName) return r.Row.LabelText;
-            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return ((ParamRow)r.Row).LabelText;
+            foreach (var r in _colorRows) if (r.Param.Name == paramName) return r.Label.LabelText;
+            foreach (var r in _choiceRows) if (r.Param.Name == paramName) return r.Label.LabelText;
             return null;
         }
 
@@ -538,7 +627,7 @@ namespace MyProject.UI.Presets
             get
             {
                 int h = 0;
-                foreach (var b in _blocks) if (!_collapsed.Contains(b)) h += b.Height;   // kapalı "Gelişmiş" blokları yer tutmaz
+                foreach (var b in _blocks) if (!_collapsed.Contains(b)) h += b.Height;   // kapalı UiText.T("params.advanced") blokları yer tutmaz
                 return h;
             }
         }
@@ -600,6 +689,7 @@ namespace MyProject.UI.Presets
                 UpdateGraph();
                 _envelopeCard.Visible = true;
                 _envelopeShown = true;
+                ApplyConditions();   // G80
             }
             finally
             {
@@ -664,7 +754,7 @@ namespace MyProject.UI.Presets
                 sb.Append(p.Name).Append('|').Append(p.Type).Append('|').Append(p.Label).Append('|').Append(p.Unit).Append('|')
                   .Append(p.Min.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.Max.ToString("R", CultureInfo.InvariantCulture)).Append('|')
                   .Append(p.Default.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(p.DefaultColor).Append('|')
-                  .Append(p.Choices == null ? "" : string.Join("/", p.Choices)).Append('|').Append(p.IsInt).Append('|').Append(p.Group).Append(';');
+                  .Append(p.Choices == null ? "" : string.Join("/", p.Choices)).Append('|').Append(p.IsInt).Append('|').Append(p.Group).Append('|').Append(p.ShowIfText).Append(';');
             sb.Append(_showStyles ? "styles:" : "nostyles;");
             foreach (var s in d.Styles) sb.Append(s.Name).Append(',');
             return sb.ToString();
@@ -701,11 +791,23 @@ namespace MyProject.UI.Presets
                 if (_strip.HasContent) built.Add(_strip);
             }
             // 2) Çeşit/seçim satırları en üstte (efektin "ne olduğunu" seçer), 3) diğer ana ayarlar, 4) "Gelişmiş" bölümü
-            Func<EffectParam, Control> make = p =>
+            Func<EffectParam, Control> makeRow = p =>
             {
                 if (p.Choices != null) return MakeChoiceRow(p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
                 if (p.Type == "color") return MakeColorRow(p, pv.Colors.ContainsKey(p.Name) ? pv.Colors[p.Name] : p.DefaultColor);
                 return MakeFloatRow(p, pv.Floats.ContainsKey(p.Name) ? pv.Floats[p.Name] : (float)p.Default);
+            };
+            // G80: koşullu satır not yerini taşıyan sarmalayıcıya girer
+            Func<EffectParam, Control> make = p =>
+            {
+                Control row = makeRow(p);
+                if (p.ShowIf == null) return row;
+                var wrapper = new ConditionRow(row, EffectText.ConditionNote(descriptor, p.ShowIf));
+                _conditionRows[p.Name] = wrapper;
+                foreach (var f in _floatRows) if (f.Row == row) f.Row = wrapper;
+                foreach (var c in _colorRows) if (c.Row == row) c.Row = wrapper;
+                foreach (var c in _choiceRows) if (c.Row == row) c.Row = wrapper;
+                return wrapper;
             };
             foreach (var p in descriptor.Params) if (p.Group != "advanced" && p.Choices != null) built.Add(make(p));
             foreach (var p in descriptor.Params) if (p.Group != "advanced" && p.Choices == null) built.Add(make(p));
@@ -740,7 +842,7 @@ namespace MyProject.UI.Presets
             foreach (Control b in _advancedBlocks)
             {
                 // Gizleme = yükseklik 0 + devre dışı (Visible=false DEĞİL): blok yerleşimde kalır (genişliği hep doğru), ama yer tutmaz, odak almaz.
-                if (open) { if (_collapsed.Remove(b)) b.Height = _heights[b]; b.Enabled = true; }
+                if (open) { if (_collapsed.Remove(b)) b.Height = NaturalHeightOf(b, _heights[b]); b.Enabled = true; }
                 else if (_collapsed.Add(b)) { _heights[b] = b.Height; b.Height = 0; b.Enabled = false; }
             }
             ResumeLayout(true);
@@ -761,6 +863,7 @@ namespace MyProject.UI.Presets
             _advancedBlocks.Clear();
             _collapsed.Clear();
             _heights.Clear();
+            _conditionRows.Clear();
             _advancedToggle = null;
         }
 
@@ -768,10 +871,10 @@ namespace MyProject.UI.Presets
         /// Etiket sonundaki " (birim)" parçasını etiketten atar ve birim olarak döndürür ("Genlik (px)" → "Genlik" + "px").
         /// Birim yalnız değerin yanında görünür; etikette tekrarlanmaz. Boşluk içeren parantez (açıklama) birim sayılmaz.
         /// </summary>
-        internal static void SplitUnit(EffectParam p, out string label, out string unit)
+        internal static void SplitUnit(string text, string paramUnit, out string label, out string unit)
         {
-            label = string.IsNullOrEmpty(p.Label) ? p.Name : p.Label;
-            unit = p.Unit ?? string.Empty;
+            label = text;
+            unit = paramUnit ?? string.Empty;
             int open = label.LastIndexOf(" (", StringComparison.Ordinal);
             if (open <= 0 || !label.EndsWith(")", StringComparison.Ordinal)) return;
             string inner = label.Substring(open + 2, label.Length - open - 3).Trim();
@@ -783,13 +886,14 @@ namespace MyProject.UI.Presets
         private Control MakeFloatRow(EffectParam p, float value)
         {
             string label, unit;
-            SplitUnit(p, out label, out unit);
+            SplitUnit(EffectText.Label(_descriptor, p), p.Unit, out label, out unit);
+            string description = EffectText.Description(_descriptor, p);
 
             double range = p.Max - p.Min;
             var scrub = new ScrubSlider
             {
                 Label = label,
-                Description = (p.Description ?? string.Empty) + " (varsayılan " + p.Default.ToString("0.###", CultureInfo.InvariantCulture) + ")",
+                Description = (description ?? string.Empty) + " " + UiText.F("params.defaultSuffix", p.Default.ToString("0.###", CultureInfo.InvariantCulture)),
                 Unit = unit,
                 Decimals = p.IsInt ? 0 : (range >= 10 ? 2 : 3),
                 Minimum = p.Min,
@@ -803,7 +907,7 @@ namespace MyProject.UI.Presets
             IconButton sweep = null;
             if (_sweepButtons)
             {
-                sweep = new IconButton { Small = true, Glyph = IconGlyphs.Sweep, ToolTipText = SweepTip, TabStop = false, Enabled = range > 0 };
+                sweep = new IconButton { Small = true, Faint = true, Glyph = IconGlyphs.Sweep, ToolTipText = SweepTip, TabStop = false, Enabled = range > 0 };
                 sweep.Click += (s, e) =>
                 {
                     var handler = SweepRequested;
@@ -817,15 +921,16 @@ namespace MyProject.UI.Presets
                 var keyRow = new KeyframeRow(scrub, sweep, _tips);
                 keyRow.PrevButton.Click += (s, e) => OnKeyRequested(p.Name, -1);
                 keyRow.KeyButton.Click += (s, e) => OnKeyRequested(p.Name, 0);
+                keyRow.ClearKeysRequested += (s, e) => { OnUserInteraction(); var h = ClearKeysRequested; if (h != null) h(p.Name); };
                 keyRow.NextButton.Click += (s, e) => OnKeyRequested(p.Name, 1);
                 row = keyRow;
             }
             else row = new ScrubLine(scrub, sweep);
-            scrub.ValueChanged += (s, e) => OnValuesChanged();
+            scrub.ValueChanged += (s, e) => { if (!_binding) ApplyConditions(); OnValuesChanged(); };
             scrub.InteractionStarted += (s, e) => { OnUserInteraction(); var h = ValueStarted; if (h != null) h(this, EventArgs.Empty); };
             scrub.ValueCommitted += (s, e) => { var h = ValueCommitted; if (h != null) h(this, EventArgs.Empty); };
 
-            _floatRows.Add(new FloatRow { Param = p, Scrub = scrub, Sweep = sweep, Row = row });
+            _floatRows.Add(new FloatRow { Param = p, Scrub = scrub, Sweep = sweep, Row = row, Keys = row as KeyframeRow });
             return row;
         }
 
@@ -838,12 +943,13 @@ namespace MyProject.UI.Presets
 
         private ParamRow MakeColorRow(EffectParam p, string hex)
         {
-            string label = string.IsNullOrEmpty(p.Label) ? p.Name : p.Label;
+            string label = EffectText.Label(_descriptor, p);
+            string description = EffectText.Description(_descriptor, p);
             var swatch = new ColorSwatch { Color = ColorTranslator.FromHtml(hex), AccessibleName = label };
-            var row = new ParamRow(label, p.Description, swatch, UiTheme.ButtonWidth, null);
-            if (!string.IsNullOrEmpty(p.Description)) { _tips.SetToolTip(row, p.Description); _tips.SetToolTip(swatch, p.Description); }
+            var row = new ParamRow(label, description, swatch, UiTheme.ButtonWidth, null);
+            if (!string.IsNullOrEmpty(description)) { _tips.SetToolTip(row, description); _tips.SetToolTip(swatch, description); }
             swatch.ColorChanged += (s, e) => OnValuesChanged();
-            _colorRows.Add(new ColorRow { Param = p, Swatch = swatch, Row = row });
+            _colorRows.Add(new ColorRow { Param = p, Swatch = swatch, Row = row, Label = row });
             return row;
         }
 
@@ -853,30 +959,32 @@ namespace MyProject.UI.Presets
         /// </summary>
         private Control MakeChoiceRow(EffectParam p, float value)
         {
-            string label = string.IsNullOrEmpty(p.Label) ? p.Name : p.Label;
+            string label = EffectText.Label(_descriptor, p);
+            string description = EffectText.Description(_descriptor, p);
             int index = ChoiceIndexOf(p, value);
             ParamRow row;
             var cr = new ChoiceRow { Param = p };
             if (p.Choices.Length <= 4)
             {
                 var tabs = new SegmentedTabs { AccessibleName = label, Height = UiTheme.ControlHeight };
-                foreach (string c in p.Choices) tabs.Items.Add(c);
+                for (int i = 0; i < p.Choices.Length; i++) tabs.Items.Add(EffectText.Choice(_descriptor, p, i));
                 tabs.SelectedIndex = index;
-                tabs.SelectedIndexChanged += (s, e) => { OnUserInteraction(); OnValuesChanged(); };
-                row = new ParamRow(label, p.Description, null, 0, tabs);
+                tabs.SelectedIndexChanged += (s, e) => { OnUserInteraction(); if (!_binding) ApplyConditions(); OnValuesChanged(); };
+                row = new ParamRow(label, description, null, 0, tabs);
                 cr.Tabs = tabs;
             }
             else
             {
                 var combo = new RoundComboBox { AccessibleName = label };
-                foreach (string c in p.Choices) combo.Items.Add(c);
+                for (int i = 0; i < p.Choices.Length; i++) combo.Items.Add(EffectText.Choice(_descriptor, p, i));
                 combo.SelectedIndex = index;
-                combo.SelectedIndexChanged += (s, e) => { OnUserInteraction(); OnValuesChanged(); };
-                row = new ParamRow(label, p.Description, combo, 0, null);
+                combo.SelectedIndexChanged += (s, e) => { OnUserInteraction(); if (!_binding) ApplyConditions(); OnValuesChanged(); };
+                row = new ParamRow(label, description, combo, 0, null);
                 cr.Combo = combo;
             }
-            if (!string.IsNullOrEmpty(p.Description)) _tips.SetToolTip(row, p.Description);
+            if (!string.IsNullOrEmpty(description)) _tips.SetToolTip(row, description);
             cr.Row = row;
+            cr.Label = row;
             _choiceRows.Add(cr);
             return row;
         }
@@ -895,7 +1003,7 @@ namespace MyProject.UI.Presets
                 Height = UiTheme.ControlHeight + UiTheme.Space2;
                 Cursor = Cursors.Hand;
                 TabStop = true;
-                AccessibleName = "Gelişmiş";
+                AccessibleName = UiText.T("params.more");
                 AccessibleRole = AccessibleRole.PushButton;
             }
 
@@ -926,10 +1034,11 @@ namespace MyProject.UI.Presets
                 Graphics g = e.Graphics;
                 g.Clear(RoundRect.ParentBack(this));
                 Color c = _hover || Focused ? UiTheme.Accent : UiTheme.MutedText;
-                TextRenderer.DrawText(g, "Gelişmiş " + (_open ? "▾" : "▸"), UiTheme.BoldFont, new Rectangle(0, 0, Width, UiTheme.ControlHeight), c,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                using (var pen = new Pen(UiTheme.Border))
-                    g.DrawLine(pen, 0, UiTheme.ControlHeight - 1, Width, UiTheme.ControlHeight - 1);
+                var line = new Rectangle(0, 0, Width, UiTheme.ControlHeight);
+                TextRenderer.DrawText(g, AccessibleName, UiTheme.BoldFont, line, _hover || Focused ? UiTheme.Accent : UiTheme.Text,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, _open ? "▾" : "▸", UiTheme.BodyFont, line, c,
+                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
         }
 
@@ -948,9 +1057,10 @@ namespace MyProject.UI.Presets
                 _scrub = scrub;
                 _side = side;
                 Dock = DockStyle.Top;
+                scrub.Stacked = true;
+                if (side != null) Controls.Add(side);   // önce eklenen üstte: düğme kaydırıcının üst satırında durur
                 Controls.Add(scrub);
-                if (side != null) Controls.Add(side);
-                Height = UiTheme.ScrubHeight + UiTheme.Space2;
+                Height = UiTheme.ScrubStackedHeight + UiTheme.Space2;
                 AccessibleName = scrub.Label;
             }
 
@@ -961,9 +1071,8 @@ namespace MyProject.UI.Presets
             protected override void OnLayout(LayoutEventArgs levent)
             {
                 base.OnLayout(levent);
-                int sideW = _side != null ? _side.Width + UiTheme.Space1 : 0;
-                _scrub.SetBounds(0, 0, Math.Max(0, Width - sideW), UiTheme.ScrubHeight);
-                if (_side != null) _side.Location = new Point(Width - _side.Width, (UiTheme.ScrubHeight - _side.Height) / 2);
+                _scrub.SetBounds(0, 0, Width, UiTheme.ScrubStackedHeight);
+                ScrubSide.Arrange(_scrub, _side, null, null, null, false);
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -976,28 +1085,28 @@ namespace MyProject.UI.Presets
 
         private void BuildEnvelopeCard()
         {
-            _envelopeCard.HeaderText = "Zarf (ne zaman, ne kadar güçlü)";
+            _envelopeCard.HeaderText = UiText.T("params.envelopeHeader");
             _envelopeCard.Dock = DockStyle.Top;
             _envelopeCard.Visible = false;
 
-            const string attackTip = "Efektin sıfırdan tepeye çıkma süresi (ms).";
-            const string attackCurveTip = "Yükseliş eğrisi: tepeye nasıl çıkar? (in = yavaş başlar, out = yavaş biter; tıkla: galeri)";
-            const string decayCurveTip = "Sönüm eğrisi: tepeden nasıl iner? (exp = hızlı düşüp uzun kuyruk; tıkla: galeri)";
-            const string holdTip = "Tepe değerde kalma süresi (ms).";
-            const string decayTip = "Tepeden sıfıra inme süresi (ms).";
-            const string holdEndTip = "Tutmanın sonundaki güç (0–1,25). 1 = tutma boyunca düz tepe; 0,5 = tutma 1'den 0,5'e iner, sönüm oradan başlar.";
-            const string holdCurveTip = "Tutma eğrisi: güç 1'den 'Tutma sonu' seviyesine nasıl gider? (Tutma sonu 1 iken etkisiz; tıkla: galeri)";
-            const string pulseTip = "Nabız: tutma sırasında efekt tepede düz durmak yerine gidip gelir (titreşir).";
-            ConfigureEnvelopeBox(_attack, "Yükseliş", attackTip, 40);
-            ConfigureEnvelopeBox(_hold, "Tutma", holdTip, 0);
-            ConfigureEnvelopeBox(_decay, "Sönüm", decayTip, 300);
+            string attackTip = UiText.T("params.attackTip");
+            string attackCurveTip = UiText.T("params.attackCurveTip");
+            string decayCurveTip = UiText.T("params.decayCurveTip");
+            string holdTip = UiText.T("params.holdTip");
+            string decayTip = UiText.T("params.decayTip");
+            string holdEndTip = UiText.T("params.holdEndTip");
+            string holdCurveTip = UiText.T("params.holdCurveTip");
+            string pulseTip = UiText.T("params.pulseTip");
+            ConfigureEnvelopeBox(_attack, UiText.T("params.attack"), attackTip, 40);
+            ConfigureEnvelopeBox(_hold, UiText.T("params.hold"), holdTip, 0);
+            ConfigureEnvelopeBox(_decay, UiText.T("params.decay"), decayTip, 300);
 
             // Tutma sonu seviyesi (tutma eğrisi): 1 = eski düz tutma
             _holdEnd.Minimum = 0;
             _holdEnd.Maximum = EnvelopeSpec.MaxValue;
             _holdEnd.Step = 0.05;
             _holdEnd.Decimals = 2;
-            _holdEnd.Label = "Tutma sonu";
+            _holdEnd.Label = UiText.T("params.holdEnd");
             _holdEnd.Description = holdEndTip;
             _holdEnd.DefaultValue = EnvelopeSpec.DefaultHoldEndLevel;
             _holdEnd.Value = EnvelopeSpec.DefaultHoldEndLevel;
@@ -1005,7 +1114,7 @@ namespace MyProject.UI.Presets
 
             // Eski API: dört klasik sönüm eğrisinin sekmesi (kartta GÖRÜNMEZ; kod ve eski testler için kısa yol)
             foreach (string c in Curves) _curve.Items.Add(c);
-            _curve.AccessibleName = "Eğri";
+            _curve.AccessibleName = UiText.T("params.curve");
             _curve.Height = UiTheme.ControlHeight;
             _curve.ItemPainter = DrawCurveIcon;
 
@@ -1015,21 +1124,21 @@ namespace MyProject.UI.Presets
             _pulseHz.Step = 0.5;
             _pulseHz.Decimals = 1;
             _pulseHz.Unit = "Hz";
-            _pulseHz.Label = "Hız";
-            _pulseHz.Description = "Saniyedeki nabız sayısı (0,5–15). 30 kare/sn'de 15 Hz'den hızlısı görünmez: kareler arasına düşer (Nyquist).";
+            _pulseHz.Label = UiText.T("params.pulseRate");
+            _pulseHz.Description = UiText.T("params.pulseRateTip");
             _pulseHz.DefaultValue = PulseSpec.DefaultHz;
             _pulseHz.Value = PulseSpec.DefaultHz;
             _pulseDepth.Minimum = 0;
             _pulseDepth.Maximum = 1;
             _pulseDepth.Step = 0.05;
             _pulseDepth.Decimals = 2;
-            _pulseDepth.Label = "Derinlik";
-            _pulseDepth.Description = "Nabzın ne kadar derine indiği: 0 = hiç, 1 = tamamen sönüp yanar.";
+            _pulseDepth.Label = UiText.T("params.pulseDepth");
+            _pulseDepth.Description = UiText.T("params.pulseDepthTip");
             _pulseDepth.DefaultValue = PulseSpec.DefaultDepth;
             _pulseDepth.Value = PulseSpec.DefaultDepth;
-            _pulseShape.Items.Add("Sinüs");
-            _pulseShape.Items.Add("Kare");
-            _pulseShape.AccessibleName = "Nabız dalga şekli";
+            _pulseShape.Items.Add(UiText.T("params.sine"));
+            _pulseShape.Items.Add(UiText.T("params.square"));
+            _pulseShape.AccessibleName = UiText.T("params.pulseShapeName");
             _pulseShape.Height = UiTheme.ControlHeight;
             _pulseShape.SelectedIndex = 0;
             _pulseOn.Width = UiTheme.ToggleWidth + 2 * (UiTheme.FocusRingWidth + UiTheme.FocusRingGap);
@@ -1037,8 +1146,8 @@ namespace MyProject.UI.Presets
             _attackBtn.Curve = _attackCurve;
             _decayBtn.Curve = _decayCurve;
 
-            var pulseRow = new ParamRow("Nabız", pulseTip, _pulseOn, _pulseOn.Width, null);
-            var shapeRow = new ParamRow("Dalga", "Sinüs = yumuşak gidip gelir; Kare = yanıp söner.", _pulseShape, UiTheme.LabelWidth * 5 / 4, null);
+            var pulseRow = new ParamRow(UiText.T("params.pulse"), pulseTip, _pulseOn, _pulseOn.Width, null);
+            var shapeRow = new ParamRow(UiText.T("params.wave"), UiText.T("params.waveTip"), _pulseShape, UiTheme.LabelWidth * 5 / 4, null);
             var hzLine = new ScrubLine(_pulseHz, null);
             var depthLine = new ScrubLine(_pulseDepth, null);
             _pulseRows.Add(hzLine);
@@ -1048,19 +1157,19 @@ namespace MyProject.UI.Presets
             _envelopeRows.Add(new ParamRow(string.Empty, null, null, 0, _graph));
             // Eğri düğmesi ms satırının HEMEN ALTINDA kendi satırında (yanında olsa kaydırma alanı 200 px'in altına düşerdi: editör düzen kapısı)
             _envelopeRows.Add(new ScrubLine(_attack, null));
-            _envelopeRows.Add(new ParamRow("Yükseliş eğrisi", attackCurveTip, _attackBtn, UiTheme.CurveButtonWidth, null));
+            _envelopeRows.Add(new ParamRow(UiText.T("params.attackCurve"), attackCurveTip, _attackBtn, UiTheme.CurveButtonWidth, null));
             _envelopeRows.Add(new ScrubLine(_hold, null));
             _envelopeRows.Add(new ScrubLine(_holdEnd, null));
-            _envelopeRows.Add(new ParamRow("Tutma eğrisi", holdCurveTip, _holdBtn, UiTheme.CurveButtonWidth, null));
+            _envelopeRows.Add(new ParamRow(UiText.T("params.holdCurve"), holdCurveTip, _holdBtn, UiTheme.CurveButtonWidth, null));
             _envelopeRows.Add(pulseRow);
             _envelopeRows.Add(hzLine);
             _envelopeRows.Add(depthLine);
             _envelopeRows.Add(shapeRow);
             _envelopeRows.Add(new ScrubLine(_decay, null));
-            _envelopeRows.Add(new ParamRow("Sönüm eğrisi", decayCurveTip, _decayBtn, UiTheme.CurveButtonWidth, null));
+            _envelopeRows.Add(new ParamRow(UiText.T("params.decayCurve"), decayCurveTip, _decayBtn, UiTheme.CurveButtonWidth, null));
             _tips.SetToolTip(pulseRow, pulseTip);
             _tips.SetToolTip(_pulseOn, pulseTip);
-            _tips.SetToolTip(_graph, "Noktaları yatay sürükle: yükseliş, tutma, sönüm (Shift: ince).");
+            _tips.SetToolTip(_graph, UiText.T("params.graphTip"));
 
             // Dock = Top: görsel sıranın tersiyle ekle
             for (int i = _envelopeRows.Count - 1; i >= 0; i--) _envelopeCard.Controls.Add(_envelopeRows[i]);

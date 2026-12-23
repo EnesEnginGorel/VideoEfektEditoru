@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -228,7 +229,7 @@ namespace MyProject.Engine.Audio
                     if (HasKeyframedSpeed(c))
                     {
                         AddWarningOnce("speed|" + c.Id, new EngineError(AudioWarningCodes.SpeedKeyframed,
-                            "'" + c.Id + "': " + AudioWarningCodes.SpeedKeyframedMessage, "setKeyframe ile verdiğiniz hız eğrisini kaldırın (clearKeyframes, path \"speed\") ve setClip ile sabit hız verin", c.Id + ".speed"));
+                            Msg.T("engine.audio.text", "'{0}': {1}", c.Id, AudioWarningCodes.SpeedKeyframedMessage), Msg.T("engine.audio.removeTheSpeedCurveYouGave", "setKeyframe ile verdiğiniz hız eğrisini kaldırın (clearKeyframes, path \"speed\") ve setClip ile sabit hız verin"), c.Id + ".speed"));
                         continue;
                     }
                     if (trackGain <= 0.0) continue;                          // susmuş iz: kaynağı hiç okuma (ffmpeg başlatma)
@@ -241,7 +242,7 @@ namespace MyProject.Engine.Audio
                         if (!rs.IsReady)
                         {
                             AddWarningOnce("reverse|" + c.Id, new EngineError(ErrorCodes.MediaDecodeWarning,
-                                "'" + c.Id + "': ters çalışma kopyası henüz hazır değil, ters klibin sesi şimdilik sessiz.", "hazırlık bitince ses kendiliğinden gelir; dışa aktarma kopyayı önceden hazırlar", c.Id + ".reverse"));
+                                Msg.T("engine.audio.theReversedWorkingCopyIsNot", "'{0}': ters çalışma kopyası henüz hazır değil, ters klibin sesi şimdilik sessiz.", c.Id), Msg.T("engine.audio.theSoundComesBackWhenPreparation", "hazırlık bitince ses kendiliğinden gelir; dışa aktarma kopyayı önceden hazırlar"), c.Id + ".reverse"));
                             continue;
                         }
                         reverseOffsetMs = TimeMap.MsOfFrame(rs.Request.Fps, rs.EndFrame) - c.OutMs;   // kopyanın 0. anı = kaynakta bu kare sonu
@@ -310,8 +311,8 @@ namespace MyProject.Engine.Audio
                         {
                             st.Dead = true;
                             AddWarningOnce("src|" + e.Clip.Id, new EngineError(ErrorCodes.MediaDecodeWarning,
-                                "'" + e.Clip.Id + "' klibinin sesi okunamadı, klip sessiz: " + problem,
-                                "ses kaynağı dosyası kesik ya da bozuk olabilir; dosyayı yeniden içe aktarın ya da değiştirin", e.Clip.Id));
+                                Msg.T("engine.audio.theAudioOfClipCouldNot", "'{0}' klibinin sesi okunamadı, klip sessiz: {1}", e.Clip.Id, problem),
+                                Msg.T("engine.audio.theAudioSourceFileMayBe", "ses kaynağı dosyası kesik ya da bozuk olabilir; dosyayı yeniden içe aktarın ya da değiştirin"), e.Clip.Id));
                         }
                         else { st.Eof = true; st.NextSample = e.To; }   // kalan sessizlik: konum akıyormuş gibi sürer, her blokta yeniden açılmaz
                     }
@@ -504,8 +505,8 @@ namespace MyProject.Engine.Audio
                 if (e.State.Stream != null) continue;
                 e.State.Dead = true;
                 AddWarningOnce("open|" + e.Clip.Id, new EngineError(ErrorCodes.MediaDecodeWarning,
-                    "'" + e.Clip.Id + "' klibinin sesi açılamadı, klip sessiz: " + (e.OpenError ?? "bilinmeyen neden"),
-                    "medya dosyasının yerinde olduğunu ve sesi olduğunu kontrol edin", e.Clip.Id));
+                    Msg.T("engine.audio.couldNotOpenTheClipAudio", "'{0}' klibinin sesi açılamadı, klip sessiz: {1}", e.Clip.Id, e.OpenError != null ? (MessageText)e.OpenError : Msg.T("engine.audio.unknownReason", "bilinmeyen neden")),
+                    Msg.T("engine.audio.checkThatTheMediaFileIs", "medya dosyasının yerinde olduğunu ve sesi olduğunu kontrol edin"), e.Clip.Id));
             }
         }
 

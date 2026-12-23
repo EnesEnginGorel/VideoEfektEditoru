@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -23,7 +24,7 @@ namespace MyProject.Engine
         {
             TextItem text = c.Doc.FindText(id, out track);
             if (text == null)
-                c.Err(ErrorCodes.NotFound, "'" + id + "' kimlikli yazı bulunamadı.", Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id), "mevcut yazılar"), path);
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.text.noTextWithId", "'{0}' kimlikli yazı bulunamadı.", id), Suggest.Hint(id, c.Doc.Tracks.SelectMany(t => t.Texts).Select(x => x.Id), Msg.T("engine.label.existingTexts", "mevcut yazılar")), path);
             return text;
         }
 
@@ -70,7 +71,7 @@ namespace MyProject.Engine
             var patch = (JObject)a["style"];
             if (patch.Count == 0)
             {
-                c.Err(ErrorCodes.MissingArg, "'setTextStyle' için 'style' en az bir alan taşımalı.", "alanlar: " + string.Join(", ", TextStyleSpec.Keys) + "; alanı varsayılana döndürmek için değerini null verin", p + ".style");
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.text.styleOfSettextstyleMustCarryAt", "'setTextStyle' için 'style' en az bir alan taşımalı."), Msg.T("engine.text.fieldsGiveNullToSetA", "alanlar: {0}; alanı varsayılana döndürmek için değerini null verin", string.Join(", ", TextStyleSpec.Keys)), p + ".style");
                 return;
             }
             var merged = text.Style == null ? new JObject() : (JObject)text.Style.DeepClone();
@@ -90,13 +91,13 @@ namespace MyProject.Engine
             TextStyles.Preset preset = TextStyles.Find(name);
             if (preset == null)
             {
-                c.Err(ErrorCodes.NotFound, "'" + name + "' adlı hazır yazı stili yok.", Suggest.Hint(name, TextStyles.Names, "hazır stiller") + " (ayrıntı: listTextStyles)", p + ".style");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.intent.thereIsNoReadyTextStyle", "'{0}' adlı hazır yazı stili yok.", name), Msg.Concat(Suggest.Hint(name, TextStyles.Names, Msg.T("engine.label.readyStyles", "hazır stiller")), Msg.T("engine.common.seeListTextStyles", " (ayrıntı: listTextStyles)")), p + ".style");
                 return;
             }
             // Hazır stil, öğenin stilini TÜMÜYLE değiştirir (önceki gölge/kontur artığı kalmasın). Ayrıntı ayarı için sonra setTextStyle.
             text.Style = (JObject)preset.Style.DeepClone();
             if (preset.Style["highlight"] != null && (text.Words == null || text.Words.Count == 0))
-                c.Warnings.Add("'" + preset.Name + "' stili kelime zamanı ister: önce {\"command\":\"splitWords\",\"args\":{\"id\":\"" + text.Id + "\",\"mode\":\"even\"}} verin.");
+                c.Warnings.Add(Msg.T("engine.text.styleNeedsWordTimingFirstRun", "'{0}' stili kelime zamanı ister: önce {{\"command\":\"splitWords\",\"args\":{{\"id\":\"{1}\",\"mode\":\"even\"}}}} verin.", preset.Name, text.Id));
         }
 
         // ---------------------------------------------------------------- splitWords
@@ -145,13 +146,13 @@ namespace MyProject.Engine
             int count = (text.Text ?? "").Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
             if (count == 0)
             {
-                c.Err(ErrorCodes.InvalidValue, "'" + text.Id + "' yazısının metni boş: bölünecek kelime yok.", "önce setText ile bir metin verin", p + ".id");
+                c.Err(ErrorCodes.InvalidValue, Msg.T("engine.text.theTextOfIsEmptyThere", "'{0}' yazısının metni boş: bölünecek kelime yok.", text.Id), Msg.T("engine.text.giveATextWithSettextFirst", "önce setText ile bir metin verin"), p + ".id");
                 return;
             }
             if (count > text.DurationMs)
             {
-                c.Err(ErrorCodes.OutOfRange, "'" + text.Id + "' " + count + " kelime ama süresi yalnız " + text.DurationMs + " ms: her kelimeye en az 1 ms gerekir.",
-                    "setText ile durationMs'i en az " + count + " yapın", p + ".id");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.text.hasWordsButLastsOnlyMs", "'{0}' {1} kelime ama süresi yalnız {2} ms: her kelimeye en az 1 ms gerekir.", text.Id, count, text.DurationMs),
+                    Msg.T("engine.text.setDurationmsToAtLeastWith", "setText ile durationMs'i en az {0} yapın", count), p + ".id");
                 return;
             }
             text.Words = SplitWords(text.Text, text.DurationMs, mode);
@@ -166,25 +167,55 @@ namespace MyProject.Engine
             if (text == null) return;
             if (text.Words == null || text.Words.Count == 0)
             {
-                c.Err(ErrorCodes.NotFound, "'" + text.Id + "' yazısının kelime listesi yok.", "önce {\"command\":\"splitWords\",\"args\":{\"id\":\"" + text.Id + "\",\"mode\":\"even\"}} verin", p + ".id");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.text.textHasNoWordList", "'{0}' yazısının kelime listesi yok.", text.Id), Msg.T("engine.text.firstRunCommandSplitwordsArgsId", "önce {{\"command\":\"splitWords\",\"args\":{{\"id\":\"{0}\",\"mode\":\"even\"}}}} verin", text.Id), p + ".id");
                 return;
             }
             int index = (int)CommandContext.Long(a, "index");
             if (index < 0 || index >= text.Words.Count)
             {
-                c.Err(ErrorCodes.OutOfRange, "Kelime sırası " + index + " geçersiz: '" + text.Id + "' yazısında " + text.Words.Count + " kelime var.", "geçerli sıra: 0.." + (text.Words.Count - 1), p + ".index");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.text.wordIndexIsInvalidTextHas", "Kelime sırası {0} geçersiz: '{1}' yazısında {2} kelime var.", index, text.Id, text.Words.Count), Msg.T("engine.text.validIndex0", "geçerli sıra: 0..{0}", (text.Words.Count - 1)), p + ".index");
                 return;
             }
             if (!a.Properties().Any(x => x.Name != "id" && x.Name != "index"))
             {
-                c.Err(ErrorCodes.MissingArg, "'setWord' için startMs, durationMs, text alanlarından en az biri gerekir.", "örn. {\"id\":\"" + text.Id + "\",\"index\":0,\"startMs\":120}", p);
+                c.Err(ErrorCodes.MissingArg, Msg.T("engine.text.setwordNeedsAtLeastOneOf", "'setWord' için startMs, durationMs, text alanlarından en az biri gerekir."), Msg.T("engine.text.eGIdIndex0Startms", "örn. {{\"id\":\"{0}\",\"index\":0,\"startMs\":120}}", text.Id), p);
                 return;
             }
             TextWord w = text.Words[index];
             if (a["startMs"] != null) w.StartMs = CommandContext.Long(a, "startMs");
             if (a["durationMs"] != null) w.DurationMs = CommandContext.Long(a, "durationMs");
-            if (a["text"] != null) w.Text = (string)a["text"];
+            if (a["text"] != null)
+            {
+                // Kelimenin içindeki boşluk bölünmez boşluk olur: yoksa metin yeniden bölününce iki kelime çıkardı
+                string word = string.Join("\u00A0", ((string)a["text"]).Split(WordGaps, StringSplitOptions.RemoveEmptyEntries));
+                text.Text = ReplaceWord(text.Text, text.Words, index, word) ?? text.Text;
+                w.Text = word;
+            }
             CheckWords(c, text, "words");
+        }
+
+        private static readonly char[] WordGaps = { ' ', '\t', '\r', '\n' };
+
+        /// <summary>
+        /// Ana metindeki index'inci kelimeyi değiştirir; satır sonları ve boşluklar durur. Metin kelime listesiyle aynı değilse (dışarıdan gelen liste)
+        /// hangi kelimenin değişeceği bilinemez: null.
+        /// </summary>
+        private static string ReplaceWord(string text, IList<TextWord> words, int index, string value)
+        {
+            text = text ?? "";
+            var result = new StringBuilder();
+            int seen = 0, i = 0;
+            while (i < text.Length)
+            {
+                if (Array.IndexOf(WordGaps, text[i]) >= 0) { result.Append(text[i++]); continue; }
+                int from = i;
+                while (i < text.Length && Array.IndexOf(WordGaps, text[i]) < 0) i++;
+                string token = text.Substring(from, i - from);
+                if (seen >= words.Count || token != words[seen].Text) return null;
+                result.Append(seen == index ? value : token);
+                seen++;
+            }
+            return seen == words.Count ? result.ToString() : null;
         }
 
         // ---------------------------------------------------------------- importSrt
@@ -222,21 +253,21 @@ namespace MyProject.Engine
                 if (int.TryParse(raw.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out dummy))
                 {
                     i++;
-                    if (i >= lines.Length) { errs.Add(new EngineError(ErrorCodes.InvalidValue, "SRT satır " + cueLine + ": sıra numarasından sonra zaman satırı yok.", "beklenen biçim: 00:00:01,500 --> 00:00:03,000", path)); return false; }
+                    if (i >= lines.Length) { errs.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.text.srtLineThereIsNoTime", "SRT satır {0}: sıra numarasından sonra zaman satırı yok.", cueLine), Msg.T("engine.text.expectedFormat000001500", "beklenen biçim: 00:00:01,500 --> 00:00:03,000"), path)); return false; }
                     raw = lines[i];
                 }
                 Match m = TimeLine.Match(raw);
                 if (!m.Success)
                 {
-                    errs.Add(new EngineError(ErrorCodes.InvalidValue, "SRT satır " + (i + 1) + ": zaman satırı anlaşılamadı: \"" + Trunc(raw) + "\".",
-                        "beklenen biçim: 00:00:01,500 --> 00:00:03,000 (virgül ya da nokta kabul)", path));
+                    errs.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.text.srtLineCouldNotReadThe", "SRT satır {0}: zaman satırı anlaşılamadı: \"{1}\".", (i + 1), Trunc(raw)),
+                        Msg.T("engine.text.expectedFormat0000015002", "beklenen biçim: 00:00:01,500 --> 00:00:03,000 (virgül ya da nokta kabul)"), path));
                     return false;
                 }
                 long start = ToMs(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value);
                 long end = ToMs(m.Groups[5].Value, m.Groups[6].Value, m.Groups[7].Value, m.Groups[8].Value);
                 if (end <= start)
                 {
-                    errs.Add(new EngineError(ErrorCodes.OutOfRange, "SRT satır " + (i + 1) + ": bitiş (" + end + " ms) başlangıçtan (" + start + " ms) sonra olmalı.", "zaman satırını düzeltin", path));
+                    errs.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.text.srtLineTheEndMsMust", "SRT satır {0}: bitiş ({1} ms) başlangıçtan ({2} ms) sonra olmalı.", (i + 1), end, start), Msg.T("engine.text.fixTheTimeLine", "zaman satırını düzeltin"), path));
                     return false;
                 }
                 int timeLine = i + 1;
@@ -253,13 +284,13 @@ namespace MyProject.Engine
                 cues.Add(new SrtCue { Line = timeLine, StartMs = start, EndMs = end, Text = text });
                 if (cues.Count > MaxSrtItems)
                 {
-                    errs.Add(new EngineError(ErrorCodes.OutOfRange, "SRT dosyasında en çok " + MaxSrtItems + " altyazı içe aktarılır.", "dosyayı bölün", path));
+                    errs.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.text.atMostSubtitlesAreImportedFrom", "SRT dosyasında en çok {0} altyazı içe aktarılır.", MaxSrtItems), Msg.T("engine.text.splitTheFile", "dosyayı bölün"), path));
                     return false;
                 }
             }
             if (cues.Count == 0)
             {
-                errs.Add(new EngineError(ErrorCodes.InvalidValue, "SRT dosyasında hiç altyazı yok.", "beklenen biçim: sıra numarası, \"00:00:01,500 --> 00:00:03,000\", metin, boş satır", path));
+                errs.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.text.theSrtFileHasNoSubtitles", "SRT dosyasında hiç altyazı yok."), Msg.T("engine.text.expectedFormatSequenceNumber0000", "beklenen biçim: sıra numarası, \"00:00:01,500 --> 00:00:03,000\", metin, boş satır"), path));
                 return false;
             }
             return true;
@@ -272,7 +303,7 @@ namespace MyProject.Engine
         }
 
         /// <summary>Dosyayı okur: UTF-8 (BOM'lu ya da BOM'suz); UTF-8 değilse Windows-1254'e (Türkçe) düşer ve uyarı verir.</summary>
-        internal static string ReadSrtFile(string path, List<string> warnings)
+        internal static string ReadSrtFile(string path, WarningList warnings)
         {
             byte[] bytes = File.ReadAllBytes(path);
             int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
@@ -282,7 +313,7 @@ namespace MyProject.Engine
             }
             catch (DecoderFallbackException)
             {
-                warnings.Add("SRT dosyası UTF-8 değil; Windows-1254 (Türkçe) olarak okundu. Harfler bozuksa dosyayı UTF-8 olarak kaydedin.");
+                warnings.Add(Msg.T("engine.text.srtReadAsWindows1254", "SRT dosyası UTF-8 değil; Windows-1254 (Türkçe) olarak okundu. Harfler bozuksa dosyayı UTF-8 olarak kaydedin."));
                 return Encoding.GetEncoding(1254).GetString(bytes);
             }
         }
@@ -292,7 +323,7 @@ namespace MyProject.Engine
             string path = (string)a["path"];
             if (!File.Exists(path))
             {
-                c.Err(ErrorCodes.NotFound, "SRT dosyası bulunamadı: " + path, "yolu ve uzantıyı (.srt) denetleyin", p + ".path");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.text.srtFileNotFound", "SRT dosyası bulunamadı: {0}", path), Msg.T("engine.text.checkThePathAndTheExtension", "yolu ve uzantıyı (.srt) denetleyin"), p + ".path");
                 return;
             }
             JObject style = a["style"] as JObject;
@@ -305,13 +336,13 @@ namespace MyProject.Engine
                 track = c.Doc.FindTrack((string)a["track"]);
                 if (track == null)
                 {
-                    c.Err(ErrorCodes.NotFound, "'" + (string)a["track"] + "' kimlikli iz yok.", Suggest.Hint((string)a["track"], c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.TextKind).Select(t => t.Id), "yazı izleri"), p + ".track");
+                    c.Err(ErrorCodes.NotFound, Msg.T("engine.text.thereIsNoTrackWithId", "'{0}' kimlikli iz yok.", (string)a["track"]), Suggest.Hint((string)a["track"], c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.TextKind).Select(t => t.Id), Msg.T("engine.label.textTracks", "yazı izleri")), p + ".track");
                     return;
                 }
                 if (track.Kind != ProjectDocument.TextKind)
                 {
-                    c.Err(ErrorCodes.InvalidValue, "Yazı yalnız \"text\" türünde bir ize konur; '" + track.Id + "' " + track.Kind + " izi.",
-                        Suggest.Hint("", c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.TextKind).Select(t => t.Id), "yazı izleri") + " (ya da 'track' vermeyin: yeni yazı izi açılır)", p + ".track");
+                    c.Err(ErrorCodes.InvalidValue, Msg.T("engine.text.textCanOnlyGoOnA", "Yazı yalnız \"text\" türünde bir ize konur; '{0}' {1} izi.", track.Id, track.Kind),
+                        Msg.Concat(Suggest.Hint("", c.Doc.Tracks.Where(t => t.Kind == ProjectDocument.TextKind).Select(t => t.Id), Msg.T("engine.label.textTracks", "yazı izleri")), Msg.T("engine.common.orOmitTrackNewTextTrack", " (ya da 'track' vermeyin: yeni yazı izi açılır)")), p + ".track");
                     return;
                 }
             }
@@ -320,7 +351,7 @@ namespace MyProject.Engine
             try { content = ReadSrtFile(path, c.Warnings); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                c.Err(ErrorCodes.NotFound, "SRT dosyası okunamadı: " + ex.Message, "dosya başka bir programda açık olabilir", p + ".path");
+                c.Err(ErrorCodes.NotFound, Msg.T("engine.text.couldNotReadTheSrtFile", "SRT dosyası okunamadı: {0}", ex.Message), Msg.T("engine.text.theFileMayBeOpenIn", "dosya başka bir programda açık olabilir"), p + ".path");
                 return;
             }
             var cues = new List<SrtCue>();
@@ -334,12 +365,12 @@ namespace MyProject.Engine
                 {
                     if (cues[i + 1].StartMs <= cues[i].StartMs)
                     {
-                        c.Err(ErrorCodes.Overlap, "SRT satır " + cues[i + 1].Line + ": altyazı aynı anda başlayan öncekiyle (satır " + cues[i].Line + ") çakışıyor.",
-                            "aynı izde iki yazı aynı anda olamaz; başlangıçlardan birini kaydırın", p + ".path");
+                        c.Err(ErrorCodes.Overlap, Msg.T("engine.text.srtLineTheSubtitleOverlapsThe", "SRT satır {0}: altyazı aynı anda başlayan öncekiyle (satır {1}) çakışıyor.", cues[i + 1].Line, cues[i].Line),
+                            Msg.T("engine.text.twoTextsCannotBeOnThe", "aynı izde iki yazı aynı anda olamaz; başlangıçlardan birini kaydırın"), p + ".path");
                         return;
                     }
                     cues[i].EndMs = cues[i + 1].StartMs;
-                    c.Warnings.Add("SRT satır " + cues[i].Line + ": sonraki altyazıyla örtüştüğü için bitişi " + cues[i].EndMs + " ms'ye kısaltıldı.");
+                    c.Warnings.Add(Msg.T("engine.text.srtLineItsEndWasShortened", "SRT satır {0}: sonraki altyazıyla örtüştüğü için bitişi {1} ms'ye kısaltıldı.", cues[i].Line, cues[i].EndMs));
                 }
             }
 
@@ -348,7 +379,7 @@ namespace MyProject.Engine
             {
                 track = new Track { Kind = ProjectDocument.TextKind, Id = c.Doc.NextTrackId(ProjectDocument.TextKind) };
                 TimelineCommands.InsertTrack(c.Doc, track);
-                c.Warnings.Add("Yeni iz oluşturuldu: '" + track.Id + "' (text).");
+                c.Warnings.Add(Msg.T("engine.text.newTrackCreatedText", "Yeni iz oluşturuldu: '{0}' (text).", track.Id));
             }
             foreach (SrtCue cue in cues)
             {

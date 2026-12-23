@@ -167,7 +167,7 @@ namespace EditorUiSandbox
             Execute(form2, "addClip", new JObject { ["media"] = s2.Document.MediaPool.Last().Id, ["startMs"] = 0, ["durationMs"] = 90000 });
             CommandResult vg = s2.Execute("addEffect", new JObject { ["effect"] = "vignette", ["startMs"] = 0, ["untilEnd"] = true });
             Pump(() => false, 300);
-            Func<List<EffectItem>> trackFx = () => s2.Document.EffectsTrack.Items.ToList();
+            Func<List<EffectItem>> trackFx = () => s2.Document.AllItems().ToList();   // G96: dolu yere yapışan kopya yeni efekt katmanındadır
             form2.Timeline.SelectById(vg.Ok ? vg.CreatedIds[0] : null);
             bool pasted2 = form2.Timeline.CopySelection() && form2.Timeline.PasteAtPlayhead();
             Pump(() => false, 200);

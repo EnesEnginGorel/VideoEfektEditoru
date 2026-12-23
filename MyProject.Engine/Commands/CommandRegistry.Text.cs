@@ -48,14 +48,14 @@ namespace MyProject.Engine
                 TextCommands.SplitWordsCommand, null);
 
             Add("setWord",
-                "Bir kelimenin zamanını ya da yazısını değiştirir. Zamanlar YAZI ÖĞESİNİN BAŞINA göredir. Kelimeler artan sırada, örtüşmeden ve öğe süresi içinde kalmalı. Önce splitWords gerekir.",
+                "Bir kelimenin zamanını ya da yazısını değiştirir; yazı değişince öğenin metnindeki o kelime de düzelir, kelime zamanları kalır. Zamanlar YAZI ÖĞESİNİN BAŞINA göredir. Kelimeler artan sırada, örtüşmeden ve öğe süresi içinde kalmalı. Önce splitWords gerekir.",
                 S.Obj(new JObject
                 {
                     ["id"] = S.Str("Yazı kimliği."),
                     ["index"] = S.Int("Kelimenin sırası, 0 tabanlı.", 0),
                     ["startMs"] = S.Int("Yeni başlangıç, ms (öğenin başına göre).", 0),
                     ["durationMs"] = S.Int("Yeni süre, ms.", 1),
-                    ["text"] = S.Str("Yeni kelime yazısı.")
+                    ["text"] = S.Str("Yeni kelime yazısı (içindeki boşluk bölünmez boşluk olur: tek kelime kalır).")
                 }, new[] { "id", "index" }, null),
                 TextCommands.SetWord,
                 a => a["id"] != null && a["index"] != null ? "setWord|" + (string)a["id"] + "|" + (string)a["index"] : null);

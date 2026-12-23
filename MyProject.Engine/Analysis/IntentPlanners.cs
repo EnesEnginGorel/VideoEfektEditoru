@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -65,6 +66,9 @@ namespace MyProject.Engine.Analysis
         {
             public List<SilenceCut> Cuts { get; } = new List<SilenceCut>();
             public List<string> Warnings { get; } = new List<string>();
+            /// <summary><see cref="Warnings"/> ile aynı sırada, çeviri anahtarlı (G87).</summary>
+            public List<MessageText> WarningItems { get; } = new List<MessageText>();
+            internal void AddWarning(MessageText warning) { Warnings.Add(warning.Text); WarningItems.Add(warning); }
             public AnalyzedMedia Source { get; set; }
             public long TotalCutMs { get { return Cuts.Sum(c => c.LengthMs); } }
         }
@@ -82,25 +86,25 @@ namespace MyProject.Engine.Analysis
                 ClipItem one = doc.FindClip(clipId);
                 if (one == null || one.IsImage)
                 {
-                    error = new EngineError(ErrorCodes.NotFound, "'" + clipId + "' kimlikli video/ses klibi bulunamadı.",
-                        Suggest.Hint(clipId, doc.Tracks.SelectMany(t => t.Clips).Where(x => !x.IsImage).Select(x => x.Id), "kliplerin kimlikleri"), "clip");
+                    error = new EngineError(ErrorCodes.NotFound, Msg.T("engine.analysis.noVideoAudioClipWithId", "'{0}' kimlikli video/ses klibi bulunamadı.", clipId),
+                        Suggest.Hint(clipId, doc.Tracks.SelectMany(t => t.Clips).Where(x => !x.IsImage).Select(x => x.Id), Msg.T("engine.label.clipIds", "kliplerin kimlikleri")), "clip");
                     return null;
                 }
                 if (mediaId != null && mediaId != one.Media)
                 {
-                    error = new EngineError(ErrorCodes.InvalidValue, "'" + clipId + "' klibi '" + one.Media + "' medyasına bağlı, 'media' ile verilen '" + mediaId + "' ile uyuşmuyor.",
-                        "yalnız 'clip' verin ya da 'media' için '" + one.Media + "' kullanın", "media");
+                    error = new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.analysis.clipIsBoundToMediaWhich", "'{0}' klibi '{1}' medyasına bağlı, 'media' ile verilen '{2}' ile uyuşmuyor.", clipId, one.Media, mediaId),
+                        Msg.T("engine.analysis.giveOnlyClipOrUseFor", "yalnız 'clip' verin ya da 'media' için '{0}' kullanın", one.Media), "media");
                     return null;
                 }
                 mediaId = one.Media;
             }
 
-            string why;
+            MessageText why;
             AnalyzedMedia src = AnalysisAccess.PickSource(all, mediaId, false, out why);
             if (src == null)
             {
-                bool missing = why == AnalysisAccess.MissingMessage;
-                error = new EngineError(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, mediaId ?? "media");
+                bool missing = why.Text == AnalysisAccess.MissingMessage;
+                error = new EngineError(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHintText, mediaId ?? "media");
                 return null;
             }
 
@@ -114,8 +118,8 @@ namespace MyProject.Engine.Analysis
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (ex is InvalidOperationException || ex is System.IO.IOException)
                 {
-                    error = new EngineError(ErrorCodes.MediaDecodeFailed, "Sessizlik aranamadı (" + src.Media.Id + "): " + ex.Message,
-                        "dosyayı ve ffmpeg'i kontrol edin; varsayılan eşikle (-35 dB, 400 ms) önbellekten denenebilir", "thresholdDb");
+                    error = new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.analysis.couldNotSearchForSilence", "Sessizlik aranamadı ({0}): {1}", src.Media.Id, ex.Message),
+                        Msg.T("engine.analysis.checkTheFileAndFfmpegWith", "dosyayı ve ffmpeg'i kontrol edin; varsayılan eşikle (-35 dB, 400 ms) önbellekten denenebilir"), "thresholdDb");
                     return null;
                 }
             }
@@ -130,12 +134,13 @@ namespace MyProject.Engine.Analysis
                     {
                         long ra = Math.Max(s.StartMs, c.InMs), rb = Math.Min(s.EndMs, c.OutMs);
                         if (rb <= ra) continue;
-                        long? ps = ProjectAnalysis.SourceToProjectMs(c, ra), pe = ProjectAnalysis.SourceToProjectMs(c, rb);
+                        long? ps = ProjectAnalysis.SourceToProjectMs(c, c.Reverse ? rb : ra), pe = ProjectAnalysis.SourceToProjectMs(c, c.Reverse ? ra : rb);
                         if (!ps.HasValue || !pe.HasValue || pe.Value <= ps.Value) continue;
-                        bool atStart = ra <= c.InMs, atEnd = rb >= c.OutMs;
+                        // ters klipte klibin BAŞI kaynağın sonudur (outMs)
+                        bool atStart = c.Reverse ? rb >= c.OutMs : ra <= c.InMs, atEnd = c.Reverse ? ra <= c.InMs : rb >= c.OutMs;
                         if (atStart && atEnd)
                         {
-                            result.Warnings.Add("'" + c.Id + "' klibinin tamamı sessiz görünüyor; klibi tümden silmemek için atlandı (silmek isterseniz removeItem).");
+                            result.AddWarning(Msg.T("engine.analysis.theWholeOfClipLooksSilent", "'{0}' klibinin tamamı sessiz görünüyor; klibi tümden silmemek için atlandı (silmek isterseniz removeItem).", c.Id));
                             continue;
                         }
                         long cs = ps.Value + (atStart ? 0 : paddingMs), ce = pe.Value - (atEnd ? 0 : paddingMs);
@@ -153,7 +158,9 @@ namespace MyProject.Engine.Analysis
     {
         public const string MissingCode = "ANALYSIS_MISSING";
         public const string MissingMessage = "Bu proje için ses analizi yok (vuruş/sessizlik bilgisi alınmamış).";
+        internal static MessageText MissingText { get { return Msg.T("engine.analysis.thereIsNoAudioAnalysis", MissingMessage); } }
         public const string AnalyzeHint = "önce analiz edin: vfxcli analyze proje.vfxproj (MCP: analyze aracı) ya da editörde ♪ Vuruşlar → Vuruşları bul; sonra komutu yeniden deneyin";
+        internal static MessageText AnalyzeHintText { get { return Msg.T("engine.analysis.analyzeFirst", AnalyzeHint); } }
 
         /// <summary>Yalnız önbellekteki analizler (ffmpeg yok).</summary>
         public static List<AnalyzedMedia> Cached(ProjectDocument doc)
@@ -165,16 +172,16 @@ namespace MyProject.Engine.Analysis
         /// Kaynak medyayı seçer. Hiçbir aday medyanın analizi yoksa MissingMessage döner (çağıran ANALYSIS_MISSING hatası yapar);
         /// aksi halde ProjectAnalysis.PickAudioSource'un seçimi ve hata iletisi.
         /// </summary>
-        public static AnalyzedMedia PickSource(IList<AnalyzedMedia> all, string mediaId, bool beats, out string error)
+        public static AnalyzedMedia PickSource(IList<AnalyzedMedia> all, string mediaId, bool beats, out MessageText error)
         {
             error = null;
             bool anyAnalysis = all.Any(a => a.Analysis != null);
             if (!anyAnalysis && all.Any(a => a.Error == null))
             {
                 // Medya var, dosyası var, ama analysis.json yok
-                if (mediaId == null || all.Any(a => a.Media.Id == mediaId)) { error = MissingMessage; return null; }
+                if (mediaId == null || all.Any(a => a.Media.Id == mediaId)) { error = MissingText; return null; }
             }
-            return ProjectAnalysis.PickAudioSource(all, mediaId, beats, out error);
+            return ProjectAnalysis.PickAudioSourceText(all, mediaId, beats, out error);
         }
     }
 
@@ -197,7 +204,22 @@ namespace MyProject.Engine.Analysis
         private string _signature;
 
         /// <summary>Analiz yeni yazıldı: sonraki Get dosyaları yeniden okur.</summary>
-        public void Invalidate() { _signature = null; }
+        public void Invalidate() { _signature = null; _analysesSignature = null; }
+
+        private List<AnalyzedMedia> _analyses;
+        private string _analysesSignature;
+
+        /// <summary>
+        /// G95: <see cref="AnalysisAccess.Cached"/> ile aynı liste, dosyalar yalnız medya havuzu değişince okunur; kliplerin kapladığı süre her çağrıda
+        /// güncellenir. <see cref="EditorSession.PlanBeats"/>'e verilir (kaydırıcı oynarken her seferinde diske gidilmesin).
+        /// </summary>
+        public List<AnalyzedMedia> Analyses(ProjectDocument doc)
+        {
+            string sig = string.Join("|", doc.MediaPool.Select(m => m.Id + "=" + m.Kind + "=" + m.Path + "=" + ManualTempo.KeyOf(m)));   // G99: tempo değişince de
+            if (sig != _analysesSignature) { _analyses = AnalysisAccess.Cached(doc); _analysesSignature = sig; }
+            foreach (AnalyzedMedia a in _analyses) a.CoverageMs = ProjectAnalysis.CoverageOf(doc, a.Media.Id);
+            return _analyses;
+        }
 
         public BeatGrid Get(ProjectDocument doc)
         {
@@ -219,10 +241,11 @@ namespace MyProject.Engine.Analysis
             {
                 MediaAnalysis a;
                 if (!_byMedia.TryGetValue(m.Id, out a)) continue;
-                all.Add(new AnalyzedMedia { Media = m, Analysis = a, FromCache = true, CoverageMs = ProjectAnalysis.CoverageOf(doc, m.Id) });
+                // G99: dosyadan okunan analiz saklanır, elle tempo her çağrıda üstüne konur (tempo değişince dosya yeniden okunmaz)
+                all.Add(new AnalyzedMedia { Media = m, Analysis = ManualTempo.Apply(m, a), DetectedBpm = a.Bpm, FromCache = true, CoverageMs = ProjectAnalysis.CoverageOf(doc, m.Id) });
             }
-            string err;
-            AnalyzedMedia src = ProjectAnalysis.PickAudioSource(all, null, true, out err);
+            MessageText err;
+            AnalyzedMedia src = ProjectAnalysis.PickAudioSourceText(all, null, true, out err);
             if (src == null || src.Analysis.Beats.Count == 0) return null;
             List<ProjectBeat> beats = ProjectAnalysis.BeatsInProject(doc, src);
             return beats.Count == 0 ? null : new BeatGrid { Source = src, Beats = beats };

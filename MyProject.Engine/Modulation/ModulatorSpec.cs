@@ -100,14 +100,14 @@ namespace MyProject.Engine
         }
 
         /// <summary>Hedef bu öğede geçerli mi? Geçerliyse null, değilse Türkçe açıklama (+ "bunu mu demek istediniz" + geçerli yollar). canonical = kısa ad açılmış yol.</summary>
-        public static string CheckTarget(IAnimatable owner, string target, out string canonical)
+        public static MessageText CheckTarget(IAnimatable owner, string target, out string canonical)
         {
-            string hint;
+            MessageText hint;
             return CheckTarget(owner, target, out canonical, out hint);
         }
 
         /// <summary>hint: nasıl düzelir ("bunu mu demek istediniz" + geçerli hedefler).</summary>
-        public static string CheckTarget(IAnimatable owner, string target, out string canonical, out string hint)
+        public static MessageText CheckTarget(IAnimatable owner, string target, out string canonical, out MessageText hint)
         {
             canonical = ExpandAlias(owner, target);
             List<string> valid = ValidTargets(owner);
@@ -115,98 +115,99 @@ namespace MyProject.Engine
             if (canonical != null && valid.Contains(canonical)) return null;
             if (canonical != null && NotModulatable.Contains(canonical))
             {
-                hint = "modüle edilebilen yollar: " + string.Join(", ", valid);
-                return "'" + canonical + "' modüle edilemez (ses dışa aktarmada ayrı karıştırılır, hız klibin uzunluğunu belirler).";
+                hint = Msg.T("engine.modulator.modulatablePaths", "modüle edilebilen yollar: {0}", string.Join(", ", valid));
+                return Msg.T("engine.modulator.cannotBeModulated", "'{0}' modüle edilemez (ses dışa aktarmada ayrı karıştırılır, hız klibin uzunluğunu belirler).", canonical);
             }
-            hint = Suggest.Hint(canonical ?? "", valid, "geçerli hedefler");
-            if (!hint.StartsWith("geçerli", StringComparison.Ordinal)) hint += " (geçerli hedefler: " + string.Join(", ", valid) + ")";
-            return "'" + target + "' bu öğede modüle edilebilen bir sayı değil.";
+            hint = Suggest.Hint(canonical ?? "", valid, Msg.T("engine.label.validTargets", "geçerli hedefler"));
+            if (!hint.Text.StartsWith("geçerli", StringComparison.Ordinal)) hint = Msg.Concat(hint, Msg.T("engine.modulator.validTargetsInParentheses", " (geçerli hedefler: {0})", string.Join(", ", valid)));
+            return Msg.T("engine.modulator.isNotAModulatableNumber", "'{0}' bu öğede modüle edilebilen bir sayı değil.", target);
         }
 
         // ---------------------------------------------------------------- Doğrulama (hedef dışındaki alanlar)
 
         /// <summary>Alanlar kurallı mı? Değilse Türkçe açıklama (ne yanlış + geçerli aralık), kurallıysa null. Yalnız kaynağın kendi alanları denetlenir.</summary>
-        public string Validate()
+        public MessageText Validate()
         {
-            string field, hint;
+            string field;
+            MessageText hint;
             return Validate(out field, out hint);
         }
 
         /// <summary>field: hatalı alanın yolu ("beat.every", "amount"); hint: geçerli değerler / "bunu mu demek istediniz".</summary>
-        public string Validate(out string field, out string hint)
+        public MessageText Validate(out string field, out MessageText hint)
         {
             field = null;
             hint = null;
             if (Array.IndexOf(Sources, Source) < 0)
             {
-                field = "source"; hint = "geçerli kaynaklar: " + string.Join(", ", Sources) + "." + NearHint(Source, Sources);
-                return "source '" + Source + "' geçersiz.";
+                field = "source"; hint = Msg.Concat(Msg.T("engine.modulator.validSourcesSentence", "geçerli kaynaklar: {0}.", string.Join(", ", Sources)), NearHint(Source, Sources));
+                return Msg.T("engine.modulator.sourceIsInvalid", "source '{0}' geçersiz.", Source);
             }
             if (double.IsNaN(Amount) || double.IsInfinity(Amount) || Math.Abs(Amount) > MaxAmount)
             {
-                field = "amount"; hint = "geçerli aralık -" + Suggest.Num(MaxAmount) + ".." + Suggest.Num(MaxAmount);
-                return "amount sonlu bir sayı olmalı, verilen " + Suggest.Num(Amount) + ".";
+                field = "amount"; hint = Msg.T("engine.modulator.validAmountRange", "geçerli aralık -{0}..{0}", Suggest.Num(MaxAmount));
+                return Msg.T("engine.modulator.amountMustBeFinite", "amount sonlu bir sayı olmalı, verilen {0}.", Suggest.Num(Amount));
             }
             switch (Source)
             {
                 case Beat:
                     if (DecayMs < MinDecayMs || DecayMs > MaxDecayMs)
                     {
-                        field = "beat.decayMs"; hint = "geçerli aralık " + MinDecayMs + ".." + MaxDecayMs + " ms (180 = kısa vuruş hissi)";
-                        return "beat.decayMs " + MinDecayMs + ".." + MaxDecayMs + " ms arasında olmalı, verilen " + DecayMs + ". Vuruştan sonra sinyalin kaç ms'de sönüp 0'a ineceğidir.";
+                        field = "beat.decayMs"; hint = Msg.T("engine.modulator.validDecayRange", "geçerli aralık {0}..{1} ms (180 = kısa vuruş hissi)", MinDecayMs, MaxDecayMs);
+                        return Msg.T("engine.modulator.decayOutOfRange", "beat.decayMs {0}..{1} ms arasında olmalı, verilen {2}. Vuruştan sonra sinyalin kaç ms'de sönüp 0'a ineceğidir.", MinDecayMs, MaxDecayMs, DecayMs);
                     }
-                    string ce;
-                    if (!Easing.IsValid(Curve, out ce)) { field = "beat.curve"; hint = "eğri adları: listCurves"; return "beat.curve: " + ce; }
+                    MessageText ce = Easing.Problem(Curve);
+                    if (ce != null) { field = "beat.curve"; hint = Msg.T("engine.modulator.curveNamesList", "eğri adları: listCurves"); return Msg.Concat("beat.curve: ", ce); }
                     if (Array.IndexOf(EveryValues, Every) < 0)
                     {
-                        field = "beat.every"; hint = "geçerli değerler: 1 (her vuruş), 2 (her ikinci), 4 (her dördüncü/downbeat)";
-                        return "beat.every 1, 2 ya da 4 olmalı, verilen " + Every + ".";
+                        field = "beat.every"; hint = Msg.T("engine.modulator.validEveryValues", "geçerli değerler: 1 (her vuruş), 2 (her ikinci), 4 (her dördüncü/downbeat)");
+                        return Msg.T("engine.modulator.everyMustBe124", "beat.every 1, 2 ya da 4 olmalı, verilen {0}.", Every);
                     }
                     break;
                 case Level:
                     if (Array.IndexOf(Bands, Band) < 0)
                     {
-                        field = "level.band"; hint = "geçerli bantlar: " + string.Join(", ", Bands) + " (bass ≤ 150 Hz, mid 150 Hz–2 kHz, high 2 kHz üstü)." + NearHint(Band, Bands);
-                        return "level.band '" + Band + "' geçersiz.";
+                        field = "level.band"; hint = Msg.Concat(Msg.T("engine.modulator.validBands", "geçerli bantlar: {0} (bass ≤ 150 Hz, mid 150 Hz–2 kHz, high 2 kHz üstü).", string.Join(", ", Bands)), NearHint(Band, Bands));
+                        return Msg.T("engine.modulator.bandIsInvalid", "level.band '{0}' geçersiz.", Band);
                     }
                     if (SmoothMs < 0 || SmoothMs > MaxSmoothMs)
                     {
-                        field = "level.smoothMs"; hint = "geçerli aralık 0.." + MaxSmoothMs + " ms (0 = yumuşatma yok)";
-                        return "level.smoothMs 0.." + MaxSmoothMs + " ms arasında olmalı, verilen " + SmoothMs + ".";
+                        field = "level.smoothMs"; hint = Msg.T("engine.modulator.validSmoothRange", "geçerli aralık 0..{0} ms (0 = yumuşatma yok)", MaxSmoothMs);
+                        return Msg.T("engine.modulator.smoothOutOfRange", "level.smoothMs 0..{0} ms arasında olmalı, verilen {1}.", MaxSmoothMs, SmoothMs);
                     }
                     break;
                 case Lfo:
                     if (!(LfoHz >= MinLfoHz && LfoHz <= MaxLfoHz))
                     {
-                        field = "lfo.hz"; hint = "geçerli aralık " + Suggest.Num(MinLfoHz) + ".." + Suggest.Num(MaxLfoHz) + " Hz (saniyedeki salınım sayısı)";
-                        return "lfo.hz " + Suggest.Num(MinLfoHz) + ".." + Suggest.Num(MaxLfoHz) + " arasında olmalı, verilen " + Suggest.Num(LfoHz) + ".";
+                        field = "lfo.hz"; hint = Msg.T("engine.modulator.validLfoHzRange", "geçerli aralık {0}..{1} Hz (saniyedeki salınım sayısı)", Suggest.Num(MinLfoHz), Suggest.Num(MaxLfoHz));
+                        return Msg.T("engine.modulator.lfoHzOutOfRange", "lfo.hz {0}..{1} arasında olmalı, verilen {2}.", Suggest.Num(MinLfoHz), Suggest.Num(MaxLfoHz), Suggest.Num(LfoHz));
                     }
                     if (Array.IndexOf(Shapes, LfoShape) < 0)
                     {
-                        field = "lfo.shape"; hint = "geçerli şekiller: " + string.Join(", ", Shapes) + "." + NearHint(LfoShape, Shapes);
-                        return "lfo.shape '" + LfoShape + "' geçersiz.";
+                        field = "lfo.shape"; hint = Msg.Concat(Msg.T("engine.modulator.validShapesSentence", "geçerli şekiller: {0}.", string.Join(", ", Shapes)), NearHint(LfoShape, Shapes));
+                        return Msg.T("engine.modulator.lfoShapeIsInvalid", "lfo.shape '{0}' geçersiz.", LfoShape);
                     }
                     if (!(LfoPhase >= 0 && LfoPhase <= 1))
                     {
-                        field = "lfo.phase"; hint = "geçerli aralık 0..1 (1 = tam tur)";
-                        return "lfo.phase 0..1 arasında olmalı, verilen " + Suggest.Num(LfoPhase) + ".";
+                        field = "lfo.phase"; hint = Msg.T("engine.modulator.validPhaseRange", "geçerli aralık 0..1 (1 = tam tur)");
+                        return Msg.T("engine.modulator.phaseOutOfRange", "lfo.phase 0..1 arasında olmalı, verilen {0}.", Suggest.Num(LfoPhase));
                     }
                     break;
                 case Noise:
                     if (!(NoiseHz >= MinNoiseHz && NoiseHz <= MaxNoiseHz))
                     {
-                        field = "noise.hz"; hint = "geçerli aralık " + Suggest.Num(MinNoiseHz) + ".." + Suggest.Num(MaxNoiseHz) + " Hz (saniyedeki yeni değer sayısı)";
-                        return "noise.hz " + Suggest.Num(MinNoiseHz) + ".." + Suggest.Num(MaxNoiseHz) + " arasında olmalı, verilen " + Suggest.Num(NoiseHz) + ".";
+                        field = "noise.hz"; hint = Msg.T("engine.modulator.validNoiseHzRange", "geçerli aralık {0}..{1} Hz (saniyedeki yeni değer sayısı)", Suggest.Num(MinNoiseHz), Suggest.Num(MaxNoiseHz));
+                        return Msg.T("engine.modulator.noiseHzOutOfRange", "noise.hz {0}..{1} arasında olmalı, verilen {2}.", Suggest.Num(MinNoiseHz), Suggest.Num(MaxNoiseHz), Suggest.Num(NoiseHz));
                     }
                     break;
             }
             return null;
         }
 
-        private static string NearHint(string value, string[] valid)
+        private static MessageText NearHint(string value, string[] valid)
         {
             string near = Suggest.Closest(value ?? "", valid);
-            return near != null ? " bunu mu demek istediniz: '" + near + "'?" : "";
+            return near != null ? Msg.T("engine.modulator.didYouMean", " bunu mu demek istediniz: '{0}'?", near) : null;
         }
 
         // ---------------------------------------------------------------- JSON
@@ -251,35 +252,36 @@ namespace MyProject.Engine
         public static ModulatorSpec FromJson(JToken token, IAnimatable owner, string path, List<EngineError> errors)
         {
             var o = token as JObject;
-            if (o == null) { errors.Add(new EngineError(ErrorCodes.BadType, "'" + path + "' nesne olmalı.", "{\"target\":\"intensity\",\"source\":\"lfo\",\"amount\":0.3,\"lfo\":{\"hz\":1}}", path)); return null; }
+            if (o == null) { errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.modulator.mustBeAnObject", "'{0}' nesne olmalı.", path), "{\"target\":\"intensity\",\"source\":\"lfo\",\"amount\":0.3,\"lfo\":{\"hz\":1}}", path)); return null; }
             int before = errors.Count;
             foreach (JProperty p in o.Properties())
                 if (Array.IndexOf(TopKeys, p.Name) < 0)
-                    errors.Add(new EngineError(ErrorCodes.UnknownArg, "'" + path + "." + p.Name + "' bilinmeyen alan.", Suggest.Hint(p.Name, TopKeys, "geçerli alanlar"), path + "." + p.Name));
+                    errors.Add(new EngineError(ErrorCodes.UnknownArg, Msg.T("engine.modulator.isAnUnknownField", "'{0}.{1}' bilinmeyen alan.", path, p.Name), Suggest.Hint(p.Name, TopKeys, Msg.T("engine.label.validFields", "geçerli alanlar")), path + "." + p.Name));
             var m = new ModulatorSpec();
 
             string target = o["target"] != null && o["target"].Type == JTokenType.String ? (string)o["target"] : null;
-            if (target == null) errors.Add(new EngineError(ErrorCodes.MissingArg, "'" + path + ".target' eksik (metin olmalı).", "geçerli hedefler: " + string.Join(", ", ValidTargets(owner)), path + ".target"));
+            if (target == null) errors.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.modulator.targetIsMissingMustBeText", "'{0}.target' eksik (metin olmalı).", path), Msg.T("engine.modulator.validTargets", "geçerli hedefler: {0}", string.Join(", ", ValidTargets(owner))), path + ".target"));
             else
             {
-                string canon, thint;
-                string terr = CheckTarget(owner, target, out canon, out thint);
+                string canon;
+                MessageText thint;
+                MessageText terr = CheckTarget(owner, target, out canon, out thint);
                 if (terr != null) errors.Add(new EngineError(ErrorCodes.UnknownPath, terr, thint, path + ".target"));
                 else m.Target = canon;
             }
             string source = o["source"] != null && o["source"].Type == JTokenType.String ? (string)o["source"] : null;
-            if (source == null) errors.Add(new EngineError(ErrorCodes.MissingArg, "'" + path + ".source' eksik.", "geçerli kaynaklar: " + string.Join(", ", Sources), path + ".source"));
+            if (source == null) errors.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.modulator.sourceIsMissing", "'{0}.source' eksik.", path), Msg.T("engine.modulator.validSources", "geçerli kaynaklar: {0}", string.Join(", ", Sources)), path + ".source"));
             else m.Source = source;
             JToken am = o["amount"];
             if (am == null || (am.Type != JTokenType.Integer && am.Type != JTokenType.Float))
-                errors.Add(new EngineError(ErrorCodes.MissingArg, "'" + path + ".amount' sayı olmalı.", "örn. \"amount\": 18", path + ".amount"));
+                errors.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.modulator.amountMustBeANumber", "'{0}.amount' sayı olmalı.", path), Msg.T("engine.modulator.eGAmount18", "örn. \"amount\": 18"), path + ".amount"));
             else m.Amount = Suggest.ToDouble(am);
 
             if (source != null && Array.IndexOf(Sources, source) >= 0)
             {
                 JToken sub = o[source];
                 if (sub != null && sub.Type != JTokenType.Null && !(sub is JObject))
-                    errors.Add(new EngineError(ErrorCodes.BadType, "'" + path + "." + source + "' nesne olmalı.", null, path + "." + source));
+                    errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.modulator.mustBeAnObject2", "'{0}.{1}' nesne olmalı.", path, source), null, path + "." + source));
                 else
                 {
                     var so = sub as JObject ?? new JObject();   // alt nesne yoksa hepsi varsayılan
@@ -287,14 +289,15 @@ namespace MyProject.Engine
                     string sp = path + "." + source;
                     foreach (JProperty p in so.Properties())
                         if (Array.IndexOf(keys, p.Name) < 0)
-                            errors.Add(new EngineError(ErrorCodes.UnknownArg, "'" + sp + "." + p.Name + "' bilinmeyen alan.", Suggest.Hint(p.Name, keys, "geçerli alanlar"), sp + "." + p.Name));
+                            errors.Add(new EngineError(ErrorCodes.UnknownArg, Msg.T("engine.modulator.isAnUnknownField", "'{0}.{1}' bilinmeyen alan.", sp, p.Name), Suggest.Hint(p.Name, keys, Msg.T("engine.label.validFields", "geçerli alanlar")), sp + "." + p.Name));
                     ReadSub(m, so, sp, errors);
                 }
             }
             if (errors.Count == before)
             {
-                string field, vhint;
-                string verr = m.Validate(out field, out vhint);
+                string field;
+                MessageText vhint;
+                MessageText verr = m.Validate(out field, out vhint);
                 if (verr != null) errors.Add(new EngineError(ErrorCodes.InvalidValue, verr, vhint, path + "." + field));   // alan yolu: "<öğe>.beat.every"
             }
             return errors.Count == before ? m : null;
@@ -335,7 +338,7 @@ namespace MyProject.Engine
             if (t == null || t.Type == JTokenType.Null) return;
             double d;
             if (t.Type != JTokenType.Integer && !(t.Type == JTokenType.Float && (d = (double)t) == Math.Floor(d)))
-            { errors.Add(new EngineError(ErrorCodes.BadType, "'" + sp + "." + name + "' tamsayı olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", null, sp + "." + name)); return; }
+            { errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.modulator.mustBeAWholeNumberGot", "'{0}.{1}' tamsayı olmalı, verilen {2}.", sp, name, t.ToString(Newtonsoft.Json.Formatting.None)), null, sp + "." + name)); return; }
             set((int)Math.Max(int.MinValue, Math.Min(int.MaxValue, Suggest.ToDouble(t))));
         }
 
@@ -344,7 +347,7 @@ namespace MyProject.Engine
             JToken t = o[name];
             if (t == null || t.Type == JTokenType.Null) return;
             if (t.Type != JTokenType.Integer && t.Type != JTokenType.Float)
-            { errors.Add(new EngineError(ErrorCodes.BadType, "'" + sp + "." + name + "' sayı olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", null, sp + "." + name)); return; }
+            { errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.modulator.mustBeANumberGot", "'{0}.{1}' sayı olmalı, verilen {2}.", sp, name, t.ToString(Newtonsoft.Json.Formatting.None)), null, sp + "." + name)); return; }
             set(Suggest.ToDouble(t));
         }
 
@@ -353,7 +356,7 @@ namespace MyProject.Engine
             JToken t = o[name];
             if (t == null || t.Type == JTokenType.Null) return;
             if (t.Type != JTokenType.String)
-            { errors.Add(new EngineError(ErrorCodes.BadType, "'" + sp + "." + name + "' metin olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", null, sp + "." + name)); return; }
+            { errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.modulator.mustBeTextGot", "'{0}.{1}' metin olmalı, verilen {2}.", sp, name, t.ToString(Newtonsoft.Json.Formatting.None)), null, sp + "." + name)); return; }
             set((string)t);
         }
 
@@ -362,7 +365,7 @@ namespace MyProject.Engine
             JToken t = o[name];
             if (t == null || t.Type == JTokenType.Null) return;
             if (t.Type != JTokenType.Boolean)
-            { errors.Add(new EngineError(ErrorCodes.BadType, "'" + sp + "." + name + "' true ya da false olmalı.", null, sp + "." + name)); return; }
+            { errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.modulator.mustBeTrueOrFalse", "'{0}.{1}' true ya da false olmalı.", sp, name), null, sp + "." + name)); return; }
             set((bool)t);
         }
 

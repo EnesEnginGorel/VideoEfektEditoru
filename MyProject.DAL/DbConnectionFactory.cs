@@ -15,7 +15,19 @@ namespace MyProject.DAL
         private static readonly string DefaultConn =
             "Server=localhost;Database=SecureUserManagementDB;Integrated Security=True;TrustServerCertificate=True;";
 
-        public static string ConnectionString
+        private static volatile string _active;
+
+        /// <summary>
+        /// G108: açılışta çalıştığı görülen bağlantı (App.config'dekinden başka sunucu olabilir). null = App.config'e dön.
+        /// Çağrılmazsa bağlantı eskisi gibi App.config'den gelir.
+        /// </summary>
+        public static void UseConnection(string connectionString) { _active = connectionString; }
+
+        /// <summary>Uygulamanın kullandığı bağlantı.</summary>
+        public static string ConnectionString { get { return _active ?? ConfiguredConnectionString; } }
+
+        /// <summary>App.config'deki bağlantı (yoksa varsayılan).</summary>
+        public static string ConfiguredConnectionString
         {
             get
             {

@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -60,21 +61,21 @@ namespace MyProject.Engine.Keying
             if (clip == null)
             {
                 string[] valid = doc.Tracks.SelectMany(t => t.Clips).Select(c => c.Id).ToArray();
-                result.Errors.Add(new EngineError(ErrorCodes.NotFound, "'" + clipId + "' kimlikli klip bulunamadı.",
-                    Suggest.Hint(clipId ?? "", valid, "klipler"), "clip"));
+                result.Errors.Add(new EngineError(ErrorCodes.NotFound, Msg.T("engine.beat.noClipWithId", "'{0}' kimlikli klip bulunamadı.", clipId),
+                    Suggest.Hint(clipId ?? "", valid, Msg.T("engine.label.clips", "klipler")), "clip"));
                 return result;
             }
             MediaRef media = doc.FindMedia(clip.Media);
             if (media == null || media.Kind == MediaRef.AudioKind)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.NoMedia, clip.Id + " klibinin görüntü medyası yok" + (media == null ? " (medya '" + clip.Media + "' havuzda yok)." : " (ses klibi)."),
-                    "video ya da foto klibi seçin; medya havuzda yoksa addMedia ile ekleyin", "clip"));
+                result.Errors.Add(new EngineError(ErrorCodes.NoMedia, media == null ? Msg.T("engine.keyColor.clipMediaNotInPool", "{0} klibinin görüntü medyası yok (medya '{1}' havuzda yok).", clip.Id, clip.Media) : Msg.T("engine.keyColor.clipIsAnAudioClip", "{0} klibinin görüntü medyası yok (ses klibi).", clip.Id),
+                    Msg.T("engine.keyColor.pickAVideoOrPhotoClip", "video ya da foto klibi seçin; medya havuzda yoksa addMedia ile ekleyin"), "clip"));
                 return result;
             }
             if (!File.Exists(media.Path))
             {
-                result.Errors.Add(new EngineError(ErrorCodes.NotFound, "Medya dosyası bulunamadı: " + media.Path,
-                    "dosya taşınmış ya da silinmiş olabilir; yeniden içe aktarıp yolunu güncelleyin", "clip.media"));
+                result.Errors.Add(new EngineError(ErrorCodes.NotFound, Msg.T("engine.keyColor.mediaFileNotFound", "Medya dosyası bulunamadı: {0}", media.Path),
+                    Msg.T("engine.keyColor.theFileMayHaveBeenMoved", "dosya taşınmış ya da silinmiş olabilir; yeniden içe aktarıp yolunu güncelleyin"), "clip.media"));
                 return result;
             }
 
@@ -108,13 +109,13 @@ namespace MyProject.Engine.Keying
             if (doc == null) throw new ArgumentNullException("doc");
             if (double.IsNaN(x01) || double.IsNaN(y01) || x01 < 0 || x01 > 1 || y01 < 0 || y01 > 1)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, "Konum (" + x01 + ", " + y01 + ") geçersiz: x ve y 0–1 arasında olmalı.", "geçerli aralık 0..1 (sol üst köşe 0,0)", "x01"));
+                result.Errors.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.keyColor.positionIsInvalidXAndY", "Konum ({0}, {1}) geçersiz: x ve y 0–1 arasında olmalı.", x01, y01), Msg.T("engine.keyColor.validRange01TopLeft", "geçerli aralık 0..1 (sol üst köşe 0,0)"), "x01"));
                 return result;
             }
             FrameRate fps;
             if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", doc.Fps), Msg.T("engine.clipTime.giveItAsAFraction30", "kesir olarak verin: \"30/1\""), "fps"));
                 return result;
             }
             long duration = Timeline.ProjectDurationMs(doc);
@@ -144,8 +145,8 @@ namespace MyProject.Engine.Keying
             {
                 if (bmp == null)
                 {
-                    result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, "Görsel okunamadı (" + media.Path + "): " + error,
-                        "dosyanın var ve geçerli bir PNG/JPG olduğundan emin olun", "clip.media"));
+                    result.Errors.Add(new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.keyColor.couldNotReadTheImage", "Görsel okunamadı ({0}): {1}", media.Path, error),
+                        Msg.T("engine.keyColor.makeSureTheFileExistsAnd", "dosyanın var ve geçerli bir PNG/JPG olduğundan emin olun"), "clip.media"));
                     return;
                 }
                 SKBitmap use = bmp;
@@ -171,12 +172,12 @@ namespace MyProject.Engine.Keying
             FrameRate fps;
             if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + doc.Fps + "\".", "kesir olarak verin: \"30/1\"", "fps"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", doc.Fps), Msg.T("engine.clipTime.giveItAsAFraction30", "kesir olarak verin: \"30/1\""), "fps"));
                 return;
             }
             if (media.Width < 1 || media.Height < 1)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Medyanın boyutu bilinmiyor (" + media.Width + "x" + media.Height + ").", "videoyu yeniden içe aktarın", "clip.media"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.keyColor.theMediaSizeIsUnknownX", "Medyanın boyutu bilinmiyor ({0}x{1}).", media.Width, media.Height), Msg.T("engine.keyColor.importTheVideoAgain", "videoyu yeniden içe aktarın"), "clip.media"));
                 return;
             }
             double scale = Math.Min(1.0, MaxReadWidth / (double)media.Width);
@@ -191,7 +192,7 @@ namespace MyProject.Engine.Keying
                 bool ok = source.Advance(k, media.DurationMs);
                 if (!ok || source.Bitmap == null)
                 {
-                    result.Errors.Add(source.Error ?? new EngineError(ErrorCodes.MediaDecodeFailed, "Kare okunamadı (" + at + " ms).",
+                    result.Errors.Add(source.Error ?? new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.keyColor.couldNotReadTheFrameMs", "Kare okunamadı ({0} ms).", at),
                         FrameReadOutcome.Hint, "clip.media"));
                     return;
                 }

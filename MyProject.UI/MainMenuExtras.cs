@@ -42,7 +42,7 @@ namespace MyProject.UI
         public static Button AddProjectsButton(Form form)
         {
             MyProject.UI.Projects.ProjectsForm window = null;
-            return AddButton(form, "Projelerim", (s, e) =>
+            return AddButton(form, UiText.T("menu.projects"), (s, e) =>
             {
                 if (window != null && !window.IsDisposed) { window.Activate(); return; }
                 window = new MyProject.UI.Projects.ProjectsForm();
@@ -68,11 +68,35 @@ namespace MyProject.UI
             AddProjectsButton(form);   // hocanın formlarına dokunmadan: tema düğmesinden hemen önce "Projelerim" satırı
             AddLibraryButton(form);    // G47: "Projelerim"in hemen altında "Kütüphanem"
             var button = AddButton(form, string.Empty, null);
-            EventHandler refresh = (s, e) => button.Text = UiTheme.Current == ThemeKind.Dark ? "Görünüm: Koyu  (Açığa geç)" : "Görünüm: Açık  (Koyuya geç)";
+            EventHandler refresh = (s, e) => button.Text = UiTheme.Current == ThemeKind.Dark ? UiText.T("menu.themeDark") : UiText.T("menu.themeLight");
             refresh(null, EventArgs.Empty);
             button.Click += (s, e) => UiTheme.SetTheme(UiTheme.Current == ThemeKind.Dark ? ThemeKind.Light : ThemeKind.Dark);
             UiTheme.ThemeChanged += refresh;
             form.Disposed += (s, e) => UiTheme.ThemeChanged -= refresh;
+            AddLanguageToggle(form);   // G85: tema düğmesinin hemen altında dil düğmesi
+            return button;
+        }
+
+        /// <summary>Test için: dil değişince gösterilen bilgi (varsayılan: iki dilli ileti kutusu).</summary>
+        internal static Action<string> ShowLanguageNotice = text => MessageBox.Show(text, "Dil / Language", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+        /// <summary>
+        /// "Dil: Türkçe / Language: English" düğmesi: tıklayınca diğer dile geçer ve kaydeder.
+        /// Açık pencereler yeniden yazılmaz (yalnız bu düğmenin yazısı yenilenir); iki dilde bilgi verilir.
+        /// </summary>
+        public static Button AddLanguageToggle(Form form)
+        {
+            var button = AddButton(form, string.Empty, null);
+            EventHandler refresh = (s, e) => button.Text = UiText.T("menu.language");
+            refresh(null, EventArgs.Empty);
+            button.Click += (s, e) =>
+            {
+                UiText.SetLanguage(UiText.Language == UiLanguage.English ? UiLanguage.Turkish : UiLanguage.English);
+                ShowLanguageNotice("Dil değişti; açık pencereler yeniden açılınca güncellenir.\n\n"
+                    + "Language changed; open windows update when you reopen them.");
+            };
+            UiText.LanguageChanged += refresh;
+            form.Disposed += (s, e) => UiText.LanguageChanged -= refresh;
             return button;
         }
     }

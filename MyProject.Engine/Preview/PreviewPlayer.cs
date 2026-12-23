@@ -106,6 +106,8 @@ namespace MyProject.Engine
         private bool _docHasEffects;        // G64: belgede (iz ya da klip) en az bir efekt öğesi var mı
         private bool _compErrorReported;
         private string _openPath;
+        // G81: birleştirici kipine girilirken açık olan medya; dönüşte aynıysa konum korunur (kip sırasında Open gelirse null)
+        private string _compEnterPath;
         private FrameRate _openFps;
         private int _openW, _openH;
         private long _openDuration;
@@ -440,7 +442,7 @@ namespace MyProject.Engine
         private void DoOpen(string path, FrameRate fps, int mediaWidth, int mediaHeight, long durationMs)
         {
             _openPath = path; _openFps = fps; _openW = mediaWidth; _openH = mediaHeight; _openDuration = durationMs; _hasOpenArgs = true;
-            if (_compMode) return;   // kompozisyon kipinde boyut ve süre belgeden gelir; Open yalnız (ileride dönülürse) saklanır
+            if (_compMode) { _compEnterPath = null; return; }   // kompozisyon kipinde boyut ve süre belgeden gelir; Open yalnız (ileride dönülürse) saklanır
             _playing = false;
             StopAudio();
             CloseReader();
@@ -707,6 +709,7 @@ namespace MyProject.Engine
                 CloseReader();
                 _slotOf.Clear();
                 _compMode = true;
+                _compEnterPath = _openPath;
             }
             _compErrorReported = false;
             _fps = fps;
@@ -729,15 +732,26 @@ namespace MyProject.Engine
             if (!_playing) DrawCurrent();
         }
 
-        /// <summary>Belge yeniden basit oldu: eski yola (Open'daki medya) dön.</summary>
+        /// <summary>
+        /// Belge yeniden basit oldu: eski yola (Open'daki medya) dön. Medya yeniden açılır ama oynatma kafası YERİNDE kalır (G81: efektin son
+        /// anahtarını ya da maskesini silmek, geri almak görüntüyü 0. kareye atlatmasın). Kip sırasında başka medya açıldıysa baştan başlanır.
+        /// </summary>
         private void LeaveComposition()
         {
+            bool sameMedia = _compEnterPath != null && _compEnterPath == _openPath;
+            double atMs = TimeMap.MsOfFrame(_fps, Interlocked.Read(ref _currentFrame));
             _compMode = false;
             _hasMedia = false;
             ProjectDocument keep = _doc;
             _doc = null;   // DoOpen eski belgeyle erken çizmesin
             if (_hasOpenArgs) DoOpen(_openPath, _openFps, _openW, _openH, _openDuration);
             _doc = keep;
+            if (sameMedia && _hasMedia)
+            {
+                long last = Interlocked.Read(ref _frameCount) - 1;
+                Interlocked.Exchange(ref _currentFrame, Math.Max(0, Math.Min(last, TimeMap.FrameAtMs(_fps, (long)Math.Round(atMs)))));
+                SyncTargetToCurrent();
+            }
         }
 
         private void DrawComposed()

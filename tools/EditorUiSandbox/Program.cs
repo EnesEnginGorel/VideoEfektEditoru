@@ -58,6 +58,13 @@ namespace EditorUiSandbox
             /// <summary>Pencere etkinleşmesini taklit eder (gerçek odak olmadan OnActivated yolunu çalıştırır).</summary>
             public void RaiseActivated() { OnActivated(EventArgs.Empty); }
 
+            /// <summary>G83: "PNG dizisi mi?" sorusunun testteki cevabı (yoksa gerçek pencere açılır).</summary>
+            public Func<MyProject.Video.PngSequenceInfo, SequenceChoice> SequenceAnswer;
+            internal override SequenceChoice AskSequence(MyProject.Video.PngSequenceInfo sequence)
+            {
+                return SequenceAnswer != null ? SequenceAnswer(sequence) : base.AskSequence(sequence);
+            }
+
             protected override void ShowBlockingError(string message)
             {
                 _failed++;
@@ -75,7 +82,13 @@ namespace EditorUiSandbox
             if (args.Length > 0 && args[0] == G68ChildArg) return RunG68Child(args);   // G68: aynı yöntem
             if (args.Length > 0 && (args[0] == G71Arg || args[0] == G71ChildArg)) return RunG71Entry(args);   // G71: aynı yöntem ("--g71" = yalnız G71)
             if (args.Length > 1 && args[0] == G70ChildArg) return RunG70Child(args);   // G70: aynı yöntem ("--g70-child --only" = yalnız G70)
+            if (args.Length > 3 && args[0] == G82ChildArg) return RunG82Child(args);   // G82: kapanış senaryosu (ayrı süreç)
+            if (args.Length > 0 && (args[0] == G98Arg || args[0] == G9834Arg || args[0] == G107Arg || args[0] == G98ShotsArg || args[0] == G98ChildArg)) return RunG98Entry(args);   // G98: yeni düzen
+            if (args.Length > 0 && (args[0] == G96Arg || args[0] == G96ShotsArg || args[0] == G96ChildArg)) return RunG96Entry(args);   // G96: "--g96" = yalnız G96
+            if (args.Length > 0 && args[0] == G82Arg) return RunG82Only();               // "--g82" = yalnız G82
+            if (args.Length > 1 && args[0] == PartArg) return RunPartOnDesktop(args[1]);   // "--parca 2" = 2. parça kendi masaüstünde (2..5)
             Console.OutputEncoding = new UTF8Encoding(false);
+            if (args.Length > 1 && args[0] == PartChildArg) Console.SetOut(new StreamWriter(args[1], false, new UTF8Encoding(false)) { AutoFlush = true });
             // Önizleme sesi testte hoparlörden çalmasın: gerçek zamanlı tüketen sahte çıkış (G35)
             PreviewPlayer.DefaultAudioOutput = NewFakeOutput;
             // G54: testlerde önizleme CPU'da (GL yüzeyi DrawToBitmap'te siyah çıkar); GPU yolu G54Tests'te açıkça sınanır
@@ -87,12 +100,12 @@ namespace EditorUiSandbox
             // Testler gerçek bir mesaj döngüsünün içinde çalışır (uygulamadaki gibi): "await" sonrası devam, havuz iş parçacığına değil
             // UI (STA) iş parçacığına döner. Konsolda döngü yoksa devam havuzda sürer ve ilk kez gösterilen bir kontrolün tutamağı
             // (AllowDrop → OLE) STA dışında yaratılıp "DragDrop kaydı yapılamadı" hatası verir.
-            // Bekçi: bir adım sessizce asılırsa (ör. modal pencere) check.ps1 sonsuza dek beklemesin
+            // Bekçi: bir adım sessizce asılırsa (ör. modal pencere) check.ps1 sonsuza dek beklemesin (G109: 2–5. parçalar ~15 dakika tutuyor, 1. parça da var; sınır 15'ten 25'e çıktı)
             var watchdog = new System.Threading.Timer(_ =>
             {
-                Console.WriteLine("KALDI  zaman aşımı: EditorUiSandbox 10 dakikada bitmedi (bir adım asılı kalmış olabilir)");
+                Console.WriteLine("KALDI  zaman aşımı: EditorUiSandbox 25 dakikada bitmedi (bir adım asılı kalmış olabilir)");
                 Environment.Exit(1);
-            }, null, TimeSpan.FromMinutes(10), System.Threading.Timeout.InfiniteTimeSpan);
+            }, null, TimeSpan.FromMinutes(25), System.Threading.Timeout.InfiniteTimeSpan);
             int exit = 1;
             using (var host = new Form { Opacity = 0, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000) })
             {
@@ -122,7 +135,8 @@ namespace EditorUiSandbox
                 Media landscape = MakeMedia("yatay", "testsrc2=size=1280x720:rate=30:duration=4", true);
                 Media portrait = MakeMedia("dikey", "testsrc2=size=720x1280:rate=30:duration=2", true);
                 Media silent = MakeMedia("sessiz", "testsrc2=size=640x360:rate=30:duration=2", false);
-                if (Environment.GetEnvironmentVariable("G50B_ONLY") == "1")
+                if (Environment.GetEnvironmentVariable("G89_ONLY") == "1") RunG89Tests(landscape);   // hızlı yineleme (yalnız G89); check.ps1 bu değişkeni kurmaz
+                else if (Environment.GetEnvironmentVariable("G50B_ONLY") == "1")
                 {
                     RunG50bTests(landscape);   // hızlı yineleme (yalnız G50-b); check.ps1 bu değişkeni kurmaz
                 }
@@ -174,42 +188,88 @@ namespace EditorUiSandbox
                 {
                     RunG49Tests(landscape);   // hızlı yineleme (yalnız G49); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("G79_ONLY") == "1")
+                {
+                    RunG79Tests(landscape);   // hızlı yineleme (yalnız G79); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G80_ONLY") == "1")
+                {
+                    RunG80Tests(landscape);   // hızlı yineleme (yalnız G80); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G81_ONLY") == "1")
+                {
+                    RunG81Tests(landscape);   // hızlı yineleme (yalnız G81); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("T52_ONLY") == "1")
+                {
+                    RunT52Tests(landscape);   // hızlı yineleme (yalnız T5-2)
+                }
+                else if (Environment.GetEnvironmentVariable("G86_ONLY") == "1")
+                {
+                    RunG86Tests(landscape);   // hızlı yineleme (yalnız G86); check.ps1 bu değişkeni kurmaz
+                    RunG862Tests(landscape);
+                    RunG862CopyTests(landscape);
+                    RunG93Tests(landscape);
+                }
                 else if (Environment.GetEnvironmentVariable("G68_ONLY") == "1")
                 {
                     RunG68Tests(landscape);   // hızlı yineleme (yalnız G68); check.ps1 bu değişkeni kurmaz
                 }
+                else if (Environment.GetEnvironmentVariable("T2B_ONLY") == "1")
+                {
+                    RunT2bTests(landscape);   // hızlı yineleme (yalnız T2b); check.ps1 bu değişkeni kurmaz
+                }
+                else if (Environment.GetEnvironmentVariable("G83_ONLY") == "1")
+                {
+                    RunG83Tests(landscape);   // hızlı yineleme (yalnız G83); check.ps1 bu değişkeni kurmaz
+                }
                 else
                 {
-                    RunPlayerTests(landscape, portrait);
-                    RunFormTests(landscape);
-                    RunG35Tests(landscape, portrait, silent);
-                    RunG38Tests(landscape);
-                    RunInspectorTests(landscape);
-                    RunLayoutTests();
-                    RunShellTests(landscape);
-                    RunProjectTests();
-                    RunG49Tests(landscape);
-                    RunLibraryTests();
-                    RunG54Tests(landscape);
-                    RunG50Tests(landscape);
-                    RunG50bTests(landscape);
-                    RunG42Tests(landscape);
-                    RunG43Tests(landscape);
-                    RunG44Tests(landscape);
-                    RunG57bTests(landscape);
-                    RunG64Tests(landscape);
-                    RunG46Tests(landscape);
-                    RunG60Tests(landscape);
-                    RunG53Tests(landscape);
-                    RunG47Tests(landscape);   // G47: Kütüphanem
-                    RunG63Tests(landscape);   // G63: Arka planı kaldır (renk anahtarı)
-                    RunG59Tests(landscape);   // G59: üretici katman
-                    RunG52Tests(landscape);   // G52: geçiş kartları (ızgara, tek ad) + shaders.com geçişi ekleme
-                    RunG69Tests(landscape);   // G69: darbe karesi, vuruşlarda geçiş, Çizgi roman
-                    RunG68Tests(landscape);   // G68: klip zamanı (hız rampası, kare dondurma, ters oynatma)
-                    RunG71Tests(landscape);   // G71: klip / yazı / kamera denetçisi eşliği
-                    RunG70Tests(landscape);   // G70: efekt denetçisi eşliği
-                    RunG72Tests(landscape);   // G72: vuruş / sessizlik / platform ayarları, işaret adı
+                    Part(2, "Player", () => RunPlayerTests(landscape, portrait));
+                    Part(2, "Form", () => RunFormTests(landscape));
+                    Part(1, "G35", () => RunG35Tests(landscape, portrait, silent));
+                    Part(2, "G38", () => RunG38Tests(landscape));
+                    Part(2, "Inspector", () => RunInspectorTests(landscape));
+                    Part(2, "Layout", () => RunLayoutTests());
+                    Part(2, "Shell", () => RunShellTests(landscape));
+                    Part(1, "Project", () => RunProjectTests());
+                    Part(1, "G49", () => RunG49Tests(landscape));
+                    Part(2, "Library", () => RunLibraryTests());
+                    Part(2, "G54", () => RunG54Tests(landscape));
+                    Part(2, "G50", () => RunG50Tests(landscape));
+                    Part(1, "G50b", () => RunG50bTests(landscape));
+                    Part(1, "G42", () => RunG42Tests(landscape));
+                    Part(2, "G43", () => RunG43Tests(landscape));
+                    Part(2, "G44", () => RunG44Tests(landscape));
+                    Part(3, "G57b", () => RunG57bTests(landscape));
+                    Part(3, "G64", () => RunG64Tests(landscape));
+                    Part(3, "G46", () => RunG46Tests(landscape));
+                    Part(3, "G60", () => RunG60Tests(landscape));
+                    Part(1, "G53", () => RunG53Tests(landscape));
+                    Part(2, "G47", () => RunG47Tests(landscape));   // G47: Kütüphanem
+                    Part(3, "G63", () => RunG63Tests(landscape));   // G63: Arka planı kaldır (renk anahtarı)
+                    Part(3, "G59", () => RunG59Tests(landscape));   // G59: üretici katman
+                    Part(3, "G52", () => RunG52Tests(landscape));   // G52: geçiş kartları (ızgara, tek ad) + shaders.com geçişi ekleme
+                    Part(3, "G69", () => RunG69Tests(landscape));   // G69: darbe karesi, vuruşlarda geçiş, Çizgi roman
+                    Part(4, "G68", () => RunG68Tests(landscape));   // G68: klip zamanı (hız rampası, kare dondurma, ters oynatma)
+                    Part(4, "G71", () => RunG71Tests(landscape));   // G71: klip / yazı / kamera denetçisi eşliği
+                    Part(4, "G70", () => RunG70Tests(landscape));   // G70: efekt denetçisi eşliği
+                    Part(4, "G98-34", () => RunG98Bound("test34"));   // G98: Medya ile ekleme, Değiştir…, vuruş paneli, arama ("--g98-34")
+                    Part(4, "G107", () => RunG98Bound("test107"));   // G107 + G109: tempo, kelime düzeltme, anahtar silme, yazı bölme ("--g107")
+                    Part(5, "G72", () => RunG72Tests(landscape));   // G72: vuruş / sessizlik / platform ayarları, işaret adı
+                    Part(5, "G82", () => RunG82Tests());   // G82: pencereler kapanınca süreç ölüyor mu
+                    Part(5, "G79", () => RunG79Tests(landscape));   // G79: ◇ bütün ayarlar, Eğri düğmesi, Ctrl+D sona kadar
+                    Part(5, "G83", () => RunG83Tests(landscape));   // G83: PNG dizisi ekleme
+                    Part(5, "G80", () => RunG80Tests(landscape));   // G80: koşullu ayar satırları (@showIf)
+                    Part(5, "T2b", () => RunT2bTests(landscape));   // T2b: ses efekti + kesme araçları
+                    Part(5, "G81", () => RunG81Tests(landscape));   // G81: Göster her yerde, favoriler, katlanan kategoriler
+                    Part(5, "G86", () => RunG86Tests(landscape));   // G86-1: editörün İngilizcesi
+                    Part(5, "G93", () => RunG93Tests(landscape));   // G93: İngilizce hata iletisi ve geçmiş
+                    Part(5, "G862", () => RunG862Tests(landscape));   // G86-2: denetçiler, kütüphane, efekt adları
+                    Part(5, "G862C", () => RunG862CopyTests(landscape));   // G86-2: çoğaltma/yapıştırma hiçbir şey düşürmez
+                    Part(5, "G89", () => RunG89Tests(landscape));   // G89: kombo editörün içinde
+                    Part(5, "G96", () => RunG96Tests(landscape));   // G96: zaman çizgisi katmanları
+                    Part(5, "T52", () => RunT52Tests(landscape));   // T5-2: müzik penceresi + kesim raporu
                 }
             }
             catch (Exception ex)
@@ -225,6 +285,40 @@ namespace EditorUiSandbox
         }
 
         // ---------------------------------------------------------------- Yardımcılar
+
+        private const string PartArg = "--parca", PartChildArg = "--parca-cocuk";
+
+        /// <summary>
+        /// 2–5. parçalardan birini AYRI bir Windows masaüstünde koşar (pencereler öteki parçaları örtmez, gerçek fareye dokunmaz) ve günlüğünü yazar.
+        /// 1. parça gerçek imleç ve tekerlek kullandığı için burada koşamaz: EDITORUI_PART=1 ile gerçek ekranda koşulur.
+        /// </summary>
+        private static int RunPartOnDesktop(string part)
+        {
+            Console.OutputEncoding = new UTF8Encoding(false);
+            if (part.Length != 1 || part[0] < '2' || part[0] > '5') { Console.WriteLine("KALDI  --parca yalnız 2..5 olabilir (verilen: " + part + "); 1. parça için EDITORUI_PART=1 kullanın"); return 1; }
+            Environment.SetEnvironmentVariable("EDITORUI_PART", part);
+            string log = Path.Combine(Path.GetTempPath(), "EditorUiSandbox_parca" + part + ".log");
+            string error;
+            int code = PrivateDesktop.Run(System.Reflection.Assembly.GetExecutingAssembly().Location, PartChildArg + " \"" + log + "\"", 16 * 60 * 1000, out error);
+            if (File.Exists(log)) Console.WriteLine(File.ReadAllText(log, Encoding.UTF8));
+            if (error != null) Console.WriteLine("KALDI  ayrı masaüstü: " + error);
+            return error != null ? 1 : code;
+        }
+
+        /// <summary>
+        /// Tam koşunun bir adımı. EDITORUI_PART = 1..5 ise yalnız o parça koşar (ayrı TEMP klasörleriyle; 2–5 "--parca" ile kendi masaüstünde koşarsa hepsi aynı anda çalışabilir);
+        /// değişken yoksa hepsi sırayla koşar. 1 = gerçek fare imlecini ya da ekrandan okumayı kullananlar (tek süreçte, gerçek ekranda), 2 = pencere / SQL, 3, 4, 5 = denetçi ve araçlar.
+        /// </summary>
+        private static void Part(int part, string name, Action run)
+        {
+            string only = Environment.GetEnvironmentVariable("EDITORUI_PART");
+            if (!string.IsNullOrEmpty(only) && (only.Length != 1 || only[0] < '1' || only[0] > '5'))
+                throw new ArgumentException("EDITORUI_PART 1..5 olmalı (verilen: " + only + ").");
+            if (!string.IsNullOrEmpty(only) && only != part.ToString(CultureInfo.InvariantCulture)) return;
+            var sw = Stopwatch.StartNew();
+            run();
+            Console.WriteLine("  ADIM " + name + " (parça " + part + "): " + sw.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " sn");
+        }
 
         private static void Section(string title) { Console.WriteLine(); Console.WriteLine(title); }
 
@@ -682,6 +776,10 @@ namespace EditorUiSandbox
                 return null;
             }
 
+            public bool CanSaveCombos { get { return false; } }   // G89: kaydeden sahte kütüphane G89Tests.ComboLibrary
+            public bool ComboExists(string name) { return false; }
+            public DataResult<int> SaveCombo(string name, JObject content, bool overwrite) { return DataResult<int>.Fail("sahte kütüphane kaydetmez"); }
+
             // Sahte paket: shake@0, flash@0, shake@250 (sourcePackId 99)
             public IList<PackChoice> GetPacks()
             {
@@ -783,11 +881,13 @@ namespace EditorUiSandbox
             Application.DoEvents();
 
             Section("15) fx_2 seç → başlık ve ParamPanel satırları");
-            Check("seçim yokken 'Bir efekt seçin' görünür (" + form.Inspector.EmptyText + ")", form.Inspector.EmptyText == "Bir efekt seçin");
+            // G98: seçim yokken boş bir "Bir efekt seçin" yazısı değil, projenin ayarları (tuval rengi, oran) durur
+            Check("seçim yokken sağda Proje paneli görünür, efekt denetçisi gizli", form.ProjectPanel.Visible && !form.Inspector.Visible);
             form.EffectList.Select(1);
             Application.DoEvents();
             Check("SelectedItemId = fx_2 (" + form.EffectList.SelectedItemId + ")", form.EffectList.SelectedItemId == "fx_2");
-            Check("başlık 'fx_2' içeriyor: " + form.Inspector.TitleText, form.Inspector.TitleText.Contains("fx_2"));
+            // G98: iç kimlik ("fx_2") kullanıcıya gösterilmez; başlık efektin adı + zamanı. Kimlik SelectedItemId'den sınanır (üstte).
+            Check("başlıkta efekt adı ve zamanı var, iç kimlik yok: " + form.Inspector.TitleText, form.Inspector.TitleText.StartsWith("Flaş · Efekt") && form.Inspector.TitleText.Contains("1,00") && !form.Inspector.TitleText.Contains("fx_"));
             Check("ParamPanel: strength, cx, cy (float) + color + shape (G57-A seçim satırı) (" + form.Inspector.ParamPanel.FloatRowCount + " float, " + form.Inspector.ParamPanel.ColorRowCount + " renk)",
                 form.Inspector.ParamPanel.FloatRowCount == 3 && form.Inspector.ParamPanel.ColorRowCount == 1 && form.Inspector.ParamPanel.ChoiceParamNames.Count == 1 && form.Inspector.ParamPanel.GetNumeric("strength") != null);
 
@@ -910,8 +1010,8 @@ namespace EditorUiSandbox
                 using (var bmp = new Bitmap(Math.Max(1, t.Width), Math.Max(1, t.Height))) t.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
                 if (t.LabelTruncated) { truncated++; truncatedNames += " " + t.Label; }
             }
-            Check("her görünür ScrubSlider ≥ 200 px ve 32 px yüksek (" + tracks.Count + " adet, en dar " + minTrack + ", denetçi " + form.Inspector.Width + " px)",
-                tracks.Count > 0 && minTrack >= 200 && tracks.All(t => t.Height == MyProject.UI.UiTheme.ScrubHeight));
+            Check("her ScrubSlider ≥ 200 px ve iki satırlı (G98 Aşama 2: 40 px) (" + tracks.Count + " adet, en dar " + minTrack + ", denetçi " + form.Inspector.Width + " px)",
+                tracks.Count > 0 && minTrack >= 200 && tracks.All(t => t.Stacked && t.Height == MyProject.UI.UiTheme.ScrubStackedHeight));
             Check("denetçide etiket + değer kesilmeden sığıyor (kesik:" + (truncated == 0 ? " yok" : truncatedNames) + ")", truncated == 0);
             Check("denetçide NumberBox kalmadı (" + nums.Count + ")", nums.Count == 0);
             Check("Etiket kutusu ≥ 150 px (" + form.Inspector.LabelBox.Width + ")", form.Inspector.LabelBox.Width >= 150);
@@ -922,14 +1022,14 @@ namespace EditorUiSandbox
                 form.Inspector.CommonCard.HeaderText == "Ortak ayarlar" && form.Inspector.ParametersCard.HeaderText == "Parametreler" && form.Inspector.EnvelopeCard.HeaderText == "Zarf");
             Check("Zarf kartında grafik + 3 kutu + eğri sekmesi çalışıyor (grafik " + form.Inspector.ParamPanel.Graph.Height + " px)",
                 form.Inspector.ParamPanel.Graph.Height == MyProject.UI.UiTheme.EnvelopeGraphHeight && form.Inspector.ParamPanel.CurveTabs.Items.Count == 4);
-            // Kart açık/kapalı durumu seçim değişince sıfırlanmaz
-            form.Inspector.ParametersCard.Collapsed = true;
+            // Bölümün açık/kapalı durumu seçim değişince sıfırlanmaz (G98 Aşama 2: katlanan bölüm artık "Gelişmiş")
+            form.Inspector.AdvancedCard.Collapsed = false;
             form.EffectList.SelectById("fx_1");
             Application.DoEvents();
             form.EffectList.SelectById("fx_2");
             Application.DoEvents();
-            Check("Parametreler kartı kapalı kaldı (seçim değişti, durum korundu)", form.Inspector.ParametersCard.Collapsed);
-            form.Inspector.ParametersCard.Collapsed = false;
+            Check("'Gelişmiş' açık kaldı (seçim değişti, durum korundu)", !form.Inspector.AdvancedCard.Collapsed);
+            form.Inspector.AdvancedCard.Collapsed = true;
             Application.DoEvents();
 
             // Üç kartın hepsi görünsün diye pencere PNG için uzatılır (Parametreler paneli kaydırma gerektirmesin)
@@ -974,6 +1074,12 @@ namespace EditorUiSandbox
         }
 
         /// <summary>Zaman çizgisine, TimelineSandbox'taki gibi, OnDragDrop ile kütüphane verisi bırakır (gerçek imleç yok).</summary>
+        /// <summary>Efektin bulunduğu katmanın sırası (0 = en alttaki); yoksa -1.</summary>
+        private static int LayerOf(EditorForm form, EffectItem item)
+        {
+            return item == null ? -1 : form.Session.Document.Tracks.FindIndex(t => t.Items.Contains(item));
+        }
+
         private static void DropOnTimeline(TimelineView t, TimelineDropData data, long atMs, int lane)
         {
             int x = t.XAtMs(atMs);
@@ -1030,11 +1136,11 @@ namespace EditorUiSandbox
             Rectangle tr = InForm(form, form.Transport);
             Console.WriteLine("   (ölçüm) istemci " + form.ClientSize.Width + "x" + form.ClientSize.Height + " · kütüphane " + lib + " · önizleme " + prev + " · sağ " + tabs + " · zaman çizgisi " + tl);
             Check("kütüphane solda, önizleme ortada, sağ sekmeler sağda (" + lib.Right + " ≤ " + prev.Left + ", " + prev.Right + " ≤ " + tabs.Left + ")",
-                lib.Left <= 1 && lib.Right <= prev.Left && prev.Right <= tabs.Left && tabs.Right >= form.ClientSize.Width - 1);
+                lib.Left >= InForm(form, form.Shell.Rail).Right && lib.Right <= prev.Left && prev.Right <= tabs.Left && tabs.Right <= form.ClientSize.Width && tabs.Right >= form.ClientSize.Width - 2 * UiTheme.ShellGap);   // G98: solda şerit, kenarda kart payı
             Check("zaman çizgisi altta, tam genişlik, önizleme + oynatma çubuğunun altında",
-                tl.Top >= tr.Bottom - 1 && tl.Top >= prev.Bottom - 1 && tl.Left <= 1 && tl.Right >= form.ClientSize.Width - 1);
-            Check("sağ sekmeler 'Parametreler' (varsayılan), 'Liste' ve (G64) 'Geçmiş'", form.Tabs.TabPages.Count == 3 && form.Tabs.SelectedIndex == 0
-                && form.Tabs.TabPages[0].Text == "Parametreler" && form.Tabs.TabPages[1].Text == "Liste" && form.Tabs.TabPages[2].Text == "Geçmiş");
+                tl.Top >= tr.Bottom - 1 && tl.Top >= prev.Bottom - 1 && tl.Left <= 2 * UiTheme.ShellGap && tl.Right >= form.ClientSize.Width - 2 * UiTheme.ShellGap);   // G98: kart payı
+            Check("sağ kartın sayfaları: ayarlar (varsayılan), 'Projedeki efektler' (eski 'Liste') ve 'Geçmiş'", form.Tabs.TabPages.Count == 3 && form.Tabs.SelectedIndex == 0
+                && form.Tabs.TabPages[0].Text == "Parametreler" && form.Tabs.TabPages[1].Text == "Projedeki efektler" && form.Tabs.TabPages[2].Text == "Geçmiş");
             bool inside = true;
             string outside = "";
             foreach (Control c in new Control[] { form.Library, form.Tabs, form.Preview, form.Transport, form.Timeline })
@@ -1085,42 +1191,42 @@ namespace EditorUiSandbox
             Section("28) Efekt kartına çift tık → addEffect, startMs = oynatma kafası; tek Geri Al");
             form.Player.Seek(31);
             Pump(() => form.Player.CurrentFrame == 31, 2000);
-            int n0 = form.Session.Document.EffectsTrack.Items.Count;
+            int n0 = form.Session.Document.AllItems().Count();
             bool activated = form.Library.ActivateTitle("efektler", "Vinyet");
             Application.DoEvents();
-            EffectItem vig = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == "vignette");
+            EffectItem vig = form.Session.Document.AllItems().FirstOrDefault(i => i.Effect == "vignette");
             Check("vignette eklendi, startMs 1033 (" + (vig == null ? "yok" : vig.StartMs.ToString(CultureInfo.InvariantCulture)) + ")", activated && vig != null && vig.StartMs == 1033);
             Check("yeni öğe seçildi (" + form.EffectList.SelectedItemId + ")", vig != null && form.EffectList.SelectedItemId == vig.Id);
             form.UndoButton.PerformClick();
             Application.DoEvents();
-            Check("TEK Geri Al → öğe sayısı eski değere döndü", form.Session.Document.EffectsTrack.Items.Count == n0);
+            Check("TEK Geri Al → öğe sayısı eski değere döndü", form.Session.Document.AllItems().Count() == n0);
 
-            Section("29) Preset bırak (satır 0) → amplitude 30, zarf presetten, öğe sıra 0");
+            Section("29) Preset bırak → amplitude 30, zarf presetten");
             TimelineDropData presetData = form.Library.DataFor("Sahte Dalga");
             Check("DataFor: Kind Preset, PresetId 1", presetData != null && presetData.Kind == TimelineDropKind.Preset && presetData.PresetId == 1);
             DropOnTimeline(form.Timeline, presetData, 2500, 0);
-            EffectItem wave = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == "wave");
+            EffectItem wave = form.Session.Document.AllItems().FirstOrDefault(i => i.Effect == "wave");
             Check("wave eklendi: startMs 2500, amplitude 30, etiket = preset adı",
                 wave != null && wave.StartMs == 2500 && Math.Abs((double)wave.Params["amplitude"] - 30) < 0.001 && wave.Label == "Sahte Dalga");
-            Check("satır = bırakılan satır (0)", wave != null && form.Session.Document.EffectsTrack.Items.IndexOf(wave) == 0);
+            Check("dolu efekt katmanına bırakıldı → üstünde yeni katman (G96)", wave != null && LayerOf(form, wave) > form.Session.Document.Tracks.IndexOf(form.Session.Document.EffectsTrack));
             TimelineDropData effData = form.Library.DataFor("Pozlama Vuruşu");
             DropOnTimeline(form.Timeline, effData, 1800, 1);
-            EffectItem expo = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == effData.EffectRef);
-            Check("efekt bırakma da çalışır: startMs 1800, sıra 1", expo != null && expo.StartMs == 1800 && form.Session.Document.EffectsTrack.Items.IndexOf(expo) == 1);
+            EffectItem expo = form.Session.Document.AllItems().FirstOrDefault(i => i.Effect == effData.EffectRef);
+            Check("efekt bırakma da çalışır: startMs 1800, efekt katmanında", expo != null && expo.StartMs == 1800 && LayerOf(form, expo) >= 0);
 
             Section("30) Paket bırak (2000 ms) → 3 öğe, sourcePackId, TEK Geri Al hepsini kaldırır");
-            int before = form.Session.Document.EffectsTrack.Items.Count;
+            int before = form.Session.Document.AllItems().Count();
             long rev = form.Session.Revision;
             DropOnTimeline(form.Timeline, form.Library.DataFor("Sahte Darbe"), 2000, 0);
-            List<EffectItem> placed = form.Session.Document.EffectsTrack.Items.Where(i => i.SourcePackId.HasValue).ToList();
+            List<EffectItem> placed = form.Session.Document.AllItems().Where(i => i.SourcePackId.HasValue).ToList();
             Check("3 öğe eklendi (" + placed.Count + "), tek belge sürümü (" + rev + " → " + form.Session.Revision + ")",
-                placed.Count == 3 && form.Session.Document.EffectsTrack.Items.Count == before + 3 && form.Session.Revision == rev + 1);
+                placed.Count == 3 && form.Session.Document.AllItems().Count() == before + 3 && form.Session.Revision == rev + 1);
             Check("startMs 2000 / 2000 / 2250 (" + string.Join("/", placed.Select(p => p.StartMs)) + "), sourcePackId 99",
                 placed.Count == 3 && placed[0].StartMs == 2000 && placed[1].StartMs == 2000 && placed[2].StartMs == 2250 && placed.All(p => p.SourcePackId == 99));
             Check("durum çubuğu: " + form.StatusText, form.StatusText.Contains("Sahte Darbe kombosu 2.000 sn'ye yerleştirildi (3 efekt)"));
             form.UndoButton.PerformClick();
             Application.DoEvents();
-            Check("TEK Geri Al → paket öğeleri gitti", form.Session.Document.EffectsTrack.Items.Count == before && !form.Session.Document.EffectsTrack.Items.Any(i => i.SourcePackId.HasValue));
+            Check("TEK Geri Al → paket öğeleri gitti", form.Session.Document.AllItems().Count() == before && !form.Session.Document.AllItems().Any(i => i.SourcePackId.HasValue));
 
             Section("33a) editor_layout_dark.png / editor_layout_light.png / library_cards_dark.png");
             form.Tabs.SelectedIndex = 0;
@@ -1175,13 +1281,13 @@ namespace EditorUiSandbox
             EditorForm empty = NewOffscreenForm(new FakeLibrary());
             empty.Timeline.PixelsPerSecond = 100;
 
-            Section("31) Video yokken bırakma → belge değişmedi, 'Önce bir video açın'");
-            Check("boş durum metni görünür: " + empty.EmptyPreviewText, empty.EmptyPreviewText == "Başlamak için bir video açın");
+            Section("31) Video yokken bırakma → belge değişmedi, 'Önce bir video ya da görsel ekle'");
+            Check("boş durum metni görünür: " + empty.EmptyPreviewText, empty.EmptyPreviewText == "Videonu buraya bırak");
             long erev = empty.Session.Revision;
             empty.Library.ActivateTitle("efektler", "Vinyet");
-            Check("çift tık: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
+            Check("çift tık: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video ya da görsel ekle"));
             DropOnTimeline(empty.Timeline, empty.Library.DataFor("Sahte Darbe"), 1000, 0);
-            Check("paket bırakma: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video açın"));
+            Check("paket bırakma: belge değişmedi, durum '" + empty.StatusText + "'", empty.Session.Revision == erev && empty.StatusText.Contains("Önce bir video ya da görsel ekle"));
 
             Section("33b) editor_empty_dark.png / editor_empty_light.png");
             Pump(() => empty.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(5000));
@@ -1232,6 +1338,7 @@ namespace EditorUiSandbox
             form.Thumbnails.Ready += (s, r) => { if (r.Error != null) lock (readyErrors) readyErrors.Add(r.Key + ": " + r.Error); };
 
             Section("35e) Video yokken efekt kartlarında küçük resim (örnek kare, ≤ 5 sn)");
+            form.ShowSection(EditorForm.SectionEffects);   // G98: boş projede sol panel Medya ile açılır; efekt kartları bölümü açılınca çizilir
             bool got = Pump(() => form.Library.ThumbnailCount("efektler") == BuiltInCount, ThumbWaitMs(5000));
             Check("16 efekt kartının hepsinde küçük resim (" + form.Library.ThumbnailCount("efektler") + ")", got);
             Check("kaynak yok → örnek kare (ThumbnailSourceAtMs = " + form.ThumbnailSourceAtMs + ")", form.ThumbnailSourceAtMs == -1);
@@ -1297,15 +1404,13 @@ namespace EditorUiSandbox
 
             Section("35j) Tema düğmesi: UiTheme.Current ve form zemini değişir");
             ThemeKind before = MyProject.UI.UiTheme.Current;
-            string textBefore = form.ThemeButton.Text;
-            form.ThemeButton.PerformClick();
+            form.ToggleTheme();
             Application.DoEvents();
             ThemeKind after = MyProject.UI.UiTheme.Current;
             Check("tema değişti (" + before + " → " + after + ")", after != before);
             Check("form zemini yeni Background", form.BackColor.ToArgb() == MyProject.UI.UiTheme.Background.ToArgb());
-            Check("araç şeridi zemini yeni Surface", form.Toolbar.BackColor.ToArgb() == MyProject.UI.UiTheme.Surface.ToArgb());
-            Check("düğme metni değişti ('" + textBefore + "' → '" + form.ThemeButton.Text + "')", form.ThemeButton.Text != textBefore);
-            form.ThemeButton.PerformClick();
+            Check("üst çubuk zemini yeni Background", form.Toolbar.BackColor.ToArgb() == MyProject.UI.UiTheme.Background.ToArgb());
+            form.ToggleTheme();
             Application.DoEvents();
             Check("ikinci tık eski temaya döndürdü", MyProject.UI.UiTheme.Current == before && form.BackColor.ToArgb() == MyProject.UI.UiTheme.Background.ToArgb());
 
@@ -1313,23 +1418,16 @@ namespace EditorUiSandbox
             var strips = new List<ToolStrip>();
             CollectControls(form.Toolbar, strips);
             Check("araç şeridinde Windows ToolStrip yok", strips.Count == 0);
-            var segs = new List<MyProject.UI.Controls.SegmentedTabs>();
-            CollectControls(form, segs);
-            MyProject.UI.Controls.SegmentedTabs right = segs.FirstOrDefault(s => s.Items.Count == 3 && s.Items[0] == "Parametreler");   // G64: üçüncü sekme 'Geçmiş'
-            Check("sağ sekmeler SegmentedTabs ('Parametreler', 'Liste', 'Geçmiş')", right != null && right.Items[1] == "Liste" && right.Items[2] == "Geçmiş");
-            form.Tabs.SelectedIndex = 1;
+            form.ShowPage(1);
             Application.DoEvents();
-            Check("TabControl → SegmentedTabs eşlemesi (Liste)", right != null && right.SelectedIndex == 1);
-            if (right != null) right.SelectedIndex = 0;
+            Check("sağ kart: 'Projedeki efektler' sayfası açıldı, 3 sayfa var (G98: sekme hapları yok)", form.Tabs.SelectedIndex == 1 && form.Tabs.TabPages.Count == 3);
+            form.ShowPage(0);
             Application.DoEvents();
-            Check("SegmentedTabs → TabControl eşlemesi (Parametreler)", form.Tabs.SelectedIndex == 0 && form.Tabs.TabPages.Count == 3);
-            Check("tüm düğmeler RoundButton: Video Aç, Geri Al, Yinele, PNG, Dışa Aktar, tema",
-                new Control[] { form.OpenButton, form.UndoButton, form.RedoButton, form.ExportButton, form.ThemeButton }.All(c => c is MyProject.UI.Controls.RoundButton));
+            Check("üst çubuk düğmeleri RoundButton: Kaydet, Geri Al, Yinele, Dışa aktar",
+                new Control[] { form.SaveButton, form.UndoButton, form.RedoButton, form.ExportButton }.All(c => c is MyProject.UI.Controls.RoundButton));
             var search = new List<MyProject.UI.Controls.RoundInputBox>();
             CollectControls(form.Library, search);
-            Check("her sekmede yuvarlak çerçeveli arama kutusu (" + search.Count + ")", search.Count == 3);
-            Check("kütüphane sekmeleri SegmentedTabs (Efekt, Ayar, Kombo, Geçiş; G47: panel 320 px, kırpılmasın)",
-                FindSegmented(form.Library, "Efekt") != null);
+            Check("her sekmede yuvarlak çerçeveli arama kutusu (" + search.Count + ")", search.Count == 4);
 
             Section("35l) Kaynak kare okunamazsa kartlar örnek kareye düşer (hata yazısı değil görüntü)");
             int failures0 = form.Library.SourceFailureCount;
@@ -1615,7 +1713,7 @@ namespace EditorUiSandbox
                 && recentMenu.DropDownItems.OfType<ToolStripMenuItem>().Any(i => i.Text == "demo" && i.ForeColor != UiTheme.MutedText));
             Check("son projeler en çok 8", recentMenu != null && recentMenu.DropDownItems.Count <= 8);
             List<string> primaries = PrimaryButtons(f6.Toolbar);   // araç şeridinde: Proje menüsü eklenince de birincil yalnız Dışa Aktar (Oynat oynatma çubuğunun kendi birincili)
-            Check("araç şeridinde tek birincil düğme (" + string.Join(", ", primaries) + ")", primaries.Count == 1 && primaries[0] == "Video olarak dışa aktar…");
+            Check("araç şeridinde tek birincil düğme (" + string.Join(", ", primaries) + ")", primaries.Count == 1 && primaries[0] == "Dışa aktar");
 
             // Menü ekran görüntüleri: koyu ve açık tema
             foreach (ThemeKind kind in new[] { ThemeKind.Dark, ThemeKind.Light })

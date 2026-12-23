@@ -29,12 +29,12 @@ uniform shader image;
 uniform float2 uResolution;
 uniform float kind;        // @choice "Tek çizgi|Çapraz tarama|Sarmal" @label "Teknik" @default 1 @dice 0 2 @desc "Kazıma biçimi."
 uniform float frequency;   // @label "Çizgi sıklığı" @min 20 @max 180 @default 90 @dice 50 120 @desc "Kare yüksekliği boyunca çizgi sayısı."
-uniform float angleDeg;    // @label "Açı (°)" @min 0 @max 180 @default 8 @desc "Ana çizgilerin yönü."
+uniform float angleDeg;    // @label "Açı (°)" @min 0 @max 180 @default 8 @showIf "kind=0|1" @desc "Ana çizgilerin yönü."
 uniform float relief;      // @label "Kabartma" @min 0 @max 1.5 @default 0.6 @desc "Parlaklığın çizgileri ne kadar büktüğü."
 uniform float waviness;    // @label "Dalgalanma" @min 0 @max 1 @default 0.35 @group advanced @desc "El kazıması kıvrımı."
 uniform float contrast;    // @label "Ton karşıtlığı" @min 0.5 @max 2.5 @default 1.15 @group advanced @desc "Orta tonları boş kâğıda ya da dolu mürekkebe iter."
-uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Sarmalın merkezi (yatay)."
-uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Sarmalın merkezi (dikey)."
+uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @showIf "kind=2" @desc "Sarmalın merkezi (yatay)."
+uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @showIf "kind=2" @desc "Sarmalın merkezi (dikey)."
 
 // cos(2π·x): x tur cinsinden; yumuşatılmış üçgen dalga (hızlı, her cihazda aynı)
 float cosT(float x) {

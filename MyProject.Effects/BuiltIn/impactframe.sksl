@@ -1,0 +1,115 @@
+/*{
+  "schemaVersion": 1,
+  "code": "impactframe",
+  "name": "Darbe karesi",
+  "category": "Darbe",
+  "description": "Vuruş anında 1–3 kare boyunca görüntüyü sert, yüksek kontrastlı bir çizim karesine çevirir: siyah-beyaz, ters renk, çizgi ya da iki renk; anime/AMV darbe anı.",
+  "blend": "normal",
+  "intensityMax": 1,
+  "envelope": { "attackMs": 0, "holdMs": 50, "decayMs": 0, "curve": "linear" },
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Işın merkezi" } ],
+  "styles": [
+    { "name": "Manga", "params": { "kind": "Siyah-beyaz", "threshold": 0.5, "lineWidth": 7, "rays": 0.6 }, "envelope": { "holdMs": 60 } },
+    { "name": "Negatif çakma", "params": { "kind": "Ters renk", "rays": 0 }, "envelope": { "holdMs": 33 } },
+    { "name": "Eskiz", "params": { "kind": "Çizgi", "lineWidth": 9, "rays": 0.4 }, "envelope": { "holdMs": 90 } },
+    { "name": "Kızıl darbe", "params": { "kind": "İki renk", "colorA": "#14001E", "colorB": "#FF2A4D", "rays": 0.7 }, "envelope": { "holdMs": 66 } },
+    { "name": "Kâğıt ve mürekkep", "params": { "kind": "İki renk", "threshold": 0.34, "softness": 0.04, "contour": 0, "rays": 0, "colorA": "#050000", "colorB": "#F2EDE6" }, "envelope": { "holdMs": 33 } },
+    { "name": "Siyah + kırmızı + parlak", "params": { "kind": "İki renk", "threshold": 0.24, "softness": 0.07, "contour": 0, "rays": 0, "colorA": "#050000", "colorB": "#CC0809", "colorC": "#F01618", "highlight": 0.88 }, "envelope": { "holdMs": 33 } }
+  ]
+}*/
+// DARBE KARESİ. Gözle: vuruşla aynı karede görüntü bir anda "çizgi roman" olur, 1–3 kare sonra hiçbir iz bırakmadan geri döner.
+//   Siyah-beyaz : parlaklık 'Eşik'ten büyükse beyaz, küçükse siyah; nesne sınırlarında tersi renkte kontur (figür zeminle aynı
+//                 tarafa düşse bile kaybolmaz).
+//   Ters renk   : negatif, kontrast artırılmış; konturlar siyah.
+//   Çizgi       : açık zemin üstünde yalnız nesne kenarları koyu çizgi (karakalem).
+//   İki renk    : Siyah-beyaz ile aynı ayrım, ama koyu yer 'Koyu renk', açık yer 'Açık renk'.
+//   Yumuşaklık (Siyah-beyaz, İki renk): sert kesim yerine eşiğin çevresinde ince bir ara ton → baskı mürekkebi gibi. 0 = eskisi gibi sert.
+//   Parlak yer (Siyah-beyaz, İki renk): eşiğin üstündeki en parlak yerler üçüncü renge döner. Eşik 1 = kapalı.
+//   Rengi koru (Ters renk): yalnız parlaklık ters çevrilir, renk tonu yerinde kalır → sıcak palet turkuaza dönmez.
+// Işın (isteğe bağlı): merkezden kenara doğru incelip kalınlaşan "hız ışınları"; merkezin çevresi temiz kalır ki figür okunsun.
+// Işın, altındaki rengi TERSİNE çevirir: siyah yerde beyaz, beyaz yerde siyah görünür.
+// Zarf 0 → karışım 0 → kare aynen (bayt bayt).
+uniform shader image;
+uniform float2 uResolution;
+uniform float uEnv;
+uniform float uIntensity;
+uniform float uScale;
+uniform float uSeed;
+uniform float kind;        // @choice "Siyah-beyaz|Ters renk|Çizgi|İki renk" @label "Karakter" @default 0 @dice 0 3 @desc "Kareye uygulanan sert görünüm."
+uniform float threshold;   // @label "Eşik" @min 0.1 @max 0.9 @default 0.5 @dice 0.35 0.65 @desc "Açık/koyu ayrımının yapıldığı parlaklık; düşük = daha çok beyaz."
+uniform float lineWidth;   // @label "Çizgi kalınlığı (px)" @unit px @min 1 @max 16 @default 7 @dice 4 10 @desc "Kontur ve karakalem çizgisinin kalınlığı (1080p pikseli)."
+uniform float rays;        // @label "Işın çizgileri" @min 0 @max 1 @default 0 @dice 0 1 @desc "Merkezden fırlayan ışınların sıklığı; 0 = yok."
+uniform half3 colorA;      // @color @label "Koyu renk" @default #14001E @group advanced @showIf "kind=3" @desc "Yalnız İki renk: koyu bölgelerin rengi."
+uniform half3 colorB;      // @color @label "Açık renk" @default #FF2A4D @group advanced @showIf "kind=3" @desc "Yalnız İki renk: açık bölgelerin rengi."
+uniform float softness;    // @label "Yumuşaklık" @min 0 @max 0.3 @default 0 @group advanced @showIf "kind=0|3" @desc "Açık/koyu sınırının yumuşaklığı; 0 = bıçak gibi keskin."
+uniform float contour;     // @label "Kontur" @min 0 @max 1 @default 1 @group advanced @desc "Nesne sınırlarındaki çizginin gücü; 0 = kontursuz, düz leke."
+uniform float highlight;   // @label "Parlak yer eşiği" @min 0.5 @max 1 @default 1 @group advanced @showIf "kind=0|3" @desc "Bundan parlak yerler 'Parlak renk' olur; 1 = kapalı."
+uniform half3 colorC;      // @color @label "Parlak renk" @default #FFE0D0 @group advanced @showIf "kind=0|3" @desc "En parlak yerlerin üçüncü rengi (Parlak yer eşiği 1'in altındayken)."
+uniform float negMode;     // @choice "Tam negatif|Rengi koru" @label "Ters biçimi" @default 0 @group advanced @showIf "kind=1" @desc "Tam negatif: renkler karşıtına döner. Rengi koru: yalnız açık/koyu yer değiştirir, palet bozulmaz."
+uniform float cx;          // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @showIf "rays!=0" @desc "Işınların merkezi (yatay; 0 sol, 1 sağ)."
+uniform float cy;          // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @showIf "rays!=0" @desc "Işınların merkezi (dikey; 0 üst, 1 alt)."
+
+half4 main(float2 p) {
+    half4 c = image.eval(p);
+    float k = clamp(uEnv * uIntensity, 0.0, 1.0);
+    // kontur: sağdaki ve alttaki komşuyla renk farkı. 'w' piksel ötesi farklıysa burada bir sınır var → çizgi w piksel kalın.
+    // (Yalnız iki komşu: CPU'da her örnek ≈ 15 ms; toplam 3 örnek.)
+    float w = max(lineWidth, 1.0);
+    float3 dx = float3(image.eval(p + float2(w, 0.0)).rgb) - float3(c.rgb);
+    float3 dy = float3(image.eval(p + float2(0.0, w)).rgb) - float3(c.rgb);
+    float g = dot(abs(dx) + abs(dy), float3(0.3, 0.5, 0.2));          // 0 = düz alan, büyük = keskin sınır
+    float edge = smoothstep(0.14, 0.19, g) * contour;                  // dar geçiş: çizgi kenarı pürüzlü değil ama ara ton az
+
+    // ışınlar: açı yerine ucuz "elmas açısı" (0..4, GPU = CPU). Açı 96 dilime bölünür; her dilimde en çok bir sivri ışın.
+    float ray = 0.0;
+    // Hız notu: CPU'da (Skia) sıradan bir `if` bloğu hiçbir piksel girmese de hesaplanır; gövdesi tek turluk bir döngüye
+    // alınmış `if` ise atlanır. Işınsız karede ve ışınsız dilimlerde bu yüzden hiç ışın hesabı yapılmaz.
+    if (rays > 0.0) for (int once = 0; once < 1; once++) {
+        float2 v = p - float2(cx, cy) * uResolution;
+        float s = v.x / max(abs(v.x) + abs(v.y), 1e-3);                // −1..1
+        float ang = v.y >= 0.0 ? 1.0 - s : 3.0 + s;                    // 0..4
+        float a = ang * 24.0;
+        float id = floor(a);
+        float n = id + uSeed;
+        float h = fract(n * 0.618034);                                 // bu dilimde ışın var mı
+        if (h < rays * 0.75) for (int inner = 0; inner < 1; inner++) {
+            float h2 = fract(n * 0.754877);                            // nereden başlar, ne kadar kalın
+            float r = length(v);
+            float grow = clamp(r * (4.4 / length(uResolution)) - 0.75 - 0.66 * h2, 0.0, 1.0);   // iç uçta sivri, dışa kalınlaşır
+            // kenar yumuşatma yarım pikselden dar (ışın keskin kalır)
+            ray = clamp((grow * (0.18 + 0.3 * h) - abs(a - id - 0.5)) * max(r * 0.16, 4.0) + 0.5, 0.0, 1.0) * step(0.001, grow);
+        }
+    }
+
+    float3 src = float3(c.rgb);
+    float3 res;
+    if (kind > 0.5 && kind < 1.5) {                                    // Ters renk
+        float3 neg = 1.0 - src;
+        // Rengi koru: üç kanala AYNI sayı eklenir (1 − 2·parlaklık). Açık yer koyulur, koyu yer açılır; kanallar arası fark (ton) değişmez.
+        if (negMode > 0.5) neg = src + (1.0 - 2.0 * dot(src, float3(0.2126, 0.7152, 0.0722)));
+        float3 inv = clamp((neg - 0.5) * 1.7 + 0.5, 0.0, 1.0);
+        inv *= 1.0 - edge;
+        res = mix(inv, 1.0 - inv, ray);
+    } else {
+        float l = dot(src, float3(0.2126, 0.7152, 0.0722));
+        float m;                                                       // 1 = açık renk, 0 = koyu renk
+        if (kind > 1.5 && kind < 2.5) {
+            m = 1.0 - edge;                                            // Çizgi: yalnız konturlar koyu
+        } else {
+            // sert eşik; yalnız parlaklığın hızlı değiştiği yerde (g büyük) bir piksellik yumuşatma → düz alanlar hep tam siyah/beyaz
+            m = clamp((l - threshold) / max(g / w, 0.002) + 0.5, 0.0, 1.0);
+            // yumuşaklık: eşiğin ± softness çevresinde koyudan açığa S biçimli geçiş (yalnız istenirse hesaplanır)
+            if (softness > 0.0) for (int soft = 0; soft < 1; soft++) m = smoothstep(threshold - softness, threshold + softness, l);
+            m = mix(m, 1.0 - m, edge);                                 // sınırda ters renk: kontur
+        }
+        m = mix(m, 1.0 - m, ray);
+        float3 dark = float3(0.0);
+        float3 light = float3(1.0);
+        if (kind > 2.5) { dark = float3(colorA); light = float3(colorB); }
+        res = mix(dark, light, m);
+        // üçüncü renk: yalnız en parlak yerler (0,1'lik yumuşak geçişle); koyu tarafa (kontur, ışın) dokunmaz
+        if (highlight < 1.0 && (kind < 0.5 || kind > 2.5)) for (int hot = 0; hot < 1; hot++)
+            res = mix(res, float3(colorC), smoothstep(highlight, highlight + 0.1, l) * m);
+    }
+    return half4(half3(mix(src, res, k)), c.a);
+}

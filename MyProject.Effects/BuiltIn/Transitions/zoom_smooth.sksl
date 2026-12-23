@@ -1,0 +1,130 @@
+/*{
+  "schemaVersion": 1,
+  "code": "zoom_smooth",
+  "name": "Yakınlaşma (pürüzsüz)",
+  "category": "Geçiş",
+  "description": "Kamera üstel hızlanarak içeri dalar (2,5 kat), tepe bulanıklıkta sert keser ve giren klip aynı yönde büyüyerek hızla oturur.",
+  "kind": "transition",
+  "durationMs": 500,
+  "curve": "linear",
+  "handles": [ { "kind": "point", "x": "cx", "y": "cy", "label": "Merkez" } ]
+}*/
+// PÜRÜZSÜZ YAKINLAŞMA. Eski 'zoomin' (1→1,5 ölçek, 2 kopya, çapraz geçiş) yerine seçilebilecek yeni sürüm.
+//   x = ilk yarıda 2t, ikinci yarıda 2(1 − t)
+//   e(x) = (2^(6x) − 1) / 63  (üstel hızlan / hızlı dur)
+//   çıkan klip ölçeği  1 + (Z − 1)·e            1 → Z (= 2,5): içeri dalar
+//   giren klip ölçeği  1 / (1 + 0,4·(Z − 1)·e)  0,63 → 1: küçükten yerine büyür (AYNI yön: büyüme)
+//   zoom bulanıklığı: merkezden dışa doğru iz, boyu hızla orantılı; merkez hep net kalır.
+// Kesme t = 0,5'te SERT: iki klip hiç karıştırılmaz. Küçülen giren klibin kare dışı AYNA ile doldurulur (siyah yok).
+// Örnekleme: 12 örnek + piksel başına sabit sapma deseni (bkz. whip_smooth); renk kayması ağırlıkla, ek okumasız.
+// HIZ (T4-1): Skia CPU bir 'if' bloğunu ancak içinde döngü varsa (ve grupta o bloğa giren piksel yoksa) gerçekten atlar; düz 'if'
+// içindeki okumalar koşul sağlanmasa da hesaplanır (ölçüldü: 10 ms yerine 110–155 ms). Bu yüzden her örnek bloğu tek turluk bir
+// 'for (once)' içindedir. Örnekler döngüyle değil açık satırlarla yazılıdır (döngü içinde dönmek ≈ 1,5 kat pahalı).
+// Örnek sayısı izin PİKSEL boyuna bağlı: iz yoksa 1, 160 px'e kadar 8, daha uzunda 12.
+uniform shader from;
+uniform shader to;
+uniform float2 uResolution;
+uniform float uProgress;
+uniform float uSeed;
+uniform float amount;    // @label "Ölçek" @min 1.2 @max 4 @default 2.5 @desc "Kesme anındaki yakınlaşma katı; 2,5 = iki buçuk kat."
+uniform float blurLen;   // @label "Bulanıklık" @min 0 @max 0.6 @default 0.24 @desc "Kesme anındaki zoom bulanıklığının boyu (merkeze uzaklığa oranla)."
+uniform float chroma;    // @label "Renk kayması" @min 0 @max 1 @default 0.35 @desc "Kenarlara doğru kırmızı/mavi ayrışması; 0 = kapalı."
+uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Dalınan noktanın yatay yeri."
+uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Dalınan noktanın dikey yeri."
+
+// Ayna: kare dışına çıkan konum dört kenardan geri yansır.
+float2 zsMirror(float2 q, float2 r) { return r - abs(r - abs(q)); }
+
+half4 main(float2 p) {
+    bool first = uProgress < 0.5;
+    float x = first ? uProgress * 2.0 : (1.0 - uProgress) * 2.0;
+    float e2 = exp2(6.0 * x);
+    float z = 1.0 + (amount - 1.0) * (e2 - 1.0) * (1.0 / 63.0);
+    // giren klip daha az küçülür (1/1,6 → 1): çok küçülseydi ayna kopyaları kareyi kaleydoskop gibi doldururdu
+    float inv = first ? 1.0 / z : 1.0 + (z - 1.0) * 0.4;              // okuma vektörünün çarpanı (küçük = büyütme)
+    float L = blurLen * e2 * (1.0 / 64.0);
+    float2 res = uResolution;
+    float2 c = float2(cx, cy) * res;
+    float2 d = (p - c) * inv;
+    float len = length(d) * L;                                        // bu pikseldeki iz boyu (px): merkez kısa, kenar uzun
+    bool none = len <= 0.5;
+    bool fine = len > 160.0;
+    float j = fract(dot(floor(p), float2(0.754877, 0.569840)) + uSeed * 0.381966);
+    float2 st = d * (L * (fine ? 0.083333333 : 0.125));
+    float2 q = c + d * (1.0 - L * 0.5) + st * j;
+    half4 lo = half4(0.0);
+    half4 hi = half4(0.0);
+    if (first && none) {
+        for (int once = 0; once < 1; once++) {
+            lo = from.eval(zsMirror(q, res)) * 4.0;
+            hi = lo;
+        }
+    }
+    if (first && !none && !fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += from.eval(zsMirror(q, res));
+            lo += from.eval(zsMirror(q + st * 1.0, res));
+            lo += from.eval(zsMirror(q + st * 2.0, res));
+            lo += from.eval(zsMirror(q + st * 3.0, res));
+            hi += from.eval(zsMirror(q + st * 4.0, res));
+            hi += from.eval(zsMirror(q + st * 5.0, res));
+            hi += from.eval(zsMirror(q + st * 6.0, res));
+            hi += from.eval(zsMirror(q + st * 7.0, res));
+        }
+    }
+    if (first && fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += from.eval(zsMirror(q, res));
+            lo += from.eval(zsMirror(q + st * 1.0, res));
+            lo += from.eval(zsMirror(q + st * 2.0, res));
+            lo += from.eval(zsMirror(q + st * 3.0, res));
+            lo += from.eval(zsMirror(q + st * 4.0, res));
+            lo += from.eval(zsMirror(q + st * 5.0, res));
+            hi += from.eval(zsMirror(q + st * 6.0, res));
+            hi += from.eval(zsMirror(q + st * 7.0, res));
+            hi += from.eval(zsMirror(q + st * 8.0, res));
+            hi += from.eval(zsMirror(q + st * 9.0, res));
+            hi += from.eval(zsMirror(q + st * 10.0, res));
+            hi += from.eval(zsMirror(q + st * 11.0, res));
+        }
+    }
+    if (!first && none) {
+        for (int once = 0; once < 1; once++) {
+            lo = to.eval(zsMirror(q, res)) * 4.0;
+            hi = lo;
+        }
+    }
+    if (!first && !none && !fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += to.eval(zsMirror(q, res));
+            lo += to.eval(zsMirror(q + st * 1.0, res));
+            lo += to.eval(zsMirror(q + st * 2.0, res));
+            lo += to.eval(zsMirror(q + st * 3.0, res));
+            hi += to.eval(zsMirror(q + st * 4.0, res));
+            hi += to.eval(zsMirror(q + st * 5.0, res));
+            hi += to.eval(zsMirror(q + st * 6.0, res));
+            hi += to.eval(zsMirror(q + st * 7.0, res));
+        }
+    }
+    if (!first && fine) {
+        for (int once = 0; once < 1; once++) {
+            lo += to.eval(zsMirror(q, res));
+            lo += to.eval(zsMirror(q + st * 1.0, res));
+            lo += to.eval(zsMirror(q + st * 2.0, res));
+            lo += to.eval(zsMirror(q + st * 3.0, res));
+            lo += to.eval(zsMirror(q + st * 4.0, res));
+            lo += to.eval(zsMirror(q + st * 5.0, res));
+            hi += to.eval(zsMirror(q + st * 6.0, res));
+            hi += to.eval(zsMirror(q + st * 7.0, res));
+            hi += to.eval(zsMirror(q + st * 8.0, res));
+            hi += to.eval(zsMirror(q + st * 9.0, res));
+            hi += to.eval(zsMirror(q + st * 10.0, res));
+            hi += to.eval(zsMirror(q + st * 11.0, res));
+        }
+    }
+    // renk kayması: izin ön yarısında (hi) kırmızı, arka yarısında (lo) mavi ağır basar; ek okuma yok
+    half norm = fine ? half(1.0 / 12.0) : half(1.0 / 8.0);             // örnek sayısının tersi (iz yokken lo + hi = 8 × örnek)
+    half4 sum = (lo + hi) * norm;
+    half2 shiftRB = (hi.rb - lo.rb) * (norm * half(0.5 * chroma));
+    return half4(sum.r + shiftRB.x, sum.g, sum.b - shiftRB.y, 1.0);
+}

@@ -62,6 +62,21 @@ namespace MyProject.UI.Settings
             return WriteObject(obj);
         }
 
+        /// <summary>Kayıtlı arayüz dilini okur ("language": "tr" | "en"); okunamazsa Türkçe.</summary>
+        public static UiLanguage LoadLanguage()
+        {
+            JToken t = ReadObject()["language"];
+            string name = t != null && t.Type == JTokenType.String ? (string)t : null;
+            return string.Equals(name, "en", StringComparison.OrdinalIgnoreCase) ? UiLanguage.English : UiLanguage.Turkish;
+        }
+
+        public static bool SaveLanguage(UiLanguage language)
+        {
+            JObject obj = ReadObject();
+            obj["language"] = language == UiLanguage.English ? "en" : "tr";
+            return WriteObject(obj);
+        }
+
         /// <summary>Son açılan/kaydedilen projeler, en yenisi başta (en çok 8). Dosyanın hâlâ var olup olmadığına bakılmaz.</summary>
         public static List<string> LoadRecentProjects()
         {

@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -54,7 +55,7 @@ namespace MyProject.Engine
 
         // ---------------------------------------------------------------- Ortak
 
-        private static bool Run(CommandContext c, string name, JObject args, string p)
+        internal static bool Run(CommandContext c, string name, JObject args, string p)
         {
             CommandDef def = CommandRegistry.Find(name);
             int before = c.Errors.Count;
@@ -76,7 +77,7 @@ namespace MyProject.Engine
                 {
                     if (pp.Value.Type != JTokenType.Integer && pp.Value.Type != JTokenType.Float)
                     {
-                        c.Err(ErrorCodes.BadType, "'" + pp.Name + "' sayı olmalı, verilen " + pp.Value.ToString(Newtonsoft.Json.Formatting.None) + ".", "ör. {\"" + pp.Name + "\": 0.5}", p + ".params." + pp.Name);
+                        c.Err(ErrorCodes.BadType, Msg.T("engine.effect.mustBeANumberGot", "'{0}' sayı olmalı, verilen {1}.", pp.Name, pp.Value.ToString(Newtonsoft.Json.Formatting.None)), Msg.T("engine.sfx.eG05", "ör. {{\"{0}\": 0.5}}", pp.Name), p + ".params." + pp.Name);
                         return false;
                     }
                     prms[pp.Name] = Suggest.ToDouble(pp.Value);
@@ -86,26 +87,31 @@ namespace MyProject.Engine
             return true;
         }
 
+        /// <summary>Tarifin sesini üretir (önbelleğe WAV) ve havuzdaki medyasını verir (yoksa ekler). Başarısızsa null; hata yazılmıştır. Kombo bırakma da bunu kullanır.</summary>
+        internal static MediaRef EnsureMedia(CommandContext c, SynthSpec spec, string p)
+        {
+            MessageText error;
+            string path = SfxFiles.TryEnsure(spec.Kind, spec.Params, spec.Seed, out error);
+            if (path == null)
+            {
+                c.Err(ErrorCodes.RenderFailed, error, Msg.T("engine.music.checkThatTheCacheFolderIs", "önbellek klasörü yazılabilir mi kontrol edin: {0}", SfxFiles.CacheDirectory), p);
+                return null;
+            }
+            MediaRef media = c.Doc.MediaPool.FirstOrDefault(m => m.Kind == MediaRef.AudioKind && m.Synth != null && m.Synth.SameAs(spec) && m.Path == path);
+            if (media != null) return media;
+            var ma = new JObject { ["path"] = path, ["kind"] = MediaRef.AudioKind, ["durationMs"] = (long)spec.Params["durationMs"] };
+            if (!Run(c, "addMedia", ma, p)) return null;
+            media = c.Doc.FindMedia(c.Created[c.Created.Count - 1]);
+            media.Synth = spec.Clone();
+            return media;
+        }
+
         /// <summary>Sesi üretir (önbelleğe WAV), medyayı havuza koyar (aynı tarifli medya varsa onu kullanır) ve klibi ses izine koyar. Başarısızsa hata yazılmıştır.</summary>
         private static bool Place(CommandContext c, string kind, Dictionary<string, double> prms, int seed, long startMs, JToken volume, JToken track, string p, out string clipId)
         {
             clipId = null;
-            string error;
-            string path = SfxFiles.Ensure(kind, prms, seed, out error);
-            if (path == null)
-            {
-                c.Err(ErrorCodes.RenderFailed, error, "önbellek klasörü yazılabilir mi kontrol edin: " + SfxFiles.CacheDirectory, p);
-                return false;
-            }
-            var spec = new SynthSpec { Kind = kind, Seed = seed, Params = SfxLibrary.Resolve(kind, prms) };
-            MediaRef media = c.Doc.MediaPool.FirstOrDefault(m => m.Kind == MediaRef.AudioKind && m.Synth != null && m.Synth.SameAs(spec) && m.Path == path);
-            if (media == null)
-            {
-                var ma = new JObject { ["path"] = path, ["kind"] = MediaRef.AudioKind, ["durationMs"] = (long)spec.Params["durationMs"] };
-                if (!Run(c, "addMedia", ma, p)) return false;
-                media = c.Doc.FindMedia(c.Created[c.Created.Count - 1]);
-                media.Synth = spec;
-            }
+            MediaRef media = EnsureMedia(c, new SynthSpec { Kind = kind, Seed = seed, Params = SfxLibrary.Resolve(kind, prms) }, p);
+            if (media == null) return false;
             var ca = new JObject { ["media"] = media.Id, ["startMs"] = startMs };
             if (track != null) ca["track"] = track.DeepClone();
             if (!Run(c, "addClip", ca, p)) return false;
@@ -134,7 +140,7 @@ namespace MyProject.Engine
             int seed = a["seed"] != null ? (int)CommandContext.Long(a, "seed") : c.Rng.Next(1, MaxSeed + 1);
             string clipId;
             if (!Place(c, kind, prms, seed, CommandContext.Long(a, "atMs"), a["volume"], a["track"], p, out clipId)) return;
-            c.HistorySummary = SfxLibrary.Find(kind).Name + " " + Sec(CommandContext.Long(a, "atMs")) + " sn'de";
+            c.HistorySummary = Msg.T("engine.history.nameAtSeconds", "{0} {1} sn'de", Msg.Name("sfx", kind, SfxLibrary.Find(kind).Name), Msg.Dec(CommandContext.Long(a, "atMs") / 1000.0, "0.0##"));
         }
 
         // ---------------------------------------------------------------- placeSfxOnCuts
@@ -186,19 +192,20 @@ namespace MyProject.Engine
             if (every > 1) chosen = chosen.Where((o, i) => i % every == 0).ToList();
             if (chosen.Count == 0)
             {
-                c.Warnings.Add("Seçilen " + OnName(on) + " yok (projede hiç yok ya da fromMs/toMs/every hepsini dışarıda bıraktı); proje değişmedi.");
+                c.Warnings.Add(Msg.T("engine.sfx.thereAreNoneToUse", "Seçilen {0} yok (projede hiç yok ya da fromMs/toMs/every hepsini dışarıda bıraktı); proje değişmedi.", OnName(on)));
                 c.NoChange = true;
                 return;
             }
             if (chosen.Count > MaxPlaced)
             {
-                c.Err(ErrorCodes.OutOfRange, chosen.Count + " " + OnName(on) + " seçildi; tek komutta en çok " + MaxPlaced + " ses konur.",
-                    "every 2 ya da 4 deneyin; fromMs/toMs ile aralığı daraltın", p + ".every");
+                c.Err(ErrorCodes.OutOfRange, Msg.T("engine.sfx.selectedOneCommandPlacesAtMost", "{0} {1} seçildi; tek komutta en çok {2} ses konur.", chosen.Count, OnName(on), MaxPlaced),
+                    Msg.T("engine.sfx.tryEvery2Or4Narrow", "every 2 ya da 4 deneyin; fromMs/toMs ile aralığı daraltın"), p + ".every");
                 return;
             }
 
             int dur = SfxLibrary.DurationMsOf(kind, prms);
-            int placed = 0, skipped = 0;
+            ProjectEnd end = on == "beats" ? new ProjectEnd(c.Doc) : null;   // G106: yalnız vuruşta; kesme ve işaret kullanıcının koyduğu yerdedir
+            int placed = 0, skipped = 0, outside = 0;
             for (int i = 0; i < chosen.Count; i++)
             {
                 long start;
@@ -209,44 +216,46 @@ namespace MyProject.Engine
                     default: start = chosen[i].CutMs; break;
                 }
                 start += offset;
+                if (end != null && end.Excludes(chosen[i].CutMs, start)) { outside++; continue; }
                 if (start < 0) { skipped++; continue; }
                 int seed = (int)((baseSeed - 1 + (long)i) % MaxSeed) + 1;   // seed + i, 1..MaxSeed içinde kalır
                 string clipId;
                 if (!Place(c, kind, prms, seed, start, a["volume"], a["track"], p, out clipId)) return;
                 placed++;
             }
-            if (skipped > 0) c.Warnings.Add(skipped + " ses atlandı: başlangıcı 0'dan önce kalıyor (" + k.Code + " " + dur + " ms sürüyor; kesme çok başta). offsetMs ile kaydırın ya da süreyi kısaltın.");
-            if (placed == 0) { c.Warnings.Add("Hiçbir ses konmadı; proje değişmedi."); c.NoChange = true; return; }
+            if (skipped > 0) c.Warnings.Add(Msg.T("engine.sfx.soundsSkippedBeforeZero", "{0} ses atlandı: başlangıcı 0'dan önce kalıyor ({1} {2} ms sürüyor; kesme çok başta). offsetMs ile kaydırın ya da süreyi kısaltın.", skipped, k.Code, dur));
+            if (outside > 0) c.Warnings.Add(Msg.T("engine.intent.beatsSkippedOutsideTheVideoLength", "{0} vuruş atlandı: video süresinin ({1} ms) dışında.", outside, end.LimitMs));
+            if (placed == 0) { c.Warnings.Add(Msg.T("engine.sfx.noSoundsWerePlacedTheProject", "Hiçbir ses konmadı; proje değişmedi.")); c.NoChange = true; return; }
             c.HistorySummary = placed + " " + k.Code;
         }
 
-        private static string OnName(string on)
+        private static MessageText OnName(string on)
         {
             switch (on)
             {
-                case "cuts": return "kesme";
-                case "transitions": return "geçiş";
-                case "markers": return "işaret";
-                default: return "vuruş";
+                case "cuts": return Msg.T("engine.sfx.onCuts", "kesme");
+                case "transitions": return Msg.T("engine.sfx.onTransitions", "geçiş");
+                case "markers": return Msg.T("engine.sfx.onMarkers", "işaret");
+                default: return Msg.T("engine.sfx.onBeats", "vuruş");
             }
         }
 
         private static bool CollectBeats(CommandContext c, JObject a, string p, List<Occasion> into)
         {
             var cached = AnalysisAccess.Cached(c.Doc);
-            string why;
+            MessageText why;
             AnalyzedMedia src = AnalysisAccess.PickSource(cached, a["media"] != null ? (string)a["media"] : null, true, out why);
             if (src == null)
             {
-                bool missing = why == AnalysisAccess.MissingMessage;
-                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHint, a["media"] != null ? p + ".media" : p);
+                bool missing = why.Text == AnalysisAccess.MissingMessage;
+                c.Err(missing ? AnalysisAccess.MissingCode : ErrorCodes.NoMedia, why, AnalysisAccess.AnalyzeHintText, a["media"] != null ? p + ".media" : p);
                 return false;
             }
             if (src.Analysis.Confidence < 0.3)
             {
                 c.Err(AnalysisReports.LowConfidenceCode,
-                    "Vuruş güveni düşük (" + src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.30): bu sesin düzenli vuruşu yok ya da belirsiz.",
-                    "sesi kontrol edin; vuruş yerine on=cuts ya da markers kullanın", p + ".on");
+                    Msg.T("engine.sfx.beatConfidenceIsLow030", "Vuruş güveni düşük ({0} < 0.30): bu sesin düzenli vuruşu yok ya da belirsiz.", src.Analysis.Confidence.ToString("0.00", CultureInfo.InvariantCulture)),
+                    Msg.T("engine.sfx.checkTheAudioUseOnCuts", "sesi kontrol edin; vuruş yerine on=cuts ya da markers kullanın"), p + ".on");
                 return false;
             }
             foreach (ProjectBeat b in BeatPlacement.Select(ProjectAnalysis.BeatsInProject(c.Doc, src), new BeatPlacement.Filter { Every = 1 }))

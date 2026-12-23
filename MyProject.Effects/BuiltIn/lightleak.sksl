@@ -39,14 +39,14 @@ uniform float uTime;
 uniform float uSeed;
 uniform float uEnv;
 uniform float uIntensity;
-uniform float speed;      // @label "Hız (ekran/sn)" @min 0 @max 1 @default 0.15 @group advanced @dice 0.05 0.4 @desc "Lekelerin kenar boyunca saniyede kaç ekran kaydığı (Nefes al'da: nefes hızı); küçük değer ağır, rüya gibi akış verir."
+uniform float speed;      // @label "Hız (ekran/sn)" @min 0 @max 1 @default 0.15 @group advanced @dice 0.05 0.4 @showIf "motion!=1" @desc "Lekelerin kenar boyunca saniyede kaç ekran kaydığı (Nefes al'da: nefes hızı); küçük değer ağır, rüya gibi akış verir."
 uniform float strength;   // @label "Işık parlaklığı" @min 0 @max 1.5 @default 0.9 @dice 0.6 1.3 @desc "Işığın tepe parlaklığı; 1'in üstü lekelerin içini daha çok doyurur."
 uniform half3 color;      // @color @label "Renk 1" @default #FF8A3D @desc "Ana lekenin ana tonu; sıcak turuncu klasik film sızıntısıdır."
 uniform half3 color2;     // @color @label "Renk 2" @default #FFD36B @group advanced @desc "İkinci lekenin ana tonu; sarı tonlar ışığı daha parlak gösterir."
 uniform float origin;     // @choice "Otomatik (üst + sol)|Nokta" @label "Kaynak" @default 0 @desc "Otomatik: eski düzen, ışık üst ve sol kenardan sızar. Nokta: ışık Kaynak X/Y noktasından Yön'e doğru sızar."
-uniform float sx;         // @label "Kaynak X" @min 0 @max 1 @default 0 @group advanced @dice 0 1 @desc "Kaynak = Nokta iken ışığın girdiği noktanın yatay konumu (0 sol, 1 sağ); kenarda ya da köşede olabilir."
-uniform float sy;         // @label "Kaynak Y" @min 0 @max 1 @default 0.35 @group advanced @dice 0 1 @desc "Kaynak = Nokta iken ışığın girdiği noktanın dikey konumu (0 üst, 1 alt)."
-uniform float dir;        // @label "Yön (°)" @min 0 @max 360 @default 0 @group advanced @dice 0 360 @desc "Kaynak = Nokta iken ışığın sızma yönü; 0 sağa, 90 aşağı, 180 sola, 270 yukarı (saat yönü)."
+uniform float sx;         // @label "Kaynak X" @min 0 @max 1 @default 0 @group advanced @dice 0 1 @showIf "origin=1" @desc "Kaynak = Nokta iken ışığın girdiği noktanın yatay konumu (0 sol, 1 sağ); kenarda ya da köşede olabilir."
+uniform float sy;         // @label "Kaynak Y" @min 0 @max 1 @default 0.35 @group advanced @dice 0 1 @showIf "origin=1" @desc "Kaynak = Nokta iken ışığın girdiği noktanın dikey konumu (0 üst, 1 alt)."
+uniform float dir;        // @label "Yön (°)" @min 0 @max 360 @default 0 @group advanced @dice 0 360 @showIf "origin=1" @desc "Kaynak = Nokta iken ışığın sızma yönü; 0 sağa, 90 aşağı, 180 sola, 270 yukarı (saat yönü)."
 uniform float blobs;      // @int @label "Leke sayısı" @min 1 @max 4 @default 2 @dice 1 4 @desc "Kaç ışık lekesi olacağı (1–4); çok leke daha geniş, çok katmanlı bir sızıntı verir. 3–4 leke AĞIR ayardır: önizleme yavaşlayabilir."
 uniform float motion;     // @choice "Kay|Sabit|Nefes al" @label "Hareket" @default 0 @dice 0 2 @desc "Kay: lekeler yer değiştirir. Sabit: yerinde durur. Nefes al: yerinde durur, parlaklık yavaşça gidip gelir."
 

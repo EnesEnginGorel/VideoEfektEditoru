@@ -27,9 +27,9 @@ uniform float2 uResolution;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float mode;      // @choice "Daireyi aç|Daireye sar" @label "Yön" @default 1 @dice 0 1 @desc "Kutupsal dönüşümün yönü."
-uniform float wrap;      // @label "Tur" @min 0.1 @max 2 @default 1 @desc "Daireyi aç: kare genişliği kaç tam turu kaplasın."
-uniform float radius;    // @label "Yarıçap ölçeği" @min 0.1 @max 3 @default 1 @desc "Daireyi aç: dikey yönde ne kadar uzağa bakılacağı."
-uniform float scale;     // @label "Daire boyu" @min 0.1 @max 3 @default 1 @desc "Daireye sar: dairenin büyüklüğü."
+uniform float wrap;      // @label "Tur" @min 0.1 @max 2 @default 1 @showIf "mode=0" @desc "Daireyi aç: kare genişliği kaç tam turu kaplasın."
+uniform float radius;    // @label "Yarıçap ölçeği" @min 0.1 @max 3 @default 1 @showIf "mode=0" @desc "Daireyi aç: dikey yönde ne kadar uzağa bakılacağı."
+uniform float scale;     // @label "Daire boyu" @min 0.1 @max 3 @default 1 @showIf "mode=1" @desc "Daireye sar: dairenin büyüklüğü."
 uniform float amount;    // @label "Miktar" @min 0 @max 1 @default 1 @desc "0 = özgün kare, 1 = tam dönüşüm."
 uniform float cx;        // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Merkezin yatay yeri."
 uniform float cy;        // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Merkezin dikey yeri."

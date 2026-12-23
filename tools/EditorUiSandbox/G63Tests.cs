@@ -132,7 +132,7 @@ namespace EditorUiSandbox
             Check("yeni efekt seçildi: ItemInspector açıldı (renk anahtarı kartı: Damlalık · Otomatik renk), klip katman denetçisi gizlendi",
                 ii.Visible && ii.ItemId == fx && ii.KeyCardShown && !li.Visible && ii.EyedropperButton.Text == "Damlalık" && ii.AutoColorButton.Text == "Otomatik renk", ii.ItemId);
             Check("kart düğmeleri YAZILI (simge değil): Damlalık, Otomatik renk, ← Klip ayarlarına dön", ii.EyedropperButton.Visible && ii.AutoColorButton.Visible && ii.BackToClipButton.Text.Contains("Klip ayarlarına dön"));
-            Check("Renk anahtarı parametreleri görünür (ParamPanel otomatik çizdi)", ii.ParamPanel != null && ii.TitleText.StartsWith(fx));
+            Check("Renk anahtarı parametreleri görünür (ParamPanel otomatik çizdi)", ii.ParamPanel != null && !ii.TitleText.Contains(fx));
 
             // Ctrl+Z tamamen geri döndürür
             InvokeCmdKey(form, Keys.Control | Keys.Z);

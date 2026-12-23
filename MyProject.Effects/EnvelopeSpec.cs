@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -39,13 +40,20 @@ namespace MyProject.Effects
         /// <summary>Kurallı mı? Değilse Türkçe açıklama (ön ek yok), kurallıysa null.</summary>
         public string Validate()
         {
+            MessageText problem = ValidateText();
+            return problem == null ? null : problem.Text;
+        }
+
+        /// <summary><see cref="Validate"/> ile aynı, çeviri anahtarlı (G87).</summary>
+        public MessageText ValidateText()
+        {
             // Nyquist: 30 kare/sn'de saniyede 15'ten hızlı nabız görünmez — örnekleme hızının yarısını aşan dalga kareler arasına düşer.
             if (double.IsNaN(Hz) || Hz < MinHz || Hz > MaxHz)
-                return "hz = " + Hz.ToString(CultureInfo.InvariantCulture) + " geçersiz; 0,5–15 Hz aralığında olmalı (30 kare/sn'de 15 Hz'den hızlı nabız kareler arasına düşer, görünmez).";
+                return Msg.T("engine.pulse.hzIsInvalid", "hz = {0} geçersiz; 0,5–15 Hz aralığında olmalı (30 kare/sn'de 15 Hz'den hızlı nabız kareler arasına düşer, görünmez).", Hz.ToString(CultureInfo.InvariantCulture));
             if (double.IsNaN(Depth) || Depth < 0 || Depth > 1)
-                return "depth = " + Depth.ToString(CultureInfo.InvariantCulture) + " geçersiz; 0–1 aralığında olmalı (0 = nabız yok, 1 = tamamen sönüp yanar).";
+                return Msg.T("engine.pulse.depthIsInvalid", "depth = {0} geçersiz; 0–1 aralığında olmalı (0 = nabız yok, 1 = tamamen sönüp yanar).", Depth.ToString(CultureInfo.InvariantCulture));
             if (Array.IndexOf(Shapes, Shape) < 0)
-                return "shape = '" + Shape + "' geçersiz; geçerli değerler: " + string.Join(", ", Shapes) + ".";
+                return Msg.T("engine.pulse.shapeIsInvalid", "shape = '{0}' geçersiz; geçerli değerler: {1}.", Shape, string.Join(", ", Shapes));
             return null;
         }
     }
@@ -178,8 +186,8 @@ namespace MyProject.Effects
         /// <summary>Eğri adı geçerliyse null, değilse Türkçe hata ("bunu mu demek istediniz" dahil).</summary>
         public static string CheckCurve(string name)
         {
-            string error;
-            return Easing.IsValid(name, out error) ? null : error;
+            MessageText problem = Easing.Problem(name);
+            return problem == null ? null : problem.Text;
         }
 
         /// <summary>JSON'daki attackCurve + holdPulse'ı okur. prefix: hata ön eki ("Preset: envelope.", "Üst bilgi: envelope." ...). Hata varsa errors'a ekler.</summary>

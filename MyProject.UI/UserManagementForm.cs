@@ -14,6 +14,7 @@ namespace MyProject.UI
         public UserManagementForm()
         {
             InitializeComponent();
+            ApplyTexts();
             _userService = new UserService();
             LoadUsers();
             UiTheme.ApplyColorsOnly(this);
@@ -23,6 +24,7 @@ namespace MyProject.UI
         internal UserManagementForm(List<User> users)
         {
             InitializeComponent();
+            ApplyTexts();
             BindUsers(users);
             UiTheme.ApplyColorsOnly(this);
         }
@@ -35,7 +37,7 @@ namespace MyProject.UI
             }
             catch (Exception ex)
             {
-                MessageHelper.Error("Kullanıcılar yüklenirken hata oluştu: " + ex.Message);
+                MessageHelper.Error(UiText.F("users.loadFailed", ex.Message));
             }
         }
 
@@ -52,20 +54,20 @@ namespace MyProject.UI
 
             // Başlıklar
             if (dgvUsers.Columns["UserId"] != null) dgvUsers.Columns["UserId"].HeaderText = "ID";
-            if (dgvUsers.Columns["Email"] != null) dgvUsers.Columns["Email"].HeaderText = "E-Posta";
-            if (dgvUsers.Columns["FullName"] != null) dgvUsers.Columns["FullName"].HeaderText = "Ad Soyad";
-            if (dgvUsers.Columns["BirthDate"] != null) dgvUsers.Columns["BirthDate"].HeaderText = "Doğum Tarihi";
-            if (dgvUsers.Columns["RoleName"] != null) dgvUsers.Columns["RoleName"].HeaderText = "Rol";
-            if (dgvUsers.Columns["IsActive"] != null) dgvUsers.Columns["IsActive"].HeaderText = "Aktif Mi?";
-            if (dgvUsers.Columns["MustChangePassword"] != null) dgvUsers.Columns["MustChangePassword"].HeaderText = "İlk Giriş?";
-            if (dgvUsers.Columns["CreatedAt"] != null) dgvUsers.Columns["CreatedAt"].HeaderText = "Kayıt Tarihi";
+            if (dgvUsers.Columns["Email"] != null) dgvUsers.Columns["Email"].HeaderText = UiText.T("users.colEmail");
+            if (dgvUsers.Columns["FullName"] != null) dgvUsers.Columns["FullName"].HeaderText = UiText.T("users.colFullName");
+            if (dgvUsers.Columns["BirthDate"] != null) dgvUsers.Columns["BirthDate"].HeaderText = UiText.T("users.colBirthDate");
+            if (dgvUsers.Columns["RoleName"] != null) dgvUsers.Columns["RoleName"].HeaderText = UiText.T("users.colRole");
+            if (dgvUsers.Columns["IsActive"] != null) dgvUsers.Columns["IsActive"].HeaderText = UiText.T("users.colActive");
+            if (dgvUsers.Columns["MustChangePassword"] != null) dgvUsers.Columns["MustChangePassword"].HeaderText = UiText.T("users.colFirstLogin");
+            if (dgvUsers.Columns["CreatedAt"] != null) dgvUsers.Columns["CreatedAt"].HeaderText = UiText.T("users.colCreatedAt");
         }
 
         private User GetSelectedUser()
         {
             if (dgvUsers.SelectedRows.Count == 0)
             {
-                MessageHelper.Warning("Lütfen tablodan bir kullanıcı seçiniz.");
+                MessageHelper.Warning(UiText.T("users.pickOne"));
                 return null;
             }
 
@@ -89,9 +91,9 @@ namespace MyProject.UI
             if (user == null) return;
 
             bool newStatus = !user.IsActive;
-            string statusStr = newStatus ? "aktif" : "pasif";
+            string question = newStatus ? UiText.F("users.confirmActivate", user.FullName, user.Email) : UiText.F("users.confirmDeactivate", user.FullName, user.Email);
 
-            if (MessageHelper.Confirm($"'{user.FullName}' ({user.Email}) kullanıcısını {statusStr} yapmak istediğinize emin misiniz?"))
+            if (MessageHelper.Confirm(question))
             {
                 var result = _userService.SetUserActive(user.UserId, newStatus);
                 if (result.Success)
@@ -114,7 +116,7 @@ namespace MyProject.UI
             int newRoleId = user.RoleId == 1 ? 2 : 1;
             string newRoleName = newRoleId == 1 ? "Admin" : "User";
 
-            if (MessageHelper.Confirm($"'{user.FullName}' kullanıcısının rolünü '{newRoleName}' olarak değiştirmek istiyor musunuz?"))
+            if (MessageHelper.Confirm(UiText.F("users.confirmRole", user.FullName, newRoleName)))
             {
                 var result = _userService.UpdateUserRole(user.UserId, newRoleId);
                 if (result.Success)
@@ -137,6 +139,17 @@ namespace MyProject.UI
         private void btnClose_Click(object sender, EventArgs e)
         {
             this.Close();
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("users.title");
+            btnAddUser.Text = UiText.T("users.add");
+            btnToggleActive.Text = UiText.T("users.toggleActive");
+            btnChangeRole.Text = UiText.T("users.changeRole");
+            btnRefresh.Text = UiText.T("users.refresh");
+            btnClose.Text = UiText.T("users.close");
         }
     }
 }

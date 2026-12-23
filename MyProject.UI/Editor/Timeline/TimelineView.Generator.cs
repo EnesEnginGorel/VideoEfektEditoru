@@ -37,99 +37,7 @@ namespace MyProject.UI.Editor
         private string GeneratorName(ClipItem clip)
         {
             EffectDescriptor d = GeneratorLibrary.Resolve(_effects, clip.Generator.Effect);
-            return d != null ? d.Meta.Name : clip.Generator.Effect;
-        }
-
-        // ---------------------------------------------------------------- G59-b: çoğaltma ve yapıştırma
-
-        /// <summary>
-        /// Ctrl+D (üretici klip): aynı izde hemen sağdaki boş yere TAM kopya. Yeni fx kimlikleri belgenin sayacından ve bu Batch'te daha önce
-        /// kimlik tüketecek komutlardan hesaplanır (belirlenimli).
-        /// </summary>
-        private void AddGeneratorDuplicate(JArray cmds, ItemInfo it, long start, Dictionary<string, int> counters)
-        {
-            int fx;
-            _session.Document.IdCounters.TryGetValue("fx", out fx);
-            fx += cmds.Count(x => (string)x["command"] == "addEffect" || (string)x["command"] == "addGenerator");
-            counters["cl"]++;
-            var ids = new Dictionary<string, int>(StringComparer.Ordinal) { { "fx", fx } };
-            AppendGeneratorCopy(cmds, it.Clip, it.Track.Id, start, "cl_" + counters["cl"].ToString(CultureInfo.InvariantCulture), ids);
-        }
-
-        /// <summary>
-        /// Üretici klibin komutlarla yeniden kurulumu: addGenerator (tür, ayarlar, tohum, karışım) + öğenin güç/karışım/etiketi + klip ses alanları,
-        /// dönüşüm, maske, keyframe'ler, modülatörler ve klip efektleri. counters["fx"] ilerletilir.
-        /// </summary>
-        private static void AppendGeneratorCopy(JArray cmds, ClipItem c, string trackArg, long start, string clipId, Dictionary<string, int> counters)
-        {
-            EffectItem g = c.Generator;
-            var add = new JObject
-            {
-                ["generator"] = g.Effect, ["track"] = trackArg, ["startMs"] = start, ["durationMs"] = c.DurationMs.Value,
-                ["params"] = (JObject)g.Params.DeepClone(), ["blend"] = c.Blend ?? BlendModes.Normal
-            };
-            if (g.Seed > 0) add["seed"] = g.Seed;
-            cmds.Add(Cmd("addGenerator", add));
-            counters["fx"]++;
-            string generatorId = "fx_" + counters["fx"].ToString(CultureInfo.InvariantCulture);
-
-            var item = new JObject { ["id"] = generatorId };
-            if (g.Intensity != 1.0) item["intensity"] = g.Intensity;
-            if (g.Mix != 1.0) item["mix"] = g.Mix;
-            if (!string.IsNullOrEmpty(g.Label)) item["label"] = g.Label;
-            if (item.Count > 1) cmds.Add(Cmd("setItem", item));
-
-            var set = new JObject { ["id"] = clipId };
-            if (c.Volume != 1.0 && !c.Animations.ContainsKey("volume")) set["volume"] = c.Volume;
-            if (c.FadeInMs > 0) set["fadeInMs"] = c.FadeInMs;
-            if (c.FadeOutMs > 0) set["fadeOutMs"] = c.FadeOutMs;
-            if (set.Count > 1) cmds.Add(Cmd("setClip", set));
-
-            TransformData t = c.Transform;
-            if (t != null)
-            {
-                var tr = new JObject { ["id"] = clipId };
-                if (t.X != 0.5) tr["x"] = t.X;
-                if (t.Y != 0.5) tr["y"] = t.Y;
-                if (t.Scale != 1.0) tr["scale"] = t.Scale;
-                if (t.RotationDeg != 0) tr["rotationDeg"] = t.RotationDeg;
-                if (t.Opacity != 1.0) tr["opacity"] = t.Opacity;
-                if (t.FlipH) tr["flipH"] = true;
-                if (t.FlipV) tr["flipV"] = true;
-                if (t.Crop != null && (t.Crop.L != 0 || t.Crop.T != 0 || t.Crop.R != 0 || t.Crop.B != 0))
-                    tr["crop"] = new JObject { ["l"] = t.Crop.L, ["t"] = t.Crop.T, ["r"] = t.Crop.R, ["b"] = t.Crop.B };
-                if (tr.Count > 1) cmds.Add(Cmd("setTransform", tr));
-            }
-            if (c.Mask != null)
-                cmds.Add(Cmd("setMask", new JObject { ["id"] = clipId, ["mask"] = new JObject
-                {
-                    ["shape"] = c.Mask.Shape, ["x"] = c.Mask.X, ["y"] = c.Mask.Y, ["w"] = c.Mask.W, ["h"] = c.Mask.H, ["feather"] = c.Mask.Feather, ["invert"] = c.Mask.Invert
-                } }));
-            AppendKeyframes(cmds, clipId, c);
-            AppendModulators(cmds, clipId, c);
-            AppendKeyframes(cmds, generatorId, g);
-            AppendModulators(cmds, generatorId, g);
-            if (c.Effects == null) return;
-            foreach (EffectItem effect in c.Effects)
-            {
-                JObject args = EffectArgs(effect, effect.StartMs);
-                args["clip"] = clipId;
-                cmds.Add(Cmd("addEffect", args));
-                counters["fx"]++;
-                string effectId = "fx_" + counters["fx"].ToString(CultureInfo.InvariantCulture);
-                AppendKeyframes(cmds, effectId, effect);
-                AppendModulators(cmds, effectId, effect);
-            }
-        }
-
-        private static void AppendModulators(JArray cmds, string id, IAnimatable owner)
-        {
-            foreach (ModulatorSpec m in owner.Modulators)
-            {
-                JObject args = m.ToJson();
-                args.AddFirst(new JProperty("id", id));
-                cmds.Add(Cmd("setModulator", args));
-            }
+            return d != null ? EffectText.Name(d) : clip.Generator.Effect;
         }
 
         // ---------------------------------------------------------------- çizim
@@ -170,7 +78,7 @@ namespace MyProject.UI.Editor
         /// <summary>Çubuğun ipucu (fare üstündeyken).</summary>
         private string GeneratorTipText(ClipItem clip, string span)
         {
-            return clip.Id + " · " + GeneratorName(clip) + " (üretici) · " + span + "\nKenarlardan sürükleyerek kırpın, S ile kafadan bölün; ayarları sağdaki denetçide.";
+            return UiText.F("timeline.generatorTip", clip.Id, GeneratorName(clip), span);
         }
 
         /// <summary>

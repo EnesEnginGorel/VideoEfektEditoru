@@ -22,11 +22,15 @@ namespace MyProject.Video
 
         public bool HasAudio { get; private set; }
 
+        /// <summary>G83: kaynak şeffaf; çalışma kopyası alfayı koruyan biçimde (FFV1 bgra, .alpha.mov) yazılır.</summary>
+        public bool HasAlpha { get; private set; }
+
         /// <summary>Tek satır Türkçe özet (insan ve LLM için): "VFR 29,87 → 30/1; döndürme 90°; ..."</summary>
         public string Reason { get; private set; }
 
-        internal ImportPlan(FrameRate targetFps, int width, int height, bool toneMap, bool hasAudio, string reason)
+        internal ImportPlan(FrameRate targetFps, int width, int height, bool toneMap, bool hasAudio, string reason, bool hasAlpha = false)
         {
+            HasAlpha = hasAlpha;
             TargetFps = targetFps;
             Width = width;
             Height = height;
@@ -64,9 +68,12 @@ namespace MyProject.Video
             if (size.Width != info.DisplayWidth || size.Height != info.DisplayHeight)
                 parts.Add(info.DisplayWidth + "x" + info.DisplayHeight + " → " + size);
             if (!info.HasAudio) parts.Add("ses yok");
+            // HDR ton eşlemesi zinciri alfayı taşıyamaz: HDR + alfa (pratikte yok) bugünkü HDR yolundan gider, MediaImporter uyarır
+            bool alpha = info.HasAlpha && !info.IsHdr;
+            if (alpha) parts.Add("şeffaflık (alfa) korunuyor");
             if (parts.Count == 0) parts.Add("dönüşüm gerekmedi (" + size + ", " + target + "); yalnız standart çalışma biçimine çevrildi");
 
-            return new ImportPlan(target, size.Width, size.Height, info.IsHdr, info.HasAudio, string.Join("; ", parts.ToArray()));
+            return new ImportPlan(target, size.Width, size.Height, info.IsHdr, info.HasAudio, string.Join("; ", parts.ToArray()), alpha);
         }
 
         // Türkçe ondalık virgül: 29,87

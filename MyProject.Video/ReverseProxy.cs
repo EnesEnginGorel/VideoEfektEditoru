@@ -67,7 +67,14 @@ namespace MyProject.Video
                 for (int i = 0; i < 8; i++) sb.Append(h[i].ToString("x2", CultureInfo.InvariantCulture));
                 hash = sb.ToString();
             }
-            return Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".rev_" + hash + (r.HasVideo ? ".mp4" : ".m4a"));
+            return Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".rev_" + hash
+                + (r.HasVideo ? (IsAlpha(r) ? MediaImporter.AlphaSuffix : ".mp4") : ".m4a"));
+        }
+
+        // G83: kaynak alfalı çalışma kopyasıysa parçalar ve sonuç da FFV1 bgra (.alpha.mov): ters oynatınca şeffaflık kalır
+        private static bool IsAlpha(ReverseRequest r)
+        {
+            return r.HasVideo && MediaImporter.IsAlphaWorkingCopy(r.SourcePath);
         }
 
         /// <summary>Hazır mı? (Dosya yalnız doğrulandıktan sonra bu adı aldığı için varlığı yeterlidir.)</summary>
@@ -106,13 +113,16 @@ namespace MyProject.Video
 
         private static void Build(ReverseRequest r, string final, IProgress<double> progress, CancellationToken ct)
         {
-            string ext = r.HasVideo ? ".mp4" : ".m4a";
+            bool alpha = IsAlpha(r);
+            string ext = r.HasVideo ? (alpha ? MediaImporter.AlphaSuffix : ".mp4") : ".m4a";
+            string chunkExt = alpha ? ".mov" : ".mp4";
             string work = final + ".parts_" + Guid.NewGuid().ToString("N").Substring(0, 8);
             string part = final + ".part" + ext;
             try
             {
                 Directory.CreateDirectory(work);
-                long chunk = ChunkFrames(r.Fps);
+                // Alfalı parçada kare başına 4 bayt/piksel (yuv420p'nin 2,7 katı): bellek için parça yarıya iner
+                long chunk = alpha ? Math.Max(1, ChunkFrames(r.Fps) / 2) : ChunkFrames(r.Fps);
                 // Sonda kalan küçük artık (parçanın çeyreğinden az) bir önceki parçaya katılır: tek başına birkaç karelik parça olmasın
                 long chunks = r.FrameCount / chunk;
                 if (r.FrameCount - chunks * chunk > chunk / 4 || chunks == 0) chunks++;
@@ -130,8 +140,8 @@ namespace MyProject.Video
                     string name = "c" + i.ToString("00000", CultureInfo.InvariantCulture);
                     if (r.HasVideo)
                     {
-                        Run(VideoChunkArguments(r, a, b - a, Path.Combine(work, name + ".mp4")), ct);
-                        videoList.Append("file '").Append(name).Append(".mp4'\n");
+                        Run(VideoChunkArguments(r, a, b - a, Path.Combine(work, name + chunkExt)), ct);
+                        videoList.Append("file '").Append(name).Append(chunkExt).Append("'\n");
                     }
                     if (r.HasAudio)
                     {
@@ -186,14 +196,18 @@ namespace MyProject.Video
         {
             long from = Math.Max(0, firstFrame - LeadFrames), skip = firstFrame - from;
             double seek = (from - 0.5) * r.Fps.Den / r.Fps.Num;
-            string matrix = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";
+            bool alpha = IsAlpha(r);
+            string matrix = alpha ? "format=bgra" : "format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";
             string filter = "tpad=stop_mode=clone:stop=3,trim=start_frame=" + Inv(skip) + ":end_frame=" + Inv(skip + count) + ",reverse,setpts=N*" + Inv(r.Fps.Den) + "/" + Inv(r.Fps.Num) + "/TB,"
-                + "scale=" + Inv(r.Width) + ":" + Inv(r.Height) + ":flags=bicubic,setsar=1,format=yuv420p," + matrix;
+                + "scale=" + Inv(r.Width) + ":" + Inv(r.Height) + ":flags=bicubic,setsar=1," + matrix;
             int gop = Math.Max(1, (int)Math.Floor(r.Fps.Value / 2.0));   // çalışma kopyasıyla aynı: yarım saniyede bir anahtar kare (hızlı atlama)
             return "-nostdin -v error -y " + (from > 0 ? "-ss " + Seconds(seek) + " " : "") + "-i " + FfmpegProcess.Quote(r.SourcePath)
                 + " -map 0:v:0 -an -sn -dn -vf " + FfmpegProcess.Quote(filter) + " -frames:v " + Inv(count) + " -fps_mode passthrough"
-                + " -c:v libx264 -preset veryfast -crf 10 -g " + Inv(gop) + " -bf 0 -pix_fmt yuv420p"
-                + " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -video_track_timescale " + Inv(Timescale(r.Fps)) + " "
+                + (alpha
+                    ? " -c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1 -pix_fmt bgra"
+                    : " -c:v libx264 -preset veryfast -crf 10 -g " + Inv(gop) + " -bf 0 -pix_fmt yuv420p"
+                        + " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv")
+                + " -video_track_timescale " + Inv(Timescale(r.Fps)) + " "
                 + FfmpegProcess.Quote(output);
         }
 
@@ -241,6 +255,8 @@ namespace MyProject.Video
             if (frames != r.FrameCount)
                 throw new InvalidDataException("Ters çalışma kopyası doğrulamadan geçemedi: kare sayısı " + frames + ", beklenen " + r.FrameCount
                     + " (kaynak: " + r.SourcePath + "). İpucu: " + MediaImporter.SourceHint + ".");
+            if (IsAlpha(r) && !info.HasAlpha)
+                throw new InvalidDataException("Ters çalışma kopyasında alfa kanalı yok (pix_fmt " + info.PixelFormat + ", kaynak: " + r.SourcePath + ").");
             if (info.DisplayWidth != r.Width || info.DisplayHeight != r.Height)
                 throw new InvalidDataException("Ters çalışma kopyasının boyutu " + info.DisplayWidth + "x" + info.DisplayHeight + ", beklenen " + r.Width + "x" + r.Height + ".");
         }

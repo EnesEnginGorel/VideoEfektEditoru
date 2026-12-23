@@ -107,26 +107,26 @@ namespace MyProject.UI.Editor.Beats
         /// </summary>
         public static PlaceOnBeatsChoice AskPlace(IWin32Window owner, string effectName, bool canUseRange, Func<PlaceOnBeatsChoice, int> countFor, int maxCount)
         {
-            using (Form dlg = NewDialog(owner, "Her vuruşa efekt koy"))
+            using (Form dlg = NewDialog(owner, UiText.T("beats.placeTitle")))
             {
-                var title = new Label { Text = "'" + effectName + "' efekti müziğin vuruşlarına kopyalanır.", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
-                var every = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Hangi vuruşlar" };
-                every.Items.Add("Her vuruş");
-                every.Items.Add("Her 2. vuruş");
-                every.Items.Add("Her 4. (ölçü başı)");
+                var title = new Label { Text = UiText.F("beats.placeIntro", effectName), Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var every = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.whichBeats") };
+                every.Items.Add(UiText.T("beats.everyBeat"));
+                every.Items.Add(UiText.T("beats.every2"));
+                every.Items.Add(UiText.T("beats.every4Bar"));
                 every.SelectedIndex = 1;
-                var strong = new ToggleSwitch { Text = "Yalnız güçlü vuruşlar (güç ≥ 0,6)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Yalnız güçlüler" };
-                var accents = new ToggleSwitch { Text = "Yalnız vurgulu vuruşlar", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Yalnız vurgulu vuruşlar" };
-                ScrubSlider offset = ArgSlider("placeOnBeats", "offsetMs", "Ofset (ms)", PlaceOnBeatsChoice.DefaultOffsetMs, 10,
-                    "Negatif: efekt vuruştan önce başlar (tepesi sese denk gelsin). Pozitif: sonra.");
-                var byStrength = new ToggleSwitch { Text = "Şiddet vuruş gücüne göre", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Şiddet vuruş gücüne göre" };
-                var range = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Aralık", Enabled = canUseRange };
-                range.Items.Add("Tüm proje");
-                range.Items.Add("Seçili klipler");
+                var strong = new ToggleSwitch { Text = UiText.T("beats.strongOnlyLong"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.strongOnly") };
+                var accents = new ToggleSwitch { Text = UiText.T("beats.accentedOnly"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.accentedOnly") };
+                ScrubSlider offset = ArgSlider("placeOnBeats", "offsetMs", UiText.T("beats.offset"), PlaceOnBeatsChoice.DefaultOffsetMs, 10,
+                    UiText.T("beats.offsetHelp"));
+                var byStrength = new ToggleSwitch { Text = UiText.T("beats.intensityByBeat"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.intensityByBeat") };
+                var range = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.range"), Enabled = canUseRange };
+                range.Items.Add(UiText.T("beats.wholeProject"));
+                range.Items.Add(UiText.T("beats.selectedClips"));
                 range.SelectedIndex = 0;
-                var summary = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "Yerleştirme özeti" };
-                var ok = new RoundButton { Text = "Koy", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Vuruşlara koy" };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var summary = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = UiText.T("beats.placeSummary") };
+                var ok = new RoundButton { Text = UiText.T("beats.place"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = UiText.T("beats.placeOnBeats") };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
 
@@ -144,8 +144,8 @@ namespace MyProject.UI.Editor.Beats
                     PlaceOnBeatsChoice c = read();
                     int n = countFor(c);
                     bool tooMany = n > maxCount;
-                    string when = c.OffsetMs == 0 ? "tam vuruşta başlar" : "vuruştan " + Math.Abs(c.OffsetMs) + (c.OffsetMs < 0 ? " ms önce" : " ms sonra") + " başlar";
-                    summary.Text = n == 0 ? "Bu seçimde vuruş yok." : "≈ " + n + " efekt konacak" + (tooMany ? " — en çok " + maxCount + "; 'Her 2.' ya da 'Her 4.' deneyin." : "; her biri " + when + ".");
+                    string when = c.OffsetMs == 0 ? UiText.T("beats.startsOnBeat") : c.OffsetMs < 0 ? UiText.F("beats.startsBefore", Math.Abs(c.OffsetMs)) : UiText.F("beats.startsAfter", Math.Abs(c.OffsetMs));
+                    summary.Text = n == 0 ? UiText.T("beats.noBeatsInSelection") : (tooMany ? UiText.F("beats.willPlaceTooMany", n, maxCount) : UiText.F("beats.willPlace", n, when));
                     summary.ForeColor = n == 0 || tooMany ? UiTheme.Danger : UiTheme.MutedText;
                     ok.Enabled = n > 0 && !tooMany;
                 };
@@ -188,20 +188,20 @@ namespace MyProject.UI.Editor.Beats
         /// <summary>G72: vuruşa hizalama ayarları: hangi kenar + en çok kaydırma. İptal → null.</summary>
         public static AlignChoice AskAlign(IWin32Window owner, int itemCount)
         {
-            using (Form dlg = NewDialog(owner, "Vuruşa hizala"))
+            using (Form dlg = NewDialog(owner, UiText.T("beats.alignTitle")))
             {
-                var title = new Label { Text = "Seçili " + itemCount + " öğe en yakın vuruşa kaydırılır; uzunlukları değişmez (tek geri al adımı).", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
-                var edgeLabel = new Label { Text = "Kenar", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var edge = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Kenar" };
-                edge.Items.Add("Başlangıç");
-                edge.Items.Add("Bitiş");
+                var title = new Label { Text = UiText.F("beats.alignIntro", itemCount), Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var edgeLabel = new Label { Text = UiText.T("beats.edge"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var edge = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.edge") };
+                edge.Items.Add(UiText.T("beats.edgeStart"));
+                edge.Items.Add(UiText.T("beats.edgeEnd"));
                 edge.SelectedIndex = 0;
-                ScrubSlider shift = ArgSlider("alignToBeats", "maxShiftMs", "En çok kaydırma (ms)", AlignChoice.DefaultMaxShiftMs, 10,
-                    "En yakın vuruş bundan uzaksa öğe yerinde kalır.");
+                ScrubSlider shift = ArgSlider("alignToBeats", "maxShiftMs", UiText.T("beats.maxShiftAlign"), AlignChoice.DefaultMaxShiftMs, 10,
+                    UiText.T("beats.alignMaxHelp"));
                 shift.SoftMaximum = 1000;
-                var hint = new Label { Text = "En yakın vuruş bundan uzaksa öğe yerinde kalır.", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var ok = new RoundButton { Text = "Hizala", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Vuruşa hizala" };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var hint = new Label { Text = UiText.T("beats.alignMaxHelp"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var ok = new RoundButton { Text = UiText.T("beats.align"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = UiText.T("beats.alignTitle") };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
                 var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
@@ -233,30 +233,30 @@ namespace MyProject.UI.Editor.Beats
         /// </summary>
         public static TransitionsOnBeatsChoice AskTransitions(IWin32Window owner, IList<KeyValuePair<string, string>> transitions, bool canUseRange, Func<int, bool, int> countFor, int maxCount)
         {
-            using (Form dlg = NewDialog(owner, "Vuruşlarda geçiş"))
+            using (Form dlg = NewDialog(owner, UiText.T("beats.transitionsTitle")))
             {
-                var title = new Label { Text = "Video, müziğin vuruşlarında bölünür ve her kesmeye seçtiğiniz geçiş konur (tek geri al adımı).", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
-                var kindLabel = new Label { Text = "Geçiş", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var kind = new RoundComboBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Geçiş türü" };
+                var title = new Label { Text = UiText.T("beats.transitionsIntro"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var kindLabel = new Label { Text = UiText.T("beats.transition"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var kind = new RoundComboBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.transitionKind") };
                 foreach (KeyValuePair<string, string> t in transitions) kind.Items.Add(t.Value);
                 int push = 0;
                 for (int i = 0; i < transitions.Count; i++) if (transitions[i].Key == "push") push = i;
                 kind.SelectedIndex = push;
-                var every = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Hangi vuruşlar" };
-                every.Items.Add("Her vuruş");
-                every.Items.Add("Her 2.");
-                every.Items.Add("Her 4. (ölçü)");
-                every.Items.Add("Her 8.");
+                var every = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.whichBeats") };
+                every.Items.Add(UiText.T("beats.everyBeat"));
+                every.Items.Add(UiText.T("beats.every2Short"));
+                every.Items.Add(UiText.T("beats.every4Measure"));
+                every.Items.Add(UiText.T("beats.every8"));
                 every.SelectedIndex = 2;
-                var range = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Aralık", Enabled = canUseRange };
-                range.Items.Add("Tüm proje");
-                range.Items.Add("Seçili klipler");
+                var range = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.range"), Enabled = canUseRange };
+                range.Items.Add(UiText.T("beats.wholeProject"));
+                range.Items.Add(UiText.T("beats.selectedClips"));
                 range.SelectedIndex = 0;
-                var durationLabel = new Label { Text = "Geçiş süresi, ms (0 = otomatik)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var duration = new NumberBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Minimum = 0, Maximum = TransitionRules.MaxDurationMs, Increment = 50, Value = 0, AccessibleName = "Geçiş süresi" };
+                var durationLabel = new Label { Text = UiText.T("beats.transitionMs"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var duration = new NumberBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Minimum = 0, Maximum = TransitionRules.MaxDurationMs, Increment = 50, Value = 0, AccessibleName = UiText.T("beats.transitionLength") };
                 var summary = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var ok = new RoundButton { Text = "Geçiş koy", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Vuruşlara geçiş koy" };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var ok = new RoundButton { Text = UiText.T("beats.addTransitions"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = UiText.T("beats.addTransitionsOnBeats") };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
 
@@ -265,7 +265,7 @@ namespace MyProject.UI.Editor.Beats
                 {
                     int n = countFor(values[Math.Max(0, every.SelectedIndex)], range.SelectedIndex == 1);
                     bool tooMany = n > maxCount;
-                    summary.Text = n == 0 ? "Bu seçimde vuruş yok." : "≈ " + n + " kesim yapılacak" + (tooMany ? " — en çok " + maxCount + "; daha seyrek seçin." : ".");
+                    summary.Text = n == 0 ? UiText.T("beats.noBeatsInSelection") : (tooMany ? UiText.F("beats.willCutTooMany", n, maxCount) : UiText.F("beats.willCut", n));
                     summary.ForeColor = n == 0 || tooMany ? UiTheme.Danger : UiTheme.MutedText;
                     ok.Enabled = n > 0 && !tooMany;
                 };
@@ -313,24 +313,24 @@ namespace MyProject.UI.Editor.Beats
         /// </summary>
         public static HitFrameChoice AskHitFrame(IWin32Window owner, IList<KeyValuePair<string, string>> looks, int minMs, int maxMs, int defaultMs)
         {
-            using (Form dlg = NewDialog(owner, "Darbe karesi"))
+            using (Form dlg = NewDialog(owner, UiText.T("beats.hitTitle")))
             {
-                var title = new Label { Text = "Oynatma çizgisindeki kare donar; üstüne yakınlaşma, ışın, flaş ve \"POW!\" yazısı gelir (tek geri al adımı).", Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
-                var msLabel = new Label { Text = "Donma süresi (ms)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var ms = new NumberBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Minimum = minMs, Maximum = maxMs, Increment = 50, Value = defaultMs, AccessibleName = "Donma süresi" };
-                var lookLabel = new Label { Text = "Görünüm", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var look = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Görünüm" };
+                var title = new Label { Text = UiText.T("beats.hitIntro"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var msLabel = new Label { Text = UiText.T("beats.freezeMs"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var ms = new NumberBox { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, Minimum = minMs, Maximum = maxMs, Increment = 50, Value = defaultMs, AccessibleName = UiText.T("beats.freezeLength") };
+                var lookLabel = new Label { Text = UiText.T("beats.look"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var look = new SegmentedTabs { Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.look") };
                 foreach (KeyValuePair<string, string> l in looks) look.Items.Add(l.Value);
                 look.SelectedIndex = 0;
-                var keep = new ToggleSwitch { Text = "Müziği kaydırma", Checked = true, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Müziği kaydırma" };
-                var keepHint = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft, ForeColor = UiTheme.MutedText, AccessibleName = "Kaydırma açıklaması" };
-                var ok = new RoundButton { Text = "Uygula", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Darbe karesini uygula" };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var keep = new ToggleSwitch { Text = UiText.T("beats.shiftMusic"), Checked = true, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.shiftMusic") };
+                var keepHint = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft, ForeColor = UiTheme.MutedText, AccessibleName = UiText.T("beats.shiftHelp") };
+                var ok = new RoundButton { Text = UiText.T("beats.apply"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = UiText.T("beats.applyHit") };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
                 Action refresh = () => keepHint.Text = keep.Checked
-                    ? "Video uzamaz: donmuş kare, klibin devamının üstüne yazılır. Müzik ve yazılar yerinde kalır."
-                    : "Video donma süresi kadar uzar: sağdaki klipler kayar (müziğe göre ayar kayabilir).";
+                    ? UiText.T("beats.hitNoShift")
+                    : UiText.T("beats.hitShift");
                 keep.CheckedChanged += (s, e) => refresh();
 
                 var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
@@ -367,21 +367,21 @@ namespace MyProject.UI.Editor.Beats
         /// </summary>
         public static CutChoice AskCut(IWin32Window owner, CutPreview first, Func<CutChoice, CancellationToken, Task<CutPreview>> preview)
         {
-            using (Form dlg = NewDialog(owner, "Sessiz yerleri kes"))
+            using (Form dlg = NewDialog(owner, UiText.T("beats.silenceTitle")))
             {
                 var defaults = new CutChoice();
-                var head = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft, AccessibleName = "Kesim özeti" };
-                ScrubSlider threshold = ArgSlider("cutSilences", "thresholdDb", "Eşik (dB)", defaults.ThresholdDb, 1,
-                    "Bu düzeyin altı sessiz sayılır. Büyütürseniz (ör. -25) daha çok yer sessiz çıkar.");
-                ScrubSlider minMs = ArgSlider("cutSilences", "minMs", "En kısa sessizlik (ms)", defaults.MinMs, 50,
-                    "Bundan kısa duraklar (nefes arası) kesilmez.");
+                var head = new Label { Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft, AccessibleName = UiText.T("beats.cutSummary") };
+                ScrubSlider threshold = ArgSlider("cutSilences", "thresholdDb", UiText.T("beats.threshold"), defaults.ThresholdDb, 1,
+                    UiText.T("beats.thresholdHelp"));
+                ScrubSlider minMs = ArgSlider("cutSilences", "minMs", UiText.T("beats.minSilence"), defaults.MinMs, 50,
+                    UiText.T("beats.minSilenceHelp"));
                 minMs.SoftMaximum = 3000;
-                ScrubSlider padding = ArgSlider("cutSilences", "paddingMs", "Pay (ms)", defaults.PaddingMs, 10,
-                    "Sessizliğin iki ucunda bırakılan süre: konuşmanın başı ve sonu yutulmasın.");
-                var ripple = new ToggleSwitch { Text = "Arkadakileri kaydır (ripple)", Checked = defaults.Ripple, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = "Arkadakileri kaydır" };
-                var list = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.TopLeft, AutoSize = false, AccessibleName = "Kesilecek aralıklar" };
-                var cut = new RoundButton { Text = "Kes", Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "Sessizlikleri kes" };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                ScrubSlider padding = ArgSlider("cutSilences", "paddingMs", UiText.T("beats.padding"), defaults.PaddingMs, 10,
+                    UiText.T("beats.paddingHelp"));
+                var ripple = new ToggleSwitch { Text = UiText.T("beats.rippleLong"), Checked = defaults.Ripple, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, AccessibleName = UiText.T("beats.ripple") };
+                var list = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.TopLeft, AutoSize = false, AccessibleName = UiText.T("beats.rangesToCut") };
+                var cut = new RoundButton { Text = UiText.T("menu.cut"), Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = UiText.T("beats.cutSilences") };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
                 cut.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
 
@@ -403,11 +403,11 @@ namespace MyProject.UI.Editor.Beats
                     int mine = ++version;
                     cut.Enabled = false;
                     head.ForeColor = UiTheme.MutedText;
-                    head.Text = "Sessiz yerler yeniden aranıyor…";
+                    head.Text = UiText.T("beats.searchingSilence");
                     CutPreview p;
                     try { p = await preview(read(), closing.Token); }
                     catch (OperationCanceledException) { return; }
-                    catch (Exception ex) { p = new CutPreview { Summary = "Önizleme hesaplanamadı: " + ex.Message }; }
+                    catch (Exception ex) { p = new CutPreview { Summary = UiText.F("beats.previewFailed", ex.Message) }; }
                     if (mine != version || dlg.IsDisposed || closing.IsCancellationRequested) return;   // eski ayarın geç gelen sonucu atılır
                     show(p);
                 };
@@ -446,14 +446,14 @@ namespace MyProject.UI.Editor.Beats
         /// <summary>G72: işarete ad verme kutusu. Enter = Kaydet, Esc = Vazgeç; "İşareti sil" de burada (eskiden çift tık silerdi). İptal → null.</summary>
         public static MarkerNameChoice AskMarkerName(IWin32Window owner, string where, string initial)
         {
-            using (Form dlg = NewDialog(owner, "İşaret adı"))
+            using (Form dlg = NewDialog(owner, UiText.T("beats.markerName")))
             {
-                var title = new Label { Text = "İşaretin adı (boş bırakırsanız ad kaldırılır)", Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var box = new RoundInputBox { Dock = DockStyle.Top, Text = initial ?? string.Empty, MaxLength = 60, PlaceholderText = "ör. Nakarat", AccessibleName = "İşaretin adı" };
+                var title = new Label { Text = UiText.T("beats.markerNameHelp"), Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
+                var box = new RoundInputBox { Dock = DockStyle.Top, Text = initial ?? string.Empty, MaxLength = 60, PlaceholderText = UiText.T("beats.markerExample"), AccessibleName = UiText.T("beats.markerNameOf") };
                 var hint = new Label { Text = where, Dock = DockStyle.Top, Height = UiTheme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
-                var ok = new RoundButton { Text = "Kaydet", Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = "İşaret adını kaydet" };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
-                var delete = new RoundButton { Text = "İşareti sil", Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Left, AccessibleName = "İşareti sil" };
+                var ok = new RoundButton { Text = UiText.T("common.save"), Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = UiText.T("beats.saveMarkerName") };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                var delete = new RoundButton { Text = UiText.T("beats.deleteMarker"), Kind = ButtonKind.Danger, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Left, AccessibleName = UiText.T("beats.deleteMarker") };
                 bool remove = false;
                 ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
                 cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
@@ -480,10 +480,35 @@ namespace MyProject.UI.Editor.Beats
             }
         }
 
+        /// <summary>Geri dönüşü kullanıcıya sorulan iş: okText = devam, Esc / Vazgeç = false.</summary>
+        internal static bool Confirm(IWin32Window owner, string title, string text, string okText)
+        {
+            using (Form dlg = NewDialog(owner, title))
+            {
+                var label = new Label { Text = text, Dock = DockStyle.Top, Height = UiTheme.ControlHeight * 2, TextAlign = ContentAlignment.TopLeft };
+                var ok = new RoundButton { Text = okText, Kind = ButtonKind.Primary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right, AccessibleName = okText };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), AccessibleName = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight, Dock = DockStyle.Right };
+                ok.Click += (s, e) => dlg.DialogResult = DialogResult.OK;
+                cancel.Click += (s, e) => dlg.DialogResult = DialogResult.Cancel;
+                var bar = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight };
+                bar.Controls.Add(ok);
+                bar.Controls.Add(new Panel { Dock = DockStyle.Right, Width = UiTheme.Space2 });
+                bar.Controls.Add(cancel);
+                dlg.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = UiTheme.Space4 });
+                dlg.Controls.Add(bar);
+                dlg.Controls.Add(label);
+                FitHeight(dlg, UiTheme.SidePanelWidth * 2);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                UiTheme.Apply(dlg);
+                return dlg.ShowDialog(owner) == DialogResult.OK;
+            }
+        }
+
         private static Panel Gap() { return new Panel { Dock = DockStyle.Top, Height = UiTheme.Space2 }; }
 
         /// <summary>Sayı kaydırıcısı; alt ve üst sınır komutun KENDİ şemasından okunur (motor sınırı değişirse pencere de uyar).</summary>
-        private static ScrubSlider ArgSlider(string command, string argument, string label, int value, int step, string description)
+        internal static ScrubSlider ArgSlider(string command, string argument, string label, int value, int step, string description)
         {
             JToken schema = CommandRegistry.All.First(c => c.Name == command).ArgsSchema["properties"][argument];
             return new ScrubSlider

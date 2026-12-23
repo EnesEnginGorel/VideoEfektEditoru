@@ -42,8 +42,8 @@ namespace MyProject.UI.Editor.Project
     /// <summary>Gerçek pencereler: temalı soru kutusu, Windows dosya seçicileri, hata için MessageBox.</summary>
     public sealed class ProjectDialogs : IProjectDialogs
     {
-        private const string AppTitle = "Video Efekt Editörü";
-        private const string ProjectFilter = "Video efekt projesi (*.vfxproj)|*.vfxproj|Tüm dosyalar|*.*";
+        private static string AppTitle { get { return UiText.T("project.appTitle"); } }
+        private static string ProjectFilter { get { return UiText.T("project.fileFilter"); } }
         private readonly IWin32Window _owner;
 
         public ProjectDialogs(IWin32Window owner)
@@ -53,18 +53,17 @@ namespace MyProject.UI.Editor.Project
 
         public SaveChangesAnswer AskSaveChanges(string projectName)
         {
-            int choice = Ask("Kaydedilmemiş değişiklikler",
-                "'" + projectName + "' projesinde kaydedilmemiş değişiklikler var. Kapatmadan önce kaydedilsin mi?",
-                "Kaydet", "Kaydetme", "İptal");
+            int choice = Ask(UiText.T("project.unsavedTitle"),
+                UiText.F("project.unsavedMessage", projectName),
+                UiText.T("common.save"), UiText.T("project.dontSave"), UiText.T("common.abort"));
             return choice == 0 ? SaveChangesAnswer.Save : choice == 1 ? SaveChangesAnswer.Discard : SaveChangesAnswer.Cancel;
         }
 
         public bool AskLoadExternal(string projectName)
         {
-            int choice = Ask("Proje dosyası dışarıda değişti",
-                "'" + projectName + "' dosyası başka bir program tarafından değiştirildi, ama sizin de kaydedilmemiş değişiklikleriniz var.\n"
-                + "Dosyadaki sürümü yüklerseniz kendi değişikliklerinize Ctrl+Z ile dönebilirsiniz.",
-                "Dosyadaki sürümü yükle", "Benimkini koru", null);
+            int choice = Ask(UiText.T("project.externalTitle"),
+                UiText.F("project.externalMessage", projectName),
+                UiText.T("project.loadFileVersion"), UiText.T("project.keepMine"), null);
             return choice == 0;
         }
 
@@ -72,7 +71,7 @@ namespace MyProject.UI.Editor.Project
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "Proje Aç";
+                dlg.Title = UiText.T("project.openTitle");
                 dlg.Filter = ProjectFilter;
                 if (!string.IsNullOrEmpty(initialDirectory) && Directory.Exists(initialDirectory)) dlg.InitialDirectory = initialDirectory;
                 return dlg.ShowDialog(_owner) == DialogResult.OK ? dlg.FileName : null;
@@ -83,7 +82,7 @@ namespace MyProject.UI.Editor.Project
         {
             using (var dlg = new SaveFileDialog())
             {
-                dlg.Title = "Projeyi Farklı Kaydet";
+                dlg.Title = UiText.T("project.saveAsTitle");
                 dlg.Filter = ProjectFilter;
                 dlg.DefaultExt = "vfxproj";
                 dlg.AddExtension = true;
@@ -98,8 +97,8 @@ namespace MyProject.UI.Editor.Project
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "Videoyu bul: " + missingName;
-                dlg.Filter = "Video dosyaları|*.mp4;*.mov;*.mkv;*.avi|Tüm dosyalar|*.*";
+                dlg.Title = UiText.F("project.locateVideo", missingName);
+                dlg.Filter = UiText.T("project.videoFilter");
                 if (!string.IsNullOrEmpty(initialDirectory) && Directory.Exists(initialDirectory)) dlg.InitialDirectory = initialDirectory;
                 return dlg.ShowDialog(_owner) == DialogResult.OK ? dlg.FileName : null;
             }

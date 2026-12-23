@@ -16,15 +16,16 @@ namespace MyProject.UI
         public ChangePasswordForm(User user, bool isFirstLogin = false)
         {
             InitializeComponent();
+            ApplyTexts();
             _user = user;
             _isFirstLogin = isFirstLogin;
             _passwordService = new PasswordService();
 
             if (_isFirstLogin)
             {
-                this.Text = "İlk Giriş - Zorunlu Parola Değiştirme";
-                lblOldPassword.Text = "Geçici Parolanız:";
-                btnCancel.Text = "Vazgeç (Çıkış)";
+                this.Text = UiText.T("changePass.firstTitle");
+                lblOldPassword.Text = UiText.T("changePass.tempPassword");
+                btnCancel.Text = UiText.T("changePass.abortFirst");
             }
 
             lblPolicy.ForeColor = UiTheme.MutedText;   // tasarımcının DarkSlateGray'i koyu temada okunmaz: soluk metin rolü
@@ -60,7 +61,7 @@ namespace MyProject.UI
             }
 
             RememberedCredentials.Clear();   // "Şifremi hatırla" kaydı artık eski parolayı tutuyor
-            MessageHelper.Info("Parolanız başarıyla güncellendi.");
+            MessageHelper.Info(UiText.T("changePass.done"));
             _user.MustChangePassword = false;
             this.DialogResult = DialogResult.OK;
             this.Close();
@@ -70,7 +71,7 @@ namespace MyProject.UI
         {
             if (_isFirstLogin)
             {
-                if (MessageHelper.Confirm("Parolanızı değiştirmeden sisteme giriş yapamazsınız. Çıkmak istiyor musunuz?"))
+                if (MessageHelper.Confirm(UiText.T("changePass.confirmExit")))
                 {
                     this.DialogResult = DialogResult.Cancel;
                     this.Close();
@@ -81,6 +82,19 @@ namespace MyProject.UI
                 this.DialogResult = DialogResult.Cancel;
                 this.Close();
             }
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("changePass.title");
+            lblOldPassword.Text = UiText.T("changePass.oldPassword");
+            lblNewPassword.Text = UiText.T("account.newPassword");
+            lblNewConfirm.Text = UiText.T("account.newPasswordAgain");
+            chkShowPasswords.Text = UiText.T("account.showPasswords");
+            lblPolicy.Text = UiText.T("account.policy");
+            btnSave.Text = UiText.T("changePass.save");
+            btnCancel.Text = UiText.T("account.cancel");
         }
     }
 }

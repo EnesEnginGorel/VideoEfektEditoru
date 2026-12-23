@@ -179,7 +179,7 @@ namespace ThemeUiSandbox
         {
             string path = UserSettings.FilePath;
             UiTheme.SetTheme(ThemeKind.Light);
-            Check("SetTheme(Light) → Background #F3F4F6", Hex(UiTheme.Background) == "#F3F4F6", Hex(UiTheme.Background));
+            Check("SetTheme(Light) → Background #EEF0F4", Hex(UiTheme.Background) == "#EEF0F4", Hex(UiTheme.Background));
             Check("settings.json yazıldı", File.Exists(path));
             string theme = null; int version = 0;
             try { var o = JObject.Parse(File.ReadAllText(path)); theme = (string)o["theme"]; version = (int)o["schemaVersion"]; } catch (Exception ex) { theme = "okunamadı: " + ex.Message; }
@@ -260,7 +260,7 @@ namespace ThemeUiSandbox
             int applyBefore = aware.ApplyCount;
             UiTheme.SetTheme(ThemeKind.Light);
             Check("SetTheme(Light): TextBox yeniden boyandı (#FFFFFF)", Hex(tb.BackColor) == "#FFFFFF" && Same(tb.BackColor, UiTheme.InputBackground), Hex(tb.BackColor));
-            Check("SetTheme(Light): form zemini #F3F4F6", Hex(f.BackColor) == "#F3F4F6", Hex(f.BackColor));
+            Check("SetTheme(Light): form zemini #EEF0F4", Hex(f.BackColor) == "#EEF0F4", Hex(f.BackColor));
             Check("SetTheme(Light): Label metni #1F2328", Hex(lbl.ForeColor) == "#1F2328", Hex(lbl.ForeColor));
             Check("SetTheme(Light): DataGridView Surface (#FFFFFF), seçim #2F5BD8", Hex(grid.BackgroundColor) == "#FFFFFF" && Hex(grid.DefaultCellStyle.SelectionBackColor) == "#2F5BD8");
             Check("SetTheme(Light): soluk etiket yeni MutedText (#5F6672) kaldı", Hex(muted.ForeColor) == "#5F6672", Hex(muted.ForeColor));

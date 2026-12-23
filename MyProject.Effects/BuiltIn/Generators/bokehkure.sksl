@@ -1,0 +1,115 @@
+/*{
+  "schemaVersion": 1,
+  "kind": "generator",
+  "code": "bokehkure",
+  "name": "Bokeh küreleri",
+  "category": "Üretici",
+  "description": "Havada yavaşça süzülen, kenarı hafif parlak ışık diskleri (odak dışı ışıklar). Yakındakiler büyük, yumuşak ve hızlıdır. Zemin şeffaftır: videonun üstüne konur.",
+  "blend": "normal",
+  "styles": [
+    { "name": "Altın akşam", "params": { "count": 30, "size": 150, "speed": 1, "softness": 0.3, "colorA": "#FFD45E", "colorB": "#FFA63D" } },
+    { "name": "Şehir gecesi", "params": { "count": 48, "size": 85, "speed": 0.7, "softness": 0.2, "colorA": "#4FD6FF", "colorB": "#FF4FA3" } },
+    { "name": "Pastel rüya", "params": { "count": 18, "size": 190, "speed": 0.5, "softness": 0.85, "intensity": 0.75, "colorA": "#FFD6E8", "colorB": "#C9D8FF" } }
+  ]
+}*/
+// BOKEH KÜRELERİ — mercek odak dışındaki küçük ışıkları yuvarlak disklere açar.
+// Dört katman: TOZ (çok küçük noktalar) · UZAK · ORTA · YAKIN (büyük, yumuşak, hızlı). Her katman görünmez bir ızgaradır; her hücrede
+// en çok bir disk vardır ve ızgara yavaşça kayar. Bir piksel yalnız en yakın hücrelere bakar, maliyet 'Adet'ten bağımsızdır.
+// Gözle bir disk: içi açık ve doygun renk, KENARINDA ince parlak halka (beyaza çalan), kenar dışında sönme.
+// Diskler IŞIK gibi durur: renk beyaza doğru açılır (koyuda parlar, beyazın üstünde kirli leke yapmaz) ve üst üste binerken
+// örtücülük 1 − Π(1 − a) ile birikir: hiçbir zaman taşmaz, renkler karışıp çamurlaşmaz.
+// Çıktı ÖNÇARPIMLI ALFA'dır: ışık olmayan yer tamamen saydam (rgb = 0, a = 0).
+
+// @pass alan scale=0.25
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform float uScale;
+uniform float uPassScale;
+uniform float uIntensity;
+uniform float count;      // @int @label "Adet" @min 8 @max 80 @default 32 @dice 18 48 @desc "Ekranda aşağı yukarı kaç disk olacağı."
+uniform float size;       // @label "Boyut (px)" @unit px @min 20 @max 220 @default 115 @dice 70 170 @desc "Yakın katmandaki en büyük diskin yarıçapı (1080p). Disk sayısı arttıkça yer daraldığından küçülür."
+uniform float speed;      // @label "Hız" @min 0 @max 3 @default 1 @dice 0.5 1.5 @desc "Süzülme hızı; 0 = yerinde durur."
+uniform float angleDeg;   // @label "Yön (°)" @min -180 @max 180 @default -70 @dice -120 -60 @desc "Süzülme yönü; -90 yukarı, 0 sağa."
+uniform float softness;   // @label "Yumuşaklık" @min 0 @max 1 @default 0.45 @dice 0.2 0.7 @desc "Disk kenarının ne kadar dağıldığı; 0 = keskin kenar, 1 = pamuk gibi."
+uniform float intensity;  // @label "Parlaklık" @min 0 @max 2 @default 1 @dice 0.7 1.3 @desc "Disklerin ışık gücü."
+uniform float breathe;    // @label "Nefes" @min 0 @max 1 @default 0.35 @dice 0 0.6 @desc "Parlaklığın yavaşça artıp azalması; 0 = sabit."
+uniform half3 colorA;     // @color @label "Birinci renk" @default #FFB860 @desc "Disklerin bir kısmının rengi."
+uniform half3 colorB;     // @color @label "İkinci renk" @default #7AA8FF @desc "Öteki disklerin rengi."
+
+// Bir disk: d = merkeze uzaklık (px), r = yarıçap, soft = kenar geçişi (px), col = rengi, bright = bu diskin parlaklığı.
+// Dönüş: (renk × örtücülük, örtücülük).
+float4 disk(float d, float r, float soft, float aa, float3 col, float bright) {
+    float cover = clamp((r - d) / soft + 0.5, 0.0, 1.0);
+    float rw = max(0.08 * r + 0.5 * soft, aa);                                  // halka kalınlığı
+    float k = (r - d - 0.5 * rw) / rw;
+    float ring = max(0.0, 1.0 - k * k);                                        // kenarın hemen içinde ince parlak halka
+    ring *= ring * (1.0 - 0.55 * softness);
+    float u = min(d / max(r, 0.001), 1.0);
+    float body = 0.7 + 0.1 * u * u;                                           // içi kenara doğru hafif parlar
+    float a = min(cover * (body + 0.34 * ring) * bright, 0.93);
+    float3 c = mix(col, float3(1.0), 0.06 + 0.5 * ring);                        // halka beyaza çalar
+    return float4(c * a, a);
+}
+
+// Bir katman: q = ızgaranın pikseli, cell = hücre boyu, rad = en büyük yarıçap, key = katmanın tohumu. acc = biriken (renk, örtücülük).
+float4 layer(float4 acc, float2 q, float cell, float rad, float edge, float key, float level, float aa, int reach) {
+    float2 base = floor(q / cell - 0.5 * float(reach - 1));
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+            if (i < reach && j < reach) {
+                float2 id = base + float2(float(i), float(j));
+                // hücrenin dört ayrı "rastgele" sayısı: altın oran dizileri + bir karıştırma adımı
+                float n = fract(dot(id, float2(0.754877, 0.569840)) + key);
+                float4 h = fract(float4(n * 17.31, n * 41.77 + id.x * 0.618034, n * 29.13 + id.y * 0.414214, n * 63.91 + id.x * 0.302776 + id.y * 0.236068));
+                float r = rad * (0.25 + 0.75 * h.x * h.x);                      // çoğu küçük-orta, birkaçı büyük
+                float room = max(0.5 * cell - r, 0.0);                          // hücre içinde oynayacak yer
+                float sway = sin(uTime * (0.5 + 0.9 * h.w) + 6.2831853 * h.y);   // hafif salınım; parlaklık nefesi de bunu kullanır
+                float2 center = (id + 0.5) * cell + room * float2(0.8 * (2.0 * h.y - 1.0) + 0.2 * sway, 0.8 * (2.0 * h.z - 1.0) - 0.2 * sway);
+                float d = length(q - center);
+                float soft = max(edge * r, aa);
+                if (d < r + 0.5 * soft) {
+                    // tek turluk döngü: Skia CPU, içinde döngü olan 'if' bloğunu koşul sağlanmayan piksellerde hiç hesaplamaz (hız)
+                    for (int s = 0; s < 1; s++) {
+                        float pulse = 1.0 - breathe * (0.5 - 0.5 * sway);
+                        float bright = level * pulse * (0.7 + 0.45 * fract(h.y * 7.13)) * step(0.16, h.w);   // hücrelerin bir kısmı boş
+                        float4 one = disk(d, r, soft, aa, h.z < 0.55 ? float3(colorA) : float3(colorB), bright);
+                        acc = float4(acc.rgb + one.rgb * (1.0 - 0.5 * acc.a), acc.a + one.a * (1.0 - acc.a));
+                    }
+                }
+            }
+        }
+    }
+    return acc;
+}
+
+half4 main(float2 p) {
+    float2 full = p / uPassScale;                                             // tam çözünürlük pikseli
+    float2 res = uResolution / uPassScale;
+    float unit = sqrt(res.x * res.y / count);                                 // disk başına düşen alanın kenarı
+    float a = radians(angleDeg);
+    float2 way = float2(cos(a), sin(a)) * (speed * uTime * uScale);           // katman kayması (px)
+    float key = fract(uSeed * 0.3819660);
+    float aa = 1.4 / uPassScale;                                              // kenar en az bu kadar (tırtık olmasın)
+
+    float cellD = unit * 0.95;
+    float cellF = unit * 1.45;
+    float cellM = unit * 1.8;
+    float cellN = unit * 2.45;
+    float4 acc = float4(0.0);
+    // uzaktan yakına: toz, uzak, orta, yakın (yakın disk üstte). Toz hücresini taşmaz → 1 hücre yeter.
+    acc = layer(acc, full - way * 9.0, cellD, min(size * 0.11, 0.16 * cellD), 0.25, key + 0.29, 1.25 * intensity * uIntensity, aa, 1);
+    acc = layer(acc, full - way * 16.0, cellF, min(size * 0.36, 0.36 * cellF), 0.04 + 0.3 * softness, key + 0.11, 0.75 * intensity * uIntensity, aa, 2);
+    acc = layer(acc, full - way * 29.0, cellM, min(size * 0.68, 0.4 * cellM), 0.04 + 0.55 * softness, key + 0.47, 0.9 * intensity * uIntensity, aa, 2);
+    acc = layer(acc, full - way * 55.0, cellN, min(size * 1.15, 0.43 * cellN), 0.05 + 0.8 * softness, key + 0.79, 1.0 * intensity * uIntensity, aa, 2);
+    // renk örtücülükten büyük olamaz (önçarpım); toplam örtücülük 0.92'de durur: düz beyaza yanmaz
+    float alpha = min(acc.a, 0.92);
+    float3 c = min(acc.rgb * (alpha / max(acc.a, 0.001)), float3(alpha));
+    return half4(half3(c), half(alpha));
+}
+
+// @pass final in=alan
+uniform shader alan;
+half4 main(float2 p) {
+    return alan.eval(p);
+}

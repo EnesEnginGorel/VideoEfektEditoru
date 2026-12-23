@@ -54,6 +54,15 @@ namespace MyProject.UI.Presets
         /// <summary>Etikette görünen metin (test için).</summary>
         public string LabelText { get { return _label; } }
 
+        private bool _dimmed;
+
+        /// <summary>G80: koşulu sağlanmayan (kilitli) satırın etiketi soluk çizilir.</summary>
+        public bool Dimmed
+        {
+            get { return _dimmed; }
+            set { if (_dimmed == value) return; _dimmed = value; Invalidate(); }
+        }
+
         public Control Editor { get { return _editor; } }
         public Control Below { get { return _below; } }
 
@@ -82,7 +91,7 @@ namespace MyProject.UI.Presets
             int available = Math.Max(0, labelRight - markerWidth);
             int textWidth = Math.Min(available, TextRenderer.MeasureText(g, _label, Font, new Size(int.MaxValue, UiTheme.ControlHeight), MeasureFlags).Width);
 
-            TextRenderer.DrawText(g, _label, Font, new Rectangle(0, 0, textWidth, UiTheme.ControlHeight), UiTheme.Text, LabelFlags);
+            TextRenderer.DrawText(g, _label, Font, new Rectangle(0, 0, textWidth, UiTheme.ControlHeight), _dimmed ? UiTheme.MutedText : UiTheme.Text, LabelFlags);
             if (_hasHint)
                 TextRenderer.DrawText(g, "?", UiTheme.BoldFont, new Rectangle(textWidth + UiTheme.Space1, 0, markerWidth, UiTheme.ControlHeight),
                     UiTheme.MutedText, LabelFlags & ~TextFormatFlags.EndEllipsis);

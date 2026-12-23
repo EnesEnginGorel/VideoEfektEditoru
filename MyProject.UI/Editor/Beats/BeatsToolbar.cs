@@ -14,25 +14,25 @@ using Newtonsoft.Json.Linq;
 namespace MyProject.UI.Editor.Beats
 {
     /// <summary>
-    /// G46: üst araç şeridindeki "♪ Vuruşlar ▾" ve "Platform ▾" düğmeleri ve menüleri. İŞ MANTIĞI YOK: her eylem bir EditorSession komutu
+    /// G46: vuruş araçları (G98: sol panelin "Vuruş" bölümündeki kartlar BeatsMenu maddelerini çalıştırır) ve üst çubuktaki oran düğmesi ile menüsü. İŞ MANTIĞI YOK: her eylem bir EditorSession komutu
     /// (placeOnBeats, alignToBeats, cutSilences, setPlatform) ya da bir Engine planıdır; burası seçimi toplar, komutu gönderir, sonucu durum çubuğuna yazar.
     /// Vuruş analizi arka planda çalışır (arayüz kilitlenmez); analiz bitince cetvelde vuruş çizgileri belirir.
     /// </summary>
     public sealed class BeatsToolbar
     {
-        public const string FindBeatsText = "Vuruşları bul";
-        public const string PlaceText = "Seçili efekti her vuruşa koy…";
-        public const string AlignText = "Seçili klipleri vuruşa hizala";
-        public const string CutText = "Sessiz yerleri kes…";
-        public const string SafeAreaText = "Güvenli alanı göster";
+        public static string FindBeatsText { get { return UiText.T("beats.find"); } }
+        public static string PlaceText { get { return UiText.T("beats.placeSelected"); } }
+        public static string AlignText { get { return UiText.T("beats.alignSelected"); } }
+        public static string CutText { get { return UiText.T("beats.cutText"); } }
+        public static string SafeAreaText { get { return UiText.T("beats.safeArea"); } }
         // G72: platform seçince klipler tuvale nasıl otursun (setPlatform fit = none | fill | fit); biri seçilidir
-        public const string FitHeaderText = "Platform seçince klipler:";
-        public const string KeepText = "Dokunma";
-        public const string FillText = "Doldur (taşan kırpılır)";
-        public const string FitText = "Sığdır (kenarda boşluk)";
-        public const string TransitionsText = "Vuruşlarda geçiş…";   // G69
-        public const string HitText = "Darbe karesi (kafada)";       // G69
-        public const string HitSettingsText = "Darbe karesi…";       // G71: ayarlı (süre, görünüm, müziği kaydırma)
+        public static string FitHeaderText { get { return UiText.T("beats.fitHeader"); } }
+        public static string KeepText { get { return UiText.T("beats.fitKeep"); } }
+        public static string FillText { get { return UiText.T("beats.fitFill"); } }
+        public static string FitText { get { return UiText.T("beats.fitFit"); } }
+        public static string TransitionsText { get { return UiText.T("beats.transitionsOnBeats"); } }   // G69
+        public static string HitText { get { return UiText.T("beats.hitAtPlayhead"); } }       // G69
+        public static string HitSettingsText { get { return UiText.T("beats.hitSettings"); } }       // G71: ayarlı (süre, görünüm, müziği kaydırma)
 
         private readonly Form _owner;
         private readonly Func<EditorSession> _session;
@@ -43,11 +43,10 @@ namespace MyProject.UI.Editor.Beats
         private readonly BeatGridCache _cache = new BeatGridCache();
         private CancellationTokenSource _cts;
         private bool _busy;
-        private ToolStripMenuItem _safeAreaItem;
+        private ToolStripMenuItem _safeAreaItem, _sfxOnCutsItem, _snapCutsItem, _cutReportItem;   // T2b/T5-2: son üçü kesme araçları
         private readonly Dictionary<string, ToolStripMenuItem> _fitItems = new Dictionary<string, ToolStripMenuItem>(StringComparer.Ordinal);
         private string _fit = "none";
 
-        public RoundButton BeatsButton { get; private set; }
         public RoundButton PlatformButton { get; private set; }
         public ContextMenuStrip BeatsMenu { get; private set; }
         public ContextMenuStrip PlatformMenu { get; private set; }
@@ -65,11 +64,16 @@ namespace MyProject.UI.Editor.Beats
         public Func<HitFrameChoice> HitDialogOverride { get; set; }
         /// <summary>G69: oynatma kafasının anı (ms); EditorForm bağlar.</summary>
         public Func<long> PlayheadMs { get; set; }
+        /// <summary>T5-2: oynatma kafasını bir ana götürür (kesim raporunda satıra tık); EditorForm bağlar.</summary>
+        public Action<long> SeekMs { get; set; }
+        public static string CutReportText { get { return UiText.T("cuts.menu"); } }
+        public static string SfxOnCutsText { get { return UiText.T("beats.sfxOnCuts"); } }
+        public static string SnapCutsText { get { return UiText.T("beats.snapCuts"); } }
         public bool Busy { get { return _busy; } }
         public bool SafeAreaVisible { get { return _safeAreaItem != null && _safeAreaItem.Checked; } }
         public BeatGrid Grid { get; private set; }
 
-        public BeatsToolbar(Form owner, Func<EditorSession> session, TimelineView timeline, PreviewView preview, Action<string, bool> status, Action<int> progress)
+        public BeatsToolbar(Form owner, Func<EditorSession> session, TimelineView timeline, PreviewView preview, IEffectSource effects, Action<string, bool> status, Action<int> progress)
         {
             _owner = owner;
             _session = session;
@@ -77,9 +81,9 @@ namespace MyProject.UI.Editor.Beats
             _preview = preview;
             _status = status;
             _progress = progress;
+            Tempo = new TempoTools(this, session, effects);
 
-            BeatsButton = new RoundButton { Text = "♪ Vuruşlar ▾", Kind = ButtonKind.Secondary, AccessibleName = "Vuruşlar menüsü" };
-            PlatformButton = new RoundButton { Text = "Platform ▾", Kind = ButtonKind.Secondary, AccessibleName = "Platform menüsü" };
+            PlatformButton = new RoundButton { LeadingGlyph = "\uE8EA", Kind = ButtonKind.Ghost, AccessibleName = UiText.T("beats.platformName") };
             BeatsMenu = new ContextMenuStrip();
             PlatformMenu = new ContextMenuStrip();
             ThemeToolStripRenderer.Style(BeatsMenu);
@@ -87,7 +91,6 @@ namespace MyProject.UI.Editor.Beats
             PlatformMenu.ShowCheckMargin = true;   // G72: temalı menü kenar sütununu kapatır; seçili oturtma ve güvenli alan işareti görünsün
             BuildBeatsMenu();
             BuildPlatformMenu();
-            BeatsButton.Click += (s, e) => BeatsMenu.Show(BeatsButton, new System.Drawing.Point(0, BeatsButton.Height));
             PlatformButton.Click += (s, e) => PlatformMenu.Show(PlatformButton, new System.Drawing.Point(0, PlatformButton.Height));
             Refresh();
         }
@@ -103,6 +106,17 @@ namespace MyProject.UI.Editor.Beats
             AddItem(BeatsMenu, AlignText, AlignSelected);
             AddItem(BeatsMenu, CutText, CutSilences);
             BeatsMenu.Items.Add(new ToolStripSeparator());
+            _sfxOnCutsItem = new ToolStripMenuItem(SfxOnCutsText) { Name = "beatsSfxOnCuts" };
+            _sfxOnCutsItem.Click += (s, e) => SfxOnCuts();
+            _snapCutsItem = new ToolStripMenuItem(SnapCutsText) { Name = "beatsSnapCuts" };
+            _snapCutsItem.Click += (s, e) => SnapCuts();
+            BeatsMenu.Items.Add(_sfxOnCutsItem);
+            BeatsMenu.Items.Add(_snapCutsItem);
+            _cutReportItem = new ToolStripMenuItem(CutReportText) { Name = "beatsCutReport" };
+            _cutReportItem.Click += (s, e) => ShowCutReport();
+            BeatsMenu.Items.Add(_cutReportItem);
+            BeatsMenu.Opening += (s, e) => UpdateCutItems();
+            BeatsMenu.Items.Add(new ToolStripSeparator());
             AddItem(BeatsMenu, HitText, HitFrameAtPlayhead);
             AddItem(BeatsMenu, HitSettingsText, HitFrameWithSettings);
         }
@@ -112,16 +126,16 @@ namespace MyProject.UI.Editor.Beats
             foreach (PlatformPreset p in PlatformTable.All)
             {
                 PlatformPreset preset = p;
-                AddItem(PlatformMenu, preset.Title + " (" + preset.Aspect + ")", () => SetPlatform(preset));
+                AddItem(PlatformMenu, EngineText.Of(preset.TitleText) + " (" + preset.Aspect + ")", () => SetPlatform(preset));
             }
             PlatformMenu.Items.Add(new ToolStripSeparator());
             PlatformMenu.Items.Add(new ToolStripMenuItem(FitHeaderText) { Enabled = false });
-            AddFitItem("none", KeepText, "Platform seçince yalnız tuval değişir; kliplerin ölçeği ve yeri aynı kalır");
-            AddFitItem("fill", FillText, "Klipler tuvali tamamen kaplayacak kadar büyütülür; taşan kenarlar görünmez");
-            AddFitItem("fit", FitText, "Klibin tamamı görünecek şekilde sığdırılır; oranı farklıysa kenarlarda boşluk kalır");
+            AddFitItem("none", KeepText, UiText.T("beats.fitKeepTip"));
+            AddFitItem("fill", FillText, UiText.T("beats.fitFillTip"));
+            AddFitItem("fit", FitText, UiText.T("beats.fitFitTip"));
             PlatformMenu.Items.Add(new ToolStripSeparator());
-            _safeAreaItem = new ToolStripMenuItem(SafeAreaText) { CheckOnClick = true, ToolTipText = "Önizlemede arayüzün örteceği bölgeleri karartır ve güvenli alanı kesik çizgiyle gösterir (dışa aktarmaya girmez)" };
-            _safeAreaItem.CheckedChanged += (s, e) => { Refresh(); if (_safeAreaItem.Checked && _session().Document.Platform == null) _status("Güvenli alan için önce bir platform seçin (Reels, TikTok, Shorts, YouTube…).", true); };
+            _safeAreaItem = new ToolStripMenuItem(SafeAreaText) { CheckOnClick = true, ToolTipText = UiText.T("beats.safeAreaTip") };
+            _safeAreaItem.CheckedChanged += (s, e) => { Refresh(); var h = SafeAreaChanged; if (h != null) h(this, EventArgs.Empty); if (_safeAreaItem.Checked && _session().Document.Platform == null) _status(UiText.T("beats.safeAreaNeedsPlatform"), true); };
             PlatformMenu.Items.Add(_safeAreaItem);
         }
 
@@ -129,14 +143,36 @@ namespace MyProject.UI.Editor.Beats
         private void AddFitItem(string mode, string text, string tip)
         {
             var item = new ToolStripMenuItem(text) { Checked = mode == _fit, ToolTipText = tip };
-            item.Click += (s, e) =>
-            {
-                _fit = mode;
-                foreach (KeyValuePair<string, ToolStripMenuItem> other in _fitItems) other.Value.Checked = other.Key == mode;
-                _status("Platform seçince klipler: " + text + ". Uygulamak için Platform ▾ menüsünden platformu seçin.", false);
-            };
+            item.Click += (s, e) => SetFitMode(mode);
             _fitItems[mode] = item;
             PlatformMenu.Items.Add(item);
+        }
+
+        /// <summary>Oran değişince kliplerin tuvale nasıl oturacağı (menü ve sağ paneldeki çipler aynı yoldan).</summary>
+        public void SetFitMode(string mode)
+        {
+            if (!_fitItems.ContainsKey(mode)) return;
+            _fit = mode;
+            foreach (KeyValuePair<string, ToolStripMenuItem> other in _fitItems) other.Value.Checked = other.Key == mode;
+            _status(UiText.F("beats.fitChosen", _fitItems[mode].Text), false);
+            var h = FitModeChanged;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        public event EventHandler FitModeChanged;
+
+        /// <summary>Güvenli alan katmanını aç/kapat (önizlemenin altındaki düğme; menüdeki işaretle aynı).</summary>
+        public void ToggleSafeArea() { _safeAreaItem.Checked = !_safeAreaItem.Checked; }
+        public event EventHandler SafeAreaChanged;
+
+        /// <summary>Tuvalin oranı ("16:9"); küçük tam sayılarla yazılamıyorsa "1,85:1".</summary>
+        public static string AspectText(int width, int height)
+        {
+            if (width <= 0 || height <= 0) return "";
+            int a = width, b = height;
+            while (b != 0) { int r = a % b; a = b; b = r; }
+            if (width / a <= 32 && height / a <= 32) return (width / a) + ":" + (height / a);
+            return UiText.Number((double)width / height, "0.##") + ":1";
         }
 
         private static void AddItem(ContextMenuStrip menu, string text, Action run)
@@ -155,12 +191,31 @@ namespace MyProject.UI.Editor.Beats
             Grid = _cache.Get(s.Document);
             _timeline.BeatLines = Grid == null ? null : Grid.Beats;
             PlatformPreset p = PlatformTable.Find(s.Document.Platform);
+            PlatformButton.Text = AspectText(s.Document.Canvas.Width, s.Document.Canvas.Height) + "  ▾";
             _preview.SafeArea = SafeAreaVisible && p != null ? p.SafeRect : null;
+            var h = Refreshed;
+            if (h != null) h(this, EventArgs.Empty);
         }
+
+        /// <summary>Vuruş bilgisi ya da belge yenilendi (panel sayıları ve sarı çizgileri tazeler).</summary>
+        public event EventHandler Refreshed;
+
+        /// <summary>placeOnBeats bu argümanlarla ne yapardı (belge değişmez).</summary>
+        internal BeatPlan Plan(JObject args)
+        {
+            EditorSession s = _session();
+            return s.PlanBeats(args, _cache.Analyses(s.Document));
+        }
+
+        internal List<AnalyzedMedia> Analyses() { return _cache.Analyses(_session().Document); }
+
+        /// <summary>G107: elle tempo.</summary>
+        internal TempoTools Tempo { get; private set; }
+
+        internal void ShowStatus(string text, bool isError) { _status(text, isError); }
 
         public void SetEnabled(bool enabled)
         {
-            BeatsButton.Enabled = enabled;
             PlatformButton.Enabled = enabled;
         }
 
@@ -174,16 +229,16 @@ namespace MyProject.UI.Editor.Beats
 
         public async void FindBeatsAsync()
         {
-            if (_busy) { _status("Vuruş analizi zaten sürüyor.", false); return; }
+            if (_busy) { _status(UiText.T("beats.alreadyAnalyzing"), false); return; }
             ProjectDocument doc = _session().Snapshot();
             int total = doc.MediaPool.Count(m => m.Kind == MediaRef.VideoKind || m.Kind == MediaRef.AudioKind);
-            if (total == 0) { _status("Önce projeye bir video ya da müzik ekleyin; vuruşlar onun sesinden bulunur.", true); return; }
+            if (total == 0) { _status(UiText.T("beats.needMedia"), true); return; }
             _busy = true;
             _cts = new CancellationTokenSource();
             CancellationToken ct = _cts.Token;
             int done = 0;
             _progress(0);
-            _status("Vuruşlar aranıyor…", false);
+            _status(UiText.T("beats.searching"), false);
             try
             {
                 List<AnalyzedMedia> result = await Task.Run(() => ProjectAnalysis.AnalyzeAll(doc, false, msg =>
@@ -193,20 +248,22 @@ namespace MyProject.UI.Editor.Beats
                 }, ct), ct);
                 if (_owner.IsDisposed) return;
                 _cache.Invalidate();
+                Tempo.Forget();
                 Refresh();
                 _status(SummaryText(result), false);
             }
             catch (OperationCanceledException)
             {
-                if (!_owner.IsDisposed) _status("Vuruş analizi iptal edildi; proje değişmedi.", false);
+                if (!_owner.IsDisposed) _status(UiText.T("beats.analysisCancelled"), false);
             }
             catch (Exception ex)
             {
-                if (!_owner.IsDisposed) _status("Vuruşlar bulunamadı: " + ex.Message, true);
+                if (!_owner.IsDisposed) _status(UiText.F("beats.notFound", ex.Message), true);
             }
             finally
             {
                 _busy = false;
+                if (!_owner.IsDisposed) Refresh();   // "Vuruşları bul" düğmesi yeniden açılsın
                 if (_cts != null) { _cts.Dispose(); _cts = null; }
                 if (!_owner.IsDisposed) _progress(-1);
             }
@@ -217,11 +274,11 @@ namespace MyProject.UI.Editor.Beats
             if (Grid == null)
             {
                 string errs = string.Join(" ", result.Where(a => a.Error != null).Select(a => a.Error));
-                return "Ses analiz edildi ama zaman çizgisinde vuruş bulunamadı (ses izi yok ya da vuruşsuz)." + (errs.Length > 0 ? " " + errs : "");
+                return UiText.T("beats.noBeatsOnTimeline") + (errs.Length > 0 ? " " + errs : "");
             }
             string conf = Grid.Confidence.ToString("0.00", CultureInfo.InvariantCulture);
-            return "♪ " + Grid.Bpm.ToString("0", CultureInfo.InvariantCulture) + " BPM, güven " + conf + " — " + Grid.Beats.Count + " vuruş cetvelde çizildi"
-                + (Grid.Confidence < MyProject.Video.Analysis.AudioAnalyzer.LowConfidence ? " (güven düşük: vuruşlar tahmindir)." : ".");
+            return UiText.F("beats.found", Grid.Bpm.ToString("0", CultureInfo.InvariantCulture), conf, Grid.Beats.Count,
+                (Grid.Confidence < MyProject.Video.Analysis.AudioAnalyzer.LowConfidence ? UiText.T("beats.lowConfidence") : "."));
         }
 
         // ---------------------------------------------------------------- Eylemler
@@ -262,9 +319,9 @@ namespace MyProject.UI.Editor.Beats
         {
             EditorSession s = _session();
             EffectItem fx = SelectedEffect();
-            if (fx == null) { _status("Önce zaman çizgisinde ya da listede bir efekt seçin; o efekt her vuruşa kopyalanır.", true); return; }
+            if (fx == null) { _status(UiText.T("beats.selectEffectFirst"), true); return; }
             Refresh();
-            if (Grid == null) { _status("Henüz vuruş bilgisi yok: önce ♪ Vuruşlar → " + FindBeatsText + ".", true); return; }
+            if (Grid == null) { _status(UiText.F("beats.noInfoPlace", FindBeatsText), true); return; }
             long rFrom, rTo;
             bool hasRange = SelectedClipRange(out rFrom, out rTo);
             BeatGrid grid = Grid;
@@ -286,7 +343,7 @@ namespace MyProject.UI.Editor.Beats
             if (choice.IntensityByStrength) args["intensityByStrength"] = true;
             if (choice.SelectedRangeOnly && hasRange) { args["fromMs"] = rFrom; args["toMs"] = rTo; }
             CommandResult r = s.Execute("placeOnBeats", args);
-            Report(r, "{0} vuruşlara kondu");
+            Report(r, UiText.T("beats.placedOnBeats"));
         }
 
         /// <summary>Seçili efekt öğesinin ayarları (parametre, zarf, şiddet, karışım) → placeOnBeats 'preset' nesnesi.</summary>
@@ -306,9 +363,9 @@ namespace MyProject.UI.Editor.Beats
         {
             EditorSession s = _session();
             List<string> ids = _timeline.SelectedIds.ToList();
-            if (ids.Count == 0) { _status("Hizalamak için zaman çizgisinde klip, yazı ya da efekt seçin.", true); return; }
+            if (ids.Count == 0) { _status(UiText.T("beats.selectToAlign"), true); return; }
             Refresh();
-            if (Grid == null) { _status("Henüz vuruş bilgisi yok: önce ♪ Vuruşlar → " + FindBeatsText + ".", true); return; }
+            if (Grid == null) { _status(UiText.F("beats.noInfoAlign", FindBeatsText), true); return; }
             AlignChoice choice = AlignDialogOverride != null ? AlignDialogOverride() : BeatDialogs.AskAlign(_owner, ids.Count);
             if (choice == null) return;
             CommandResult r = s.Execute("alignToBeats", new JObject { ["ids"] = new JArray(ids), ["edge"] = choice.Edge, ["maxShiftMs"] = choice.MaxShiftMs });
@@ -337,7 +394,7 @@ namespace MyProject.UI.Editor.Beats
             CutChoice choice;
             if (ConfirmCutOverride != null)
             {
-                if (first.Plan.Cuts.Count == 0) { _status("Kesilecek sessiz yer yok (−35 dB altında en az 0,4 sn süren sessizlik bulunamadı).", false); return; }
+                if (first.Plan.Cuts.Count == 0) { _status(UiText.T("beats.nothingSilent"), false); return; }
                 choice = ConfirmCutOverride() ? defaults : null;
             }
             else
@@ -378,7 +435,7 @@ namespace MyProject.UI.Editor.Beats
 
         private static string ErrorLine(EngineError error)
         {
-            return error.Message + (string.IsNullOrEmpty(error.Hint) ? "" : " (" + error.Hint + ")");
+            return EngineText.Line(error);
         }
 
         /// <summary>Planı pencerede gösterilecek yazıya çevirir.</summary>
@@ -389,15 +446,107 @@ namespace MyProject.UI.Editor.Beats
             if (plan.Cuts.Count == 0)
                 return new CutPreview
                 {
-                    Summary = "Bu ayarlarla kesilecek sessiz yer yok (eşik " + c.ThresholdDb + " dB, en az " + FormatMs(c.MinMs) + "). Eşiği büyütün ya da süreyi kısaltın.",
-                    Lines = plan.Warnings.ToList()
+                    Summary = UiText.F("beats.nothingSilentWith", c.ThresholdDb, FormatMs(c.MinMs)),
+                    Lines = plan.WarningItems.Select(EngineText.Of).ToList()
                 };
             var lines = plan.Cuts.Take(12).Select(x => "  " + FormatMs(x.StartMs) + " – " + FormatMs(x.EndMs) + "  (" + FormatMs(x.LengthMs) + ")").ToList();
-            if (plan.Cuts.Count > 12) lines.Add("  … ve " + (plan.Cuts.Count - 12) + " aralık daha");
-            string summary = plan.Cuts.Count + " sessiz aralık kesilecek, toplam " + FormatMs(plan.TotalCutMs) + (c.Ripple ? " kısalır" : " atılır")
-                + ". Her ucunda " + FormatMs(c.PaddingMs) + " pay kalır; "
-                + (c.Ripple ? "boşluk kapanır (sonraki klipler sola kayar)" : "yerinde boşluk kalır (sonraki klipler kaymaz)") + ". Tek adımda geri alınır.";
+            if (plan.Cuts.Count > 12) lines.Add(UiText.F("beats.moreRanges", (plan.Cuts.Count - 12)));
+            string where = c.Ripple ? UiText.T("beats.gapCloses") : UiText.T("beats.gapStays");
+            string summary = c.Ripple
+                ? UiText.F("beats.cutSummaryShortens", plan.Cuts.Count, FormatMs(plan.TotalCutMs), FormatMs(c.PaddingMs), where)
+                : UiText.F("beats.cutSummaryRemoved", plan.Cuts.Count, FormatMs(plan.TotalCutMs), FormatMs(c.PaddingMs), where);
             return new CutPreview { Summary = summary, Lines = lines, CanCut = true };
+        }
+
+        // ---------------------------------------------------------------- T2b: kesmelere ses, kesmeleri vuruşa hizala
+
+        /// <summary>Video klibi yoksa iki kesme aracı kapanır ve satırında nedeni yazar.</summary>
+        internal void UpdateCutItems()
+        {
+            bool hasVideo = _session().Document.Tracks.Any(t => t.Kind == ProjectDocument.VideoKind && t.Clips.Count > 0);
+            _sfxOnCutsItem.Enabled = _snapCutsItem.Enabled = _cutReportItem.Enabled = hasVideo;
+            _cutReportItem.Text = hasVideo ? CutReportText : UiText.F("beats.needVideo", CutReportText);
+            _sfxOnCutsItem.Text = hasVideo ? SfxOnCutsText : UiText.F("beats.needVideo", SfxOnCutsText);
+            _snapCutsItem.Text = hasVideo ? SnapCutsText : UiText.F("beats.needVideo", SnapCutsText);
+        }
+
+        /// <summary>Seçili klipler arasından video izindekiler.</summary>
+        private List<ClipItem> SelectedVideoClips(ProjectDocument doc)
+        {
+            var list = new List<ClipItem>();
+            foreach (string id in _timeline.SelectedIds)
+            {
+                Track t;
+                ClipItem c = doc.FindClip(id, out t);
+                if (c != null && t.Kind == ProjectDocument.VideoKind) list.Add(c);
+            }
+            return list;
+        }
+
+        public void SfxOnCuts()
+        {
+            EditorSession s = _session();
+            ProjectDocument doc = s.Snapshot();
+            List<ClipItem> selected = SelectedVideoClips(doc);
+            long? from = null, to = null;
+            string scope = UiText.T("beats.scopeAll");
+            if (selected.Count > 0)
+            {
+                from = selected.Min(c => c.StartMs);
+                to = selected.Max(c => Timeline.ClipEndMs(c));
+                scope = UiText.F("beats.scopeRange", Sfx.SfxDialog.Seconds(from.Value), Sfx.SfxDialog.Seconds(to.Value));
+            }
+            using (var dlg = new SfxOnCutsDialog(doc, scope, from, to))
+            {
+                if (dlg.ShowDialog(_owner) != DialogResult.OK) return;
+                CommandResult r = s.Execute("placeSfxOnCuts", dlg.Args);
+                if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
+                string done = UiText.F("beats.sfxDone", dlg.Preview.Sounds, Sfx.SfxText.Name(dlg.Kind));
+                List<string> notes = CutPreviewPlanner.Notes(r);
+                _status(done + (notes.Count > 0 ? " " + notes[0] : ""), notes.Count > 0);
+            }
+        }
+
+        /// <summary>
+        /// T5-2: kesim raporu. Rapor motorundur (<see cref="CutReport"/>); yalnız önbellekteki analizler okunur (ffmpeg çalışmaz).
+        /// Analiz yoksa ne yapılacağı durum çubuğunda yazar.
+        /// </summary>
+        public void ShowCutReport()
+        {
+            ProjectDocument doc = _session().Snapshot();
+            var input = new AnalysisInput { Doc = doc, Media = ProjectAnalysis.AnalyzeAll(doc, false, null, CancellationToken.None, true) };
+            BeatsQuery q = AnalysisReports.QueryBeats(input, null, new BeatPlacement.Filter { Every = 1 });
+            if (q.Error != null || q.Selected.Count == 0) { _status(UiText.F("beats.noInfoAlign", FindBeatsText), true); return; }
+            bool align;
+            using (var dlg = new CutReportDialog(CutReport.Report(input, q), SeekMs))
+            {
+                dlg.ShowDialog(_owner);
+                align = dlg.AlignRequested;
+            }
+            if (align) SnapCuts();
+        }
+
+        public void SnapCuts()
+        {
+            EditorSession s = _session();
+            ProjectDocument doc = s.Snapshot();
+            List<ClipItem> selected = SelectedVideoClips(doc);
+            List<string> ids = selected.Count > 0 ? selected.Select(c => c.Id).ToList() : null;
+            string scope = ids == null ? UiText.T("beats.scopeAll") : UiText.F("beats.scopeClips", ids.Count);
+            bool analyze;
+            using (var dlg = new SnapCutsDialog(doc, scope, ids))
+            {
+                bool ok = dlg.ShowDialog(_owner) == DialogResult.OK;
+                analyze = dlg.AnalyzeRequested;
+                if (ok)
+                {
+                    CommandResult r = s.Execute("snapCutsToBeats", dlg.Args);
+                    if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
+                    CutCommandPreview p = dlg.Preview;
+                    _status(p.Skipped == 0 ? UiText.F("beats.snapDone", p.Moved, p.MaxShiftMs) : UiText.F("beats.snapDoneSkipped", p.Moved, p.MaxShiftMs, p.Skipped), false);
+                }
+            }
+            if (analyze) FindBeatsAsync();
         }
 
         // ---------------------------------------------------------------- G69: vuruşlarda geçiş, darbe karesi
@@ -406,7 +555,7 @@ namespace MyProject.UI.Editor.Beats
         {
             EditorSession s = _session();
             Refresh();
-            if (Grid == null) { _status("Henüz vuruş bilgisi yok: önce ♪ Vuruşlar → " + FindBeatsText + ".", true); return; }
+            if (Grid == null) { _status(UiText.F("beats.noInfoHit", FindBeatsText), true); return; }
             long rFrom, rTo;
             bool hasRange = SelectedClipRange(out rFrom, out rTo);
             BeatGrid grid = Grid;
@@ -416,7 +565,7 @@ namespace MyProject.UI.Editor.Beats
                 if (useRange && hasRange) chosen = chosen.Where(b => b.AtMs >= rFrom && b.AtMs <= rTo);
                 return chosen.Count();
             };
-            var transitions = TransitionLibrary.Codes.Select(code => new KeyValuePair<string, string>(code, TransitionLibrary.Resolve(code).Meta.Name)).ToList();
+            var transitions = TransitionLibrary.Codes.Select(code => new KeyValuePair<string, string>(code, EffectText.Name(TransitionLibrary.Resolve(code)))).ToList();
             TransitionsOnBeatsChoice choice = TransitionsDialogOverride != null ? TransitionsDialogOverride()
                 : BeatDialogs.AskTransitions(_owner, transitions, hasRange, count, BeatCutLimits.MaxCuts);
             if (choice == null) return;
@@ -426,7 +575,7 @@ namespace MyProject.UI.Editor.Beats
             if (choice.SelectedRangeOnly && hasRange) { args["fromMs"] = rFrom; args["toMs"] = rTo; }
             string track = SelectedVideoTrack();
             if (track != null) args["track"] = track;
-            Report(s.Execute("placeTransitionsOnBeats", args), "{0} vuruşlara kondu");
+            Report(s.Execute("placeTransitionsOnBeats", args), UiText.T("beats.placedOnBeats"));
         }
 
         /// <summary>Seçili ilk video klibinin izi (yoksa null: motor klipleri en uzun süre kaplayan video izini seçer).</summary>
@@ -463,7 +612,7 @@ namespace MyProject.UI.Editor.Beats
 
         private static string LookName(string code)
         {
-            return code == "posterize" ? "Renk bantları" : code == "halftone" ? "Gazete noktaları" : code;
+            return code == "posterize" ? UiText.T("beats.lookPosterize") : code == "halftone" ? UiText.T("beats.lookHalftone") : code;
         }
 
         private void RunHitFrame(HitFrameChoice choice)
@@ -487,9 +636,9 @@ namespace MyProject.UI.Editor.Beats
             CommandResult r = s.Execute("hitFrame", args);
             if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
             // "yeni yazı izi açıldı" olağan bir bilgidir: durum satırı onun yüzünden kırmızı olmasın
-            var notes = r.Warnings.Where(w => !w.StartsWith("Yeni iz oluşturuldu", StringComparison.Ordinal)).ToList();
-            _status(s.History[s.History.Count - 1].Summary + " eklendi (yazıyı ve efektleri seçip değiştirebilirsiniz) — tek geri al adımı (Ctrl+Z)."
-                + (notes.Count > 0 ? " Uyarı: " + notes[0] : ""), notes.Count > 0);
+            var notes = EngineText.Notes(r);
+            _status(UiText.F("beats.hitAdded", EngineText.Of(s.History[s.History.Count - 1].SummaryText),
+                (notes.Count > 0 ? UiText.F("beats.warning", notes[0]) : "")), notes.Count > 0);
         }
 
         public void SetPlatform(PlatformPreset preset)
@@ -498,8 +647,8 @@ namespace MyProject.UI.Editor.Beats
             var args = new JObject { ["preset"] = preset.Name, ["fit"] = _fit };
             CommandResult r = s.Execute("setPlatform", args);
             if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
-            _status(preset.Title + ": tuval " + s.Document.Canvas.Width + "×" + s.Document.Canvas.Height + (r.Warnings.Count > 0 ? ". Uyarı: " + r.Warnings[0] : "")
-                + ". Güvenli alan için Platform ▾ → " + SafeAreaText + ".", r.Warnings.Count > 0);
+            _status(UiText.F("beats.platformSet", EngineText.Of(preset.TitleText), s.Document.Canvas.Width, s.Document.Canvas.Height) + (r.Warnings.Count > 0 ? UiText.F("beats.platformWarning", EngineText.Warnings(r)[0]) : "")
+                + UiText.F("beats.safeAreaHint", SafeAreaText), r.Warnings.Count > 0);
         }
 
         /// <summary>Komut sonucunu durum çubuğuna yazar: hata → kırmızı (Türkçe ileti + ipucu); başarı → özet (geçmiş satırından) + uyarı sayısı.</summary>
@@ -507,16 +656,17 @@ namespace MyProject.UI.Editor.Beats
         {
             if (!r.Ok) { _status(EffectListView.ErrorText(r), true); return; }
             EditorSession s = _session();
-            string label = s.History.Count > 0 ? s.History[s.History.Count - 1].Summary : null;
-            bool noChange = r.Warnings.Count > 0 && (r.Warnings[0].StartsWith("Seçilen vuruş yok") || r.Warnings[0].StartsWith("Kesilecek") || r.Warnings[0].StartsWith("Hiçbir öğe"));
-            string head = noChange ? r.Warnings[0] : (string.IsNullOrEmpty(label) ? "Tamamlandı" : string.Format(what, label)) + " — tek geri al adımı (Ctrl+Z).";
+            string label = s.History.Count > 0 ? EngineText.Of(s.History[s.History.Count - 1].SummaryText) : null;
+            bool noChange = r.WarningItems.Count > 0 && EngineText.IsNothingDone(r.WarningItems[0]);
+            List<string> warnings = EngineText.Warnings(r);
+            string head = noChange ? warnings[0] : (string.IsNullOrEmpty(label) ? UiText.T("beats.done") : string.Format(what, label)) + UiText.T("beats.singleUndoSuffix");
             int rest = noChange ? 0 : r.Warnings.Count;
-            _status(head + (rest > 0 ? " Uyarı: " + r.Warnings[0] + (rest > 1 ? " [+" + (rest - 1) + " uyarı daha]" : "") : ""), rest > 0);
+            _status(head + (rest > 0 ? UiText.F("beats.warning", warnings[0]) + (rest > 1 ? UiText.F("beats.moreWarningsSuffix", rest - 1) : "") : ""), rest > 0);
         }
 
         private static string FormatMs(long ms)
         {
-            return (ms / 1000.0).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " sn";
+            return UiText.F("common.seconds", UiText.Number(ms / 1000.0, "0.00"));
         }
     }
 }

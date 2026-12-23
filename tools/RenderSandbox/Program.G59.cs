@@ -218,7 +218,7 @@ namespace RenderSandbox
             Check("new --empty → batch[addGenerator…] → frame: çıkış 0, kare 360x640 ve siyah değil (ortalama " + G59Mean(shot).ToString("0") + ")", n.Code == 0 && ap.Code == 0 && fr.Code == 0 && w == 360 && h == 640 && G59Mean(shot) > 40, ap.Out + fr.Out + fr.Err);
             CliResult cat = Cli("catalog --generators");
             JObject co = SafeParse(cat.Out);
-            Check("catalog --generators: {effects, generators}, 8 üretici", cat.Code == 0 && co != null && co["effects"] != null && ((JArray)co["generators"]).Count == 8 && co["transitions"] == null);
+            Check("catalog --generators: {effects, generators}, 9 üretici", cat.Code == 0 && co != null && co["effects"] != null && ((JArray)co["generators"]).Count == 9 && co["transitions"] == null);
             CliResult both = Cli("catalog --generators --transitions");
             JObject bo = SafeParse(both.Out);
             Check("catalog --transitions --generators: üç liste", both.Code == 0 && bo != null && bo["transitions"] != null && ((JArray)bo["transitions"]).Count >= 14 && bo["generators"] != null);

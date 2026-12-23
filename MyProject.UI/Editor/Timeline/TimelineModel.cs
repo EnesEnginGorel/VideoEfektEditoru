@@ -24,8 +24,10 @@ namespace MyProject.UI.Editor
         public string Id;
         public ItemKind Kind;
         public Track Track;
-        /// <summary>Yalnız efektte: efekt izindeki sıra (satır).</summary>
+        /// <summary>Yalnız efektte: izin içinde kaçıncı alt satırda çizilir (0 = en üst; binen efekt yoksa hep 0). Zincirdeki sıra DEĞİLDİR.</summary>
         public int Lane;
+        /// <summary>Yalnız efektte: izdeki uygulama sırası (0 = önce uygulanan). Ekrandaki yerini belirlemez.</summary>
+        public int Index;
         /// <summary>Zaman çizgisinde başlangıç (ms).</summary>
         public long Start;
         /// <summary>Zaman çizgisinde süre (ms).</summary>
@@ -52,11 +54,11 @@ namespace MyProject.UI.Editor
             }
         }
 
-        public static ItemInfo ForEffect(Track track, int lane, EffectItem e)
+        public static ItemInfo ForEffect(Track track, int index, EffectItem e, int lane)
         {
             return new ItemInfo
             {
-                Id = e.Id, Kind = ItemKind.Effect, Track = track, Lane = lane, Effect = e, Anim = e,
+                Id = e.Id, Kind = ItemKind.Effect, Track = track, Index = index, Lane = lane, Effect = e, Anim = e,
                 Start = e.StartMs, Length = e.Envelope != null ? e.Envelope.TotalMs : 0
             };
         }
@@ -90,6 +92,8 @@ namespace MyProject.UI.Editor
         /// <summary>Başlık altından, kaydırmadan önce y (içerik koordinatı).</summary>
         public int Top;
         public int Height;
+        /// <summary>Efekt izinde alt satır sayısı (binen efekt yoksa 1); öteki izlerde 1.</summary>
+        public int LaneCount = 1;
         /// <summary>Video izinde: küçük resim şeridinin yüksekliği (altında ses/dalga formu bölümü vardır).</summary>
         public int MainHeight;
         public bool HasAudioPart;
@@ -107,7 +111,9 @@ namespace MyProject.UI.Editor
         Solo,
         Delete,
         Lock,
-        Hide
+        Hide,
+        /// <summary>"+": bu katmana ekle.</summary>
+        Add
     }
 
     /// <summary>Bir keyframe elması: aynı ms'deki bütün yollar tek elmas.</summary>
@@ -139,8 +145,10 @@ namespace MyProject.UI.Editor
         public string[] Files;
         /// <summary>Bırakılan an (ms, ≥ 0).</summary>
         public long AtMs;
-        /// <summary>Bırakılan satırdaki izin kimliği (boş yere bırakıldıysa null).</summary>
+        /// <summary>Bırakılan satırdaki izin kimliği (ilk dosyanın türü uymuyorsa ya da boş yere bırakıldıysa null).</summary>
         public string TrackId;
+        /// <summary>G96: araya bırakıldıysa yeni katmanın belgedeki sırası; değilse −1.</summary>
+        public int NewTrackAt = -1;
     }
 
     internal static class TimelineItems

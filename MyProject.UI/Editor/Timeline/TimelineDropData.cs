@@ -26,7 +26,9 @@ namespace MyProject.UI.Editor
         public TimelineDropData Data;
         /// <summary>Bırakılan an (ms, ≥ 0).</summary>
         public long AtMs;
-        /// <summary>Bırakılan satır (0 tabanlı; LaneCount = en alta, yeni satır).</summary>
-        public int Lane;
+        /// <summary>G96: bırakılan efekt katmanı (yer doluysa hemen üstüne yeni katman); belli bir katman değilse null.</summary>
+        public string TrackId;
+        /// <summary>G96: araya bırakıldıysa yeni katmanın belgedeki sırası; değilse −1. İkisi de boşsa motor boş katman seçer.</summary>
+        public int NewTrackAt = -1;
     }
 }

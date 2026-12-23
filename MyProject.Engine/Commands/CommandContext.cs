@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MyProject.Effects;
 using Newtonsoft.Json.Linq;
 
 namespace MyProject.Engine
@@ -11,14 +12,20 @@ namespace MyProject.Engine
         public IEffectSource Effects;
         public Random Rng;
         public List<EngineError> Errors;
-        public List<string> Warnings;
+        public WarningList Warnings;
         public List<string> Created;
         /// <summary>G67: komutun geçmiş satırı için isteğe bağlı özeti (örn. niyet komutlarında "32 efekt"); null = HistoryLabels'ın bugünkü özeti.</summary>
-        public string HistorySummary;
+        public MessageText HistorySummary;
         /// <summary>G67: komut "belgeyi değiştirmedim" diyor (dryRun): belge de gerçekten aynıysa EditorSession geri al adımı açmaz.</summary>
         public bool NoChange;
+        /// <summary>G95: placeOnBeats'in planı (dryRun ya da tek grup); sonuçta "beatPlans" olarak döner.</summary>
+        public BeatPlan BeatPlan;
+        /// <summary>G99: setTempo'nun sonucu; "tempos" olarak döner.</summary>
+        public TempoChange Tempo;
+        /// <summary>G106: replaceClipMedia'nın sonucu; "replacedClips" olarak döner.</summary>
+        public ClipMediaChange ClipMedia;
 
-        public void Err(string code, string message, string hint, string path)
+        public void Err(string code, MessageText message, MessageText hint, string path)
         {
             Errors.Add(new EngineError(code, message, hint, path));
         }

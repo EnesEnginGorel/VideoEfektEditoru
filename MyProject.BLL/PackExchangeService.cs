@@ -81,7 +81,9 @@ namespace MyProject.BLL
         public const string FileKind = "vfxpack";
         public const string FileExtension = ".pkt.json";
         public const string AppName = "Video Efekt Editörü";
-        public const int SupportedSchemaVersion = 1;
+        /// <summary>1 = preset listesi ("items"); 2 = zaman çizgisinden kaydedilen kombo ("content", G89). Eski dosyalar aynen okunur.</summary>
+        public const int SupportedSchemaVersion = 2;
+        private const int ItemsSchemaVersion = 1, ContentSchemaVersion = 2;
         public const int MaxFileBytes = 2 * 1024 * 1024;
         public const int MaxItems = 200;
 
@@ -95,7 +97,7 @@ namespace MyProject.BLL
         // Efekt dosyasının /*{ ... }*/ üst bilgisi (EffectDescriptor ile aynı kural)
         private static readonly Regex HeaderRegex = new Regex(@"\A\s*/\*\s*(\{.*?\})\s*\*/", RegexOptions.Singleline | RegexOptions.Compiled);
 
-        private static readonly string[] RootFields = { "schemaVersion", "kind", "exportedAtUtc", "app", "pack", "items", "effects" };
+        private static readonly string[] RootFields = { "schemaVersion", "kind", "exportedAtUtc", "app", "pack", "items", "content", "effects" };
         private static readonly string[] PackFields = { "name", "description" };
         private static readonly string[] ItemFields = { "offsetMs", "sortOrder", "intensity", "mix", "seed", "preset" };
         private static readonly string[] PresetFields = { "name", "effect", "durationMs", "values" };
@@ -128,6 +130,8 @@ namespace MyProject.BLL
             int userId = LibraryHelper.RequireUserId();
             var pack = _packs.GetById(packId);
             if (pack == null || pack.UserId != userId) return DataResult<string>.Fail(LibraryHelper.NotFound);
+
+            if (pack.ContentJson != null) return ExportContent(pack, userId);
 
             var presetCache = new Dictionary<int, EffectPreset>();
             var effectCache = new Dictionary<int, EffectDefinition>();
@@ -183,7 +187,7 @@ namespace MyProject.BLL
 
             var root = new JObject
             {
-                ["schemaVersion"] = SupportedSchemaVersion,
+                ["schemaVersion"] = ItemsSchemaVersion,   // eski uygulamalar da okusun: preset listesi biçimi hiç değişmedi
                 ["kind"] = FileKind,
                 ["exportedAtUtc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 ["app"] = AppName,
@@ -193,6 +197,33 @@ namespace MyProject.BLL
             };
 
             _audit.Log(userId, "PACK_EXPORTED", LibraryHelper.Cut("Paket dışa aktarıldı: " + pack.Name + " (ID: " + packId + ", " + items.Count + " öğe, " + embedded.Count + " gömülü efekt)"));
+            return DataResult<string>.Ok(root.ToString(Formatting.Indented), "'" + pack.Name + "' paketi dışa aktarıldı.");
+        }
+
+        /// <summary>G89: zaman çizgisinden kaydedilen kombo: içerik olduğu gibi, kullandığı kullanıcı efektlerinin kodu gömülü.</summary>
+        private DataResult<string> ExportContent(Pack pack, int userId)
+        {
+            string error;
+            JObject content = ComboContentRules.Read(pack.ContentJson, out error);
+            if (content == null) return DataResult<string>.Fail("'" + pack.Name + "' paketi okunamadı. " + error);
+            var effects = new JArray();
+            foreach (string code in ComboContentRules.EffectItems(content).Select(i => (string)i["effect"]).Where(c => c.StartsWith(UserPrefix, StringComparison.Ordinal)).Distinct())
+            {
+                EffectDefinition e = _effects.GetByCode(userId, code.Substring(UserPrefix.Length));
+                if (e == null) return DataResult<string>.Fail("Paket dışa aktarılamadı: kullandığı '" + code + "' efekti silinmiş.");
+                effects.Add(new JObject { ["code"] = code, ["name"] = e.Name, ["sksl"] = e.SkslCode });
+            }
+            var root = new JObject
+            {
+                ["schemaVersion"] = ContentSchemaVersion,
+                ["kind"] = FileKind,
+                ["exportedAtUtc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                ["app"] = AppName,
+                ["pack"] = new JObject { ["name"] = pack.Name, ["description"] = pack.Description ?? string.Empty },
+                ["content"] = content,
+                ["effects"] = effects
+            };
+            _audit.Log(userId, "PACK_EXPORTED", LibraryHelper.Cut("Paket dışa aktarıldı: " + pack.Name + " (ID: " + pack.PackId + ", " + ((JArray)content["items"]).Count + " öğe, " + effects.Count + " gömülü efekt)"));
             return DataResult<string>.Ok(root.ToString(Formatting.Indented), "'" + pack.Name + "' paketi dışa aktarıldı.");
         }
 
@@ -329,6 +360,7 @@ namespace MyProject.BLL
             public string PackName;
             public string OriginalPackName;
             public string Description;
+            public JObject Content;           // G89: doluysa Items/Presets boştur
             public List<EffectPlan> Effects = new List<EffectPlan>();
             public List<PresetPlan> Presets = new List<PresetPlan>();
             public List<ItemPlan> Items = new List<ItemPlan>();
@@ -362,8 +394,8 @@ namespace MyProject.BLL
 
             // 1. Kimlik: yanlış türde dosyada başka alanlara bakmak gürültü üretir
             JToken sv = root["schemaVersion"];
-            if (sv == null) err("schemaVersion", "eksik; 1 olmalı.");
-            else if (sv.Type != JTokenType.Integer) err("schemaVersion", "tamsayı olmalı (1), bulunan: " + Show(sv) + ".");
+            if (sv == null) err("schemaVersion", "eksik; 1 ya da 2 olmalı.");
+            else if (sv.Type != JTokenType.Integer) err("schemaVersion", "tamsayı olmalı (1 ya da 2), bulunan: " + Show(sv) + ".");
             else if (sv.Value<long>() > SupportedSchemaVersion) err("schemaVersion", sv.Value<long>() + " desteklenmeyen sürüm; bu uygulama en çok " + SupportedSchemaVersion + " okur.");
             else if (sv.Value<long>() < 1) err("schemaVersion", "en az 1 olmalı.");
 
@@ -410,7 +442,13 @@ namespace MyProject.BLL
 
             JToken itemsTok = root["items"];
             var items = itemsTok as JArray;
-            if (items == null) err("items", itemsTok == null ? "eksik; en az 1 öğe içeren dizi olmalı." : "dizi olmalı.");
+            if (root["content"] != null)
+            {
+                if (itemsTok != null) err("items", "\"content\" varken \"items\" verilmez; dosyada ikisinden yalnız biri olur.");
+                else if (sv.Value<long>() < ContentSchemaVersion) err("schemaVersion", "\"content\" taşıyan dosyada " + ContentSchemaVersion + " olmalı.");
+                else ValidateContent(root["content"], plan, embedded, builtIns, userEffects, targets, report);
+            }
+            else if (items == null) err("items", itemsTok == null ? "eksik; en az 1 öğe içeren dizi olmalı." : "dizi olmalı.");
             else if (items.Count == 0) err("items", "boş; paket en az 1 öğe içermelidir.");
             else if (items.Count > MaxItems) err("items", items.Count + " öğe var; en çok " + MaxItems + " olabilir.");
             else
@@ -438,6 +476,51 @@ namespace MyProject.BLL
             if (plan.PackName != plan.OriginalPackName)
                 report.Renames.Add(new PackImportRename { Kind = "paket", From = plan.OriginalPackName, To = plan.PackName });
             return plan;
+        }
+
+        /// <summary>
+        /// G89 "content": iskelet denetlenir; her efekt başvurusu çözülür (gömülü / kullanıcının / yerleşik), sabit ve keyframe'li ayarlar aralıkta olmalı.
+        /// Yeniden adlandırılan gömülü efektin (dalga → dalga_2) başvurusu içerikte de değişir. Dosyadaki nesneye dokunulmaz, kopyası yazılır.
+        /// </summary>
+        private void ValidateContent(JToken token, ImportPlan plan, Dictionary<string, EffectPlan> embedded, Dictionary<string, EffectDefinition> builtIns,
+                                     Dictionary<string, EffectDefinition> userEffects, Dictionary<string, EffectTarget> targets, PackImportReport report)
+        {
+            var source = token as JObject;
+            if (source == null) { report.Errors.Add(new PackImportIssue { Path = "content", Message = "nesne olmalı: { \"schemaVersion\": 1, \"lanes\": [...], \"items\": [...] }." }); return; }
+            foreach (var e in ComboContentRules.Check(source)) report.Errors.Add(new PackImportIssue { Path = "content." + e.Key, Message = e.Value });
+            if (!_packs.HasContentColumn) report.Errors.Add(new PackImportIssue { Path = "", Message = PackService.DatabaseUpdateNeeded });
+            if (report.Errors.Count > 0) return;
+
+            var content = (JObject)source.DeepClone();
+            var items = (JArray)content["items"];
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = (JObject)items[i];
+                string path = "content.items[" + i + "]", type = (string)item["type"];
+                if (type != "effect")
+                {
+                    if (type != "text" && type != "sfx") report.Warnings.Add(path + ".type: \"" + type + "\" bu sürümde bilinmiyor; bırakılırken atlanır.");
+                    continue;
+                }
+                if (item["effect"] == null || item["effect"].Type != JTokenType.String) { report.Errors.Add(new PackImportIssue { Path = path + ".effect", Message = "eksik; efekt kodu olmalı (ör. \"shake\")." }); continue; }
+                EffectTarget t = ResolveEffect((string)item["effect"], path + ".effect", embedded, builtIns, userEffects, targets, report.Errors);
+                if (t == null) continue;
+                item["effect"] = t.FinalRef;
+                var prms = item["params"] as JObject;
+                if (prms == null) continue;
+                foreach (JProperty p in prms.Properties())
+                {
+                    var keys = p.Value is JObject ? p.Value["keys"] as JArray : null;
+                    if (keys == null) { CheckParams(new JObject { [p.Name] = p.Value }, path + ".params", t.Descriptor, report.Errors); continue; }
+                    for (int k = 0; k < keys.Count; k++)
+                    {
+                        int before = report.Errors.Count;
+                        CheckParams(new JObject { [p.Name] = keys[k] is JObject ? keys[k]["v"] : keys[k] }, path + ".params", t.Descriptor, report.Errors);
+                        if (report.Errors.Count > before) { report.Errors[before].Path += ".keys[" + k + "].v"; break; }
+                    }
+                }
+            }
+            plan.Content = content;
         }
 
         private static void ValidateEffect(JToken tok, string path, Dictionary<string, EffectPlan> embedded, ImportPlan plan,
@@ -754,6 +837,7 @@ namespace MyProject.BLL
             var rng = new Random();   // yalnız tohumsuz öğelere (render yolu değil; tohum kaydedilir)
             int packId = 0;
             var ordered = plan.Items.OrderBy(i => i.SortOrder).ThenBy(i => i.Index).ToList();
+            int count = plan.Content != null ? ((JArray)plan.Content["items"]).Count : ordered.Count;
 
             LibraryHelper.InTransaction(trans =>
             {
@@ -791,6 +875,11 @@ namespace MyProject.BLL
 
                 Step("pack");
                 packId = _packs.Insert(new Pack { UserId = userId, Name = plan.PackName, Description = plan.Description, IsPublic = false }, trans);
+                if (plan.Content != null)
+                {
+                    Step("content");
+                    _packs.UpdateContent(packId, userId, plan.Content.ToString(Formatting.None), trans);
+                }
 
                 for (int i = 0; i < ordered.Count; i++)
                 {
@@ -808,13 +897,13 @@ namespace MyProject.BLL
                     }, trans);
                 }
 
-                _audit.Log(userId, "PACK_IMPORTED", LibraryHelper.Cut("Paket içe aktarıldı: " + plan.PackName + " (ID: " + packId + ", " + ordered.Count + " öğe, yeni efekt: "
+                _audit.Log(userId, "PACK_IMPORTED", LibraryHelper.Cut("Paket içe aktarıldı: " + plan.PackName + " (ID: " + packId + ", " + count + " öğe, yeni efekt: "
                     + report.AddedEffects.Count + ", yeni preset: " + report.AddedPresets.Count + ", yeniden adlandırma: " + report.Renames.Count + ")"), trans);
             });
 
             report.PackId = packId;
             report.PackName = plan.PackName;
-            report.ItemCount = ordered.Count;
+            report.ItemCount = count;
         }
 
         private void Step(string name)

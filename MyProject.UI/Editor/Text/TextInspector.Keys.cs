@@ -55,14 +55,19 @@ namespace MyProject.UI.Editor
         {
             var row = new KeyRow { Path = path, Scale = scale, Scrub = scrub };
             string label = scrub.Label;
-            row.Prev = new EditStripButton { Glyph = "◀", GlyphIsText = true, AccessibleName = label + ": önceki anahtar" };
-            row.Key = new EditStripButton { Glyph = "◇", GlyphIsText = true, AccessibleName = label + ": anahtar ekle / sil" };
-            row.Next = new EditStripButton { Glyph = "▶", GlyphIsText = true, AccessibleName = label + ": sonraki anahtar" };
-            _tips.SetToolTip(row.Prev, "Önceki anahtara git");
-            _tips.SetToolTip(row.Key, "Oynatma çizgisinde anahtar ekle / sil (dolu ◆ = burada anahtar var, ◈ = başka yerde var). Sağ tık: tüm anahtarları sil.");
-            _tips.SetToolTip(row.Next, "Sonraki anahtara git");
+            row.Prev = new EditStripButton { Glyph = "◀", GlyphIsText = true, AccessibleName = UiText.F("keyframe.prevName", label) };
+            row.Key = new EditStripButton { Glyph = "◇", GlyphIsText = true, AccessibleName = UiText.F("keyframe.toggleName", label) };
+            row.Next = new EditStripButton { Glyph = "▶", GlyphIsText = true, AccessibleName = UiText.F("keyframe.nextName", label) };
+            _tips.SetToolTip(row.Prev, UiText.T("keyframe.prevTip"));
+            _tips.SetToolTip(row.Key, UiText.T("textInsp.keyTip"));
+            _tips.SetToolTip(row.Next, UiText.T("keyframe.nextTip"));
             _keyRows.Add(row);
-            return new LayerInspector.KeyLine(scrub, row.Prev, row.Key, row.Next);
+            var line = new LayerInspector.KeyLine(scrub, row.Prev, row.Key, row.Next);
+            // G81: "Göster" aralıkları (ekrandaki birim): yazı ekranda kalsın
+            if (path == "transform.x" || path == "transform.y") line.SetSweep(ShowKey(scrub, path, scale, 30, 70));
+            else if (path == "transform.scale") line.SetSweep(ShowKey(scrub, path, scale, 0.5, 1.5));
+            else line.SetSweep(ShowKey(scrub, path, scale, -30, 30));
+            return line;
         }
 
         private void WireKeyRows()
@@ -108,7 +113,7 @@ namespace MyProject.UI.Editor
                 ResyncLater();
                 return;
             }
-            foreach (string w in r.Warnings) Report(w, false);
+            foreach (string w in EngineText.Warnings(r)) Report(w, false);
             RefreshKeyStates();
         }
 
@@ -127,10 +132,10 @@ namespace MyProject.UI.Editor
         {
             TextItem item = Current;
             List<Keyframe> keys;
-            if (item == null || !item.Animations.TryGetValue(row.Path, out keys) || keys.Count == 0) { Report("Bu alanda keyframe yok: ◆ ile ekleyin.", false); return; }
+            if (item == null || !item.Animations.TryGetValue(row.Path, out keys) || keys.Count == 0) { Report(UiText.T("common.noKeyframe"), false); return; }
             long local = Math.Max(0, PlayheadMs - item.StartMs);
             Keyframe target = next ? keys.FirstOrDefault(k => k.TMs > local) : keys.LastOrDefault(k => k.TMs < local);
-            if (target == null) { Report(next ? "Sonraki keyframe yok." : "Önceki keyframe yok.", false); return; }
+            if (target == null) { Report(next ? UiText.T("common.noNextKeyframe") : UiText.T("common.noPrevKeyframe"), false); return; }
             SeekTo(item.StartMs + target.TMs);
         }
 
@@ -198,6 +203,7 @@ namespace MyProject.UI.Editor
                 bool here = any && keys.Any(k => k.TMs == local);
                 r.Key.Glyph = here ? "◆" : (any ? "◈" : "◇");
                 r.Key.Checked = here;
+                ((LayerInspector.KeyLine)r.Prev.Parent).Keyed = any;
                 r.Prev.Enabled = any && keys.Any(k => k.TMs < local);
                 r.Next.Enabled = any && keys.Any(k => k.TMs > local);
             }

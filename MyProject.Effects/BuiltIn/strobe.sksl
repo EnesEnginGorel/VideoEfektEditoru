@@ -17,7 +17,7 @@ uniform float uTime;
 uniform float uEnv;
 uniform float uIntensity;
 uniform float rate;       // @label "Hız (Hz)" @min 1 @max 30 @default 8 @desc "Saniyedeki yanıp sönme sayısı."
-uniform float strength;   // @label "Işık miktarı" @min 0 @max 1 @default 0.6 @desc "Açık anında görüntüye eklenen ışık miktarı."
+uniform float strength;   // @label "Işık miktarı" @min 0 @max 1 @default 0.6 @desc "Açık anında görüntüye eklenen ışık miktarı. Yaklaşık 0,1'in altı görünmez, 0,7'nin üstü aynı görünür (ışık doyar)."
 uniform half3 color;      // @color @label "Renk" @default #FFFFFF @desc "Işığın ana tonu; beyaz nötrdür, sıcak renkler ışığa turuncu-sarı sıcaklık verir."
 
 half4 main(float2 p) {

@@ -39,6 +39,15 @@ namespace MyProject.Video
         /// <summary>HLG (arib-std-b67) ya da PQ (smpte2084) ise true. Bu katman HDR'yi dönüştürmez, yalnız algılar.</summary>
         public bool IsHdr { get; private set; }
 
+        /// <summary>İlk video akışının kodek adı ("h264", "vp9", "prores", "png"…).</summary>
+        public string VideoCodec { get; private set; }
+
+        /// <summary>
+        /// G83: karede ŞEFFAFLIK (alfa) kanalı var mı? İki yerden okunur: pix_fmt (rgba, argb, yuva444p12le…) ya da WebM'in
+        /// "alpha_mode=1" etiketi. WebM/VP8-VP9'da ffprobe pix_fmt'i "yuv420p" der; alfa ayrı bir yan akıştadır, yalnız etiketten anlaşılır.
+        /// </summary>
+        public bool HasAlpha { get; private set; }
+
         private VideoInfo() { }
 
         public static VideoInfo Probe(string path)
@@ -48,7 +57,7 @@ namespace MyProject.Video
 
             Dictionary<string, string> v = RunProbe(
                 "-v error -select_streams v:0 " +
-                "-show_entries stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,sample_aspect_ratio,pix_fmt,color_transfer,color_primaries,color_space:stream_side_data=rotation " +
+                "-show_entries stream=codec_name,width,height,r_frame_rate,avg_frame_rate,nb_frames,sample_aspect_ratio,pix_fmt,color_transfer,color_primaries,color_space:stream_side_data=rotation:stream_tags=alpha_mode " +
                 "-show_entries format=duration -of default=noprint_wrappers=1 " + FfmpegProcess.Quote(path), path);
 
             int width, height;
@@ -113,6 +122,8 @@ namespace MyProject.Video
             info.ColorPrimaries = Get(v, "color_primaries");
             info.ColorSpace = Get(v, "color_space");
             info.IsHdr = info.ColorTransfer == "arib-std-b67" || info.ColorTransfer == "smpte2084";
+            info.VideoCodec = Get(v, "codec_name");
+            info.HasAlpha = IsAlphaPixelFormat(info.PixelFormat) || HasAlphaModeTag(v);
 
             info.AudioCodec = ProbeAudioCodec(path);
             info.HasAudio = info.AudioCodec != null;
@@ -126,12 +137,18 @@ namespace MyProject.Video
         /// </summary>
         public FrameSize FitWithin(int maxWidth, int maxHeight)
         {
+            return Fit(DisplayWidth, DisplayHeight, maxWidth, maxHeight);
+        }
+
+        // G83: PNG dizisi de (VideoInfo'su olmadan) aynı kurala göre sığdırılır
+        internal static FrameSize Fit(int displayWidth, int displayHeight, int maxWidth, int maxHeight)
+        {
             if (maxWidth < 2 || maxHeight < 2)
                 throw new ArgumentOutOfRangeException("maxWidth", "Sığdırma kutusu en az 2x2 olmalı (verilen: " + maxWidth + "x" + maxHeight + ").");
 
-            double scale = Math.Min(1.0, Math.Min((double)maxWidth / DisplayWidth, (double)maxHeight / DisplayHeight));
-            int w = RoundToEven(DisplayWidth * scale);
-            int h = RoundToEven(DisplayHeight * scale);
+            double scale = Math.Min(1.0, Math.Min((double)maxWidth / displayWidth, (double)maxHeight / displayHeight));
+            int w = RoundToEven(displayWidth * scale);
+            int h = RoundToEven(displayHeight * scale);
 
             // Çifte yuvarlamak kutuyu 1 piksel aşırabilir (kutu tek sayıysa): bir çift adım geri
             if (w > maxWidth && w > 2) w -= 2;
@@ -139,12 +156,41 @@ namespace MyProject.Video
             return new FrameSize(w, h);
         }
 
-        /// <summary>FrameReader'ın kaynak renk matrisini seçmesi için: etiketsizse null.</summary>
-        internal static string ProbeColorSpace(string path)
+        // Alfa kanalı taşıyan ffmpeg piksel biçimlerinin adları hep bu öneklerden biriyle başlar (yuva420p, yuva444p12le, rgba64le, ya16be…).
+        private static readonly string[] AlphaFormatPrefixes = { "yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "ayuv", "vuya" };
+
+        /// <summary>G83: ffmpeg piksel biçimi adında alfa kanalı var mı? (pal8 sayılmaz: GIF zaten görüntü olarak açılır.)</summary>
+        public static bool IsAlphaPixelFormat(string pixelFormat)
+        {
+            if (string.IsNullOrEmpty(pixelFormat)) return false;
+            foreach (string prefix in AlphaFormatPrefixes)
+                if (pixelFormat.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        // ffprobe etiketi "TAG:alpha_mode=1" diye yazar; bazı dosyalarda adı büyük harfle gelir
+        private static bool HasAlphaModeTag(Dictionary<string, string> values)
+        {
+            foreach (KeyValuePair<string, string> pair in values)
+                if (string.Equals(pair.Key, "TAG:alpha_mode", StringComparison.OrdinalIgnoreCase)) return pair.Value == "1";
+            return false;
+        }
+
+        /// <summary>
+        /// FrameReader'ın kaynağı okumadan önce bilmesi gerekenler (tek ffprobe): renk matrisi (etiketsizse ColorSpace null),
+        /// alfa olup olmadığı ve kodek adı. Yalnız bu alanlar doldurulur.
+        /// </summary>
+        internal static VideoInfo ProbeForReading(string path)
         {
             Dictionary<string, string> v = RunProbe(
-                "-v error -select_streams v:0 -show_entries stream=color_space -of default=noprint_wrappers=1 " + FfmpegProcess.Quote(path), path);
-            return Get(v, "color_space");
+                "-v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,color_space:stream_tags=alpha_mode -of default=noprint_wrappers=1 " + FfmpegProcess.Quote(path), path);
+            var info = new VideoInfo();
+            info.Path = path;
+            info.ColorSpace = Get(v, "color_space");
+            info.PixelFormat = Get(v, "pix_fmt");
+            info.VideoCodec = Get(v, "codec_name");
+            info.HasAlpha = IsAlphaPixelFormat(info.PixelFormat) || HasAlphaModeTag(v);
+            return info;
         }
 
         /// <summary>İlk ses akışının kodek adı; ses yoksa null.</summary>

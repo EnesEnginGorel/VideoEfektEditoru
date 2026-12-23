@@ -21,12 +21,15 @@ namespace MyProject.UI.Editor
     /// </summary>
     public class AudioMixerPanel : UserControl
     {
-        private readonly FlowLayoutPanel _list = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-        private readonly Label _title = new Label { Dock = DockStyle.Top, AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Text = "Ses" };
-        private readonly Label _empty = new Label { AutoSize = false, TextAlign = ContentAlignment.TopLeft, Text = "Projede sesi olan bir klip yok. Ses içeren bir video ya da müzik dosyası ekleyin." };
-        private readonly Label _masterName = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Text = "Ana ses" };
+        private readonly FlowLayoutPanel _list = new SmoothFlowPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+        private readonly Label _empty = new Label { AutoSize = false, TextAlign = ContentAlignment.TopLeft, Text = UiText.T("mixer.noAudio") };
+        private readonly Label _masterName = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Text = UiText.T("mixer.master") };
         private readonly Label _masterState = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleRight, Text = "" };
         private readonly LevelMeter _masterMeter = new LevelMeter();
+        private readonly Panel _sfxHost = new Panel { Dock = DockStyle.Top };   // T2b: "Ses efekti ekle…" + kapalıyken nedeni
+        private readonly RoundButton _sfxButton = new RoundButton { Kind = ButtonKind.Secondary, Name = "sfxOpen" };
+        private readonly Label _sfxReason = new Label { AutoSize = false, TextAlign = ContentAlignment.TopLeft };
+        private readonly RoundButton _musicButton = new RoundButton { Kind = ButtonKind.Secondary, Name = "musicOpen" };   // T5-2: "Müzik üret…" (boş çizgiye de)
         private readonly Panel _master = new Panel { Dock = DockStyle.Bottom };
         private readonly List<Strip> _strips = new List<Strip>();
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer { Interval = UiTheme.MeterPollMs };
@@ -42,29 +45,79 @@ namespace MyProject.UI.Editor
         public AudioMixerPanel()
         {
             Width = UiTheme.MixerPanelWidth;
-            _title.Font = UiTheme.BoldFont;
-            _title.Height = UiTheme.ControlHeight;
-            _title.Padding = new Padding(UiTheme.Space3, 0, 0, 0);
-
             _empty.Width = UiTheme.MixerPanelWidth - 2 * UiTheme.Space3;
             _empty.Height = UiTheme.RowHeight * 3;
             _empty.Margin = new Padding(UiTheme.Space3);
 
-            _master.Height = UiTheme.RowHeight + UiTheme.ControlHeight;
-            _master.Padding = new Padding(UiTheme.Space3, UiTheme.Space2, UiTheme.Space3, UiTheme.Space2);
-            _masterName.SetBounds(UiTheme.Space3, UiTheme.Space2, UiTheme.MixerPanelWidth / 2, UiTheme.RowHeight);
+            _master.Height = UiTheme.RowHeight + UiTheme.Space1;   // tek satır: ad + gösterge + durum; kalan yer katman şeritlerinin
             _masterName.Font = UiTheme.BoldFont;
-            _masterState.SetBounds(UiTheme.MixerPanelWidth / 2, UiTheme.Space2, UiTheme.MixerPanelWidth / 2 - UiTheme.Space3, UiTheme.RowHeight);
-            _masterMeter.SetBounds(UiTheme.Space3, UiTheme.Space2 + UiTheme.RowHeight, UiTheme.MixerPanelWidth - 2 * UiTheme.Space3, UiTheme.MeterHeight);
             _master.Controls.Add(_masterName);
             _master.Controls.Add(_masterState);
             _master.Controls.Add(_masterMeter);
 
+            _sfxButton.Text = UiText.T("sfx.add");
+            _sfxButton.SetBounds(UiTheme.Space3, 0, UiTheme.MixerPanelWidth - 2 * UiTheme.Space3, UiTheme.ControlHeight);
+            _sfxButton.Click += (s, e) => { var h = SfxRequested; if (h != null) h(this, EventArgs.Empty); };
+            _sfxReason.SetBounds(UiTheme.Space3, UiTheme.ControlHeight + UiTheme.Space1, UiTheme.MixerPanelWidth - 2 * UiTheme.Space3, UiTheme.RowHeight);
+            _sfxReason.Text = UiText.T("sfx.needClip");
+            _sfxHost.Controls.Add(_sfxButton);
+            _sfxHost.Controls.Add(_sfxReason);
+            _musicButton.Text = UiText.T("music.open");
+            _musicButton.Click += (s, e) => { var h = MusicRequested; if (h != null) h(this, EventArgs.Empty); };
+            _sfxHost.Controls.Add(_musicButton);
+            SetSfxAvailable(false);
+
             Controls.Add(_list);
             Controls.Add(_master);
-            Controls.Add(_title);
-            AccessibleName = "Ses karıştırıcı";
+            Controls.Add(_sfxHost);
+            AccessibleName = UiText.T("mixer.name");
+            Resize += (s, e) => FitWidth();
             _timer.Tick += (s, e) => Tick();
+        }
+
+        /// <summary>"Ses efekti ekle…" tıklandı (pencereyi EditorForm açar).</summary>
+        public event EventHandler SfxRequested;
+        public RoundButton SfxButton { get { return _sfxButton; } }
+        /// <summary>"Müzik üret…" tıklandı (pencereyi EditorForm açar).</summary>
+        public event EventHandler MusicRequested;
+        public RoundButton MusicButton { get { return _musicButton; } }
+        /// <summary>Düğme kapalıyken gösterilen neden (açıkken null).</summary>
+        public string SfxReasonText { get { return _sfxButton.Enabled ? null : _sfxReason.Text; } }
+
+        // G98: panel sol kartın içinde durur; genişliği karta göre değişir (eskiden sabit 280 px)
+        private static int Side { get { return UiTheme.Space1; } }
+        private int StripWidth { get { return Math.Max(UiTheme.ButtonWidth * 2, Width - 2 * Side - UiTheme.ScrollBarAllowance); } }
+
+        private void FitWidth()
+        {
+            int w = Width - 2 * Side;
+            if (w <= 0) return;
+            _sfxButton.SetBounds(Side, 0, w, UiTheme.ControlHeight);
+            _sfxReason.SetBounds(Side, UiTheme.ControlHeight + UiTheme.Space1, w, UiTheme.RowHeight);
+            _musicButton.SetBounds(Side, _musicButton.Top, w, UiTheme.ControlHeight);
+            _empty.Width = w - UiTheme.Space2;
+            int nameW = TextRenderer.MeasureText(_masterName.Text, _masterName.Font).Width + UiTheme.Space1;
+            _masterName.SetBounds(Side, UiTheme.Space1, nameW, UiTheme.RowHeight);
+            LayoutMaster(w, nameW);
+            if (_session != null && _strips.Count > 0 && _strips[0].Width != StripWidth) { _stripKey = "\u0001"; RefreshFromDocument(); }
+        }
+
+        /// <summary>Gösterge adla durum yazısının arasını doldurur; durum yazısı yokken satırın sonuna kadar uzar.</summary>
+        private void LayoutMaster(int w, int nameW)
+        {
+            int state = _masterState.Text.Length == 0 ? 0 : TextRenderer.MeasureText(_masterState.Text, _masterState.Font).Width + UiTheme.Space1;
+            _masterState.SetBounds(Side + w - state, UiTheme.Space1, state, UiTheme.RowHeight);
+            _masterMeter.SetBounds(Side + nameW, UiTheme.Space1 + (UiTheme.RowHeight - UiTheme.MeterHeight) / 2, Math.Max(UiTheme.Space4, w - nameW - state), UiTheme.MeterHeight);
+        }
+
+        /// <summary>Projede klip yoksa ses efekti eklenemez: düğme kapanır, altında nedeni yazar.</summary>
+        private void SetSfxAvailable(bool available)
+        {
+            _sfxButton.Enabled = available;
+            _sfxReason.Visible = !available;
+            int y = UiTheme.ControlHeight + (available ? UiTheme.Space2 : UiTheme.Space1 + UiTheme.RowHeight + UiTheme.Space1);
+            _musicButton.SetBounds(Side, y, Width - 2 * Side, UiTheme.ControlHeight);
+            _sfxHost.Height = y + UiTheme.ControlHeight + UiTheme.Space2;
         }
 
         /// <summary>Test/tanı: şeritler (iz sırasıyla).</summary>
@@ -130,9 +183,10 @@ namespace MyProject.UI.Editor
         private void RefreshFromDocument()
         {
             if (_session == null) return;
+            SetSfxAvailable(_session.Document.Tracks.Any(t => t.Clips.Count > 0));
             ProjectDocument doc = _session.Document;     // komuttan sonra hep Session.Document oku (önbellek bayatlar)
             List<Track> tracks = AudibleTracks(doc);
-            string key = string.Join("|", tracks.Select(t => t.Id + ":" + (FirstClipFile(doc, t) ?? "")));
+            string key = string.Join("|", tracks.Select(t => t.Id + ":" + TimelineView.TrackName(doc, t) + ":" + (FirstClipFile(doc, t) ?? "")));
             if (key != _stripKey) Rebuild(doc, tracks, key);
 
             _assigning = true;
@@ -155,7 +209,7 @@ namespace MyProject.UI.Editor
         {
             ClipItem c = t.Clips.FirstOrDefault();
             MediaRef m = c == null ? null : doc.FindMedia(c.Media);
-            return m == null || m.Path == null ? null : Path.GetFileName(m.Path);
+            return m == null || m.Path == null ? null : Path.GetFileName(m.SourcePath ?? m.Path);   // kullanıcının dosya adı (önbellek kopyasınınki değil)
         }
 
         private void Rebuild(ProjectDocument doc, List<Track> tracks, string key)
@@ -165,10 +219,10 @@ namespace MyProject.UI.Editor
             foreach (Strip st in _strips) { _list.Controls.Remove(st); st.Dispose(); }
             _strips.Clear();
             _list.Controls.Remove(_empty);
-            int w = UiTheme.MixerPanelWidth - 2 * UiTheme.Space3 - SystemInformation.VerticalScrollBarWidth;
+            int w = StripWidth;
             foreach (Track t in tracks)
             {
-                Strip st = BuildStrip(t, FirstClipFile(doc, t), w);
+                Strip st = BuildStrip(t, TimelineView.TrackName(doc, t), FirstClipFile(doc, t), w);
                 _strips.Add(st);
                 _list.Controls.Add(st);
                 UiTheme.Apply(st);
@@ -177,7 +231,7 @@ namespace MyProject.UI.Editor
             _list.ResumeLayout(true);
         }
 
-        private Strip BuildStrip(Track t, string file, int width)
+        private Strip BuildStrip(Track t, string name, string file, int width)
         {
             int rowH = UiTheme.RowHeight;
             var st = new Strip
@@ -185,19 +239,19 @@ namespace MyProject.UI.Editor
                 TrackId = t.Id,
                 Width = width,
                 Height = rowH * 3 + UiTheme.Space2 * 2 + UiTheme.MeterHeight,
-                Margin = new Padding(UiTheme.Space3, UiTheme.Space1, UiTheme.Space3, UiTheme.Space1),
+                Margin = new Padding(Side, UiTheme.Space1, Side, UiTheme.Space1),
                 Padding = new Padding(UiTheme.Space2)
             };
-            st.Title = new Label { AutoSize = false, Text = t.Id + (file == null ? "" : " · " + file), TextAlign = ContentAlignment.MiddleLeft, Font = UiTheme.BoldFont };
+            st.Title = new Label { AutoSize = false, AutoEllipsis = true, Text = name + (file == null ? "" : " · " + file), TextAlign = ContentAlignment.MiddleLeft, Font = UiTheme.BoldFont };
             st.Title.SetBounds(UiTheme.Space2, UiTheme.Space1, width - 2 * UiTheme.Space2, rowH);
 
-            st.Volume = new ModernSlider { Minimum = 0, Maximum = 200, SmallStep = 1, LargeStep = 10, DefaultValue = 100, AccessibleName = t.Id + " ses düzeyi" };
+            st.Volume = new ModernSlider { Minimum = 0, Maximum = 200, SmallStep = 1, LargeStep = 10, DefaultValue = 100, AccessibleName = UiText.F("mixer.levelName", name) };
             st.Volume.SetBounds(UiTheme.Space2, UiTheme.Space1 + rowH, width - 2 * UiTheme.Space2 - UiTheme.ButtonWidth * 2 / 3, UiTheme.SliderHeight);
             st.VolumeLabel = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleRight, Font = UiTheme.MonoFont };
             st.VolumeLabel.SetBounds(width - UiTheme.Space2 - UiTheme.ButtonWidth * 2 / 3, UiTheme.Space1 + rowH, UiTheme.ButtonWidth * 2 / 3, UiTheme.SliderHeight);
 
-            st.Mute = new ToggleSwitch { Text = "Sessiz", AccessibleName = t.Id + " sessiz" };
-            st.Solo = new ToggleSwitch { Text = "Solo", AccessibleName = t.Id + " solo" };
+            st.Mute = new ToggleSwitch { Text = UiText.T("timeline.silent"), AccessibleName = UiText.F("mixer.mutedName", name) };
+            st.Solo = new ToggleSwitch { Text = UiText.T("timeline.solo"), AccessibleName = UiText.F("mixer.soloName", name) };
             int tgY = UiTheme.Space1 + rowH * 2;
             st.Mute.SetBounds(UiTheme.Space2, tgY, UiTheme.ButtonWidth, rowH);
             st.Solo.SetBounds(UiTheme.Space2 + UiTheme.ButtonWidth + UiTheme.Space2, tgY, UiTheme.ButtonWidth * 3 / 4, rowH);
@@ -220,7 +274,7 @@ namespace MyProject.UI.Editor
             var args = new JObject { ["id"] = id };
             args[change.Name] = change.Value;
             CommandResult r = _session.Execute("setTrack", args);
-            if (!r.Ok && _status != null) _status(r.Errors.Count > 0 ? r.Errors[0].Message : "Ses ayarı değiştirilemedi.", true);
+            if (!r.Ok && _status != null) _status(r.Errors.Count > 0 ? EngineText.Message(r.Errors[0]) : UiText.T("mixer.changeFailed"), true);
         }
 
         /// <summary>Çarpan → dB metni: 20·log10(v); 0 = "−∞". Kulak ses düzeyini logaritmik duyar: yarı genlik "yarı yüksek" değil −6 dB'dir.</summary>
@@ -256,10 +310,11 @@ namespace MyProject.UI.Editor
             }
             _masterMeter.Feed(lv == null ? 0f : lv.MasterPeak, fall);
             if (lv != null && lv.Limiting) _limitingUntil = now.AddMilliseconds(UiTheme.MeterDecayMs);
-            string state = now < _limitingUntil ? "sınırlanıyor" : "";
+            string state = now < _limitingUntil ? UiText.T("mixer.limiting") : "";
             if (_masterState.Text != state)
             {
                 _masterState.Text = state;
+                LayoutMaster(Width - 2 * Side, _masterName.Width);
                 _masterState.ForeColor = state.Length > 0 ? UiTheme.Warning : UiTheme.MutedText;
             }
         }

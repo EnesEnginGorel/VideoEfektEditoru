@@ -39,6 +39,8 @@ namespace MyProject.Engine.Render
         public string Kind { get; set; } = "effect";
         /// <summary>G76: geçiş/üretici dosyasında açıklayıcı not (hata değildir); aksi halde null.</summary>
         public string Note { get; set; }
+        /// <summary>G80: hata olmayan uyarılar (etkisiz ya da büyük bölümü ölü parametre aralığı).</summary>
+        public List<string> Warnings { get; } = new List<string>();
     }
 
     /// <summary>
@@ -93,6 +95,7 @@ namespace MyProject.Engine.Render
             // diye yığın izi atıyordu. Ayrıştırma ve derleme geçti: bunu söyleyip ağırlık ölçümünü atla.
             if (parsed.Descriptor.IsTransition || parsed.Descriptor.IsGenerator)
             {
+                SweepParams(result, compiled.Effect);   // G80
                 compiled.Effect.Dispose();
                 result.Kind = parsed.Descriptor.IsTransition ? "transition" : "generator";
                 result.Note = parsed.Descriptor.IsTransition
@@ -107,12 +110,26 @@ namespace MyProject.Engine.Render
             try
             {
                 MeasureWeight(result, compiled.Effect);
+                if (result.Weight != "çok ağır") SweepParams(result, compiled.Effect);   // G80 (çok ağır efekt taranmaz: dakikalar sürerdi)
             }
             finally
             {
                 compiled.Effect.Dispose();
             }
             return result;
+        }
+
+        // ---------------------------------------------------------------- G80: parametre taraması
+
+        private static void SweepParams(EffectTrialResult r, CompiledEffect effect)
+        {
+            try
+            {
+                bool timedOut;
+                foreach (ParamSweepResult problem in ParamSweeper.FindProblems(r.Descriptor, effect, 1280, 720, TimeSpan.FromSeconds(10), out timedOut))
+                    r.Warnings.Add(ShowIf.SweepWarning(problem));
+            }
+            catch (Exception ex) { r.Warnings.Add("Parametre taraması yapılamadı: " + ex.Message); }   // uyarı üretimi denemeyi düşürmesin
         }
 
         // ---------------------------------------------------------------- Ağırlık ölçümü

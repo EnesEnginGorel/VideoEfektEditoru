@@ -64,6 +64,15 @@ namespace MyProject.Video
         string SourceHint { get; }
     }
 
+    /// <summary>
+    /// G83: PNG dizisi içe aktarabilen altyapının ek yeteneği (IMediaImporter.Importer bunu da uygularsa kullanılır).
+    /// Ayrı arayüz: dizi desteklemeyen altyapılar ve test sahteleri değişmez.
+    /// </summary>
+    public interface IImageSequenceImporter
+    {
+        ImportResult ImportSequence(string framePath, FrameRate fps, IProgress<double> progress, CancellationToken ct);
+    }
+
     /// <summary>Medya altyapısının fabrikası: okuyucu, yazıcı, üstbilgi ve içe aktarıcıyı birlikte verir. Değişmez; paylaşılabilir.</summary>
     public interface IMediaBackend
     {

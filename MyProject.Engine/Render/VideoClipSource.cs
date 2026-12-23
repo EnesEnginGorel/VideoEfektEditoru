@@ -120,7 +120,7 @@ namespace MyProject.Engine.Render
             {
                 _reader = null;
                 if (Error == null)
-                    Error = new EngineError(ErrorCodes.MediaDecodeFailed, "Video açılamadı: " + ex.Message, FrameReadOutcome.Hint, "media");
+                    Error = new EngineError(ErrorCodes.MediaDecodeFailed, Msg.T("engine.render.couldNotOpenTheVideo", "Video açılamadı: {0}", ex.Message), VideoMessages.ReadHint, "media");
                 return;
             }
             _startFrame = k;
@@ -141,14 +141,14 @@ namespace MyProject.Engine.Render
                 if (outcome.Failed || truncated)
                 {
                     if (Error == null)
-                        Error = new EngineError(ErrorCodes.MediaDecodeFailed, "Kare okunamadı (kare " + wanted + "): "
-                            + (outcome.Failed || outcome.HasDecodeErrors ? outcome.Describe()
-                                : "ffmpeg bu anda kare vermedi; video dosyası belgede yazan süreden (" + mediaDurationMs + " ms) kısa, kesik olabilir."),
-                            FrameReadOutcome.Hint, "media");
+                        Error = new EngineError(ErrorCodes.MediaDecodeFailed, outcome.Failed || outcome.HasDecodeErrors
+                                ? Msg.T("engine.render.couldNotReadTheFrameBecause", "Kare okunamadı (kare {0}): {1}", wanted, outcome.Describe())
+                                : Msg.T("engine.render.couldNotReadTheFrameTruncated", "Kare okunamadı (kare {0}): ffmpeg bu anda kare vermedi; video dosyası belgede yazan süreden ({1} ms) kısa, kesik olabilir.", wanted, mediaDurationMs),
+                            VideoMessages.ReadHint, "media");
                 }
                 else if (Warning == null)
                     Warning = new EngineError(ErrorCodes.MediaDecodeWarning, outcome.Describe(),
-                        "çıktıyı izleyip kontrol edin; bozuk görünüyorsa " + FrameReadOutcome.Hint, "media");
+                        Msg.T("engine.export.watchTheOutputToCheckIt", "çıktıyı izleyip kontrol edin; bozuk görünüyorsa {0}", VideoMessages.ReadHint), "media");
             }
         }
 

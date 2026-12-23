@@ -26,6 +26,10 @@ namespace MyProject.UI.Editor
             public int Lane;
             public long Start;
             public long Length;
+            /// <summary>Yeni katmana gidiyorsa çizginin yeri (içerik koordinatı); −1 = Row'un içine.</summary>
+            public int LineY = -1;
+            /// <summary>Dolu yere bırakılıyordu, en yakın boş yere oturtuldu.</summary>
+            public bool Snapped;
             /// <summary>false = hayalet kırmızı (başka öğeyle üst üste biniyor).</summary>
             public bool Ok = true;
         }
@@ -67,7 +71,8 @@ namespace MyProject.UI.Editor
             Rectangle u = Rectangle.Empty;
             Action<Rectangle> add = r => { u = u.IsEmpty ? r : Rectangle.Union(u, r); };
             foreach (GhostItem gh in _ghosts)
-                if (gh.Row != null) add(Rectangle.Inflate(RectAt(gh.Row, gh.Kind, gh.Lane, gh.Start, gh.Length), 4, 4));
+                if (gh.Row != null) add(Rectangle.Inflate(GhostRect(gh), 4, 4));
+            if (_dropLineY >= 0) add(DropLineArea());
             if (_guideMs >= 0) add(new Rectangle(XAtMs(_guideMs) - 2, HeaderHeight, 5, ViewHeight));
             if (_mode == DragMode.Marquee) add(Rectangle.Inflate(MarqueeRect(), 3, 3));
             if (_mode == DragMode.TrackReorder && _reorderLineY >= 0) add(new Rectangle(0, _reorderLineY - 3, CanvasWidth, 7));
@@ -100,7 +105,7 @@ namespace MyProject.UI.Editor
 
         private Marker MarkerAt(Point p)
         {
-            if (_session == null || p.Y < UiTheme.RowHeight || p.Y >= HeaderHeight || p.X < ContentLeft) return null;
+            if (_session == null || p.Y < UiTheme.TimelineRulerHeight || p.Y >= HeaderHeight || p.X < ContentLeft) return null;
             foreach (Marker m in _session.Document.Markers)
                 if (Math.Abs(XAtMs(m.AtMs) - p.X) <= MarkerHitPixels) return m;
             return null;
@@ -129,6 +134,8 @@ namespace MyProject.UI.Editor
             _headerTrack = null;
             _forbiddenDrop = false;
             _forbiddenText = null;
+            _layerDrop = null;
+            _dropLineY = -1;
             _lastDirty = Rectangle.Empty;
             Cursor = Cursors.Default;
             _tip.Hide(this);
@@ -201,6 +208,7 @@ namespace MyProject.UI.Editor
             base.OnMouseDown(e);
             if (_session == null) return;
             Focus();
+            _headerFocus = null;   // fareye geçildi
             Point p = e.Location;
             EnsureLayout();
             _lastMouse = p;
@@ -226,7 +234,7 @@ namespace MyProject.UI.Editor
                 return;
             }
 
-            if (p.Y < UiTheme.RowHeight)
+            if (p.Y < UiTheme.TimelineRulerHeight)
             {
                 _mode = DragMode.Seek;
                 SeekTo(MsAtX(p.X));
@@ -261,6 +269,7 @@ namespace MyProject.UI.Editor
                 _marqueeBase = Ctrl ? _selected.ToList() : new List<string>();
                 if (!Ctrl) { SetSelection(new string[0]); _selectedDiamonds.Clear(); }
                 _mode = DragMode.Marquee;
+                _pressedInvite = InviteAt(p);   // bırakınca hâlâ üstündeyse "+": ekle
                 _marqueeFrom = p;
                 _marqueeTo = p;
                 _downPt = p;
@@ -286,7 +295,7 @@ namespace MyProject.UI.Editor
 
             if (edge < 0 && it.Clip != null && !it.Clip.IsImage && it.Clip.Animations.ContainsKey("speed"))
             {
-                Report("Hızı anahtarlı (keyframe'li) klipte baş kırpma yok: hız eğrisi klibin başına bağlıdır. Hız anahtarlarını silin (clearKeyframes) ya da sağ kenardan kırpın.", true);
+                Report(UiText.T("timeline.speedKeyNoStartTrim"), true);
                 Invalidate();
                 return;   // sürükleme başlamaz (yoksa kenar tutamağı klibi taşırdı)
             }
@@ -391,12 +400,13 @@ namespace MyProject.UI.Editor
             Cursor cursor = Cursors.Default;
             string tip = "";
             string hover = null;
+            string invite = null;
             int edge = 0;
             DiamondRef dm = DiamondAt(p);
             if (RowEdgeKindAt(p) != null)
             {
                 cursor = Cursors.SizeNS;
-                tip = "İz yüksekliği: sürükleyin; çift tık = varsayılan (28–120 px)";
+                tip = UiText.T("timeline.trackHeightTip");
             }
             else if (dm != null)
             {
@@ -413,6 +423,17 @@ namespace MyProject.UI.Editor
                     if (edge != 0) cursor = Cursors.SizeWE;
                     tip = DescribeItem(it);
                 }
+                else
+                {
+                    Invite add = InviteAt(p);
+                    if (add != null) { invite = add.Key; cursor = Cursors.Hand; tip = UiText.F("timeline.headerButtonName", add.Row != null ? TrackName(add.Row.Track) : KindName(add.BlankKind), UiText.T("timeline.addHereTip")); }
+                }
+            }
+            else if (p.X < ContentLeft && p.Y >= HeaderHeight && AddLayerBounds.Contains(p))
+            {
+                invite = AddLayerKey;
+                cursor = Cursors.Hand;
+                tip = UiText.T("timeline.addLayerName");
             }
             else if (p.X < ContentLeft && p.Y >= HeaderHeight)
             {
@@ -420,15 +441,14 @@ namespace MyProject.UI.Editor
                 if (row != null && !row.IsCamera)
                 {
                     HeaderPart part = HeaderPartAt(row, p);
-                    if (part != HeaderPart.Body) { cursor = Cursors.Hand; tip = part == HeaderPart.Mute ? "Bu izin sesini kapat/aç" : part == HeaderPart.Solo ? "Yalnız bu izi dinle"
-                        : part == HeaderPart.Lock ? (row.Track.Locked ? "Kilidi aç" : "Kilitle: öğeler seçilir ama taşınamaz, kırpılamaz, silinemez, bölünemez")
-                        : part == HeaderPart.Hide ? (row.Track.Hidden ? "İzi göster" : "Gizle: iz önizlemede ve dışa aktarmada çizilmez") : "Boş izi sil"; }
+                    if (part != HeaderPart.Body) { cursor = Cursors.Hand; tip = HeaderPartTip(row.Track, part); }
                     else tip = TrackTip(row.Track);
                 }
             }
             Cursor = cursor;
-            if (hover != _hoverId || edge != _hoverEdge)
+            if (hover != _hoverId || edge != _hoverEdge || invite != _hoverInvite)
             {
+                _hoverInvite = invite;
                 _hoverId = hover;
                 _hoverEdge = edge;
                 Invalidate();
@@ -448,8 +468,12 @@ namespace MyProject.UI.Editor
         /// <summary>Taşınan kümeyi kurar: sürüklenen öğe seçimdeyse bütün seçim, değilse yalnız o; her öğenin kombo arkadaşları da gelir.</summary>
         private List<ItemInfo> BuildMoveSet(ItemInfo primary)
         {
-            var ids = new List<string>();
-            if (IsSelected(primary.Id)) ids.AddRange(_selected); else ids.Add(primary.Id);
+            return WithGroups(IsSelected(primary.Id) ? _selected.ToList() : new List<string> { primary.Id });
+        }
+
+        /// <summary>Kimlikler + kombo arkadaşları (zaman çizgisinde çubuğu olanlar).</summary>
+        private List<ItemInfo> WithGroups(List<string> ids)
+        {
             ProjectDocument doc = _session.Document;
             foreach (string id in ids.ToList())
             {
@@ -465,75 +489,9 @@ namespace MyProject.UI.Editor
             return set;
         }
 
-        private void UpdateMoveGhost(Point p, long dxMs)
-        {
-            if (_moveSet == null) _moveSet = BuildMoveSet(_dragInfo);
-            ItemInfo primary = _dragInfo;
-            var ids = new HashSet<string>(_moveSet.Select(m => m.Id));
-            bool single = _moveSet.Count == 1;
-
-            long guide;
-            long start = Math.Max(0, primary.Start + dxMs);
-            start = Snap(start, primary.Length, true, true, ids, out guide);
-            if (single && primary.Kind == ItemKind.Effect) start = ClampStart(start);
-            long delta = start - primary.Start;
-            delta = Math.Max(delta, -_moveSet.Min(m => m.Start));   // hiçbiri 0'ın soluna çıkmasın
-            _guideMs = guide;
-
-            // tek klip/yazı: aynı türdeki başka ize geçebilir; başka türe bırakmak yasak
-            RowInfo targetRow = RowOf(primary.Track);
-            int lane = primary.Lane;
-            Cursor = Cursors.Default;
-            _forbiddenDrop = false;
-            _forbiddenText = null;
-            if (single)
-            {
-                RowInfo hovered = RowAtY(p.Y);
-                if (primary.Kind == ItemKind.Effect)
-                {
-                    int count = Math.Max(1, primary.Track.Items.Count);
-                    lane = Math.Max(0, Math.Min(count - 1, (int)Math.Floor((p.Y - AbsY(targetRow.Top)) / (double)LaneHeight)));
-                }
-                else if (hovered != null && !hovered.IsCamera && !ReferenceEquals(hovered.Track, primary.Track))
-                {
-                    if (hovered.Track.Kind == primary.TrackKind) targetRow = hovered;
-                    else
-                    {
-                        // örn. ses klibini video izine bırakmak: dönüşüm/efekt bilgisi kaybolur → yasak (imleç "yasak", hayalet kırmızı, bırakınca değişmez)
-                        Cursor = Cursors.No;
-                        _forbiddenDrop = true;
-                        _forbiddenText = primary.Id + " bir " + KindWord(primary) + ": '" + hovered.Track.Id + "' (" + hovered.Track.Kind + ") izine konamaz. Aynı türde bir izin üstüne bırakın: " + primary.TrackKind + " izleri.";
-                    }
-                }
-            }
-
-            _ghosts.Clear();
-            foreach (ItemInfo m in _moveSet)
-            {
-                RowInfo row = single ? targetRow : RowOf(m.Track);
-                var gh = new GhostItem { Info = m, Row = row, Kind = m.Kind, Lane = single && m.Kind == ItemKind.Effect ? lane : m.Lane, Start = m.Start + delta, Length = m.Length };
-                if (m.Kind != ItemKind.Effect && row != null && row.Track != null)
-                    gh.Ok = FreeOf(row.Track, gh.Start, gh.Length, ids) && !_forbiddenDrop;
-                _ghosts.Add(gh);
-            }
-
-            // binme: ipucunda "en yakın boş yer" önerisi (tek öğede bırakınca oraya oturur; Shift basılıysa oturmaz, motor reddeder)
-            Point at = PointToClient(Cursor.Position);
-            if (_forbiddenDrop) _tip.Show(_forbiddenText, this, at.X + UiTheme.Gap, at.Y + UiTheme.Gap * 2, 2500);
-            else if (single && !_ghosts[0].Ok && _ghosts[0].Row != null && _ghosts[0].Row.Track != null)
-            {
-                long free = Timeline.NearestFreeStart(_ghosts[0].Row.Track, _ghosts[0].Start, primary.Length, primary.Id);
-                _tip.Show("Üst üste biniyor. Bırakırsanız en yakın boş yere oturur: " + (free / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn (Shift basılıysa reddedilir).",
-                    this, at.X + UiTheme.Gap, at.Y + UiTheme.Gap * 2, 2500);
-            }
-            else if (!single && _ghosts.Any(x => !x.Ok))
-                _tip.Show("Seçili öğeler burada birlikte sığmıyor (üst üste biniyor): boş bir yere bırakın.", this, at.X + UiTheme.Gap, at.Y + UiTheme.Gap * 2, 2500);
-            else _tip.Hide(this);
-        }
-
         private static string KindWord(ItemInfo it)
         {
-            return it.Kind == ItemKind.AudioClip ? "ses klibi" : it.Kind == ItemKind.Text ? "yazı" : it.Kind == ItemKind.ImageClip ? "görüntü klibi" : "video klibi";
+            return it.Kind == ItemKind.AudioClip ? UiText.T("timeline.kindAudio") : it.Kind == ItemKind.Text ? UiText.T("timeline.kindText") : it.Kind == ItemKind.ImageClip ? UiText.T("timeline.kindImage") : UiText.T("timeline.kindVideo");
         }
 
         /// <summary>[start, start+len) aralığı izde (taşınanlar hariç) boş mu?</summary>
@@ -549,8 +507,7 @@ namespace MyProject.UI.Editor
         private long ClampStart(long start)
         {
             start = Math.Max(0, start);
-            if (_session.Document.Media != null) start = Math.Min(start, Math.Max(0, _session.Document.Media.DurationMs - 1));
-            return start;
+            return Math.Min(start, Math.Max(0, Timeline.EffectStartLimitMs(_session.Document) - 1));   // motorun sınırı (G94: ilk videonun süresi değil)
         }
 
         // ---- kırpma (kenar tutamakları)
@@ -639,8 +596,8 @@ namespace MyProject.UI.Editor
             {
                 long edge = SnapEdge(it.Start + dxMs, ids, out guide);
                 long lo = LeftLimit(it), hi = it.End - minLen;
-                if (edge < lo) { edge = lo; guide = -1; note = it.Kind == ItemKind.VideoClip || it.Kind == ItemKind.AudioClip ? "Kaynağın başı (ya da önceki öğe)" : "Önceki öğe / başlangıç"; }
-                if (edge > hi) { edge = hi; guide = -1; note = "En kısa: 1 kare"; }
+                if (edge < lo) { edge = lo; guide = -1; note = it.Kind == ItemKind.VideoClip || it.Kind == ItemKind.AudioClip ? UiText.T("timeline.limitSourceStart") : UiText.T("timeline.limitPrevious"); }
+                if (edge > hi) { edge = hi; guide = -1; note = UiText.T("timeline.limitOneFrame"); }
                 newStart = edge;
                 newLen = it.End - edge;
             }
@@ -648,15 +605,15 @@ namespace MyProject.UI.Editor
             {
                 long edge = SnapEdge(it.End + dxMs, ids, out guide);
                 long lo = it.Start + minLen, hi = RightLimit(it);
-                if (edge > hi) { edge = hi; guide = -1; note = it.Kind == ItemKind.VideoClip || it.Kind == ItemKind.AudioClip ? "Kaynağın sonu (ya da sonraki öğe)" : "Sonraki öğe"; }
-                if (edge < lo) { edge = lo; guide = -1; note = it.Kind == ItemKind.Effect ? "En kısa: yükseliş + sönüm" : "En kısa: 1 kare"; }
+                if (edge > hi) { edge = hi; guide = -1; note = it.Kind == ItemKind.VideoClip || it.Kind == ItemKind.AudioClip ? UiText.T("timeline.limitSourceEnd") : UiText.T("timeline.limitNext"); }
+                if (edge < lo) { edge = lo; guide = -1; note = it.Kind == ItemKind.Effect ? UiText.T("timeline.limitEnvelope") : UiText.T("timeline.limitOneFrame"); }
                 newLen = edge - it.Start;
             }
             _guideMs = guide;
             _ghosts.Clear();
             _ghosts.Add(new GhostItem { Info = it, Row = RowOf(it.Track), Kind = it.Kind, Lane = it.Lane, Start = newStart, Length = newLen });
             Point at = PointToClient(Cursor.Position);
-            string tip = "Süre: " + (newLen / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " sn" + (note != null ? "\n" + note : "");
+            string tip = UiText.F("timeline.lengthTip", (newLen / 1000.0).ToString("0.00", CultureInfo.InvariantCulture), (note != null ? "\n" + note : ""));
             _tip.Show(tip, this, at.X + UiTheme.Gap, at.Y + UiTheme.Gap * 2, 1500);
         }
 
@@ -668,13 +625,14 @@ namespace MyProject.UI.Editor
             long minT = _selectedDiamonds.Count == 0 ? 0 : _selectedDiamonds.Min(d => d.TMs);
             _diamondDeltaMs = Math.Max(delta, -minT);   // anahtar öğenin başından önceye gidemez (tMs ≥ 0)
             Point at = PointToClient(Cursor.Position);
-            _tip.Show("Anahtar " + (_diamondDeltaMs >= 0 ? "+" : "") + (_diamondDeltaMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn", this, at.X + UiTheme.Gap, at.Y + UiTheme.Gap * 2, 1500);
+            _tip.Show(UiText.F("timeline.keyShiftTip", (_diamondDeltaMs >= 0 ? "+" : ""), (_diamondDeltaMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture)), this, at.X + UiTheme.Gap, at.Y + UiTheme.Gap * 2, 1500);
         }
 
         // ---- iz sıralama
 
         private void HeaderMouseDown(Point p)
         {
+            if (AddLayerBounds.Contains(p)) { ShowMenu(BuildAddLayerMenu(), new Point(AddLayerBounds.Left, AddLayerBounds.Bottom)); return; }
             RowInfo row = RowAtY(p.Y);
             if (row == null || row.IsCamera) return;
             _headerTrack = row.Track;
@@ -752,6 +710,9 @@ namespace MyProject.UI.Editor
             bool reduce = _reduceOnClick;
             bool forbidden = _forbiddenDrop;
             string forbiddenText = _forbiddenText;
+            LayerDrop layerDrop = _layerDrop;
+            Invite pressedInvite = _pressedInvite;
+            _pressedInvite = null;
             Rectangle marquee = MarqueeRect();
             List<string> marqueeBase = _marqueeBase;
             // sürükleme durumu önce temizlenir: komut Changed tetikler, bileşen yeniden çizerken eski hayalet kalmasın
@@ -769,6 +730,8 @@ namespace MyProject.UI.Editor
             _reduceOnClick = false;
             _forbiddenDrop = false;
             _forbiddenText = null;
+            _layerDrop = null;
+            _dropLineY = -1;
             _pressedDiamond = null;
             _lastDirty = Rectangle.Empty;
             Cursor = Cursors.Default;
@@ -777,6 +740,13 @@ namespace MyProject.UI.Editor
             switch (mode)
             {
                 case DragMode.Marquee:
+                    if (!started && pressedInvite != null)
+                    {
+                        Invite still = InviteAt(e.Location);
+                        if (still != null && still.Key == pressedInvite.Key) RequestAdd(still);
+                        Invalidate();
+                        return;
+                    }
                     if (!started)
                     {
                         // sürüklenmedi = tıklama: kafa oraya
@@ -823,7 +793,7 @@ namespace MyProject.UI.Editor
                         Invalidate();
                         return;
                     }
-                    if (mode == DragMode.Move) CommitMove(info, moveSet, ghosts);
+                    if (mode == DragMode.Move) CommitMove(info, moveSet, ghosts, layerDrop);
                     else CommitResize(info, ghosts[0], mode == DragMode.ResizeLeft);
                     return;
             }
@@ -846,8 +816,8 @@ namespace MyProject.UI.Editor
 
         // ---------------------------------------------------------------- G71: elmas eğrisi ve tek alan taşıma
 
-        public const string CurveMenuText = "Eğri";
-        public const string CurveGalleryText = "Galeriden seç…";
+        public static string CurveMenuText { get { return UiText.T("timeline.curve"); } }
+        public static string CurveGalleryText { get { return UiText.T("timeline.curveGallery"); } }
 
         /// <summary>Açık eğri galerisi (elmas menüsünden; yoksa null).</summary>
         public MyProject.UI.Controls.EasingPopup OpenCurvePopup { get; private set; }
@@ -860,11 +830,11 @@ namespace MyProject.UI.Editor
             var keys = owner == null ? new List<KeyValuePair<string, Keyframe>>() : KeysAt(owner, tMs);
             if (keys.Count == 0) return menu;
             // Başlık satırı: hangi an, hangi alanlar (tıklanmaz)
-            menu.Items.Add(new ToolStripMenuItem("Anahtar " + (tMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn · " + string.Join(", ", keys.Select(k => PathLabel(k.Key)))) { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem(UiText.F("timeline.keyHeader", (tMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture), string.Join(", ", keys.Select(k => PathLabel(k.Key))))) { Enabled = false });
             // Bütün alanlar aynı eğrideyse o eğri ✓ ile işaretlenir
             string current = keys.All(k => k.Value.Ease == keys[0].Value.Ease) ? keys[0].Value.Ease : null;
             var curve = new ToolStripMenuItem(CurveMenuText + (current != null ? " (" + current + ")" : ""));
-            curve.ToolTipText = "Bu anahtardan SONRAKİ anahtara kadar değerin nasıl ilerleyeceği. Değerler değişmez.";
+            curve.ToolTipText = UiText.T("timeline.easeHelp");
             // listCurves kataloğu: klasikler doğrudan, her aile (sine, quad, cubic…) kendi alt menüsünde
             var families = new Dictionary<string, ToolStripMenuItem>(StringComparer.Ordinal);
             foreach (EasingInfo info in Easing.Catalog)
@@ -888,7 +858,7 @@ namespace MyProject.UI.Editor
                 item.ToolTipText = info.Description;
             }
             curve.DropDownItems.Add(new ToolStripSeparator());
-            Item(curve.DropDownItems, CurveGalleryText, null, () => ShowDiamondGallery(ownerId, tMs, current ?? keys[0].Value.Ease));
+            Item(curve.DropDownItems, CurveGalleryText, null, () => ShowDiamondGallery(this, ownerId, tMs, current ?? keys[0].Value.Ease));
             menu.Items.Add(curve);
             return menu;
         }
@@ -899,9 +869,9 @@ namespace MyProject.UI.Editor
             ShowMenu(BuildDiamondMenu(d.OwnerId, d.TMs), at);
         }
 
-        private void ShowDiamondGallery(string ownerId, long tMs, string current)
+        private void ShowDiamondGallery(Control anchor, string ownerId, long tMs, string current)
         {
-            MyProject.UI.Controls.EasingPopup popup = MyProject.UI.Controls.EasingPopup.Open(this, current, (s, e) => { if (e.Final) SetDiamondEase(ownerId, tMs, e.Name); });
+            MyProject.UI.Controls.EasingPopup popup = MyProject.UI.Controls.EasingPopup.Open(anchor, current, (s, e) => { if (e.Final) SetDiamondEase(ownerId, tMs, e.Name); });
             OpenCurvePopup = popup;
             popup.FormClosed += (s, e) => { if (OpenCurvePopup == popup) OpenCurvePopup = null; };
         }
@@ -926,7 +896,7 @@ namespace MyProject.UI.Editor
             foreach (KeyValuePair<string, Keyframe> kv in KeysAt(owner, tMs))
                 cmds.Add(Cmd("setKeyframe", new JObject { ["id"] = ownerId, ["path"] = kv.Key, ["tMs"] = tMs, ["v"] = kv.Value.V, ["ease"] = ease }));
             if (cmds.Count == 0) return false;
-            return SendBatch(cmds, "Anahtarın eğrisi: " + ease + " (sonraki anahtara kadar).");
+            return SendBatch(cmds, UiText.F("timeline.keyEase", ease));
         }
 
         /// <summary>
@@ -953,7 +923,7 @@ namespace MyProject.UI.Editor
         private void ShowPathMenu(List<DiamondRef> diamonds, List<string> paths, long deltaMs, Point at)
         {
             ContextMenuStrip menu = NewMenu();
-            menu.Items.Add(new ToolStripMenuItem("Yalnız hangi alan taşınsın?") { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem(UiText.T("timeline.onlyWhichField")) { Enabled = false });
             foreach (string path in paths)
             {
                 string p = path;
@@ -972,7 +942,7 @@ namespace MyProject.UI.Editor
         {
             if (_altWait != null) { _altWait.Dispose(); _altWait = null; }
             if (!Alt) { show(); return; }
-            Report("Hangi alanın taşınacağını seçmek için Alt tuşunu bırakın.", false);
+            Report(UiText.T("timeline.releaseAlt"), false);
             var timer = new System.Windows.Forms.Timer { Interval = 30 };
             _altWait = timer;
             timer.Tick += (s, e) =>
@@ -1005,7 +975,7 @@ namespace MyProject.UI.Editor
                 moved.Add(new DiamondRef { OwnerId = d.OwnerId, TMs = d.TMs + deltaMs });
             }
             if (cmds.Count == 0) return;
-            if (!SendBatch(cmds, "Yalnız " + PathLabel(path) + " anahtarı " + (deltaMs > 0 ? "+" : "") + (deltaMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn kaydırıldı.")) return;
+            if (!SendBatch(cmds, UiText.F("timeline.onlyKeyShifted", PathLabel(path), (deltaMs > 0 ? "+" : ""), (deltaMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture)))) return;
             _selectedDiamonds.Clear();
             _selectedDiamonds.AddRange(moved);
             Invalidate();
@@ -1016,30 +986,30 @@ namespace MyProject.UI.Editor
         {
             switch (path)
             {
-                case "transform.x": return "Konum X";
-                case "transform.y": return "Konum Y";
-                case "transform.scale": return "Ölçek";
-                case "transform.rotationDeg": return "Dönme";
-                case "transform.opacity": return "Opaklık";
-                case "transform.crop.l": return "Kırp sol";
-                case "transform.crop.t": return "Kırp üst";
-                case "transform.crop.r": return "Kırp sağ";
-                case "transform.crop.b": return "Kırp alt";
-                case "mask.x": return "Maske X";
-                case "mask.y": return "Maske Y";
-                case "mask.w": return "Maske genişlik";
-                case "mask.h": return "Maske yükseklik";
-                case "mask.feather": return "Maske yumuşaklığı";
-                case "volume": return "Ses";
-                case "speed": return "Hız";
-                case "intensity": return "Güç";
-                case "mix": return "Görünürlük";
-                case "x": return "Kamera X";
-                case "y": return "Kamera Y";
-                case "zoom": return "Yakınlaştırma";
-                case "rotationDeg": return "Kamera dönmesi";
-                case "shake.amp": return "Sarsıntı genliği";
-                case "shake.freq": return "Sarsıntı sıklığı";
+                case "transform.x": return UiText.T("timeline.fieldX");
+                case "transform.y": return UiText.T("timeline.fieldY");
+                case "transform.scale": return UiText.T("timeline.fieldScale");
+                case "transform.rotationDeg": return UiText.T("timeline.fieldRotation");
+                case "transform.opacity": return UiText.T("timeline.fieldOpacity");
+                case "transform.crop.l": return UiText.T("timeline.fieldCropL");
+                case "transform.crop.t": return UiText.T("timeline.fieldCropT");
+                case "transform.crop.r": return UiText.T("timeline.fieldCropR");
+                case "transform.crop.b": return UiText.T("timeline.fieldCropB");
+                case "mask.x": return UiText.T("timeline.fieldMaskX");
+                case "mask.y": return UiText.T("timeline.fieldMaskY");
+                case "mask.w": return UiText.T("timeline.fieldMaskW");
+                case "mask.h": return UiText.T("timeline.fieldMaskH");
+                case "mask.feather": return UiText.T("timeline.fieldMaskFeather");
+                case "volume": return UiText.T("timeline.fieldVolume");
+                case "speed": return UiText.T("timeline.speed");
+                case "intensity": return UiText.T("timeline.fieldPower");
+                case "mix": return UiText.T("timeline.fieldVisibility");
+                case "x": return UiText.T("timeline.fieldCameraX");
+                case "y": return UiText.T("timeline.fieldCameraY");
+                case "zoom": return UiText.T("timeline.zoom");
+                case "rotationDeg": return UiText.T("timeline.fieldCameraRotation");
+                case "shake.amp": return UiText.T("timeline.fieldShakeAmp");
+                case "shake.freq": return UiText.T("timeline.fieldShakeFreq");
                 default: return path.StartsWith("params.", StringComparison.Ordinal) ? path.Substring(7) : path;
             }
         }
@@ -1062,7 +1032,7 @@ namespace MyProject.UI.Editor
             if (_mode == DragMode.None)
             {
                 SetHoverTip("");
-                if (_hoverId != null) { _hoverId = null; _hoverEdge = 0; Invalidate(); }
+                if (_hoverId != null || _hoverInvite != null) { _hoverId = null; _hoverInvite = null; _hoverEdge = 0; Invalidate(); }
             }
         }
 
@@ -1083,21 +1053,20 @@ namespace MyProject.UI.Editor
 
         private string DescribeItem(ItemInfo it)
         {
-            string s = (it.Start / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + "–" + (it.End / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn";
+            string s = UiText.F("timeline.secondsRange", (it.Start / 1000.0).ToString("0.000", CultureInfo.InvariantCulture), (it.End / 1000.0).ToString("0.000", CultureInfo.InvariantCulture));
             if (it.Effect != null)
             {
                 EffectDescriptor d = _effects != null ? _effects.Resolve(it.Effect.Effect) : null;
-                string name = d != null ? d.Meta.Name : it.Effect.Effect;
-                return it.Id + " · " + name + " · " + s + "\nSatır sırası = efekt zinciri: üstteki önce uygulanır.";
+                string name = d != null ? EffectText.Name(d) : it.Effect.Effect;
+                return UiText.F("timeline.effectTip", it.Id, name, s);
             }
-            if (it.Text != null) return it.Id + " · yazı · " + s;
+            if (it.Text != null) return UiText.F("timeline.textTip", it.Id, s);
             if (it.Clip.Generator != null) return GeneratorTipText(it.Clip, s);   // G59
             MediaRef m = _session.Document.FindMedia(it.Clip.Media);
-            string src = it.Clip.IsImage ? "" : "\nKaynak: " + (it.Clip.InMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + "–" + (it.Clip.OutMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn";
-            if (it.Clip.Reverse) src += " (ters oynar)";
-            if (it.Clip.FreezeAtMs.HasValue) src = "\nDonmuş kare: kaynağın " + (it.Clip.FreezeAtMs.Value / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " sn anı";   // G68
-            return it.Id + " · " + (m != null ? System.IO.Path.GetFileName(m.Path ?? "") : "?") + " · " + s + src
-                + "\nKenarlardan sürükleyerek kırpın, S ile kafadan bölün.";
+            string src = it.Clip.IsImage ? "" : UiText.F("timeline.sourceRange", (it.Clip.InMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture), (it.Clip.OutMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture));
+            if (it.Clip.Reverse) src += UiText.T("timeline.playsReversedNote");
+            if (it.Clip.FreezeAtMs.HasValue) src = UiText.F("timeline.frozenSource", (it.Clip.FreezeAtMs.Value / 1000.0).ToString("0.000", CultureInfo.InvariantCulture));   // G68
+            return UiText.F("timeline.clipTip", it.Id, (m != null ? System.IO.Path.GetFileName(m.Path ?? "") : "?"), s, src);
         }
     }
 }

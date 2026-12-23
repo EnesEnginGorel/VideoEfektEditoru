@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -20,12 +21,15 @@ namespace MyProject.Engine.Analysis
         public string Severity { get; set; }
         /// <summary>Proje zamanı (ms); zamanla ilgisiz bulguda null.</summary>
         public long? AtMs { get; set; }
+        /// <summary>Bulgu bir aralıksa bitişi (ms; siyah aralık, sessizlik, ölçülen flaş); tek an ise null.</summary>
+        public long? EndMs { get; set; }
         public string Message { get; set; }
 
         public JObject ToJObject()
         {
             var o = new JObject { ["kind"] = Kind, ["severity"] = Severity };
             if (AtMs.HasValue) o["atMs"] = AtMs.Value;
+            if (EndMs.HasValue) o["endMs"] = EndMs.Value;
             o["message"] = Message;
             return o;
         }
@@ -108,7 +112,32 @@ namespace MyProject.Engine.Analysis
             CheckColorKey(doc, findings);
             CheckGeneratorCover(doc, findings);   // G59
             CheckLongFreeze(doc, findings);   // G68
+            CheckGlyphs(doc, findings);   // G82
+            CheckShortClips(doc, findings);   // G86
             return findings.OrderBy(f => f.AtMs ?? long.MaxValue).ThenBy(f => f.Kind, StringComparer.Ordinal).ToList();
+        }
+
+        // G82: yazıda gömülü tiplerde olmayan harf: sistem yedeği başka bilgisayarda farklı görünür; hiç yoksa kutu çıkar
+        private static void CheckGlyphs(ProjectDocument doc, List<LintFinding> findings)
+        {
+            var fallback = new List<LintFinding>();
+            var missing = new List<LintFinding>();
+            foreach (Track t in doc.Tracks)
+            {
+                if (t.Hidden) continue;
+                foreach (TextItem x in t.Texts)
+                    foreach (KeyValuePair<string, MessageText> w in GlyphFallback.Report(x))
+                    {
+                        bool none = w.Key == GlyphFallback.MissingWarning;
+                        (none ? missing : fallback).Add(new LintFinding
+                        {
+                            Kind = none ? "missing_glyph" : "font_fallback", Severity = LintFinding.Warning, AtMs = x.StartMs,
+                            Message = "'" + x.Id + "': " + w.Value.Text
+                        });
+                    }
+            }
+            AddCapped(findings, fallback.OrderBy(f => f.AtMs).ToList(), "font_fallback");
+            AddCapped(findings, missing.OrderBy(f => f.AtMs).ToList(), "missing_glyph");
         }
 
         // Aynı efekt art arda: başlangıçlar arası < 300 ms
@@ -185,6 +214,12 @@ namespace MyProject.Engine.Analysis
         // Görüntü öğesi olmayan aralıklar (siyah/arka plan görünür)
         private static void CheckGaps(ProjectDocument doc, List<LintFinding> findings)
         {
+            AddCapped(findings, VisualGaps(doc).Select(g => Gap(g[0], g[1])).ToList(), "gap");
+        }
+
+        /// <summary>Görüntü öğesi (görünür video klibi ya da yazı) olmayan [from, to) aralıkları. Hiç görüntü öğesi yoksa boş liste.</summary>
+        private static List<long[]> VisualGaps(ProjectDocument doc)
+        {
             var spans = new List<long[]>();
             foreach (Track t in doc.Tracks)
             {
@@ -193,18 +228,47 @@ namespace MyProject.Engine.Analysis
                     foreach (ClipItem c in t.Clips) spans.Add(new[] { c.StartMs, Timeline.ClipEndMs(c) });
                 foreach (TextItem x in t.Texts) spans.Add(new[] { x.StartMs, x.StartMs + x.DurationMs });
             }
-            if (spans.Count == 0) return;   // hiç görüntü öğesi yok: videosuz proje ya da boş belge; "boşluk" anlamsız
+            var found = new List<long[]>();
+            if (spans.Count == 0) return found;   // hiç görüntü öğesi yok: videosuz proje ya da boş belge; "boşluk" anlamsız
             long end = Timeline.ProjectDurationMs(doc);
             spans = spans.OrderBy(s => s[0]).ToList();
-            var found = new List<LintFinding>();
             long covered = 0;   // şimdiye kadar kaplanan son an
             foreach (long[] s in spans)
             {
-                if (s[0] - covered >= GapMinMs) found.Add(Gap(covered, s[0]));
+                if (s[0] - covered >= GapMinMs) found.Add(new[] { covered, s[0] });
                 covered = Math.Max(covered, s[1]);
             }
-            if (end - covered >= GapMinMs) found.Add(Gap(covered, end));
-            AddCapped(findings, found, "gap");
+            if (end - covered >= GapMinMs) found.Add(new[] { covered, end });
+            return found;
+        }
+
+        public const string ShortClip = "short_clip";
+        /// <summary>G86: bundan az kare süren klip "artık parça" sayılır (kare).</summary>
+        public const int MinClipFrames = 3;
+
+        // G86: 3 kareden kısa klip: bölme/kırpmadan kalan artık; görüntüde bir göz kırpması, seste bir "çıt" olur
+        private static void CheckShortClips(ProjectDocument doc, List<LintFinding> findings)
+        {
+            FrameRate fps;
+            if (!FrameRate.TryParse(doc.Fps, out fps) || !fps.IsValid) return;
+            var found = new List<LintFinding>();
+            foreach (Track t in doc.Tracks)
+            {
+                if (t.Hidden) continue;
+                foreach (ClipItem c in t.Clips)
+                {
+                    long length = Timeline.ClipLengthMs(c);
+                    long frames = (long)Math.Round(length * fps.Value / 1000.0);
+                    if (frames >= MinClipFrames) continue;
+                    found.Add(new LintFinding
+                    {
+                        Kind = ShortClip, Severity = LintFinding.Warning, AtMs = c.StartMs,
+                        Message = c.Id + " klibi yalnız " + length + " ms (" + frames + " kare; en az " + MinClipFrames + " kare beklenir): bölme ya da kırpmadan kalmış artık parça olabilir, "
+                            + "göz kırpması gibi görünür. Silin (removeItem {\"id\":\"" + c.Id + "\"}) ya da uzatın (trimClip)."
+                    });
+                }
+            }
+            AddCapped(findings, found.OrderBy(f => f.AtMs).ToList(), ShortClip);
         }
 
         private static LintFinding Gap(long from, long to)
@@ -244,8 +308,8 @@ namespace MyProject.Engine.Analysis
         // Darbe efekti müziğin sessiz olduğu yerde: vuruş yok, efekt havada kalır
         private static void CheckPulsesInSilence(ProjectDocument doc, List<EffectOccurrence> occ, IList<AnalyzedMedia> analyses, List<LintFinding> findings)
         {
-            string err;
-            AnalyzedMedia src = ProjectAnalysis.PickAudioSource(analyses, null, false, out err);
+            MessageText err;
+            AnalyzedMedia src = ProjectAnalysis.PickAudioSourceText(analyses, null, false, out err);
             if (src == null) return;
             // yalnız UZUN sessizlikler (>= 2 sn): vuruşlar arası kısa boşluklar (vuruştan 40 ms önce başlayan efekt dahil) normaldir
             List<SilenceSpan> silences = ProjectAnalysis.SilencesInProject(doc, src).Where(s => s.EndMs - s.StartMs >= PulseSilenceMinMs).ToList();
@@ -392,7 +456,9 @@ namespace MyProject.Engine.Analysis
             if (c.Generator.Mix < 1.0 || c.Generator.Animations.ContainsKey("mix")) return false;
             if (t.Opacity < 1.0 || t.RotationDeg != 0) return false;
             if (t.Crop != null && (t.Crop.L != 0 || t.Crop.T != 0 || t.Crop.R != 0 || t.Crop.B != 0)) return false;
-            return t.Scale >= 1.0 + 2.0 * Math.Max(Math.Abs(t.X - 0.5), Math.Abs(t.Y - 0.5)) - 1e-9;
+            double ox, oy;
+            t.CenterOffset(1, 1, t.Scale, 0, out ox, out oy);   // odak noktası merkezi kaydırır
+            return t.Scale >= 1.0 + 2.0 * Math.Max(Math.Abs(t.X + ox - 0.5), Math.Abs(t.Y + oy - 0.5)) - 1e-9;
         }
 
         private static void AddCapped(List<LintFinding> findings, List<LintFinding> found, string kind)
@@ -415,6 +481,16 @@ namespace MyProject.Engine.Analysis
         public const int FrozenSampleMs = 100;
         public const long FrozenMinMs = 600;
         public const double FrozenDiff = 0.5;
+        public const string BlackSpan = "black_span";
+        /// <summary>G86: ortadaki siyah aralık bu kadar kareden UZUNSA bildirilir (1–2 kare geçiş/bölme payıdır).</summary>
+        public const int BlackSpanMinFrames = 2;
+        public const string LongSilence = "long_silence";
+        /// <summary>G86: müzikli projede bundan uzun iç sessizlik bilgi verir (ms).</summary>
+        public const long LongSilenceMs = 5000;
+        /// <summary>G86: proje "müzikli" sayılır: sesi açık, en az bu uzunlukta bir ses medyasının klibi var (kısa ses efektleri sayılmaz).</summary>
+        public const long MusicMinMs = 10000;
+        /// <summary>G86: ÖLÇÜLEN flaş bulguları (kare kare parlaklıktan; <see cref="FlashMeter"/>).</summary>
+        public const string FlashMeasured = "flash_measured", FlashRed = "flash_red";
 
         /// <summary>Kare özeti: ortalama parlaklık, standart sapma (0–255) ve 16×9 gri ızgara (kare farkı için).</summary>
         internal sealed class FrameStats
@@ -484,6 +560,8 @@ namespace MyProject.Engine.Analysis
             long firstIdx = -1, lastIdx = -1, lastMs = 0;
             long nextSampleMs = 0, prevSampleMs = 0, runStart = -1;
             var frozen = new List<long[]>();   // [başlangıç, bitiş)
+            var black = new List<long[]>();    // G86: siyah kare dizileri {ilk kare, son kare}
+            FlashMeter meter = size.Width >= FlashMeter.Columns && size.Height >= FlashMeter.Rows ? new FlashMeter(size.Width, size.Height) : null;
 
             Action<long, byte[]> tap = (idx, buf) =>
             {
@@ -492,6 +570,12 @@ namespace MyProject.Engine.Analysis
                 bool sample = ms >= nextSampleMs;
                 FrameStats st = Measure(buf, size.Width, size.Height);   // her kare ölçülür (son kare hangisi olduğu önceden bilinmez; ~0,3 ms)
                 if (isFirst) { first = st; firstIdx = idx; }
+                if (meter != null) meter.Add(ms, buf);
+                if (st.Mean < BlackMean)
+                {
+                    if (black.Count > 0 && black[black.Count - 1][1] == idx - 1) black[black.Count - 1][1] = idx;
+                    else black.Add(new[] { idx, idx });
+                }
                 if (sample)
                 {
                     if (prevSample != null)
@@ -539,11 +623,36 @@ namespace MyProject.Engine.Analysis
                                 + "/255): video siyah/boş bitiyor. Bilerek karartma değilse son klibi uzatın ya da sondaki boşluğu kaldırın."
                         });
                 }
+                int before = findings.Count;
+                if (meter != null) AddFlashes(meter, findings);   // G86
+                List<LintFinding> flashes = findings.Skip(before).Where(f => f.EndMs.HasValue).ToList();
+
+                // G86: ortadaki siyah aralıklar (ilk/son kareye değenler yukarıdaki iki bulgunun konusu; görüntüsüz boşluk "gap" olarak zaten söylenir)
+                List<long[]> gaps = VisualGaps(doc);
+                long frameMs = (long)Math.Ceiling(TimeMap.MsOfFrame(fps, 1));
+                var blackFound = new List<LintFinding>();
+                foreach (long[] run in black)
+                {
+                    long frames = run[1] - run[0] + 1;
+                    if (frames <= BlackSpanMinFrames || run[0] <= firstIdx || run[1] >= lastIdx) continue;
+                    long from = (long)Math.Round(TimeMap.MsOfFrame(fps, run[0])), to = (long)Math.Round(TimeMap.MsOfFrame(fps, run[1] + 1));
+                    if (gaps.Any(g => from >= g[0] - frameMs && to <= g[1] + frameMs)) continue;
+                    if (flashes.Any(f => from <= f.EndMs + 200 && to >= f.AtMs - 200)) continue;   // yanıp sönmenin karanlık yarıları: flaş bulgusu zaten söylüyor
+                    blackFound.Add(new LintFinding
+                    {
+                        Kind = BlackSpan, Severity = LintFinding.Warning, AtMs = from, EndMs = to,
+                        Message = from + "–" + to + " ms arasında (" + frames + " kare) görüntü simsiyah: izleyici kopukluk sanabilir. Bilerek karartma değilse aradaki klibi/kaynağı kontrol edin, "
+                            + "komşu klibi uzatın ya da siyah kısmı kırpın."
+                    });
+                }
+                AddCapped(findings, blackFound, BlackSpan);
+
                 if (runStart >= 0) frozen.Add(new[] { runStart, lastMs + 1000 / Math.Max(1, (int)Math.Round(fps.Value)) });
                 foreach (long[] f in frozen)
                 {
                     long end = Math.Min(f[1], durationMs - 1000);   // son 1 sn hariç (bilerek sabit bitiş)
-                    if (end - f[0] > FrozenMinMs && !InsideFreeze(doc, f[0], end))   // G68: bilerek dondurulmuş parça "takılma" sayılmaz
+                    if (end - f[0] > FrozenMinMs && !InsideFreeze(doc, f[0], end)   // G68: bilerek dondurulmuş parça "takılma" sayılmaz
+                        && !blackFound.Any(b => f[0] >= b.AtMs - 2 * FrozenSampleMs && end <= b.EndMs + 2 * FrozenSampleMs))   // G86: siyah aralık bir kez söylenir
                         findings.Add(new LintFinding
                         {
                             Kind = "frozen_frame", Severity = LintFinding.Warning, AtMs = f[0],
@@ -555,6 +664,7 @@ namespace MyProject.Engine.Analysis
                 // Çıktı sesi
                 if (File.Exists(tmp) && AudioReader.HasAudioStream(tmp))
                 {
+                    if (HasMusic(doc)) CheckLongSilence(tmp, durationMs, findings, ct);   // G86
                     LoudnessResult l = LoudnessMeter.Measure(tmp, ct);
                     if (l != null)
                     {
@@ -582,6 +692,72 @@ namespace MyProject.Engine.Analysis
                 catch (UnauthorizedAccessException) { }
             }
             return findings;
+        }
+
+        // G86: ölçülen flaşlar; kırmızı dönemle çakışan genel dönem ayrıca yazılmaz (aynı an tek bulgu)
+        private static void AddFlashes(FlashMeter meter, List<LintFinding> findings)
+        {
+            List<FlashEpisode> red = meter.Red();
+            var redFound = red.Select(e => Flash(e, true)).ToList();
+            var general = meter.General().Where(e => !red.Any(r => e.StartMs <= r.EndMs && e.EndMs >= r.StartMs)).Select(e => Flash(e, false)).ToList();
+            AddCapped(findings, redFound, FlashRed);
+            AddCapped(findings, general, FlashMeasured);
+        }
+
+        private static LintFinding Flash(FlashEpisode e, bool red)
+        {
+            return new LintFinding
+            {
+                Kind = red ? FlashRed : FlashMeasured, Severity = LintFinding.Warning, AtMs = e.StartMs, EndMs = e.EndMs,
+                Message = e.StartMs + "–" + e.EndMs + " ms arasında 1 saniyede " + e.FlashesPerSecond + (red ? " DOYGUN KIRMIZI flaş" : " flaş") + " ölçüldü (karenin %25'inden fazlası; sınır saniyede 3): "
+                    + "ışığa duyarlı izleyicide nöbet riski (WCAG 2.3.1 / ITU-R BT.1702). Flaşların arasını açın, gücünü (intensity/mix) azaltın ya da etkilenen alanı küçültün"
+                    + (red ? ", kırmızıyı daha az doygun yapın" : "") + ". Bu ölçüm resmî uygunluk testi değildir."
+            };
+        }
+
+        /// <summary>
+        /// G86: render'sız ve render'lı bulguları birleştirir. Ölçülen flaş (piksellerden) aynı ana denk gelen "flash_rate"
+        /// (yalnız efekt başlangıcı sayımı) uyarısının yerine geçer: aynı sorun iki kez söylenmez.
+        /// </summary>
+        public static List<LintFinding> Combine(List<LintFinding> staticFindings, List<LintFinding> rendered)
+        {
+            List<LintFinding> measured = rendered.Where(f => (f.Kind == FlashMeasured || f.Kind == FlashRed) && f.EndMs.HasValue).ToList();
+            var all = staticFindings.Where(s => !(s.Kind == "flash_rate" && s.Severity == LintFinding.Warning
+                && measured.Any(m => m.AtMs < s.AtMs + 1000 && m.EndMs >= s.AtMs))).ToList();
+            all.AddRange(rendered);
+            return all;
+        }
+
+        // G86: sesi açık bir izde, kısa ses efekti olmayan (>= MusicMinMs) bir ses medyasının klibi var mı
+        private static bool HasMusic(ProjectDocument doc)
+        {
+            foreach (Track t in doc.Tracks)
+            {
+                if (!ProjectAnalysis.IsAudible(doc, t)) continue;
+                foreach (ClipItem c in t.Clips)
+                {
+                    MediaRef m = c.Media == null ? null : doc.FindMedia(c.Media);
+                    if (m != null && m.Kind == MediaRef.AudioKind && m.DurationMs >= MusicMinMs) return true;
+                }
+            }
+            return false;
+        }
+
+        // G86: çıktının sesinde ortada kalan uzun sessizlik (baştaki ve sondaki sessizlik sayılmaz: açılış/kapanış olabilir)
+        private static void CheckLongSilence(string path, long durationMs, List<LintFinding> findings, CancellationToken ct)
+        {
+            var found = new List<LintFinding>();
+            foreach (SilenceSpan s in SilenceDetector.Detect(path, SilenceDetector.DefaultThresholdDb, LongSilenceMs, durationMs, ct))
+            {
+                if (s.EndMs - s.StartMs <= LongSilenceMs || s.StartMs <= GapMinMs || s.EndMs >= durationMs - GapMinMs) continue;
+                found.Add(new LintFinding
+                {
+                    Kind = LongSilence, Severity = LintFinding.Info, AtMs = s.StartMs, EndMs = s.EndMs,
+                    Message = "Müzikli projede " + s.StartMs + "–" + s.EndMs + " ms arasında (" + (s.EndMs - s.StartMs) + " ms) ses yok: izleyici sesin koptuğunu sanabilir. "
+                        + "Bilerek değilse müziği uzatın ya da boşluğu kapatın."
+                });
+            }
+            AddCapped(findings, found, LongSilence);
         }
 
         // G68: [from, to) aralığının tamamı (uçlarda bir örnek payıyla) donmuş parçalarla kaplı mı

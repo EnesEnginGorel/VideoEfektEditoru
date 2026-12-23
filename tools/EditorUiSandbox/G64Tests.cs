@@ -141,14 +141,12 @@ namespace EditorUiSandbox
             HistoryPanel hp = form.HistoryPanel;
             HistoryListView list = hp.List;
             CommandBox box = hp.Box;
-            SegmentedTabs tabs = (SegmentedTabs)G64Find(form, "Sağ panel sekmeleri");
 
             // ---------------------------------------------------------------- 1) Sekme yazılı ve gerçek tıkla açılır
-            Check("sağ panelde 3 sekme: Parametreler · Liste · Geçmiş (yazılı)", tabs != null && tabs.Items.Count == 3 && tabs.Items[2] == "Geçmiş" && tabs.ItemPainter == null && !tabs.IconOnly);
-            Rectangle pill = tabs.PillRect(2);
-            Check("Geçmiş hapı 1280 px pencerede tamamen görünür (sekme çubuğuna sığıyor)", pill.Right <= tabs.Width && pill.Width > 40, pill.ToString() + " / " + tabs.Width);
-            G64Click(tabs, pill.Left + pill.Width / 2, pill.Top + pill.Height / 2);
-            Check("hapa GERÇEK fare tıkı → Geçmiş sekmesi açıldı", form.Tabs.SelectedIndex == 2 && hp.Visible && list.Visible);
+            // G98: sekme hapları yok; geçmişi üst çubuktaki ok açar
+            Check("sağ kartın 3 sayfası var, üçüncüsü Geçmiş", form.Tabs.TabPages.Count == 3 && form.Tabs.TabPages[2].Text == "Geçmiş");
+            G64Click(form.HistoryButton, form.HistoryButton.Width / 2, form.HistoryButton.Height / 2);
+            Check("geçmiş okuna GERÇEK fare tıkı → Geçmiş sayfası açıldı", form.Tabs.SelectedIndex == 2 && hp.Visible && list.Visible);
             Check("açıklama satırı: 'Her düğme bir komuttur — yapay zekâ da aynı komutları kullanır.'", hp.Caption.Text == "Her düğme bir komuttur — yapay zekâ da aynı komutları kullanır." && hp.Caption.Visible);
             Check("açıklama MutedText renginde", hp.Caption.ForeColor == MyProject.UI.UiTheme.MutedText);
             Check("başlangıçta liste Engine geçmişiyle aynı sayıda satır (+ başlangıç satırı)", list.RowCount == s.History.Count + 1, list.RowCount + " / " + s.History.Count);
@@ -282,7 +280,7 @@ namespace EditorUiSandbox
             Pump(() => false, 200);
             PreviewView pv = form.Preview;
             EditStripButton cb = form.CompareButton;
-            Check("'Önce/Sonra' düğmesi yazılı, görünür, ikincil (birincil düğme sayısı artmadı)", cb.Visible && cb.Text == "Önce/Sonra" && cb.Kind != ButtonKind.Primary && cb.Right <= form.ClientSize.Width);
+            Check("'Önce/Sonra' düğmesi görünür (G98: oynatma satırında simge, adı ipucunda ve erişilebilir adda), ikincil (birincil düğme sayısı artmadı)", cb.Visible && cb.AccessibleName.Contains("nce") && cb.AccessibleName.Contains("onra") && cb.Kind != ButtonKind.Primary && cb.Right <= form.ClientSize.Width);
             Check("perde başta kapalı", !pv.CompareVisible && !cb.Checked && !form.Player.BeforeFrameEnabled);
 
             Size sz; Rectangle reg;
@@ -484,7 +482,8 @@ namespace EditorUiSandbox
             Check("iki efekt eklendi", r1.Ok && r2.Ok);
             Check("komut + liste yenileme + ölçümü BAŞLATMA " + swCall.ElapsedMilliseconds + " ms sürdü (< 50 ms: ölçüm arka planda)", swCall.ElapsedMilliseconds < 50, swCall.ElapsedMilliseconds + " ms");
             EffectListView el = form.EffectList;
-            Check("ölçüm sürerken rozet henüz yok (ya da ölçüm çok hızlı bitti)", MyProject.UI.Editor.EffectCost.AnyPending || el.RowBadgeRect(0) != Rectangle.Empty);
+            double early;
+            Check("ölçüm sürerken rozet henüz yok (ya da ölçüm çok hızlı bitti)", MyProject.UI.Editor.EffectCost.AnyPending || el.TryGetRowCost(0, out early));
 
             long maxStall = 0;
             var swWait = Stopwatch.StartNew();
@@ -508,22 +507,29 @@ namespace EditorUiSandbox
             Check("shake (ucuz) YEŞİL: < 30 ms ve renk UiTheme.CostFast (" + Inv(shakeMs) + " ms)", shakeMs < MyProject.UI.UiTheme.CostFastMs && MyProject.UI.Editor.CostBadge.ColorOf(shakeMs) == MyProject.UI.UiTheme.CostFast);
             Check("zoomblur (HeavyByDesign) yeşil DEĞİL: sarı ya da kırmızı (" + Inv(zoomMs) + " ms)", zoomMs >= MyProject.UI.UiTheme.CostFastMs && MyProject.UI.Editor.CostBadge.ColorOf(zoomMs) != MyProject.UI.UiTheme.CostFast);
             Check("zoomblur, shake'ten daha ağır", zoomMs > shakeMs);
-            Rectangle b0 = el.RowBadgeRect(0), b1 = el.RowBadgeRect(1);
-            Check("rozetler listede görünür, satırın sağında ve sığıyor", b0.Width > 20 && b1.Width > 20 && b0.Right <= el.ListControl.ClientSize.Width && b1.Right <= el.ListControl.ClientSize.Width && b0.Left > el.ListControl.ClientSize.Width / 3);
-            Check("rozet metni '≈ N ms' biçiminde", MyProject.UI.Editor.CostBadge.Text(shakeMs).StartsWith("≈ ") && MyProject.UI.Editor.CostBadge.Text(shakeMs).EndsWith(" ms"));
-            Check("rozet ipucu: '1080p'de kare başına tahmini süre (bu bilgisayarda). 33 ms'nin altı gerçek zamanlı oynar.'",
-                MyProject.UI.Editor.CostBadge.Tooltip == "1080p'de kare başına tahmini süre (bu bilgisayarda). 33 ms'nin altı gerçek zamanlı oynar.");
+            // G98 Aşama 2: "≈ N ms" yazısı kalktı; yalnız gerçekten ağır efektte "Ağır efekt" rozeti çıkar (ölçüm yüke göre değiştiği için beklenen, ölçülen değerden bulunur)
+            foreach (int i in new[] { 0, 1 })
+            {
+                double cost = i == 0 ? shakeMs : zoomMs;
+                Rectangle b = el.RowBadgeRect(i);
+                bool heavy = cost >= MyProject.UI.UiTheme.CostMediumMs;
+                Check("satır " + i + " (" + Inv(cost) + " ms): rozet " + (heavy ? "satırın sağında ve sığıyor" : "YOK"),
+                    heavy ? b.Width > 20 && b.Right <= el.ListControl.ClientSize.Width && b.Left > el.ListControl.ClientSize.Width / 3 : b.IsEmpty);
+            }
+            Check("eşik: 99 ms ağır değil, 100 ms ağır; yazı 'Ağır efekt', ipucunda ms ve ne yapılacağı",
+                !MyProject.UI.Editor.CostBadge.IsHeavy(99) && MyProject.UI.Editor.CostBadge.IsHeavy(100) && MyProject.UI.Editor.CostBadge.Text == "Ağır efekt"
+                && MyProject.UI.Editor.CostBadge.Tooltip(153).Contains("153 ms") && MyProject.UI.Editor.CostBadge.Tooltip(153).Contains("kısa süre kullan"));
 
             // önbellek: yeniden çizim/yenileme yeni ölçüm başlatmaz
             el.RefreshList();
-            Check("önbellek: liste yenilenince yeni ölçüm BAŞLAMADI, değerler aynı", !MyProject.UI.Editor.EffectCost.AnyPending && el.TryGetRowCost(0, out shakeMs) && el.RowBadgeRect(0) != Rectangle.Empty);
+            Check("önbellek: liste yenilenince yeni ölçüm BAŞLAMADI, değerler aynı", !MyProject.UI.Editor.EffectCost.AnyPending && el.TryGetRowCost(0, out shakeMs));
 
             // denetçi başlığında rozet
             string fxId = s.Document.EffectsTrack.Items[1].Id;
             el.SelectById(fxId);
             form.Tabs.SelectedIndex = 0;
             Pump(() => form.Inspector.HeaderCostMs >= 0, 3000);
-            Check("efekt denetçisi başlığında da rozet var (" + Inv(form.Inspector.HeaderCostMs) + " ms) ve listedekiyle aynı değer", form.Inspector.HeaderBadgeRect != Rectangle.Empty && Math.Abs(form.Inspector.HeaderCostMs - zoomMs) < 1e-9);
+            Check("efekt denetçisi başlığı da aynı kuralla (" + Inv(form.Inspector.HeaderCostMs) + " ms) ve listedekiyle aynı değer", form.Inspector.HeaderBadgeRect.IsEmpty == !MyProject.UI.Editor.CostBadge.IsHeavy(zoomMs) && Math.Abs(form.Inspector.HeaderCostMs - zoomMs) < 1e-9);
 
             // bilerek-boz
             double nothing;

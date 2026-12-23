@@ -9,11 +9,12 @@ namespace MyProject.UI
         public AdminMainForm()
         {
             InitializeComponent();
-            lblWelcome.Text = $"Hoş Geldiniz, {CurrentSession.FullName}";
-            lblEmail.Text = $"E-Posta: {CurrentSession.Email} (Rol: {CurrentSession.RoleName})";
-            MainMenuExtras.AddButton(this, "Presetlerim", (s, e) => new MyProject.UI.Presets.PresetManagerForm().Show());
-            MainMenuExtras.AddButton(this, "Efektlerim", (s, e) => new MyProject.UI.Effects.EffectManagerForm().Show());
-            MainMenuExtras.AddButton(this, "Video Editörü",(s, e) => new MyProject.UI.Editor.EditorForm().Show());
+            ApplyTexts();
+            lblWelcome.Text = UiText.F("oldMenu.welcome", CurrentSession.FullName);
+            lblEmail.Text = UiText.F("oldMenu.emailRole", CurrentSession.Email, CurrentSession.RoleName);
+            MainMenuExtras.AddButton(this, UiText.T("menu.presets"), (s, e) => new MyProject.UI.Presets.PresetManagerForm().Show());
+            MainMenuExtras.AddButton(this, UiText.T("menu.effects"), (s, e) => new MyProject.UI.Effects.EffectManagerForm().Show());
+            MainMenuExtras.AddButton(this, UiText.T("menu.editor"),(s, e) => new MyProject.UI.Editor.EditorForm().Show());
             MainMenuExtras.AddButton(this, UiTerms.MyCombos, (s, e) => new MyProject.UI.Packs.PackManagerForm().Show());
             MainMenuExtras.AddThemeToggle(this);
             UiTheme.ApplyColorsOnly(this);   // koyu/açık tema: yalnız renkler, yerleşim tasarımcıdaki gibi
@@ -56,10 +57,21 @@ namespace MyProject.UI
 
         private void btnLogout_Click(object sender, EventArgs e)
         {
-            if (MessageHelper.Confirm("Oturumu kapatmak istediğinize emin misiniz?"))
+            if (MessageHelper.Confirm(UiText.T("oldMenu.confirmLogout")))
             {
                 this.Close();
             }
+        }
+
+        // Tasarımcıdaki metinler arayüz dilinde yeniden yazılır (Türkçesi birebir aynı)
+        private void ApplyTexts()
+        {
+            Text = UiText.T("oldMenu.adminTitle");
+            grpAdmin.Text = UiText.T("oldMenu.adminInfo");
+            btnUserManagement.Text = UiText.T("oldMenu.userManagement");
+            btnAuditLogs.Text = UiText.T("oldMenu.auditLogs");
+            btnChangePassword.Text = UiText.T("oldMenu.changePassword");
+            btnLogout.Text = UiText.T("oldMenu.logout");
         }
     }
 }

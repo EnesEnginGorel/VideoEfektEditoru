@@ -4,23 +4,16 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using MyProject.Engine.Render;
+using MyProject.UI.Combos;
 using MyProject.UI.Controls;
 using MyProject.UI.Presets;
 using MyProject.UI.Theme;
 
 namespace MyProject.UI.Editor
 {
-    /// <summary>Paket kartındaki mini zaman şeridinin bir çubuğu: paket başından gecikme + süre + kategori rengi.</summary>
-    public sealed class PackStripItem
-    {
-        public int OffsetMs;
-        public int DurationMs;
-        public Color Color;
-    }
-
     /// <summary>
-    /// Kütüphane paneli kartı. İki biçim: (1) efekt/preset kartı = 16:9 küçük resim + altında ad, sol üstte kategori noktası;
-    /// fare üstüne gelince küçük resim ~1 sn'lik döngüde oynar (G14 PresetCard gibi). (2) paket kartı = ad + "3 öğe · 0.59 sn" + mini zaman şeridi.
+    /// Kütüphane paneli kartı: 16:9 küçük resim + altında ad, sol üstte kategori noktası; fare üstüne gelince küçük resim döngüde oynar.
+    /// Kombo kartı (IsPack, G89) aynı dildedir: durağan kare kombonun en güçlü anı, döngü kombonun tamamı (en çok 3 sn), adın altında içindekiler çipleri.
     /// Kart iş mantığı ve render bilmez: kareleri (BGRA) LibraryPanel verir, kart yalnız çizer. Bitmap'lere UI iş parçacığında çevrilir.
     /// Sürükleme: sol tuşla eşik kadar çekince Data (TimelineDropData) ile DoDragDrop başlar; çift tık = CardActivated.
     /// </summary>
@@ -38,9 +31,17 @@ namespace MyProject.UI.Editor
         private bool _selected;
         private bool _pressed;
         private Point _downPoint;
+        private bool _favorite;
+        private bool _overStar;
+        private bool _starPressed;              // bu basış yıldızdaydı: çift tık öğeyi EKLEMESİN
+
+        /// <summary>G81: yıldıza tıklandı ya da Shift+F: panel favoriyi değiştirir.</summary>
+        public event EventHandler FavoriteToggled;
 
         /// <summary>Fare üstüne gelindi ve döngü küçük resmi yok: panel bunu isteyip ApplyResult(Loop) ile verir.</summary>
         public event EventHandler LoopNeeded;
+        /// <summary>G89: fare kombo kartından çıktı; çizilmekte olan döngüye gerek kalmadı.</summary>
+        public event EventHandler LoopAbandoned;
         public event EventHandler CardClicked;
         public event EventHandler CardActivated;
         /// <summary>Sağ tık: değer ekran koordinatı.</summary>
@@ -63,15 +64,54 @@ namespace MyProject.UI.Editor
         public string Tip { get; set; }
         public Color CategoryColor { get; set; }
         public TimelineDropData Data { get; set; }
-        /// <summary>Paket kartı mı (küçük resim yok, mini zaman şeridi var)?</summary>
+        /// <summary>Kombo kartı mı (adın altında içindekiler çipleri var)?</summary>
         public bool IsPack { get; set; }
-        public IList<PackStripItem> StripItems { get; set; }
+        /// <summary>G89: kombonun içindekiler (kartta en çok 3 çip, fazlası "+n").</summary>
+        public IList<ComboChip> Chips { get; set; }
+        /// <summary>G89: ad satırının sağında "…" düğmesi (Kütüphanem › Kombolar); tıklayınca sağ tık menüsü açılır.</summary>
+        public bool HasMenu { get; set; }
+        private bool _overMenu;
+
+        public Rectangle MenuRect
+        {
+            get
+            {
+                int side = UiTheme.IconButtonSmallSize;
+                return new Rectangle(ThumbRect.Right - side, ThumbRect.Bottom + UiTheme.Space1, side, side);
+            }
+        }
+
+        /// <summary>Son çizimde tam görünen çip sayısı (test).</summary>
+        public int ShownChipCount { get; private set; }
 
         /// <summary>Küçük resmin en son hangi kaynak sürümü ve boyutla istendiği (panelin "yeniden iste" denetimi için).</summary>
         public int RequestedVersion { get; set; }
         public Size RequestedSize { get; set; }
 
         public void ApplyTheme() { Invalidate(); }
+
+        /// <summary>G81: kartta ★ var mı (efekt, preset ve geçiş kartları; G89'dan beri kombo kartları).</summary>
+        public bool CanFavorite { get; set; }
+
+        public bool Favorite
+        {
+            get { return _favorite; }
+            set { if (_favorite == value) return; _favorite = value; if (_overStar) ShowTip(); Invalidate(); }
+        }
+
+        /// <summary>Yıldız: küçük resmin sağ üst köşesinde, en az 24 px'lik kare.</summary>
+        public Rectangle StarRect
+        {
+            get
+            {
+                Rectangle thumb = ThumbRect;
+                int side = UiTheme.IconButtonSmallSize;
+                return new Rectangle(thumb.Right - side - UiTheme.Space1 / 2, thumb.Y + UiTheme.Space1 / 2, side, side);
+            }
+        }
+
+        /// <summary>Yıldız şu an çiziliyor ve tıklanabilir mi: favoriyse hep; değilse fare ya da odak kartın üstündeyken.</summary>
+        public bool StarVisible { get { return CanFavorite && (_favorite || _hover || (Focused && ShowFocusCues)); } }
 
         public bool Selected
         {
@@ -82,6 +122,8 @@ namespace MyProject.UI.Editor
         // ---------- test ve panel için ----------
 
         public bool HasStill { get { return _still != null; } }
+        /// <summary>Durağan resim (kartın; bırakılmaz).</summary>
+        internal Bitmap Still { get { return _still; } }
         public bool HasError { get { return _error != null; } }
         public string ErrorText { get { return _error; } }
         public bool HasLoop { get { return _loop != null && _loop.Frames != null && _loop.Frames.Count > 0; } }
@@ -103,9 +145,28 @@ namespace MyProject.UI.Editor
         public static int HeightFor(int cardWidth, bool isPack)
         {
             int pad = UiTheme.Space1;
-            if (isPack) return UiTheme.Space3 * 2 + UiTheme.CardTextLineHeight * 2 + UiTheme.Space2 + UiTheme.MiniStripHeight;
             int thumbH = Math.Max(1, (cardWidth - 2 * pad) * 9 / 16);
-            return pad + thumbH + UiTheme.Space1 + UiTheme.CardTextLineHeight + pad;
+            return pad + thumbH + UiTheme.Space1 + UiTheme.CardTextLineHeight + pad + (isPack ? ComboChips.ChipHeight + UiTheme.Space1 * 2 : 0);
+        }
+
+        private const TextFormatFlags TwoLines = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+        /// <summary>Ad bu kart genişliğinde tek satıra sığmıyor mu? Dar panelde kart bir satır uzar, ad kesilmez.</summary>
+        public bool NeedsTwoLines(int cardWidth)
+        {
+            int w = cardWidth - 2 * UiTheme.Space1 - (HasMenu ? UiTheme.IconButtonSmallSize : 0);
+            return !IsPack && FitText.Width(Title, UiTheme.CaptionFont) > w;
+        }
+
+        /// <summary>Ad satırının yeri; kart uzunsa iki satır.</summary>
+        public Rectangle NameRect
+        {
+            get
+            {
+                Rectangle thumb = ThumbRect;
+                int extra = IsPack ? 0 : Math.Max(0, Height - HeightFor(Width, false));
+                return new Rectangle(thumb.Left, thumb.Bottom + UiTheme.Space1, thumb.Width - (HasMenu ? UiTheme.IconButtonSmallSize : 0), UiTheme.CardTextLineHeight + extra);
+            }
         }
 
         /// <summary>Fare üstüne gelmiş/çıkmış gibi davranır (testte gerçek fare yok).</summary>
@@ -115,6 +176,18 @@ namespace MyProject.UI.Editor
 
         // ---------- sonuçları alma ----------
 
+        /// <summary>G98: hazır resmi doğrudan verir (projedeki medya kartı; resim artık kartındır).</summary>
+        public void SetStill(Bitmap image)
+        {
+            if (_still != null) _still.Dispose();
+            _still = image;
+            _error = null;
+            Invalidate();
+        }
+
+        /// <summary>Resmi olmayan kartın ortasındaki simge (ses dosyası); boşsa resim beklenir.</summary>
+        public string PlaceholderGlyph { get; set; }
+
         public void ApplyResult(ThumbnailResult r)
         {
             if (r == null) return;
@@ -123,7 +196,7 @@ namespace MyProject.UI.Editor
                 if (r.Loop) return;   // döngü hatası durağan küçük resmi bozmaz
                 DisposeStill();
                 _error = r.Error;
-                _tip.SetToolTip(this, r.Error);
+                ShowTip();
                 Invalidate();
                 return;
             }
@@ -133,7 +206,7 @@ namespace MyProject.UI.Editor
             {
                 DisposeStill();
                 _error = null;
-                _tip.SetToolTip(this, Tip);
+                ShowTip();
                 _still = ThumbBitmap.FromBgra(r.Frames[0], r.Width, r.Height);
                 Invalidate();
             }
@@ -142,6 +215,13 @@ namespace MyProject.UI.Editor
         /// <summary>Döngü karelerini verir; fare hâlâ üstündeyse hemen oynamaya başlar.</summary>
         public void SetLoop(ThumbnailResult loop)
         {
+            if (_loop != null && _loop.Partial && IsShowingLoop() && loop.Frames.Count >= _loopBitmaps.Count)
+            {
+                // Döngünün başı zaten oynuyor: kalan kareler eklenir, oynatma baştan başlamaz
+                for (int i = _loopBitmaps.Count; i < loop.Frames.Count; i++) _loopBitmaps.Add(ThumbBitmap.FromBgra(loop.Frames[i], loop.Width, loop.Height));
+                _loop = loop;
+                return;
+            }
             DisposeLoopBitmaps();
             _loop = loop;
             if (_hover) StartAnimation();
@@ -153,36 +233,69 @@ namespace MyProject.UI.Editor
             StopAnimation();
             DisposeLoopBitmaps();
             _loop = null;
-            if (_hover && !IsPack) { var h = LoopNeeded; if (h != null) h(this, EventArgs.Empty); }
+            if (_hover) { var h = LoopNeeded; if (h != null) h(this, EventArgs.Empty); }
         }
 
         public void SetTip(string text)
         {
             Tip = text;
-            if (_error == null) _tip.SetToolTip(this, text);
+            ShowTip();
         }
+
+        /// <summary>Kartın ipucu: yıldızın üstünde yıldızın ne yapacağı, başka yerde hata ya da açıklama.</summary>
+        private void ShowTip()
+        {
+            // Anahtarlar düz yazılır: dil testi kaynak dosyaları tarayarak kullanılmayan anahtarı bulur
+            string text = !_overStar ? (_error ?? TipWithTitle)
+                : (_favorite ? UiText.T("library.favoriteRemove") : UiText.T("library.favoriteAdd"));
+            if (_tip.GetToolTip(this) != text) _tip.SetToolTip(this, text);
+        }
+
+        /// <summary>İpucunun başında adın tamamı durur (kartta kısalmış olabilir).</summary>
+        private string TipWithTitle { get { return string.IsNullOrEmpty(Title) || (Tip != null && Tip.StartsWith(Title, StringComparison.Ordinal)) ? Tip : string.IsNullOrEmpty(Tip) ? Title : Title + "\n" + Tip; } }
+
+        /// <summary>Şu an gösterilecek ipucu (test).</summary>
+        public string ToolTipText { get { return _tip.GetToolTip(this); } }
 
         // ---------- fare ve klavye ----------
 
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); SetHover(true); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(false); _pressed = false; }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(false); _pressed = false; SetOverStar(false); SetOverMenu(false); }
+
+        private void SetOverStar(bool on)
+        {
+            if (_overStar == on) return;
+            _overStar = on;
+            Cursor = on ? Cursors.Hand : Cursors.Default;
+            ShowTip();
+            Invalidate(StarRect);
+        }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             Focus();
+            _starPressed = e.Button == MouseButtons.Left && CanFavorite && StarRect.Contains(e.Location);
+            if (_starPressed) { RaiseFavorite(); return; }
+            if (e.Button == MouseButtons.Left && HasMenu && MenuRect.Contains(e.Location))
+            {
+                _starPressed = true;   // çift tık öğeyi EKLEMESİN
+                RaiseContext(new Point(MenuRect.Left, MenuRect.Bottom));
+                return;
+            }
             if (e.Button == MouseButtons.Left) { _pressed = true; _downPoint = e.Location; RaiseClicked(); }
             else if (e.Button == MouseButtons.Right)
             {
                 RaiseClicked();
-                var h = ContextRequested;
-                if (h != null) h(this, PointToScreen(e.Location));
+                RaiseContext(e.Location);
             }
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            SetOverStar(CanFavorite && StarRect.Contains(e.Location));
+            SetOverMenu(HasMenu && MenuRect.Contains(e.Location));
             if (!_pressed || (e.Button & MouseButtons.Left) == 0 || Data == null) return;
             Size drag = SystemInformation.DragSize;
             if (Math.Abs(e.X - _downPoint.X) < drag.Width && Math.Abs(e.Y - _downPoint.Y) < drag.Height) return;
@@ -197,6 +310,7 @@ namespace MyProject.UI.Editor
         protected override void OnDoubleClick(EventArgs e)
         {
             base.OnDoubleClick(e);
+            if (_starPressed) return;
             var h = CardActivated;
             if (h != null) h(this, EventArgs.Empty);
         }
@@ -209,11 +323,38 @@ namespace MyProject.UI.Editor
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            if (HasMenu && (e.KeyCode == Keys.Apps || e.KeyCode == Keys.F10 && e.Shift)) { RaiseClicked(); RaiseContext(new Point(MenuRect.Left, MenuRect.Bottom)); e.Handled = true; }
             if (e.KeyCode == Keys.Enter) { var h = CardActivated; if (h != null) h(this, EventArgs.Empty); e.Handled = true; }
         }
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        /// <summary>Shift+F: odaktaki kartı favorile (düz F tam ekrandır, ona dokunulmaz).</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Shift | Keys.F) && CanFavorite) { RaiseFavorite(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void RaiseContext(Point at)
+        {
+            var h = ContextRequested;
+            if (h != null) h(this, PointToScreen(at));
+        }
+
+        private void SetOverMenu(bool on)
+        {
+            if (_overMenu == on) return;
+            _overMenu = on;
+            Invalidate();
+        }
+
+        private void RaiseFavorite()
+        {
+            var h = FavoriteToggled;
+            if (h != null) h(this, EventArgs.Empty);
+        }
 
         private void RaiseClicked()
         {
@@ -229,10 +370,10 @@ namespace MyProject.UI.Editor
             _hover = on;
             if (on)
             {
-                if (!IsPack && _error == null)
+                if (_error == null)
                 {
                     if (HasLoop) StartAnimation();
-                    else { var h = LoopNeeded; if (h != null) h(this, EventArgs.Empty); }
+                    if (!HasLoop || _loop.Partial) { var h = LoopNeeded; if (h != null) h(this, EventArgs.Empty); }
                 }
                 Invalidate();
             }
@@ -240,6 +381,7 @@ namespace MyProject.UI.Editor
             {
                 StopAnimation();
                 DisposeLoopBitmaps();   // çıkınca bırak: kartlar yalnız durağan kareyi tutar
+                if (!HasLoop || _loop.Partial) { var h = LoopAbandoned; if (h != null) h(this, EventArgs.Empty); }
                 Invalidate();
             }
         }
@@ -272,6 +414,7 @@ namespace MyProject.UI.Editor
         private void AdvanceFrame()
         {
             if (_loopBitmaps == null || _loopBitmaps.Count == 0) { _timer.Stop(); return; }
+            if (_loop.Partial && _frameIndex == _loopBitmaps.Count - 1) return;   // gerisi çiziliyor: son karede bekle, başa sarma
             _frameIndex = (_frameIndex + 1) % _loopBitmaps.Count;
             Invalidate(ThumbRect);
         }
@@ -285,13 +428,19 @@ namespace MyProject.UI.Editor
             RoundRect.Smooth(g);
 
             var card = new RectangleF(0, 0, Width, Height);
-            Color back = _hover ? UiTheme.SurfaceHover : UiTheme.SurfaceRaised;
+            Color back = _hover ? UiTheme.SurfaceHover : RoundRect.ParentBack(this);
             RoundRect.Fill(g, card, UiTheme.Radius, back);
             if (_selected) RoundRect.Stroke(g, card, UiTheme.Radius, UiTheme.Accent, UiTheme.SelectedCardBorderWidth);
-            else RoundRect.Stroke(g, card, UiTheme.Radius, UiTheme.Border, UiTheme.InputBorderWidth);
+            // G98: seçili olmayan kartta çerçeve yok; resim ve ad yeter (kalabalık görünmesin)
 
-            if (IsPack) PaintPack(g);
-            else PaintEffect(g);
+            PaintEffect(g);
+            if (IsPack)
+            {
+                int y = ThumbRect.Bottom + UiTheme.Space1 * 2 + UiTheme.CardTextLineHeight;
+                ShownChipCount = ComboChips.DrawLine(g, new Rectangle(UiTheme.Space1 * 2, y, Width - 4 * UiTheme.Space1, ComboChips.ChipHeight), Chips, 3, back);
+            }
+            double glow = HighlightStrength;
+            if (glow > 0) RoundRect.Stroke(g, card, UiTheme.Radius, UiTheme.Blend(UiTheme.Border, UiTheme.Accent, glow), UiTheme.SelectedCardBorderWidth + UiTheme.FocusRingWidth);
 
             if (Focused && ShowFocusCues) RoundRect.Stroke(g, RoundRect.Inset(card, UiTheme.SelectedCardBorderWidth), UiTheme.Radius, UiTheme.Accent, UiTheme.InputBorderWidth);
         }
@@ -318,47 +467,63 @@ namespace MyProject.UI.Editor
                     using (var b = new SolidBrush(UiTheme.InputBackground)) g.FillPath(b, path);
                     string text = _error != null ? ShortError(_error) : "…";
                     var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-                    TextRenderer.DrawText(g, text, UiTheme.CaptionFont, Rectangle.Inflate(thumb, -UiTheme.Space1, -UiTheme.Space1),
+                    if (PlaceholderGlyph != null)
+                        TextRenderer.DrawText(g, PlaceholderGlyph, UiTheme.IconFont(UiTheme.HomeIconSize), thumb, UiTheme.MutedText,
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    else TextRenderer.DrawText(g, text, UiTheme.CaptionFont, Rectangle.Inflate(thumb, -UiTheme.Space1, -UiTheme.Space1),
                         _error != null ? UiTheme.Danger : UiTheme.MutedText, flags);
                 }
             }
 
-            // Sol üstte kategori noktası (halkası kart zemin rengi: videonun üstünde de seçilsin)
-            int dot = UiTheme.CategoryDotSize;
-            var dotRect = new RectangleF(thumb.X + UiTheme.Space1, thumb.Y + UiTheme.Space1, dot, dot);
-            using (var ring = new SolidBrush(UiTheme.SurfaceRaised)) g.FillEllipse(ring, RectangleF.Inflate(dotRect, 1.5f, 1.5f));
-            using (var fill = new SolidBrush(CategoryColor)) g.FillEllipse(fill, dotRect);
+            // Sağ üstte yıldız: dolu = favori. Videonun üstünde okunsun diye altında kart renginde bir zemin var.
+            if (StarVisible)
+            {
+                Rectangle star = StarRect;
+                RoundRect.Fill(g, star, UiTheme.RadiusSmall, _overStar ? UiTheme.SurfaceHover : UiTheme.SurfaceRaised);
+                TextRenderer.DrawText(g, _favorite ? "★" : "☆", UiTheme.BoldFont, star, _favorite ? UiTheme.Accent : UiTheme.Text,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
 
-            var nameRect = new Rectangle(UiTheme.Space1 * 2, thumb.Bottom + UiTheme.Space1, Width - 4 * UiTheme.Space1, UiTheme.CardTextLineHeight);
-            TextRenderer.DrawText(g, Title ?? string.Empty, UiTheme.BoldFont, nameRect, UiTheme.Text,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            if (HasMenu)
+            {
+                Rectangle m = MenuRect;
+                if (_overMenu) RoundRect.Fill(g, m, UiTheme.RadiusSmall, UiTheme.Blend(UiTheme.SurfaceHover, UiTheme.Text, 0.12));
+                float r = UiTheme.Space1 / 2f + 0.25f;   // üç nokta: her yazı tipinde aynı görünsün diye çizilir
+                using (var b = new SolidBrush(_overMenu || _hover ? UiTheme.Text : UiTheme.MutedText))
+                    for (int i = -1; i <= 1; i++) g.FillEllipse(b, m.X + m.Width / 2f + i * (UiTheme.Space1 + 1) - r / 2, m.Y + m.Height / 2f - r / 2, r, r);
+            }
+            Rectangle nameRect = NameRect;
+            if (nameRect.Height > UiTheme.CardTextLineHeight)
+                TextRenderer.DrawText(g, Title, UiTheme.BodyFont, nameRect, UiTheme.Text, TwoLines);
+            else FitText.Draw(g, Title, nameRect, UiTheme.Text);
         }
 
-        private void PaintPack(Graphics g)
+        // ---------- vurgu (yeni kaydedilen kombo) ----------
+
+        private Timer _highlightTimer;
+        private int _highlightStart;
+
+        /// <summary>Kartın çerçevesini kısa süre vurgular (yeni kaydedildi: "işte burada").</summary>
+        public void Highlight()
         {
-            int left = UiTheme.Space3, width = Width - 2 * UiTheme.Space3;
-            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-            var nameRect = new Rectangle(left, UiTheme.Space3, width, UiTheme.CardTextLineHeight);
-            var infoRect = new Rectangle(left, nameRect.Bottom, width, UiTheme.CardTextLineHeight);
-            TextRenderer.DrawText(g, Title ?? string.Empty, UiTheme.BoldFont, nameRect, UiTheme.Text, flags);
-            TextRenderer.DrawText(g, Subtitle ?? string.Empty, UiTheme.BodyFont, infoRect, UiTheme.MutedText, flags);
-
-            if (StripItems == null || StripItems.Count == 0) return;
-            var strip = new RectangleF(left, infoRect.Bottom + UiTheme.Space2, width, UiTheme.MiniStripHeight);
-            RoundRect.Fill(g, strip, UiTheme.RadiusSmall / 2f, UiTheme.InputBackground);
-
-            int total = 1;
-            foreach (PackStripItem it in StripItems) total = Math.Max(total, it.OffsetMs + Math.Max(1, it.DurationMs));
-            int lanes = Math.Min(StripItems.Count, 3);
-            float laneH = strip.Height / lanes;
-            for (int i = 0; i < StripItems.Count; i++)
+            _highlightStart = Environment.TickCount;
+            if (_highlightTimer == null)
             {
-                PackStripItem it = StripItems[i];
-                float x = strip.X + strip.Width * it.OffsetMs / total;
-                float w = Math.Max(UiTheme.SmallGap, strip.Width * Math.Max(1, it.DurationMs) / total);
-                if (x + w > strip.Right) w = strip.Right - x;
-                var bar = new RectangleF(x, strip.Y + (i % lanes) * laneH + 1, Math.Max(1f, w), Math.Max(1f, laneH - 2));
-                RoundRect.Fill(g, bar, Math.Min(UiTheme.RadiusSmall / 2f, bar.Height / 2f), it.Color);
+                _highlightTimer = new Timer { Interval = UiTheme.LoopHoverFrameMs };
+                _highlightTimer.Tick += (s, e) => { if (HighlightStrength <= 0) _highlightTimer.Stop(); Invalidate(); };
+            }
+            _highlightTimer.Start();
+            Invalidate();
+        }
+
+        /// <summary>1 = yeni başladı … 0 = vurgu yok. İlk yarıda tam, sonra yumuşakça söner.</summary>
+        public double HighlightStrength
+        {
+            get
+            {
+                if (_highlightTimer == null || !_highlightTimer.Enabled) return 0;
+                double t = unchecked(Environment.TickCount - _highlightStart) / (double)UiTheme.ComboHighlightMs;
+                return t >= 1 ? 0 : t < 0.5 ? 1 : (1 - t) * 2;
             }
         }
 
@@ -393,6 +558,7 @@ namespace MyProject.UI.Editor
             if (disposing)
             {
                 if (_timer != null) { _timer.Stop(); _timer.Dispose(); }
+                if (_highlightTimer != null) { _highlightTimer.Stop(); _highlightTimer.Dispose(); }
                 _tip.Dispose();
                 DisposeStill();
                 DisposeLoopBitmaps();

@@ -38,7 +38,7 @@ namespace MyProject.UI.Controls
 
         /// <summary>Tutamak dizinleri.</summary>
         public const int AttackHandle = 0, HoldHandle = 1, DecayHandle = 2;
-        private static readonly string[] HandleNames = { "Yükseliş", "Tutma", "Sönüm" };
+        private static string[] HandleNames { get { return new[] { UiText.T("params.attack"), UiText.T("params.hold"), UiText.T("params.decay") }; } }
         private const int WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, MK_SHIFT = 0x0004;
 
         private readonly ToolTip _tip = new ToolTip();
@@ -63,7 +63,7 @@ namespace MyProject.UI.Controls
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                      | ControlStyles.ResizeRedraw, true);
             Height = UiTheme.EnvelopeGraphHeight;
-            AccessibleName = "Zarf grafiği";
+            AccessibleName = UiText.T("curve.envelopeGraph");
             AccessibleRole = AccessibleRole.Graphic;
         }
 

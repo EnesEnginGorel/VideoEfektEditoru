@@ -159,7 +159,7 @@ namespace MyProject.UI.Theme
                 // Kit kapsayıcısı (CardPanel): çocukları üstün rolünü miras alsın. Açık temada Surface/Raised ikisi de beyaz
                 // olduğundan kapsayıcının zemini Raised sayılır (kartlar yüzeyin üstünde "kalkık" durur).
                 var rec = PaintedTable.GetOrCreateValue(c);
-                rec.Back = c.BackColor.ToArgb() == UiTheme.SurfaceRaised.ToArgb() ? BackRole.Raised : DetectBack(c.BackColor);
+                rec.Back = c is IThemeSurface ? BackRole.Surface : c.BackColor.ToArgb() == UiTheme.SurfaceRaised.ToArgb() ? BackRole.Raised : DetectBack(c.BackColor);
                 rec.BackArgb = c.BackColor.ToArgb();
                 rec.Fore = ForeRole.Text;
                 rec.ForeArgb = c.ForeColor.ToArgb();

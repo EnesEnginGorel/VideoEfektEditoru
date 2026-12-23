@@ -130,6 +130,10 @@ namespace EditorUiSandbox
                     }
                 }
             }
+            // G85: metinlerin çoğu artık kodda değil gömülü tr.json'da; onlar da taranır
+            using (Stream stream = asm.GetManifestResourceStream("MyProject.UI.Localization.tr.json"))
+            using (var reader = new StreamReader(stream, System.Text.Encoding.UTF8))
+                foreach (var pair in Newtonsoft.Json.Linq.JObject.Parse(reader.ReadToEnd())) found.Add((string)pair.Value);
             return found;
         }
 
@@ -225,10 +229,10 @@ namespace EditorUiSandbox
                 pill = kut.Tabs.PillRect(2);
                 G47Click(kut.Tabs, new Point(pill.X + pill.Width / 2, pill.Y + pill.Height / 2));
                 Pump(() => kut.CombosView.RowCount >= 1, 5000);
-                Check("Kombolar sekmesi: 1 kombo, öğe tablosu seçince dolar, CRUD düğmeleri yerinde",
-                    kut.CurrentKey == "kombolar" && kut.CombosView.Visible && kut.CombosView.RowCount == 1 && kut.CombosView.ExportButton != null && kut.CombosView.ImportButton != null);
+                Check("Kombolar sekmesi: 1 kombo kartı (G89: tablo yerine canlı kart), menüsü ve İçe aktar yerinde",
+                    kut.CurrentKey == "kombolar" && kut.CombosView.Visible && kut.CombosView.RowCount == 1 && kut.CombosView.CardOf(pack.Data.PackId).HasMenu && kut.CombosView.ImportButton.Visible);
                 kut.CombosView.SelectById(pack.Data.PackId);
-                Check("seçilen kombonun 2 öğesi gösterilir", kut.CombosView.DetailRowCount == 2);
+                Check("seçilen kombonun içindekiler çiplerle gösterilir", kut.CombosView.SelectedPackId == pack.Data.PackId && kut.CombosView.CardOf(pack.Data.PackId).Chips.Count > 0);
 
                 pill = kut.Tabs.PillRect(3);
                 G47Click(kut.Tabs, new Point(pill.X + pill.Width / 2, pill.Y + pill.Height / 2));
@@ -374,14 +378,9 @@ namespace EditorUiSandbox
             Task_Open(form, video);
             Application.DoEvents();
 
-            FieldInfo tabsField = typeof(LibraryPanel).GetField("_tabs", BindingFlags.Instance | BindingFlags.NonPublic);
-            var tabs = (SegmentedTabs)tabsField.GetValue(form.Library);
-            Check("editör sol panel sekmeleri: " + string.Join(" · ", tabs.Items), tabs.Items.SequenceEqual(new[] { UiTerms.EditorTabEffects, UiTerms.EditorTabPresets, UiTerms.EditorTabCombos, UiTerms.EditorTabTransitions }));
-            Check("4 sekme KIRPILMADAN sığar (gereken " + tabs.PreferredWidth + " px ≤ şerit " + tabs.Width + " px; panel " + form.Library.Width + " px = " + UiTheme.SidePanelWidth + ")",
-                tabs.PreferredWidth <= tabs.Width && form.Library.Width == UiTheme.SidePanelWidth);
-            var plural = new SegmentedTabs();
-            foreach (string t in new[] { "Efektler", "Presetler", "Kombolar", "Geçişler" }) plural.Items.Add(t);
-            Check("bilerek-boz: eski çoğul başlıklar (" + plural.PreferredWidth + " px) bu şeride SIĞMAZDI (" + tabs.Width + " px)", plural.PreferredWidth > tabs.Width);
+            // G98: sekmeler yerine sol şerit; adlar kırpılmadan sığmalı
+            Check("sol şerit 7 bölüm: " + string.Join(" · ", form.Shell.Rail.Items.Select(b => b.Text)), form.Shell.Rail.Items.Count == 7);
+            Check("şerit yazıları KIRPILMADAN sığar", form.Shell.Rail.Items.All(b => b.ShowsText && b.NeededWidth <= b.Width));
             Check("1280 px'te orta alan hâlâ makul (önizleme ≥ 400 px: " + form.Preview.Width + ")", form.Preview.Width >= 400);
 
             string file = "screen_g47_editor_tabs.png";

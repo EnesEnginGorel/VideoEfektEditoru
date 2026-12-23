@@ -855,8 +855,8 @@ namespace PresetUiSandbox
                 reset.PerformClick();
                 Check("14c. Satır = tek ScrubSlider (40 → ValuesChanged, GetValues 40); sağ tık '" + reset.Text + "' → @default 12 (" + slider.Value + ")",
                     followed && reset.Text == "Varsayılana dön" && slider.Value == 12);
-                Check("14c2. Preset ekranında Göster düğmesi yok (önizleme oynatıcısı yok), satır yüksekliği 32 px",
-                    panel.GetSweepButton("amplitude") == null && slider.Height == UiTheme.ScrubHeight);
+                Check("14c2. Preset ekranında Göster düğmesi yok (önizleme oynatıcısı yok), satır iki satırlı, 40 px",
+                    panel.GetSweepButton("amplitude") == null && slider.Height == UiTheme.ScrubStackedHeight);
             }
 
             // d. G38 zarf: tutamak sürükleme → satırlar ve GetValues izler, bırakınca tek ValueCommitted

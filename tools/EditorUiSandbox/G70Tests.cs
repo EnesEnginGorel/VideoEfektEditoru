@@ -292,6 +292,7 @@ namespace EditorUiSandbox
             Pump(() => false, 300);
             form.Transport.CloseVolumePopup();
 
+            G70DropBeforeListOpened(form);   // İLK sırada kalmalı: "Liste" sekmesi henüz hiç açılmamış olmalı
             G70IntensityCeiling(form);
             G70ParamKeys(form);
             G70EffectMask(form);
@@ -302,6 +303,54 @@ namespace EditorUiSandbox
             form.Close();
             Application.DoEvents();
             form.Dispose();
+        }
+
+        /// <summary>
+        /// Öğrencinin bulduğu hata (2026-12-22): "Liste" sekmesi hiç açılmadan seçili klibin üstüne efekt bırakınca çıkan menü, tık bitmeden
+        /// yok ediliyordu (ObjectDisposedException 'ContextMenuStrip') ve efekt eklenmiyordu. Öteki bırakma testi (G70-E) sekmeyi önce açtığı için görmüyordu.
+        /// </summary>
+        private static void G70DropBeforeListOpened(EditorForm form)
+        {
+            Section("G70-0) 'Liste' sekmesi hiç açılmadan seçili klibe efekt bırakma");
+            EditorSession s = form.Session;
+            EffectListView list = form.EffectList;
+            string clip = s.Document.Tracks.SelectMany(t => t.Clips).First(x => x.Transform != null).Id;
+            form.Timeline.SelectById(clip);
+            Pump(() => false, 200);
+            Check("ön koşul: 'Liste' paneli henüz oluşmadı (oluştuysa bu test hatayı göremez)", !list.IsHandleCreated);
+            var data = new TimelineDropData { Kind = TimelineDropKind.Effect, EffectRef = "vignette", Title = "Vinyet" };
+
+            string error = G70DropAndPick(form, data, "Seçili klibe ekle");
+            Check("menüden 'Seçili klibe ekle' → hata yok, efekt klibe eklendi", error == null && s.Document.FindClip(clip).Effects.Count == 1, error);
+            foreach (string id in s.Document.FindClip(clip).Effects.Select(x => x.Id).ToList()) G70Remove(form, id);
+
+            form.Timeline.SelectById(clip);
+            Pump(() => false, 200);
+            int before = s.Document.AllItems().Count();
+            error = G70DropAndPick(form, data, "Efekt izine ekle (altındaki her şeye)");
+            Check("menüden 'Efekt izine ekle' → hata yok, efekt ize eklendi", error == null && s.Document.AllItems().Count() == before + 1, error);
+            foreach (string id in s.Document.AllItems().Select(x => x.Id).ToList()) G70Remove(form, id);
+            Check("test boyunca 'Liste' paneli oluşmadı", !list.IsHandleCreated);
+        }
+
+        /// <summary>Kartı 1,5. saniyeye bırakır, açılan menüde maddeye tıklar. Hata yoksa null; menü sonunda yok edilmediyse o da hatadır.</summary>
+        private static string G70DropAndPick(EditorForm form, TimelineDropData data, string itemText)
+        {
+            string error = null;
+            System.Threading.ThreadExceptionEventHandler onError = (o, e) => { if (error == null) error = e.Exception.Message; };
+            Application.ThreadException += onError;
+            try
+            {
+                DropOnTimeline(form.Timeline, data, 1500, 0);
+                if (!Pump(() => form.EffectList.ClipDropMenu != null && form.EffectList.ClipDropMenu.Visible, 2000)) return "menü açılmadı";
+                ContextMenuStrip menu = form.EffectList.ClipDropMenu;
+                if (!G59ClickMenuItem(menu, itemText)) return "menüde '" + itemText + "' yok";
+                Pump(() => menu.IsDisposed, 2000);
+                if (error == null && !menu.IsDisposed) error = "menü kapandı ama yok edilmedi (bellek sızıntısı)";
+            }
+            catch (ObjectDisposedException ex) { error = ex.Message; }
+            finally { Application.ThreadException -= onError; }
+            return error;
         }
 
         private static string G70Add(EditorForm form, string effect, JObject extra = null)
@@ -447,7 +496,8 @@ namespace EditorUiSandbox
             BringIntoView(scroll, depth);
             G70Shots(form, "b_keyframe");
 
-            // K: intensity + mix + anahtarı zaten olan parametreler
+            // K (G79): intensity + mix + efektin BÜTÜN sayı parametreleri (seçim parametresi hariç)
+            var keyable = new[] { "intensity", "mix" }.Concat(Effects.Resolve("tunnel").Params.Where(p => p.Type == "float" && p.Choices == null).Select(p => "params." + p.Name));
             G70Seek(form, 195);
             form.Timeline.SelectById(fx);
             h = s.HistoryPosition;
@@ -455,8 +505,8 @@ namespace EditorUiSandbox
             Pump(() => false, 200);
             EffectItem item = s.Document.FindItem(fx);
             string paths = string.Join(",", item.Animations.Where(k => k.Value.Any(x => x.TMs == 6500)).Select(k => k.Key).OrderBy(x => x, StringComparer.Ordinal));
-            Check("K: 6500 ms'ye intensity + mix + anahtarlı params.depth (anahtarsız parametre eklenmez), tek adım (" + paths + ")",
-                paths == "intensity,mix,params.depth" && s.HistoryPosition == h + 1);
+            Check("K: 6500 ms'ye intensity + mix + bütün sayı parametreleri (G79), tek adım (" + paths + ")",
+                paths == string.Join(",", keyable.OrderBy(x => x, StringComparer.Ordinal)) && paths.Contains("params.sides") && s.HistoryPosition == h + 1);
             InvokeCmdKey(form, Keys.K);
             Pump(() => false, 200);
             Check("ikinci K aynı andaki anahtarları kaldırdı", !s.Document.FindItem(fx).Animations.Values.Any(k => k.Any(x => x.TMs == 6500)));
@@ -475,6 +525,7 @@ namespace EditorUiSandbox
             string fx = G70Add(form, "vignette", new JObject { ["params"] = new JObject { ["strength"] = 2.0, ["radius"] = 0.4, ["softness"] = 0.2 } });
             G70Select(form, fx);
             MaskCard mask = ii.Mask;
+            G98Reveal(mask);
             Check("efekt denetçisinde 'Maske' kartı; maske yokken sayı satırları gizli, 'tuvalde düzenle' pasif",
                 ii.MaskCardShown && mask.Visible && mask.Card.HeaderText == "Maske" && !mask.RowsShown && !mask.EditButton.Enabled && mask.EditButton.Text == "Maskeyi tuvalde düzenle");
             int h = s.HistoryPosition;
@@ -489,8 +540,10 @@ namespace EditorUiSandbox
             Check("maske kartı yukarıdan aşağıya: Şekil, X, Y, genişlik, yükseklik, Yumuşaklık, Ters, 'tuvalde düzenle'", G70TopDown(
                 mask.ShapeBox.Parent, mask.Scrub("mask.x").Parent, mask.Scrub("mask.y").Parent, mask.Scrub("mask.w").Parent, mask.Scrub("mask.h").Parent,
                 mask.Scrub("mask.feather").Parent, mask.InvertSwitch.Parent, mask.EditButton.Parent));
-            Check("Ortak ayarlar yukarıdan aşağıya: Başlangıç, Süre, Sona kadar, Güç, Görünürlük, Karışım modu (üreticiden sonra da)", G70TopDown(
-                ii.StartRow, ii.DurationBox.Parent, ii.UntilEndSwitch.Parent, ii.IntensityBox.Parent, ii.MixBox.Parent, ii.BlendRow));
+            // G98 Aşama 2: süre "Zaman", karışım modu Ayarlar'ın altındaki "Gelişmiş" bölümünde
+            Check("Ayarlar: Güç, Görünürlük; altlarında karışım modu", G70TopDown(ii.IntensityBox.Parent, ii.MixBox.Parent) && ii.TabIndexOf(ii.BlendRow) == 0 && ii.AdvancedCard.Contains(ii.BlendRow));
+            G98Reveal(ii.StartRow);
+            Check("Zaman yukarıdan aşağıya: Başlangıç, Süre, Sona kadar", G70TopDown(ii.StartRow, ii.DurationBox.Parent, ii.UntilEndSwitch.Parent));
 
             ProjectDocument noFx = G70Variant(s, G70Cmd("removeItem", new JObject { ["id"] = fx }));
             using (SKBitmap plain = G70Render(noFx, 1000, "maske_efektsiz"))
@@ -532,22 +585,22 @@ namespace EditorUiSandbox
             Check("maske anahtarlıyken 'Ters' anahtarları SİLMEZ", s.Document.FindItem(fx).Mask.Invert && G70Keys(s, fx, "mask.x") == before, G70Keys(s, fx, "mask.x"));
             G70Click(scroll, mask.InvertSwitch);
 
-            // dikey düzen: Ortak ayarlar + Parametreler + Maske birlikte (uzun pencere; "Hazır stiller" kapalı)
-            ii.StylesCard.Collapsed = true;
+            // dikey düzen (uzun pencere). G98 Aşama 2: maske kendi sekmesinde, ortak ayarlar ile parametreler Ayarlar sekmesinde
             Size normal = form.Size;
-            G70Tall(form, 1600);
+            G70Tall(form, 1900);   // G98: zaman çizgisi pencerenin %45'i; sağ karta aynı boy kalsın diye pencere daha uzun
             ii.ScrollToTop();
             Pump(() => false, 300);
             G70Widths(form, "maske anahtarlı");
             Rectangle view = ii.ScrollHost.RectangleToScreen(ii.ScrollHost.ClientRectangle);
-            Check("uzun pencerede Ortak ayarlar + Parametreler + Maske kartlarının üçü de görünür alanda",
-                new Control[] { ii.CommonCard, ii.ParametersCard, ii.Mask }.All(c => view.Contains(c.RectangleToScreen(c.ClientRectangle))),
-                view + " / " + ii.Mask.RectangleToScreen(ii.Mask.ClientRectangle));
+            Func<Control, bool> inView = c => c.Visible && view.Contains(c.RectangleToScreen(c.ClientRectangle));
+            Check("uzun pencerede maskenin tamamı görünür alanda", inView(ii.Mask), view + " / " + ii.Mask.RectangleToScreen(ii.Mask.ClientRectangle));
+            G98Tab(ii.TabBar, 0);
+            Check("Ayarlar sekmesinde Ortak ayarlar + Parametreler görünür alanda", inView(ii.CommonCard) && inView(ii.ParametersCard));
             G70Shots(form, "c_denetci_uzun");
             form.Size = normal;
-            ii.StylesCard.Collapsed = false;
             Pump(() => false, 300);
 
+            G98Reveal(mask);
             mask.ShapeBox.SelectedIndex = 0;
             Pump(() => false, 200);
             Check("Şekil = Yok → maske kalktı, anahtarları da; satırlar gizli", s.Document.FindItem(fx).Mask == null && G70Keys(s, fx, "mask.x") == "" && !mask.RowsShown && G70RowsHidden(mask));
@@ -627,16 +680,16 @@ namespace EditorUiSandbox
             tl.SelectById(clip);
             Pump(() => list.ClipSectionShown, 2000);
             Pump(() => false, 200);
-            Check("klip seçiliyken yazılı 'Seçili klibe ekle (" + clip + ")' düğmesi ve 'henüz efekt yok' satırı",
-                list.AddToClipButton.Visible && list.AddToClipButton.Text == "Seçili klibe ekle (" + clip + ")" && list.ClipCaption.Contains("henüz efekt yok"), list.AddToClipButton.Text);
+            Check("klip seçiliyken yazılı 'Seçili klibe ekle' düğmesi ve 'henüz efekt yok' satırı",
+                list.AddToClipButton.Visible && list.AddToClipButton.Text == "Seçili klibe ekle" && list.ClipCaption.Contains("henüz efekt yok"), list.AddToClipButton.Text);
             list.SelectEffect("vignette");
-            int trackItems = s.Document.EffectsTrack.Items.Count, h = s.HistoryPosition;
+            int trackItems = s.Document.AllItems().Count(), h = s.HistoryPosition;
             G70Click(null, list.AddToClipButton);
             ClipItem c = s.Document.FindClip(clip);
-            Check("gerçek tık → vinyet KLİBE bağlı (effects izi değişmedi), tek adım", c.Effects.Count == 1 && c.Effects[0].Effect == "vignette" && s.Document.EffectsTrack.Items.Count == trackItems && s.HistoryPosition == h + 1);
+            Check("gerçek tık → vinyet KLİBE bağlı (effects izi değişmedi), tek adım", c.Effects.Count == 1 && c.Effects[0].Effect == "vignette" && s.Document.AllItems().Count() == trackItems && s.HistoryPosition == h + 1);
             string fx = c.Effects.Count > 0 ? c.Effects[0].Id : null;
             if (fx == null) return;
-            Check("listede klibin efekt satırı: '… " + fx + " — ayarla' + 'Sil'", list.ClipEffectButtons.Count == 1 && list.ClipEffectButtons[0].Text.Contains(fx + " — ayarla") && list.ClipEffectDeleteButtons.Count == 1);
+            Check("listede klibin efekt satırı: 'Vinyet — ayarla' (iç kimlik yok) + 'Sil'", list.ClipEffectButtons.Count == 1 && list.ClipEffectButtons[0].Text.EndsWith(" — ayarla") && !list.ClipEffectButtons[0].Text.Contains(fx) && list.ClipEffectDeleteButtons.Count == 1);
             G70Shots(form, "e_klibe_liste");
             G70Click(null, list.ClipEffectButtons[0]);
             Pump(() => ii.Visible && ii.ItemId == fx, 2000);
@@ -706,14 +759,14 @@ namespace EditorUiSandbox
             DropOnTimeline(tl, data, 1500, 0);
             bool menu = Pump(() => list.ClipDropMenu != null && list.ClipDropMenu.Visible, 2000);
             Check("kütüphaneden seçili klibin süresine bırak → menü: 'Seçili klibe ekle' / 'Efekt izine ekle'; belge henüz değişmedi",
-                menu && list.ClipDropMenu.Items.Count == 2 && list.ClipDropMenu.Items[0].Text == "Seçili klibe ekle (" + clip + ")" && s.Document.ToJson() == json);
+                menu && list.ClipDropMenu.Items.Count == 2 && list.ClipDropMenu.Items[0].Text == "Seçili klibe ekle" && s.Document.ToJson() == json);
             if (menu)
             {
-                G59ClickMenuItem(list.ClipDropMenu, "Seçili klibe ekle (" + clip + ")");
+                G59ClickMenuItem(list.ClipDropMenu, "Seçili klibe ekle");
                 Pump(() => s.Document.FindClip(clip).Effects.Count == 1, 2000);
                 EffectItem dropped = s.Document.FindClip(clip).Effects.FirstOrDefault();
                 Check("menüden 'Seçili klibe ekle' → klip efekti, başlangıcı bırakılan an (klibe göre " + (dropped == null ? -1 : dropped.StartMs) + " ms)",
-                    dropped != null && Math.Abs(dropped.StartMs - 1500) <= 40 && s.Document.EffectsTrack.Items.Count == trackItems);
+                    dropped != null && Math.Abs(dropped.StartMs - 1500) <= 40 && s.Document.AllItems().Count() == trackItems);
             }
             tl.ClearSelection();
             tl.SelectById(clip);
@@ -722,18 +775,18 @@ namespace EditorUiSandbox
             if (Pump(() => list.ClipDropMenu != null && list.ClipDropMenu.Visible, 2000))
             {
                 G59ClickMenuItem(list.ClipDropMenu, "Efekt izine ekle (altındaki her şeye)");
-                Pump(() => s.Document.EffectsTrack.Items.Count == trackItems + 1, 2000);
-                Check("menüden 'Efekt izine ekle' → eskisi gibi effects izine", s.Document.EffectsTrack.Items.Count == trackItems + 1 && s.Document.FindClip(clip).Effects.Count == 1);
+                Pump(() => s.Document.AllItems().Count() == trackItems + 1, 2000);
+                Check("menüden 'Efekt izine ekle' → eskisi gibi effects izine", s.Document.AllItems().Count() == trackItems + 1 && s.Document.FindClip(clip).Effects.Count == 1);
             }
             else Check("ikinci bırakmada menü açıldı", false);
             tl.ClearSelection();
             Pump(() => false, 200);
-            int now = s.Document.EffectsTrack.Items.Count;
+            int now = s.Document.AllItems().Count();
             DropOnTimeline(tl, data, 2500, 0);
             Pump(() => false, 200);
-            Check("bilerek-boz: klip seçili değilken bırakma menü açmaz, doğrudan effects izine ekler", list.ClipDropMenu == null && s.Document.EffectsTrack.Items.Count == now + 1);
+            Check("bilerek-boz: klip seçili değilken bırakma menü açmaz, doğrudan effects izine ekler", list.ClipDropMenu == null && s.Document.AllItems().Count() == now + 1);
 
-            foreach (string id in s.Document.EffectsTrack.Items.Select(x => x.Id).Concat(s.Document.FindClip(clip).Effects.Select(x => x.Id)).ToList())
+            foreach (string id in s.Document.AllItems().Select(x => x.Id).Concat(s.Document.FindClip(clip).Effects.Select(x => x.Id)).ToList())
                 G70Remove(form, id);
         }
 

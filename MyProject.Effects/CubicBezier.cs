@@ -45,10 +45,19 @@ namespace MyProject.Effects
         /// <summary>Metin "cubic-bezier(...)" ise önbellekli eğriyi döndürür; geçersizse null ve error dolu.</summary>
         public static CubicBezier TryGet(string text, out string error)
         {
+            MessageText why;
+            CubicBezier result = TryParse(text, out why);
+            error = why == null ? null : why.Text;
+            return result;
+        }
+
+        /// <summary>TryGet'in çeviri anahtarlı hatası olanı.</summary>
+        public static CubicBezier TryParse(string text, out MessageText error)
+        {
             error = null;
             if (text == null || !text.TrimStart().StartsWith("cubic-bezier", StringComparison.Ordinal))
             {
-                error = "cubic-bezier(x1, y1, x2, y2) biçiminde değil";
+                error = Msg.T("engine.curve.notBezier", "cubic-bezier(x1, y1, x2, y2) biçiminde değil");
                 return null;
             }
             CubicBezier cached;
@@ -57,7 +66,7 @@ namespace MyProject.Effects
             Match m = Pattern.Match(text);
             if (!m.Success)
             {
-                error = "'" + text + "' çözümlenemedi; yazım: cubic-bezier(0.25, 0.1, 0.25, 1)";
+                error = Msg.T("engine.curve.couldNotParse", "'{0}' çözümlenemedi; yazım: cubic-bezier(0.25, 0.1, 0.25, 1)", text);
                 return null;
             }
             var v = new double[4];
@@ -66,20 +75,20 @@ namespace MyProject.Effects
                 if (!double.TryParse(m.Groups[i + 1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) ||
                     double.IsNaN(v[i]) || double.IsInfinity(v[i]))
                 {
-                    error = "'" + text + "': '" + m.Groups[i + 1].Value + "' bir sayı değil (ondalık için nokta kullanın: 0.25)";
+                    error = Msg.T("engine.curve.notANumber", "'{0}': '{1}' bir sayı değil (ondalık için nokta kullanın: 0.25)", text, m.Groups[i + 1].Value);
                     return null;
                 }
             }
             if (v[0] < 0 || v[0] > 1 || v[2] < 0 || v[2] > 1)
             {
-                error = "'" + text + "': x1 ve x2 (1. ve 3. sayı) 0..1 aralığında olmalı (zaman geri gidemez); verilen x1=" +
-                        v[0].ToString(CultureInfo.InvariantCulture) + ", x2=" + v[2].ToString(CultureInfo.InvariantCulture);
+                error = Msg.T("engine.curve.xOutOfRange", "'{0}': x1 ve x2 (1. ve 3. sayı) 0..1 aralığında olmalı (zaman geri gidemez); verilen x1={1}, x2={2}",
+                        text, v[0].ToString(CultureInfo.InvariantCulture), v[2].ToString(CultureInfo.InvariantCulture));
                 return null;
             }
             if (v[1] < -1 || v[1] > 2 || v[3] < -1 || v[3] > 2)
             {
-                error = "'" + text + "': y1 ve y2 (2. ve 4. sayı) -1..2 aralığında olmalı; verilen y1=" +
-                        v[1].ToString(CultureInfo.InvariantCulture) + ", y2=" + v[3].ToString(CultureInfo.InvariantCulture);
+                error = Msg.T("engine.curve.yOutOfRange", "'{0}': y1 ve y2 (2. ve 4. sayı) -1..2 aralığında olmalı; verilen y1={1}, y2={2}",
+                        text, v[1].ToString(CultureInfo.InvariantCulture), v[3].ToString(CultureInfo.InvariantCulture));
                 return null;
             }
             var bez = new CubicBezier(v[0], v[1], v[2], v[3]);

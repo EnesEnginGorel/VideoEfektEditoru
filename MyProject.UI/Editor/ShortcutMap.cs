@@ -13,7 +13,9 @@ namespace MyProject.UI.Editor
     public sealed class ShortcutAction
     {
         public string Id;
-        public string Label;
+        /// <summary>Adı her okuyuşta üretir: dil sonradan değişse de doğru dil görünür.</summary>
+        public Func<string> LabelSource;
+        public string Label { get { return LabelSource(); } }
         public Keys[] Defaults;
         /// <summary>true: eylemi zaman çizgisi yapar (seçim, kırpma, yakınlaştırma…); false: form yapar (oynat, geri al, medya ekle…).</summary>
         public bool TimelineScoped;
@@ -37,55 +39,59 @@ namespace MyProject.UI.Editor
             ZoomIn = "zoomIn", ZoomOut = "zoomOut", Fit = "fit",
             SplitAll = "splitAll", ToggleKeyframe = "toggleKeyframe", PrevKeyframe = "prevKeyframe", NextKeyframe = "nextKeyframe",
             Cut = "cut", Copy = "copy", Paste = "paste", CloseGap = "closeGap",
-            CropMode = "cropMode";
+            CropMode = "cropMode", SaveCombo = "saveCombo",
+            LayerUp = "layerUp", LayerDown = "layerDown";
 
-        private static ShortcutAction A(string id, string label, bool timeline, params Keys[] defaults)
+        private static ShortcutAction A(string id, Func<string> label, bool timeline, params Keys[] defaults)
         {
-            return new ShortcutAction { Id = id, Label = label, Defaults = defaults, TimelineScoped = timeline };
+            return new ShortcutAction { Id = id, LabelSource = label, Defaults = defaults, TimelineScoped = timeline };
         }
 
         /// <summary>Bütün eylemler, ekranda görünme sırasıyla.</summary>
         public static readonly IReadOnlyList<ShortcutAction> Actions = new List<ShortcutAction>
         {
-            A(PlayPause, "Oynat / durdur", false, Keys.Space),
-            A(StepBack, "Bir kare geri", false, Keys.Left),
-            A(StepForward, "Bir kare ileri", false, Keys.Right),
-            A(StepSecondBack, "Bir saniye geri", false, Keys.Shift | Keys.Left),
-            A(StepSecondForward, "Bir saniye ileri", false, Keys.Shift | Keys.Right),
-            A(GoStart, "Başa git", false, Keys.Home),
-            A(GoEnd, "Sona git", false, Keys.End),
-            A(Split, "Böl", true, Keys.S, Keys.Control | Keys.B),
-            A(Delete, "Sil", true, Keys.Delete),
-            A(RippleDelete, "Dalgalı sil (boşluğu kapat)", true, Keys.Shift | Keys.Delete),
-            A(SplitAll, "Tüm izlerde böl", true, Keys.Shift | Keys.S),
-            A(TrimStart, "Solu sil (baştan kafaya kadar)", true, Keys.Q),
-            A(TrimEnd, "Sağı sil (kafadan sona kadar)", true, Keys.W),
-            A(CloseGap, "Boşluğu kapat (kafadaki)", true),
-            A(ToggleKeyframe, "Keyframe ekle / kaldır", true, Keys.K),
-            A(PrevKeyframe, "Önceki keyframe'e git", true, Keys.Alt | Keys.Left),
-            A(NextKeyframe, "Sonraki keyframe'e git", true, Keys.Alt | Keys.Right),
-            A(Cut, "Kes", true, Keys.Control | Keys.X),
-            A(Copy, "Kopyala (panoya)", true, Keys.Control | Keys.C),
-            A(Paste, "Yapıştır (kafaya)", true, Keys.Control | Keys.V),
-            A(Duplicate, "Çoğalt (hemen yanına)", true, Keys.Control | Keys.D),
-            A(Undo, "Geri al", false, Keys.Control | Keys.Z),
-            A(Redo, "Yinele", false, Keys.Control | Keys.Y),
-            A(SelectAll, "Tümünü seç", true, Keys.Control | Keys.A),
-            A(Deselect, "Seçimi bırak", true, Keys.Escape),
-            A(AddMarker, "İşaret ekle", true, Keys.M),
-            A(Group, "Kombo yap", true, Keys.Control | Keys.G),
-            A(Ungroup, "Kombodan çıkar", true, Keys.Control | Keys.Shift | Keys.G),
-            A(AddMedia, "Medya ekle", false, Keys.Control | Keys.I),
-            A(CropMode, "Kırp kipi (önizlemede kenar tutamakları)", false, Keys.C),
-            A(ZoomIn, "Yakınlaştır", true, Keys.Oemplus, Keys.Add),
-            A(ZoomOut, "Uzaklaştır", true, Keys.OemMinus, Keys.Subtract),
-            A(Fit, "Projeyi sığdır", true, Keys.Shift | Keys.Z)
+            A(PlayPause, () => UiText.T("shortcuts.playPause"), false, Keys.Space),
+            A(StepBack, () => UiText.T("shortcuts.stepBack"), false, Keys.Left),
+            A(StepForward, () => UiText.T("shortcuts.stepForward"), false, Keys.Right),
+            A(StepSecondBack, () => UiText.T("shortcuts.stepSecondBack"), false, Keys.Shift | Keys.Left),
+            A(StepSecondForward, () => UiText.T("shortcuts.stepSecondForward"), false, Keys.Shift | Keys.Right),
+            A(GoStart, () => UiText.T("shortcuts.goStart"), false, Keys.Home),
+            A(GoEnd, () => UiText.T("shortcuts.goEnd"), false, Keys.End),
+            A(Split, () => UiText.T("shortcuts.split"), true, Keys.S, Keys.Control | Keys.B),
+            A(Delete, () => UiText.T("shortcuts.delete"), true, Keys.Delete),
+            A(RippleDelete, () => UiText.T("shortcuts.rippleDelete"), true, Keys.Shift | Keys.Delete),
+            A(SplitAll, () => UiText.T("shortcuts.splitAll"), true, Keys.Shift | Keys.S),
+            A(TrimStart, () => UiText.T("shortcuts.trimStart"), true, Keys.Q),
+            A(TrimEnd, () => UiText.T("shortcuts.trimEnd"), true, Keys.W),
+            A(CloseGap, () => UiText.T("shortcuts.closeGap"), true),
+            A(ToggleKeyframe, () => UiText.T("shortcuts.toggleKeyframe"), true, Keys.K),
+            A(PrevKeyframe, () => UiText.T("shortcuts.prevKeyframe"), true, Keys.Alt | Keys.Left),
+            A(NextKeyframe, () => UiText.T("shortcuts.nextKeyframe"), true, Keys.Alt | Keys.Right),
+            A(Cut, () => UiText.T("shortcuts.cut"), true, Keys.Control | Keys.X),
+            A(Copy, () => UiText.T("shortcuts.copy"), true, Keys.Control | Keys.C),
+            A(Paste, () => UiText.T("shortcuts.paste"), true, Keys.Control | Keys.V),
+            A(Duplicate, () => UiText.T("shortcuts.duplicate"), true, Keys.Control | Keys.D),
+            A(Undo, () => UiText.T("shortcuts.undo"), false, Keys.Control | Keys.Z),
+            A(Redo, () => UiText.T("shortcuts.redo"), false, Keys.Control | Keys.Y),
+            A(SelectAll, () => UiText.T("shortcuts.selectAll"), true, Keys.Control | Keys.A),
+            A(Deselect, () => UiText.T("shortcuts.deselect"), true, Keys.Escape),
+            A(AddMarker, () => UiText.T("shortcuts.addMarker"), true, Keys.M),
+            A(Group, () => UiText.T("shortcuts.group"), true, Keys.Control | Keys.G),
+            A(Ungroup, () => UiText.T("shortcuts.ungroup"), true, Keys.Control | Keys.Shift | Keys.G),
+            A(SaveCombo, () => UiText.T("combo.shortcut"), true, Keys.Control | Keys.Shift | Keys.K),
+            A(LayerUp, () => UiText.T("timeline.layerUp"), true, Keys.Control | Keys.Up),
+            A(LayerDown, () => UiText.T("timeline.layerDown"), true, Keys.Control | Keys.Down),
+            A(AddMedia, () => UiText.T("shortcuts.addMedia"), false, Keys.Control | Keys.I),
+            A(CropMode, () => UiText.T("shortcuts.cropMode"), false, Keys.C),
+            A(ZoomIn, () => UiText.T("shortcuts.zoomIn"), true, Keys.Oemplus, Keys.Add),
+            A(ZoomOut, () => UiText.T("shortcuts.zoomOut"), true, Keys.OemMinus, Keys.Subtract),
+            A(Fit, () => UiText.T("shortcuts.fit"), true, Keys.Shift | Keys.Z)
         };
 
         /// <summary>Atanamayan tuşlar (uygulamanın sabit kısayolları ve sistem tuşları).</summary>
         private static readonly Keys[] Reserved =
         {
-            Keys.Control | Keys.S, Keys.Control | Keys.Shift | Keys.S, Keys.Control | Keys.O, Keys.Control | Keys.E,
+            Keys.Control | Keys.S, Keys.Control | Keys.Shift | Keys.S, Keys.Control | Keys.O, Keys.Control | Keys.E, Keys.Control | Keys.K,
             Keys.Alt | Keys.F4, Keys.Tab, Keys.Shift | Keys.Tab, Keys.Enter
         };
 
@@ -190,9 +196,9 @@ namespace MyProject.UI.Editor
         {
             Keys code = key & Keys.KeyCode;
             if (code == Keys.None || code == Keys.ControlKey || code == Keys.ShiftKey || code == Keys.Menu)
-                return "Yalnız Ctrl/Shift/Alt olmaz: yanına bir tuşa da basın (ör. Ctrl+B).";
+                return UiText.T("shortcuts.modifierOnly");
             if (Reserved.Contains(key))
-                return Format(key) + " uygulamanın sabit kısayoludur (Kaydet/Aç/Dışa aktar/Gezinme); başka bir tuş seçin.";
+                return UiText.F("shortcuts.reserved", Format(key));
             return null;
         }
 
@@ -203,7 +209,7 @@ namespace MyProject.UI.Editor
         public bool Assign(string actionId, Keys key, bool steal, out ShortcutAction conflict)
         {
             conflict = null;
-            if (Find(actionId) == null) throw new ArgumentException("Bilinmeyen eylem: '" + actionId + "'. Geçerliler: " + string.Join(", ", Actions.Select(a => a.Id)));
+            if (Find(actionId) == null) throw new ArgumentException(UiText.F("shortcuts.unknownAction", actionId, string.Join(", ", Actions.Select(a => a.Id))));
             if (CheckAssignable(key) != null) return false;
             conflict = ConflictFor(key, actionId);
             if (conflict != null)
@@ -261,7 +267,7 @@ namespace MyProject.UI.Editor
                 int ver = root["schemaVersion"] != null ? (int)root["schemaVersion"] : 0;
                 if (ver != SchemaVersion)
                 {
-                    map.LoadWarning = "shortcuts.json şema sürümü " + ver + ", beklenen " + SchemaVersion + ": varsayılan kısayollar kullanıldı.";
+                    map.LoadWarning = UiText.F("shortcuts.schemaVersion", ver, SchemaVersion);
                     return map;
                 }
                 if ((string)root["wheelMode"] == "tracks") map._wheelMode = "tracks";
@@ -270,13 +276,13 @@ namespace MyProject.UI.Editor
                 var warnings = new List<string>();
                 foreach (JProperty p in shortcuts.Properties())
                 {
-                    if (Find(p.Name) == null) { warnings.Add("bilinmeyen eylem '" + p.Name + "' atlandı"); continue; }
+                    if (Find(p.Name) == null) { warnings.Add(UiText.F("shortcuts.skippedAction", p.Name)); continue; }
                     var keys = new List<Keys>();
                     foreach (JToken t in (p.Value as JArray) ?? new JArray())
                     {
                         Keys k;
                         if (TryParse((string)t, out k) && CheckAssignable(k) == null && !keys.Contains(k)) keys.Add(k);
-                        else warnings.Add("'" + p.Name + "' için geçersiz tuş '" + (string)t + "' atlandı");
+                        else warnings.Add(UiText.F("shortcuts.skippedKey", p.Name, (string)t));
                     }
                     map._bindings[p.Name] = keys;
                 }
@@ -290,7 +296,7 @@ namespace MyProject.UI.Editor
             catch (Exception ex)
             {
                 var clean = new ShortcutMap();
-                clean.LoadWarning = "shortcuts.json okunamadı (" + ex.Message + "): varsayılan kısayollar kullanıldı. Dosyayı silip yeniden kaydedebilirsiniz.";
+                clean.LoadWarning = UiText.F("shortcuts.readFailed", ex.Message);
                 return clean;
             }
             return map;
@@ -330,7 +336,7 @@ namespace MyProject.UI.Editor
             }
             catch (Exception ex)
             {
-                error = "Kısayollar kaydedilemedi (" + path + "): " + ex.Message;
+                error = UiText.F("shortcuts.saveFailed", path, ex.Message);
                 return false;
             }
         }
@@ -393,7 +399,7 @@ namespace MyProject.UI.Editor
         {
             switch (code)
             {
-                case Keys.Space: return "Boşluk";
+                case Keys.Space: return UiText.T("shortcuts.keySpace");
                 case Keys.Delete: return "Del";
                 case Keys.Escape: return "Esc";
                 case Keys.Left: return "←";
@@ -404,10 +410,10 @@ namespace MyProject.UI.Editor
                 case Keys.Add: return "Num +";
                 case Keys.OemMinus: return "−";
                 case Keys.Subtract: return "Num −";
-                case Keys.Back: return "Geri tuşu";
-                case Keys.Return: return "Enter";
-                case Keys.PageUp: return "Sayfa yukarı";
-                case Keys.PageDown: return "Sayfa aşağı";
+                case Keys.Back: return UiText.T("shortcuts.keyBackspace");
+                case Keys.Return: return UiText.T("shortcuts.keyEnter");
+                case Keys.PageUp: return UiText.T("shortcuts.keyPageUp");
+                case Keys.PageDown: return UiText.T("shortcuts.keyPageDown");
             }
             if (code >= Keys.D0 && code <= Keys.D9) return ((int)code - (int)Keys.D0).ToString(CultureInfo.InvariantCulture);
             return code.ToString();

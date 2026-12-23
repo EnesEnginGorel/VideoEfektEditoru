@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -124,7 +125,7 @@ namespace MyProject.Engine.Render
             }
             if (string.IsNullOrWhiteSpace(pngPath))
             {
-                result.Errors.Add(new EngineError(ErrorCodes.MissingArg, "Çıktı yolu verilmedi.", "ör. --out sheet.png", "out"));
+                result.Errors.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.export.noOutputPathWasGiven", "Çıktı yolu verilmedi."), "ör. --out sheet.png", "out"));
                 return result;
             }
 

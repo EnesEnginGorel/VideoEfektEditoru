@@ -45,7 +45,7 @@ uniform float thickness;  // @label "Kalınlık" @min 0.1 @max 0.9 @default 0.45
 uniform float spin;       // @label "Dönme (°/sn)" @min -180 @max 180 @default 0 @group advanced @desc "Desenin dönme hızı; artı saat yönünde, eksi ters yönde, 0 sabit."
 uniform float cx;         // @label "Merkez X" @min 0 @max 1 @default 0.5 @group advanced @desc "Patlama merkezinin yatay konumu (0 sol, 1 sağ)."
 uniform float cy;         // @label "Merkez Y" @min 0 @max 1 @default 0.5 @group advanced @desc "Patlama merkezinin dikey konumu (0 üst, 1 alt)."
-uniform float dotSize;    // @label "Nokta aralığı" @unit px @min 8 @max 48 @default 18 @group advanced @desc "Yalnız Halftone biçiminde: iki nokta arasındaki uzaklık (1080p pikseli)."
+uniform float dotSize;    // @label "Nokta aralığı" @unit px @min 8 @max 48 @default 18 @group advanced @showIf "mode=2" @desc "Yalnız Halftone biçiminde: iki nokta arasındaki uzaklık (1080p pikseli)."
 
 half4 main(float2 p) {
     float2 q = p - float2(cx, cy) * uResolution;               // merkezden piksele ok

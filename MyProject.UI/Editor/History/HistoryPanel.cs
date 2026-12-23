@@ -11,9 +11,9 @@ namespace MyProject.UI.Editor
     /// </summary>
     public sealed class HistoryPanel : UserControl
     {
-        public const string Explanation = "Her düğme bir komuttur — yapay zekâ da aynı komutları kullanır.";
+        public static string Explanation { get { return UiText.T("history.explain"); } }
 
-        private readonly Label _caption = new Label { AutoSize = false, Text = Explanation, AccessibleName = "Geçmiş açıklaması" };
+        private readonly Label _caption = new Label { AutoSize = false, Text = Explanation, AccessibleName = UiText.T("history.explainName") };
         private readonly HistoryListView _list = new HistoryListView { Dock = DockStyle.Fill };
         private readonly CommandBox _box = new CommandBox { Dock = DockStyle.Bottom };
 

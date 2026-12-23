@@ -21,11 +21,11 @@ namespace MyProject.UI.Effects
         private readonly CodeEditorBox _input = new CodeEditorBox();
         private readonly CodeEditorBox _output = new CodeEditorBox();
         private readonly DataGridView _warnings = new DataGridView();
-        private readonly RoundInputBox _codeBox = new RoundInputBox { PlaceholderText = "kod (ör. neon_dalga)", AccessibleName = "Efekt kodu" };
-        private readonly RoundInputBox _nameBox = new RoundInputBox { PlaceholderText = "görünen ad", AccessibleName = "Efekt adı" };
-        private readonly RoundInputBox _sourceBox = new RoundInputBox { PlaceholderText = "kaynak adresi (ShaderToy bağlantısı…)", AccessibleName = "Kaynak adresi" };
-        private readonly RoundInputBox _licenseBox = new RoundInputBox { PlaceholderText = "lisans (ör. MIT, CC0)", AccessibleName = "Lisans" };
-        private readonly RoundInputBox _authorBox = new RoundInputBox { PlaceholderText = "yazar / telif satırı", AccessibleName = "Yazar" };
+        private readonly RoundInputBox _codeBox = new RoundInputBox { PlaceholderText = UiText.T("glsl.codeHint"), AccessibleName = UiText.T("glsl.codeName") };
+        private readonly RoundInputBox _nameBox = new RoundInputBox { PlaceholderText = UiText.T("glsl.nameHint"), AccessibleName = UiText.T("glsl.nameName") };
+        private readonly RoundInputBox _sourceBox = new RoundInputBox { PlaceholderText = UiText.T("glsl.sourceHint"), AccessibleName = UiText.T("glsl.sourceName") };
+        private readonly RoundInputBox _licenseBox = new RoundInputBox { PlaceholderText = UiText.T("glsl.licenseHint"), AccessibleName = UiText.T("glsl.licenseName") };
+        private readonly RoundInputBox _authorBox = new RoundInputBox { PlaceholderText = UiText.T("glsl.authorHint"), AccessibleName = UiText.T("glsl.authorName") };
         private readonly Label _statusLabel = new Label();
         private readonly RoundButton _importButton = new RoundButton { Kind = ButtonKind.Primary };
         private readonly RoundButton _closeButton = new RoundButton { Kind = ButtonKind.Ghost };
@@ -36,7 +36,7 @@ namespace MyProject.UI.Effects
 
         public GlslImportForm()
         {
-            Text = "GLSL'den dönüştür";
+            Text = UiText.T("glsl.title");
             UiTheme.Apply(this);
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(UiTheme.SidePanelWidth * 4, UiTheme.Gap * 100);
@@ -139,7 +139,7 @@ namespace MyProject.UI.Effects
                 _output.Code = "";
                 _warningList.Clear();
                 _warnings.Rows.Clear();
-                SetStatus("Dönüştürülemedi: " + ex.Message, true);
+                SetStatus(UiText.F("glsl.failed", ex.Message), true);
                 _importButton.Enabled = false;
                 return;
             }
@@ -178,15 +178,14 @@ namespace MyProject.UI.Effects
         private void UpdateState()
         {
             _importButton.Enabled = _result != null && !string.IsNullOrEmpty(_result.Sksl);
-            if (_result == null) { SetStatus("Soldaki kutuya bir GLSL / ShaderToy / ISF parçası yapıştırın.", false); return; }
+            if (_result == null) { SetStatus(UiText.T("glsl.paste"), false); return; }
 
             int warn = _result.Warnings.Count;
             string dialect = _result.DetectedDialect == "shadertoy" ? "ShaderToy" : _result.DetectedDialect == "isf" ? "ISF" : "GLSL";
             if (_result.Compiled)
-                SetStatus(dialect + " algılandı. Dönüştürüldü ve derlendi" + (warn > 0 ? "; " + warn + " uyarı var (satıra tıklayın)." : "."), false);
+                SetStatus(warn > 0 ? UiText.F("glsl.compiledWarnings", dialect, warn) : UiText.F("glsl.compiled", dialect), false);
             else
-                SetStatus(dialect + " algılandı. Dönüştürüldü ama DERLENMEDİ: " + (_result.CompileErrors.Count > 0 ? _result.CompileErrors[0].ToString() : "bilinmeyen hata")
-                    + " Editöre aktarıp orada düzeltebilirsiniz.", true);
+                SetStatus(UiText.F("glsl.notCompiled", dialect, _result.CompileErrors.Count > 0 ? _result.CompileErrors[0].ToString() : UiText.T("glsl.unknownError")), true);
         }
 
         private void SetStatus(string text, bool isError)
@@ -225,8 +224,8 @@ namespace MyProject.UI.Effects
             var heads = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
             heads.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             heads.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-            heads.Controls.Add(MakeHeading("GLSL / ShaderToy / ISF (buraya yapıştırın)"), 0, 0);
-            heads.Controls.Add(MakeHeading("Dönüştürülmüş SkSL (önizleme)"), 1, 0);
+            heads.Controls.Add(MakeHeading(UiText.T("glsl.inputCaption")), 0, 0);
+            heads.Controls.Add(MakeHeading(UiText.T("glsl.outputCaption")), 1, 0);
             root.Controls.Add(heads, 0, 1);
 
             // İki kod kutusu
@@ -235,10 +234,10 @@ namespace MyProject.UI.Effects
             middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             _input.Dock = DockStyle.Fill;
             _input.Margin = new Padding(0, 0, UiTheme.Space2, 0);
-            _input.AccessibleName = "GLSL kaynağı";
+            _input.AccessibleName = UiText.T("glsl.inputName");
             _output.Dock = DockStyle.Fill;
             _output.Margin = new Padding(UiTheme.Space2, 0, 0, 0);
-            _output.AccessibleName = "Dönüştürülmüş SkSL";
+            _output.AccessibleName = UiText.T("glsl.outputName");
             middle.Controls.Add(_input, 0, 0);
             middle.Controls.Add(_output, 1, 0);
             root.Controls.Add(middle, 0, 2);
@@ -253,10 +252,10 @@ namespace MyProject.UI.Effects
             _warnings.RowHeadersVisible = false;
             _warnings.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             _warnings.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            _warnings.AccessibleName = "Dönüştürme uyarıları";
-            _warnings.Columns.Add("line", "Satır");
-            _warnings.Columns.Add("code", "Kod");
-            _warnings.Columns.Add("message", "Uyarı ve ipucu");
+            _warnings.AccessibleName = UiText.T("glsl.warnings");
+            _warnings.Columns.Add("line", UiText.T("shader.line"));
+            _warnings.Columns.Add("code", UiText.T("effects.code"));
+            _warnings.Columns.Add("message", UiText.T("glsl.warningHint"));
             _warnings.Columns[0].Width = UiTheme.ButtonWidth / 2;
             _warnings.Columns[1].Width = UiTheme.ButtonWidth + UiTheme.Space5;
             _warnings.Columns[2].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -265,8 +264,8 @@ namespace MyProject.UI.Effects
 
             // Düğmeler
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0) };
-            SetupButton(_importButton, "Editöre aktar");
-            SetupButton(_closeButton, "Kapat");
+            SetupButton(_importButton, UiText.T("glsl.toEditor"));
+            SetupButton(_closeButton, UiText.T("export.close"));
             buttons.Controls.Add(_importButton);
             buttons.Controls.Add(_closeButton);
             root.Controls.Add(buttons, 0, 4);

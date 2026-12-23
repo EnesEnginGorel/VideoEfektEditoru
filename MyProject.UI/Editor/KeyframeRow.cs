@@ -55,56 +55,108 @@ namespace MyProject.UI.Editor
     }
 
     /// <summary>
-    /// Kaydırma alanı + keyframe düğmeleri (G70; LayerInspector'daki KeyLine + ◀ ◆ ▶ kalıbının paylaşılan hâli). Dar panelde kaydırma alanı
-    /// daralmasın diye iki satırdır:
-    ///   1. satır: [kaydırma alanı] [(varsa) Göster ▷] [◆]           — ◇ anahtar yok · ◈ anahtar başka anda · ◆ (vurgu çerçeveli) kafada anahtar var
-    ///   2. satır (YALNIZ alan anahtarlıyken): [◀] "yazılı durum" [▶]  — vurgu renginde; kafa anahtarın üstündeyse yazı vurgu zeminli şerit olur
+    /// Kaydırma alanı + keyframe düğmeleri (G70). G98 Aşama 2: tek satırdır; düğmeler ayarın üst satırında, değerin solunda durur (ScrubSide):
+    ///   [ad ........ ▷ ‹ ◆ › değer] ve altında ince çizgi   — ◇ anahtar yok · ◈ anahtar başka anda · ◆ kafada anahtar var; ‹ › yalnız anahtar varken.
+    /// Kaç anahtar olduğu ◆ düğmesinin ipucunda ve erişilebilir açıklamasında yazar.
     /// Yalnız görünüm: ◆ / ◀ / ▶ tıklamasının ne yapacağına satırı kullanan denetçi karar verir (komut gönderir).
     /// </summary>
     internal sealed class KeyframeRow : Control, IThemeContainer
     {
-        internal const int GlyphButtonWidth = 24;
-        private const int StripGap = 2;
 
         private readonly ScrubSlider _scrub;
         private readonly Control _side;
         private readonly EditStripButton _prev, _key, _next;
         private KeyframeState _state;
+        private readonly ToolTip _tips;
+        private string _disabledReason;
+        private bool _reasonShown;
 
         public KeyframeRow(ScrubSlider scrub, Control side, ToolTip tips)
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             _scrub = scrub;
             _side = side;
+            _tips = tips;
             string label = scrub.Label;
-            _prev = Button("◀", label + ": önceki anahtar");
-            _key = Button("◇", label + ": anahtar ekle / sil");
-            _next = Button("▶", label + ": sonraki anahtar");
+            _prev = Button("◀", UiText.F("keyframe.prevName", label));
+            _key = Button("◇", UiText.F("keyframe.toggleName", label));
+            _next = Button("▶", UiText.F("keyframe.nextName", label));
             if (tips != null)
             {
-                tips.SetToolTip(_prev, "Önceki anahtara git");
-                tips.SetToolTip(_key, "Keyframe: oynatma çizgisinde anahtar ekle / sil (dolu ◆ = burada anahtar var, ◈ = başka anda var, ◇ = yok)");
-                tips.SetToolTip(_next, "Sonraki anahtara git");
+                tips.SetToolTip(_prev, UiText.T("keyframe.prevTip"));
+                tips.SetToolTip(_key, UiText.T("keyframe.toggleTip"));
+                tips.SetToolTip(_next, UiText.T("keyframe.nextTip"));
             }
+            _key.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) ShowKeyMenu(); };   // G107: klip ve yazıdaki gibi
             Dock = DockStyle.Top;
             AccessibleName = label;
-            Controls.Add(scrub);
-            if (side != null) Controls.Add(side);
+            scrub.Stacked = true;
+            if (side != null) Controls.Add(side);   // önce eklenen üstte: düğmeler kaydırıcının üst satırında durur
             Controls.Add(_key);
             Controls.Add(_prev);
             Controls.Add(_next);
+            Controls.Add(scrub);
             _prev.Visible = false;
             _next.Visible = false;
-            Height = HeightFor(false);
+            Height = NaturalHeight;
+        }
+
+        /// <summary>
+        /// ◆ kapalıyken NEDEN kapalı olduğu. Kapalı düğme fare almaz (kendi ipucu çıkmaz), o yüzden satırın fare hareketinden gösterilir.
+        /// </summary>
+        public string DisabledReason
+        {
+            get { return _disabledReason; }
+            set { _disabledReason = value; if (string.IsNullOrEmpty(value)) ShowReason(false); }
+        }
+
+        /// <summary>Neden ipucu şu an gösteriliyor mu (test)?</summary>
+        public bool ReasonShown { get { return _reasonShown; } }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            ShowReason(!_key.Enabled && !string.IsNullOrEmpty(_disabledReason) && _key.Bounds.Contains(e.Location));
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); ShowReason(false); }
+
+        private void ShowReason(bool on)
+        {
+            if (on == _reasonShown || _tips == null) return;
+            _reasonShown = on;
+            if (on) _tips.Show(_disabledReason, this, _key.Left, _key.Bottom + UiTheme.Space1);
+            else _tips.Hide(this);
         }
 
         private static EditStripButton Button(string glyph, string name)
         {
-            return new EditStripButton
+            var b = new EditStripButton { Glyph = glyph, GlyphIsText = true, AccessibleName = name };
+            ScrubSide.Style(b);
+            return b;
+        }
+
+        /// <summary>◆ sağ tık → "Bu alanın tüm anahtarlarını sil". Komutu satırı kullanan denetçi gönderir.</summary>
+        public event EventHandler ClearKeysRequested;
+
+        /// <summary>Açık ◆ menüsü (test); kapalıysa null.</summary>
+        public ContextMenuStrip OpenKeyMenu { get; private set; }
+
+        private void ShowKeyMenu()
+        {
+            if (ClearKeysRequested == null) return;
+            var menu = new ContextMenuStrip();
+            ThemeToolStripRenderer.Style(menu);
+            var clear = new ToolStripMenuItem(LayerInspector.ClearKeysText + (_state.Count > 0 ? " (" + _state.Count + ")" : "")) { Enabled = _state.Count > 0 };
+            clear.Click += (s, e) => { var h = ClearKeysRequested; if (h != null) h(this, EventArgs.Empty); };
+            menu.Items.Add(clear);
+            OpenKeyMenu = menu;
+            menu.Closed += (s, e) =>
             {
-                Glyph = glyph, GlyphIsText = true, AccessibleName = name, TabStop = false,
-                Width = GlyphButtonWidth, Height = UiTheme.ControlHeight - UiTheme.Space1 * 2
+                if (OpenKeyMenu == menu) OpenKeyMenu = null;
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(menu.Dispose));
             };
+            menu.Show(_key, new Point(0, _key.Height));
         }
 
         public ScrubSlider Scrub { get { return _scrub; } }
@@ -113,23 +165,18 @@ namespace MyProject.UI.Editor
         public EditStripButton NextButton { get { return _next; } }
         public KeyframeState State { get { return _state; } }
 
-        /// <summary>İkinci satırdaki yazı (alan anahtarsızsa boş). Test/tanı için de.</summary>
+        /// <summary>◆ ipucundaki durum yazısı (alan anahtarsızsa boş).</summary>
         public string StatusText
         {
             get
             {
                 if (_state.Count == 0) return "";
-                return _state.Here ? "◆ Buradaki anahtar " + _state.HereIndex + "/" + _state.Count : "Anahtarlı: " + _state.Count + " anahtar";
+                return _state.Here ? UiText.F("keyframe.here", _state.HereIndex, _state.Count) : UiText.F("keyframe.count", _state.Count);
             }
         }
 
-        private static int HeightFor(bool keyed)
-        {
-            return UiTheme.ScrubHeight + (keyed ? StripGap + UiTheme.ControlHeight - UiTheme.Space1 * 2 : 0) + UiTheme.Space2;
-        }
-
-        /// <summary>Gösterimi günceller. Satır yüksekliği değiştiyse true (kapsayıcı kartlarını yeniden ölçmeli).</summary>
-        public bool SetState(KeyframeState state)
+        /// <summary>Gösterimi günceller.</summary>
+        public void SetState(KeyframeState state)
         {
             bool keyed = state.Count > 0;
             _state = state;
@@ -140,23 +187,17 @@ namespace MyProject.UI.Editor
             _next.Visible = keyed;
             _prev.Enabled = state.HasPrev;
             _next.Enabled = state.HasNext;
-            Invalidate();
-            return SetHeightFor(keyed);
-        }
-
-        private bool _tall;
-
-        private bool SetHeightFor(bool keyed)
-        {
-            if (_tall == keyed) return false;
-            _tall = keyed;
-            // Yükseklik 0 = kapalı "Gelişmiş" bölümünde gizli satır: kapsayıcı açarken NaturalHeight'ı kullanır
-            if (Height != 0) Height = HeightFor(keyed);
-            return true;
+            if (_tips != null)
+            {
+                string tip = UiText.T("keyframe.toggleTip");
+                _tips.SetToolTip(_key, keyed ? StatusText + "\n" + tip : tip);
+            }
+            _key.AccessibleDescription = StatusText;
+            PerformLayout();
         }
 
         /// <summary>Açık haldeki yükseklik (satır kapalı bölümde 0 yükseklikteyken de doğru değer).</summary>
-        public int NaturalHeight { get { return HeightFor(_tall); } }
+        public int NaturalHeight { get { return UiTheme.ScrubStackedHeight + UiTheme.Space2; } }
 
         public void ApplyTheme() { Invalidate(); }
 
@@ -164,39 +205,10 @@ namespace MyProject.UI.Editor
         {
             base.OnLayout(levent);
             if (_key == null) return;
-            int right = Width;
-            _key.Location = new Point(right - _key.Width, (UiTheme.ScrubHeight - _key.Height) / 2);
-            right = _key.Left - UiTheme.Space1;
-            if (_side != null)
-            {
-                _side.Location = new Point(right - _side.Width, (UiTheme.ScrubHeight - _side.Height) / 2);
-                right = _side.Left - UiTheme.Space1;
-            }
-            _scrub.SetBounds(0, 0, Math.Max(0, right), UiTheme.ScrubHeight);
-            int y = UiTheme.ScrubHeight + StripGap;
-            _prev.Location = new Point(0, y);
-            _next.Location = new Point(Width - _next.Width, y);
+            _scrub.SetBounds(0, 0, Width, UiTheme.ScrubStackedHeight);
+            ScrubSide.Arrange(_scrub, _side, _key, _prev, _next, _state.Count > 0);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.Clear(RoundRect.ParentBack(this));
-            if (_state.Count == 0) return;
-            var strip = new Rectangle(GlyphButtonWidth + UiTheme.Space1, UiTheme.ScrubHeight + StripGap,
-                Math.Max(0, Width - 2 * (GlyphButtonWidth + UiTheme.Space1)), UiTheme.ControlHeight - UiTheme.Space1 * 2);
-            Color fore = UiTheme.Accent;
-            if (_state.Here)
-            {
-                RoundRect.Smooth(g);
-                RoundRect.Fill(g, new RectangleF(strip.X, strip.Y, strip.Width, strip.Height), UiTheme.RadiusSmall, UiTheme.Accent);
-                fore = UiTheme.AccentText;
-            }
-            else
-                using (var pen = new Pen(UiTheme.Accent))
-                    g.DrawLine(pen, strip.Left, strip.Bottom - 1, strip.Right - 1, strip.Bottom - 1);
-            TextRenderer.DrawText(g, StatusText, UiTheme.CaptionFont, strip, fore,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-        }
+        protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(RoundRect.ParentBack(this)); }
     }
 }

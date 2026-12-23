@@ -26,7 +26,11 @@ namespace MyProject.UI.Editor
     /// </summary>
     public sealed class ModulationSection : Panel, IThemeContainer
     {
-        private const string BeatLabel = "Vuruşa bağla", LevelLabel = "Ses düzeyine bağla (bas)", LfoLabel = "LFO (salınım)", NoiseLabel = "Gürültü", RemoveLabel = "Bağlantıyı kaldır";
+        private static string BeatLabel { get { return UiText.T("mod.linkBeat"); } }
+        private static string LevelLabel { get { return UiText.T("mod.linkLevel"); } }
+        private static string LfoLabel { get { return UiText.T("mod.lfo"); } }
+        private static string NoiseLabel { get { return UiText.T("mod.noise"); } }
+        private static string RemoveLabel { get { return UiText.T("mod.remove"); } }
 
         private sealed class RowUi
         {
@@ -61,10 +65,10 @@ namespace MyProject.UI.Editor
         private SignalProvider _provider;
         private bool _providerFresh;
         // G70
-        public const string ClearAllText = "Hepsini kaldır";
-        public const string AutoMediaText = "Otomatik (ilk ses)";
-        private static readonly string[] EveryLabels = { "Her vuruş", "Her 2. vuruş", "Her 4. vuruş" };
-        private static readonly string[] ShapeLabels = { "Sinüs", "Üçgen", "Kare", "Testere" };   // ModulatorSpec.Shapes sırasıyla
+        public static string ClearAllText { get { return UiText.T("mod.clearAll"); } }
+        public static string AutoMediaText { get { return UiText.T("mod.autoMedia"); } }
+        private static string[] EveryLabels { get { return new[] { UiText.T("mod.every1"), UiText.T("mod.every2"), UiText.T("mod.every4") }; } }
+        private static string[] ShapeLabels { get { return new[] { UiText.T("params.sine"), UiText.T("mod.triangle"), UiText.T("params.square"), UiText.T("mod.saw") }; } }   // ModulatorSpec.Shapes sırasıyla
         private readonly RoundButton _clearAll = new RoundButton { Text = ClearAllText, Kind = ButtonKind.Secondary };
         private readonly Panel _clearHost = new Panel();
         private readonly ToolTip _tips = new ToolTip();
@@ -84,7 +88,7 @@ namespace MyProject.UI.Editor
             _clearHost.Padding = new Padding(0, UiTheme.Space1, 0, 0);
             _clearAll.Dock = DockStyle.Fill;
             _clearHost.Controls.Add(_clearAll);
-            _tips.SetToolTip(_clearAll, "Bu öğedeki bütün modülatör bağlantılarını kaldırır (tek Geri Al adımı).");
+            _tips.SetToolTip(_clearAll, UiText.T("mod.clearAllTip"));
             _clearAll.Click += (s, e) => { if (_ownerId != null) Run("clearModulators", new JObject { ["id"] = _ownerId }); };
             _timer.Tick += (s, e) => RefreshLive();
             UiTheme.Apply(this);
@@ -165,23 +169,23 @@ namespace MyProject.UI.Editor
                 {
                     if (!p.StartsWith("params.", StringComparison.Ordinal)) continue;
                     EffectParam prm = d == null ? null : d.Params.FirstOrDefault(x => "params." + x.Name == p);
-                    list.Add(new KeyValuePair<string, string>(p, prm != null && !string.IsNullOrEmpty(prm.Label) ? prm.Label : p.Substring(7)));
+                    list.Add(new KeyValuePair<string, string>(p, prm != null ? EffectText.Label(d, prm) : p.Substring(7)));
                 }
-                list.Add(new KeyValuePair<string, string>("intensity", "Güç"));
-                list.Add(new KeyValuePair<string, string>("mix", "Görünürlük"));
+                list.Add(new KeyValuePair<string, string>("intensity", UiText.T("insp.strength")));
+                list.Add(new KeyValuePair<string, string>("mix", UiText.T("insp.visibility")));
                 return list;
             }
             if (owner is CameraData)
             {
-                list.Add(new KeyValuePair<string, string>("zoom", "Yakınlaştırma"));
-                list.Add(new KeyValuePair<string, string>("rotationDeg", "Döndürme"));
-                list.Add(new KeyValuePair<string, string>("x", "Konum X"));
-                list.Add(new KeyValuePair<string, string>("y", "Konum Y"));
-                list.Add(new KeyValuePair<string, string>("shake.amp", "Sarsıntı"));
+                list.Add(new KeyValuePair<string, string>("zoom", UiText.T("common.zoom")));
+                list.Add(new KeyValuePair<string, string>("rotationDeg", UiText.T("mod.rotate")));
+                list.Add(new KeyValuePair<string, string>("x", UiText.T("common.positionX")));
+                list.Add(new KeyValuePair<string, string>("y", UiText.T("common.positionY")));
+                list.Add(new KeyValuePair<string, string>("shake.amp", UiText.T("mod.shake")));
                 return list;
             }
             var valid = ModulatorSpec.ValidTargets(owner);
-            foreach (var t in new[] { new[] { "transform.scale", "Ölçek" }, new[] { "transform.rotationDeg", "Döndürme" }, new[] { "transform.opacity", "Saydamlık" }, new[] { "transform.x", "Konum X" }, new[] { "transform.y", "Konum Y" } })
+            foreach (var t in new[] { new[] { "transform.scale", UiText.T("common.scale") }, new[] { "transform.rotationDeg", UiText.T("mod.rotate") }, new[] { "transform.opacity", UiText.T("mod.transparency") }, new[] { "transform.x", UiText.T("common.positionX") }, new[] { "transform.y", UiText.T("common.positionY") } })
                 if (valid.Contains(t[0])) list.Add(new KeyValuePair<string, string>(t[0], t[1]));
             return list;
         }
@@ -281,7 +285,7 @@ namespace MyProject.UI.Editor
             r.AmountMax = Math.Max(1e-6, AmountCap(target, r.Max - r.Min));
             r.Host = new Panel { Dock = DockStyle.Top, Height = UiTheme.ControlHeight };
             r.Caption = new Label { Text = name, AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
-            r.Button = new RoundButton { Text = "Bağla ▾", Kind = ButtonKind.Secondary, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth + UiTheme.Space3, AccessibleName = name + ": modülasyona bağla" };
+            r.Button = new RoundButton { Text = UiText.T("mod.link"), Kind = ButtonKind.Secondary, Dock = DockStyle.Right, Width = UiTheme.ButtonWidth + UiTheme.Space3, AccessibleName = UiText.F("mod.linkName", name) };
             RowUi row = r;
             r.Button.Click += (s, e) => ShowMenu(row);
             var head = new Panel { Dock = DockStyle.Top, Height = UiTheme.ControlHeight };
@@ -294,54 +298,54 @@ namespace MyProject.UI.Editor
             var body = new List<Control>();   // görsel sırayla (başlığın altında)
             if (m != null)
             {
-                r.Amount = new ScrubSlider { Label = "Miktar", Description = name + " için sinyalin en çok ekleyeceği miktar (negatif = çıkarır).", Minimum = -r.AmountMax, Maximum = r.AmountMax, Decimals = 2, Step = r.AmountMax / 100.0, DefaultValue = 0, Dock = DockStyle.Top, Height = UiTheme.ScrubHeight };
+                r.Amount = new ScrubSlider { Label = UiText.T("common.amount"), Description = UiText.F("mod.amountTip", name), Minimum = -r.AmountMax, Maximum = r.AmountMax, Decimals = 2, Step = r.AmountMax / 100.0, DefaultValue = 0, Dock = DockStyle.Top, Stacked = true };
                 TrackGesture(r.Amount);
                 r.Amount.ValueChanged += (s, e) => { if (!_loading) Send(row.Target, row.Source, row.Amount.Value, new JObject(), null, _gesture); };
                 body.Add(r.Amount);
                 switch (m.Source)
                 {
                     case ModulatorSpec.Beat:
-                        r.Setting = Slider(row, "Sönüm", "Vuruştan sonra etkinin sönme süresi.", ModulatorSpec.MinDecayMs, 2000, 10, 0, "ms", ModulatorSpec.DefaultDecayMs, v => new JObject { ["decayMs"] = (int)Math.Round(v) });
+                        r.Setting = Slider(row, UiText.T("params.decay"), UiText.T("mod.decayTip"), ModulatorSpec.MinDecayMs, 2000, 10, 0, "ms", ModulatorSpec.DefaultDecayMs, v => new JObject { ["decayMs"] = (int)Math.Round(v) });
                         r.Setting.IsInteger = true;
                         r.Setting.Maximum = Math.Max(r.Setting.Maximum, m.DecayMs);
                         r.Setting.SoftMaximum = 2000;
                         body.Add(r.Setting);
-                        r.Every = Combo(name + ": hangi vuruşlar", EveryLabels);
+                        r.Every = Combo(UiText.F("mod.whichBeatsName", name), EveryLabels);
                         r.Every.SelectedIndexChanged += (s, e) => { if (!_loading && row.Every.SelectedIndex >= 0) SendField(row, new JObject { ["every"] = ModulatorSpec.EveryValues[row.Every.SelectedIndex] }); };
-                        body.Add(Labeled("Hangi vuruşlar", "Her vuruş, her ikinci ya da her dördüncü vuruş (ilk güçlü vuruştan sayılır).", r.Every, 0));
-                        r.Accents = Switch(name + ": yalnız vurgular");
+                        body.Add(Labeled(UiText.T("mod.whichBeats"), UiText.T("mod.whichBeatsTip"), r.Every, 0));
+                        r.Accents = Switch(UiText.F("mod.accentsName", name));
                         r.Accents.CheckedChanged += (s, e) => { if (!_loading) SendField(row, new JObject { ["accentsOnly"] = row.Accents.Checked }); };
-                        body.Add(Labeled("Yalnız vurgular", "Açık: yalnız güçlü (vurgulu) vuruşlarda etki eder.", r.Accents, r.Accents.Width));
-                        r.Strength = Switch(name + ": şiddete göre");
+                        body.Add(Labeled(UiText.T("mod.accents"), UiText.T("mod.accentsTip"), r.Accents, r.Accents.Width));
+                        r.Strength = Switch(UiText.F("mod.byStrengthName", name));
                         r.Strength.CheckedChanged += (s, e) => { if (!_loading) SendField(row, new JObject { ["useStrength"] = row.Strength.Checked }); };
-                        body.Add(Labeled("Şiddete göre", "Açık: zayıf vuruş daha az, güçlü vuruş daha çok etki eder.", r.Strength, r.Strength.Width));
-                        r.Curve = new CurveButton { Caption = "Sönüm eğrisi", AccessibleName = name + ": sönüm eğrisi" };
+                        body.Add(Labeled(UiText.T("mod.byStrength"), UiText.T("mod.byStrengthTip"), r.Strength, r.Strength.Width));
+                        r.Curve = new CurveButton { Caption = UiText.T("params.decayCurve"), AccessibleName = UiText.F("mod.decayCurveName", name) };
                         r.Curve.Click += (s, e) => OpenCurveGallery(row);
-                        body.Add(Labeled("Sönüm eğrisi", "Vuruştaki tepeden sıfıra nasıl iner? (tıkla: galeri)", r.Curve, UiTheme.CurveButtonWidth));
+                        body.Add(Labeled(UiText.T("params.decayCurve"), UiText.T("mod.decayCurveTip"), r.Curve, UiTheme.CurveButtonWidth));
                         body.Add(MediaRow(row));
                         break;
                     case ModulatorSpec.Level:
-                        r.Band = Combo(name + ": ses bandı", new[] { "Hepsi (full)", "Bas (≤ 150 Hz)", "Orta (150 Hz–2 kHz)", "Tiz (2 kHz üstü)" });
+                        r.Band = Combo(UiText.F("mod.bandName", name), new[] { UiText.T("mod.bandAll"), UiText.T("mod.bandBass"), UiText.T("mod.bandMid"), UiText.T("mod.bandHigh") });
                         r.Band.SelectedIndexChanged += (s, e) => { if (!_loading && row.Band.SelectedIndex >= 0) SendField(row, new JObject { ["band"] = ModulatorSpec.Bands[row.Band.SelectedIndex] }); };
-                        body.Add(Labeled("Ses bandı", "Sesin hangi bölümü izlensin?", r.Band, 0));
-                        r.Smooth = Slider(row, "Yumuşatma", "Ses düzeyindeki ani oynamaları yumuşatır (0 = yok).", 0, ModulatorSpec.MaxSmoothMs, 10, 0, "ms", ModulatorSpec.DefaultSmoothMs, v => new JObject { ["smoothMs"] = (int)Math.Round(v) });
+                        body.Add(Labeled(UiText.T("mod.band"), UiText.T("mod.bandTip"), r.Band, 0));
+                        r.Smooth = Slider(row, UiText.T("mod.smooth"), UiText.T("mod.smoothTip"), 0, ModulatorSpec.MaxSmoothMs, 10, 0, "ms", ModulatorSpec.DefaultSmoothMs, v => new JObject { ["smoothMs"] = (int)Math.Round(v) });
                         r.Smooth.IsInteger = true;
                         body.Add(r.Smooth);
                         body.Add(MediaRow(row));
                         break;
                     case ModulatorSpec.Lfo:
-                        r.Setting = Slider(row, "Hız", "Saniyedeki salınım sayısı.", ModulatorSpec.MinLfoHz, ModulatorSpec.MaxLfoHz, 0.05, 2, "Hz", 1, v => new JObject { ["hz"] = v });
+                        r.Setting = Slider(row, UiText.T("common.speed"), UiText.T("mod.lfoRateTip"), ModulatorSpec.MinLfoHz, ModulatorSpec.MaxLfoHz, 0.05, 2, "Hz", 1, v => new JObject { ["hz"] = v });
                         body.Add(r.Setting);
-                        r.Shape = Combo(name + ": dalga şekli", ShapeLabels);
+                        r.Shape = Combo(UiText.F("mod.shapeName", name), ShapeLabels);
                         r.Shape.SelectedIndexChanged += (s, e) => { if (!_loading && row.Shape.SelectedIndex >= 0) SendField(row, new JObject { ["shape"] = ModulatorSpec.Shapes[row.Shape.SelectedIndex] }); };
-                        body.Add(Labeled("Dalga şekli", "Sinüs = yumuşak; Üçgen = zikzak; Kare = ani aç/kapa; Testere = yükselip birden düşer.", r.Shape, 0));
-                        r.Phase = Slider(row, "Evre", "Salınımın başlangıç noktası (0–1; 1 = tam bir tur, 0,25 = çeyrek tur ileriden başlar).", 0, 1, 0.05, 2, "", 0, v => new JObject { ["phase"] = v });
+                        body.Add(Labeled(UiText.T("mod.shape"), UiText.T("mod.shapeTip"), r.Shape, 0));
+                        r.Phase = Slider(row, UiText.T("mod.phase"), UiText.T("mod.phaseTip"), 0, 1, 0.05, 2, "", 0, v => new JObject { ["phase"] = v });
                         body.Add(r.Phase);
                         break;
                     default:
-                        r.Setting = Slider(row, "Hız", "Saniyedeki yeni gürültü değeri sayısı.", ModulatorSpec.MinNoiseHz, ModulatorSpec.MaxNoiseHz, 0.1, 1, "Hz", 4, v => new JObject { ["hz"] = v });
+                        r.Setting = Slider(row, UiText.T("common.speed"), UiText.T("mod.noiseRateTip"), ModulatorSpec.MinNoiseHz, ModulatorSpec.MaxNoiseHz, 0.1, 1, "Hz", 4, v => new JObject { ["hz"] = v });
                         body.Add(r.Setting);
-                        r.Seed = Slider(row, "Tohum", "Aynı tohum aynı gürültüyü verir; değiştirince desen değişir.", Math.Min(1, m.NoiseSeed), Math.Max(999999, m.NoiseSeed), 1, 0, "", 1, v => new JObject { ["seed"] = (int)Math.Round(v) });
+                        r.Seed = Slider(row, UiText.T("common.seed"), UiText.T("mod.seedTip"), Math.Min(1, m.NoiseSeed), Math.Max(999999, m.NoiseSeed), 1, 0, "", 1, v => new JObject { ["seed"] = (int)Math.Round(v) });
                         r.Seed.IsInteger = true;
                         r.Seed.SoftMaximum = 100;
                         body.Add(r.Seed);
@@ -367,7 +371,7 @@ namespace MyProject.UI.Editor
 
         private ScrubSlider Slider(RowUi row, string label, string description, double min, double max, double step, int decimals, string unit, double def, Func<double, JObject> sub)
         {
-            var slider = new ScrubSlider { Label = label, Description = description, Minimum = min, Maximum = max, Step = step, Decimals = decimals, Unit = unit, DefaultValue = def, Dock = DockStyle.Top, Height = UiTheme.ScrubHeight };
+            var slider = new ScrubSlider { Label = label, Description = description, Minimum = min, Maximum = max, Step = step, Decimals = decimals, Unit = unit, DefaultValue = def, Dock = DockStyle.Top, Stacked = true };
             TrackGesture(slider);
             slider.ValueChanged += (s, e) => { if (!_loading) SendField(row, sub(slider.Value), null, _gesture); };
             return slider;
@@ -396,7 +400,7 @@ namespace MyProject.UI.Editor
             row.MediaIds = media.Select(m => m.Id).ToList();
             var names = new List<string> { AutoMediaText };
             names.AddRange(media.Select(m => m.Id + " · " + System.IO.Path.GetFileName(m.Path)));
-            row.MediaBox = Combo(row.Name + ": ses kaynağı", names.ToArray());
+            row.MediaBox = Combo(UiText.F("mod.sourceName", row.Name), names.ToArray());
             row.MediaBox.SelectedIndexChanged += (s, e) =>
             {
                 int i = row.MediaBox.SelectedIndex;
@@ -404,7 +408,7 @@ namespace MyProject.UI.Editor
                 if (i == 0) SendField(row, new JObject(), "media");   // "Otomatik": alan belgeden kalkar
                 else SendField(row, new JObject { ["media"] = row.MediaIds[i - 1] });
             };
-            return Labeled("Ses kaynağı", "Hangi dosyanın sesi / vuruşları? Otomatik = projedeki ilk ses (müzik izi önce).", row.MediaBox, 0);
+            return Labeled(UiText.T("mod.source"), UiText.T("mod.sourceTip"), row.MediaBox, 0);
         }
 
         private void OpenCurveGallery(RowUi row)
@@ -450,7 +454,7 @@ namespace MyProject.UI.Editor
                 foreach (RowUi r in _rows)
                 {
                     ModulatorSpec m = owner.Modulators.FirstOrDefault(x => x.Target == r.Target);
-                    r.Button.Text = m == null ? "Bağla ▾" : SourceText(m) + " ▾";
+                    r.Button.Text = m == null ? UiText.T("mod.link") : SourceText(m) + " ▾";
                     if (m == null || r.Amount == null) continue;
                     if (!r.Amount.IsDragging && !r.Amount.IsEditing && Math.Abs(r.Amount.Value - m.Amount) > 1e-9) r.Amount.Value = m.Amount;
                     Show(r.Setting, m.Source == ModulatorSpec.Beat ? m.DecayMs : m.Source == ModulatorSpec.Lfo ? m.LfoHz : m.NoiseHz);
@@ -479,10 +483,10 @@ namespace MyProject.UI.Editor
         {
             switch (m.Source)
             {
-                case ModulatorSpec.Beat: return "Vuruş";
-                case ModulatorSpec.Level: return "Ses düzeyi";
+                case ModulatorSpec.Beat: return UiText.T("mod.beat");
+                case ModulatorSpec.Level: return UiText.T("mod.level");
                 case ModulatorSpec.Lfo: return "LFO";
-                default: return "Gürültü";
+                default: return UiText.T("mod.noise");
             }
         }
 
@@ -557,7 +561,7 @@ namespace MyProject.UI.Editor
                 : _session.ExecuteGesture(gesture, new JArray(new JObject { ["command"] = command, ["args"] = args }));
             if (!r.Ok)
             {
-                _report(r.Errors.Count > 0 ? r.Errors[0].Message + (r.Errors[0].Hint != null ? " (" + r.Errors[0].Hint + ")" : "") : "Modülasyon uygulanamadı.", true);
+                _report(r.Errors.Count > 0 ? EngineText.Line(r.Errors[0]) : UiText.T("mod.applyFailed"), true);
                 return false;
             }
             Reload();

@@ -298,14 +298,15 @@ namespace EditorUiSandbox
                 ed.EmptyPreviewText != null && !ed.Project.IsDirty && ed.Text.StartsWith(mine[0].Name + " —"));
             Check("bilerek-boz: ad sormayan akışta iletişim kutusu çıkmadı (Aç/Kaydet soruları 0)", ((FakeProjectDialogs)ed.Project.Dialogs).AskSaveCount == 0 && ((FakeProjectDialogs)ed.Project.Dialogs).ErrorCount == 0);
 
-            Section("G49-3) Araç şeridi: görünür Kaydet, ad, 'Video olarak dışa aktar…'");
-            Check("Kaydet düğmesi görünür, glif E74E yazı tipinde var", ed.SaveButton.Visible && ed.SaveButton.Glyph == "" && IconGlyphs.IsAvailable(IconGlyphs.Save));
-            Check("Kaydet ipucu: '" + ed.SaveButton.ToolTipText + "'", ed.SaveButton.ToolTipText.Contains("Ctrl+S") && ed.SaveButton.ToolTipText.Contains("video oluşturmaz"));
-            Check("dışa aktar metni 'Video olarak dışa aktar…'", ed.ExportButton.Text == "Video olarak dışa aktar…");
+            Section("G49-3) Araç şeridi: görünür Kaydet, ad, 'Dışa aktar'");
+            Check("Kaydet düğmesi görünür, yazısı kayıt durumunu söyler", ed.SaveButton.Visible && ed.SaveButton.Text == "Kaydedildi");
+            string saveTip = ((ToolTip)typeof(EditorForm).GetField("_toolTip", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ed)).GetToolTip(ed.SaveButton);
+            Check("Kaydet ipucu: '" + saveTip + "'", saveTip.Contains("Ctrl+S") && saveTip.Contains("video oluşturmaz"));
+            Check("dışa aktar metni 'Dışa aktar'", ed.ExportButton.Text == "Dışa aktar");
             List<string> toolbarPrimary = PrimaryButtons(ed.Toolbar);
-            Check("araç şeridinde tek birincil: " + string.Join(", ", toolbarPrimary), toolbarPrimary.Count == 1 && toolbarPrimary[0] == "Video olarak dışa aktar…");
+            Check("araç şeridinde tek birincil: " + string.Join(", ", toolbarPrimary), toolbarPrimary.Count == 1 && toolbarPrimary[0] == "Dışa aktar");
             Console.WriteLine("   BİLGİ  editörün tamamındaki birincil düğmeler: " + string.Join(" | ", PrimaryButtons(ed)));
-            Check("proje adı düğmesi araç şeridinde: '" + ed.NameButton.Text + "'", ed.NameButton.Visible && ed.NameButton.Text == mine[0].Name);
+            Check("proje adı düğmesi araç şeridinde: '" + G98Name(ed) + "'", ed.ProjectButton.Visible && G98Name(ed) == mine[0].Name);
             Check("araç şeridi: ad düğmesi ile dışa aktar çakışmıyor, hepsi şerit içinde (varsayılan genişlik)", G49ToolbarFits(ed));
 
             Section("G49-4) Sessiz otomatik kayıt (3 sn) + küçük resim");
@@ -363,19 +364,19 @@ namespace EditorUiSandbox
 
             Section("G49-6) Proje adı: tıkla = yeniden adlandır");
             ed.AskName = (t, l, i) => "Yeni Ad G49";
-            MessageClick(ed.NameButton);
+            G98Rename(ed);
             Application.DoEvents();
-            Check("ad düğmesi + başlık + DB yeni ad: " + ed.NameButton.Text, ed.NameButton.Text == "Yeni Ad G49" && ed.Text.StartsWith("Yeni Ad G49") && service.ListMine()[0].Name == "Yeni Ad G49");
+            Check("ad düğmesi + başlık + DB yeni ad: " + G98Name(ed), G98Name(ed) == "Yeni Ad G49" && ed.Text.StartsWith("Yeni Ad G49") && service.ListMine()[0].Name == "Yeni Ad G49");
             ed.AskName = (t, l, i) => "";
-            MessageClick(ed.NameButton);
+            G98Rename(ed);
             Application.DoEvents();
-            Check("bilerek-boz: boş ad reddedildi, ad aynı, hata durum çubuğunda (" + ed.StatusText + ")", ed.NameButton.Text == "Yeni Ad G49" && service.ListMine()[0].Name == "Yeni Ad G49" && ed.StatusText.Contains("boş"));
+            Check("bilerek-boz: boş ad reddedildi, ad aynı, hata durum çubuğunda (" + ed.StatusText + ")", G98Name(ed) == "Yeni Ad G49" && service.ListMine()[0].Name == "Yeni Ad G49" && ed.StatusText.Contains("boş"));
             ed.AskName = (t, l, i) => null;
-            MessageClick(ed.NameButton);
-            Check("iptal edilince ad aynı", ed.NameButton.Text == "Yeni Ad G49");
+            G98Rename(ed);
+            Check("iptal edilince ad aynı", G98Name(ed) == "Yeni Ad G49");
             string longName = new string('u', 101);
             ed.AskName = (t, l, i) => longName;
-            MessageClick(ed.NameButton);
+            G98Rename(ed);
             Check("bilerek-boz: 101 karakter ad reddedildi", service.ListMine()[0].Name == "Yeni Ad G49" && ed.StatusText.Contains("100"));
 
             Section("G49-7) Kapanışta soru yok; veri kaybı yok");
@@ -404,7 +405,7 @@ namespace EditorUiSandbox
             Pump(() => ed2.Transport.PlayheadMs == closePlayhead, 4000);
             ed2.Transport.UpdateFromPlayer();
             Check("belge birebir aynı (efekt + işaretler), kirli değil", ed2.Session.Document.ToJson() == expectedJson && ed2.Session.DescribeProject() == expectedDescribe && !ed2.Project.IsDirty);
-            Check("proje adı aynı: " + ed2.NameButton.Text, ed2.NameButton.Text == "Yeni Ad G49" && ed2.Text.StartsWith("Yeni Ad G49"));
+            Check("proje adı aynı: " + G98Name(ed2), G98Name(ed2) == "Yeni Ad G49" && ed2.Text.StartsWith("Yeni Ad G49"));
             Check("oynatma kafası aynı (" + closePlayhead + " ms → " + ed2.Transport.PlayheadMs + " ms; ilk açılışta kaydedilen konum)", ed2.Transport.PlayheadMs == closePlayhead && closePlayhead > 0);
             Check("geri al geçmişi boş (yeni oturum), efekt yerinde: " + ed2.Session.Document.EffectsTrack.Items.Count, ed2.Session.Document.EffectsTrack.Items.Count == 1 && !ed2.Session.CanUndo);
             ed2.Close();
@@ -438,9 +439,9 @@ namespace EditorUiSandbox
         {
             Rectangle bar = ed.Toolbar.RectangleToScreen(ed.Toolbar.ClientRectangle);
             Rectangle save = ed.SaveButton.RectangleToScreen(ed.SaveButton.ClientRectangle);
-            Rectangle name = ed.NameButton.RectangleToScreen(ed.NameButton.ClientRectangle);
+            Rectangle name = ed.ProjectButton.RectangleToScreen(ed.ProjectButton.ClientRectangle);
             Rectangle export = ed.ExportButton.RectangleToScreen(ed.ExportButton.ClientRectangle);
-            Rectangle theme = ed.ThemeButton.RectangleToScreen(ed.ThemeButton.ClientRectangle);
+            Rectangle theme = ed.UndoButton.RectangleToScreen(ed.UndoButton.ClientRectangle);
             return bar.Contains(save) && bar.Contains(name) && bar.Contains(export) && bar.Contains(theme)
                 && !name.IntersectsWith(export) && !save.IntersectsWith(export) && !name.IntersectsWith(theme);
         }

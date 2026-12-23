@@ -36,9 +36,25 @@ namespace VideoSandbox
             Directory.CreateDirectory(_work);
             Console.WriteLine("Çalışma klasörü: " + _work);
             Console.WriteLine("ffmpeg: " + FfmpegLocator.FfmpegPath);
+            if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G108")   // yalnız ffmpeg arama sırası
+            {
+                Step("G108. ffmpeg arama sırası (exe yanı, sonra PATH)", StepG108);
+                return Failed.Count == 0 ? 0 : 1;
+            }
             if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G77")   // yalnız G77 yapı adımı (geliştirme kolaylığı)
             {
                 Step("G77. Müzik yapısı (bölümler + drop'lar)", StepG77);
+                return Failed.Count == 0 ? 0 : 1;
+            }
+            if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G99")   // yalnız tempo: G73 puanı + G99 gerçek müzik (geliştirme kolaylığı)
+            {
+                Step("G73. Sentetik müzik + vuruş bulma puanı", StepG73);
+                Step("G99. Gerçek müzikte 2/3 tempo hatası", StepG99);
+                return Failed.Count == 0 ? 0 : 1;
+            }
+            if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G83")   // yalnız G83 alfa adımı (geliştirme kolaylığı)
+            {
+                Step("G83. Şeffaf video + PNG dizisi", StepG83);
                 return Failed.Count == 0 ? 0 : 1;
             }
             if (Environment.GetEnvironmentVariable("VFX_ONLY") == "G45")   // yalnız G45 analiz adımı (geliştirme kolaylığı)
@@ -63,6 +79,7 @@ namespace VideoSandbox
             }
 
             Step("0. FrameRate matematiği ve hata mesajları", StepBasics);
+            Step("G108. ffmpeg arama sırası (exe yanı, sonra PATH)", StepG108);
             Step("1. Test videosu üret (1280x720, 30 fps, 5 sn, ses)", Step1Generate);
             Step("2. Probe: boyut, fps, süre, kare sayısı, ses", Step2Probe);
             Step("3. FitWithin(854,480)", Step3Fit);
@@ -96,8 +113,10 @@ namespace VideoSandbox
             Step("G45. Analiz katmanı (FFT, onset, tempo, sessizlik, ses yüksekliği)", StepG45);
             Step("G68. Ters çalışma kopyası (parça parça ters kodlama)", StepG68);
             Step("G73. Sentetik müzik + vuruş bulma puanı", StepG73);
+            Step("G99. Gerçek müzikte 2/3 tempo hatası", StepG99);
             Step("G75. Saf C# sessizlik + LUFS (ffmpeg referansıyla)", StepG75);
             Step("G77. Müzik yapısı (bölümler + drop'lar)", StepG77);
+            Step("G83. Şeffaf video + PNG dizisi", StepG83);
             total.Stop();
 
             Console.WriteLine();

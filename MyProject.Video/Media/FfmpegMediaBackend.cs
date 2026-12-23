@@ -31,12 +31,18 @@ namespace MyProject.Video
             public VideoInfo Probe(string path) { return VideoInfo.Probe(path); }
         }
 
-        private sealed class FfmpegImporter : IMediaImporter
+        private sealed class FfmpegImporter : IMediaImporter, IImageSequenceImporter
         {
             public ImportResult Import(string sourcePath, IProgress<double> progress, CancellationToken ct)
             {
                 return MediaImporter.Import(sourcePath, progress, ct);
             }
+
+            public ImportResult ImportSequence(string framePath, FrameRate fps, IProgress<double> progress, CancellationToken ct)
+            {
+                return MediaImporter.ImportSequence(framePath, fps, progress, ct);
+            }
+
             public string SourceHint { get { return MediaImporter.SourceHint; } }
         }
     }

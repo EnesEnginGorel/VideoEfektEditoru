@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -40,14 +41,14 @@ namespace MyProject.Engine
             if (t == null) return true;
             if (t.Type != JTokenType.String)
             {
-                errors.Add(new EngineError(ErrorCodes.BadType, "'as' metin olmalı (ör. \"as\":\"c1\").", null, prefix + "as"));
+                errors.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.command.asMustBeTextEG", "'as' metin olmalı (ör. \"as\":\"c1\")."), null, prefix + "as"));
                 return false;
             }
             string s = (string)t;
             if (!NamePattern.IsMatch(s))
             {
-                errors.Add(new EngineError(ErrorCodes.InvalidValue, "Geçersiz takma ad: '" + s + "'.",
-                    "ad bir harfle başlar, harf/rakam/alt çizgi içerir, en çok 32 karakter olur (ör. c1, klip_1)", prefix + "as"));
+                errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.command.invalidAlias", "Geçersiz takma ad: '{0}'.", s),
+                    Msg.T("engine.command.aNameStartsWithALetter", "ad bir harfle başlar, harf/rakam/alt çizgi içerir, en çok 32 karakter olur (ör. c1, klip_1)"), prefix + "as"));
                 return false;
             }
             name = s;
@@ -101,8 +102,8 @@ namespace MyProject.Engine
             // "$" ile başlayıp ad kuralına uymayan metin ("$5", "$ fiyat") takma ad değildir: dokunulmaz
             if (!NamePattern.IsMatch(name)) return;
             errors.Add(new EngineError(ErrorCodes.InvalidValue,
-                "'" + s + "' tanımlı değil; " + (_order.Count == 0 ? "bu noktaya kadar hiçbir komut 'as' ile ad almadı" : "tanımlı adlar: " + string.Join(", ", _order)) + ".",
-                "adı önce bir ekleme komutunda \"as\":\"" + name + "\" ile verin (komut sırası önemli); düz '$" + name + "' metni istiyorsanız '$$" + name + "' yazın", path));
+                _order.Count == 0 ? Msg.T("engine.command.aliasNotDefinedNoneYet", "'{0}' tanımlı değil; bu noktaya kadar hiçbir komut 'as' ile ad almadı.", s) : Msg.T("engine.command.aliasNotDefinedKnownNames", "'{0}' tanımlı değil; tanımlı adlar: {1}.", s, string.Join(", ", _order)),
+                Msg.T("engine.command.firstGiveTheNameWithAs", "adı önce bir ekleme komutunda \"as\":\"{0}\" ile verin (komut sırası önemli); düz '${1}' metni istiyorsanız '$${2}' yazın", name, name, name), path));
         }
     }
 }

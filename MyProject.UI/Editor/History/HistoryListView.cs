@@ -19,12 +19,12 @@ namespace MyProject.UI.Editor
     public sealed class HistoryListView : Control, IThemeAware
     {
         /// <summary>Listenin ilk satırı: hiçbir adım uygulanmamış hal (JumpTo(-1)).</summary>
-        public const string StartLabel = "başlangıç";
+        public static string StartLabel { get { return UiText.T("history.start"); } }
 
         private EditorSession _session;
         private IReadOnlyList<HistoryEntry> _entries = new List<HistoryEntry>();
         private int _position;                 // uygulanmış adım sayısı
-        private readonly ThinScrollBar _bar = new ThinScrollBar { Orientation = Orientation.Vertical, AccessibleName = "Geçmiş kaydırma" };
+        private readonly ThinScrollBar _bar = new ThinScrollBar { Orientation = Orientation.Vertical, AccessibleName = UiText.T("history.scroll") };
         private int _scrollPx;
         private int _hover = -1;
         private int _lastCount = -1;
@@ -35,7 +35,7 @@ namespace MyProject.UI.Editor
                      | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
             TabStop = false;
             Font = UiTheme.BodyFont;
-            AccessibleName = "Geçmiş listesi";
+            AccessibleName = UiText.T("history.list");
             AccessibleRole = AccessibleRole.List;
             _bar.Dock = DockStyle.Right;
             _bar.Scroll += (s, e) => { _scrollPx = _bar.Value; Invalidate(); };
@@ -76,12 +76,12 @@ namespace MyProject.UI.Editor
         /// <summary>Satırın komut adı (başlangıç satırı için <see cref="StartLabel"/>).</summary>
         public string RowCommand(int row)
         {
-            return row == 0 ? StartLabel : _entries[row - 1].Command;
+            return row == 0 ? StartLabel : EngineText.Of(_entries[row - 1].CommandText);
         }
 
         public string RowSummary(int row)
         {
-            return row == 0 ? "proje ilk açıldığındaki hal" : _entries[row - 1].Summary;
+            return row == 0 ? UiText.T("history.initialState") : EngineText.Of(_entries[row - 1].SummaryText);
         }
 
         public bool RowIsRedoable(int row)

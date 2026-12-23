@@ -90,29 +90,23 @@ namespace EditorUiSandbox
             Section("G43c/1) Araçlar oynatma satırında; önizleme eski yüksekliğinde; dar pencerede yalnız simge");
             EditorForm f = p.Form;
             G43Reset(p);
+            // G98: araçlar oynatma satırından zaman çizgisinin kendi araç satırına taşındı; oynatmanın yanında yalnız görünüm düğmeleri var
             Control center = f.Transport.Parent;
-            Check("ayrı düzenleme şeridi YOK: orta bölgede yalnız önizleme + oynatma çubuğu (" + center.Controls.Count + " çocuk)", center.Controls.Count == 2 && !center.Controls.Cast<Control>().Any(c => c is FlowLayoutPanel));
-            Check("oynatma çubuğu orta bölgenin altında, önizleme onun hemen üstünde (boşluk ≤ 4 px)", Math.Abs(f.Transport.Bottom - center.ClientSize.Height) <= 4);
-            int top = f.Transport.PointToScreen(Point.Empty).Y, bottom = top + f.Transport.Height;
-            var tools = new[] { f.SplitButton, f.DeleteButton, f.KeyframeButton, f.PrevKeyframeButton, f.NextKeyframeButton, f.AddMediaButton, f.AudioButton };
-            Check("her araç düğmesi oynatma çubuğunun İÇİNDE (aynı satır; y " + top + ".." + bottom + ")", tools.All(b => b.PointToScreen(Point.Empty).Y >= top && b.PointToScreen(new Point(0, b.Height)).Y <= bottom));
-            Rectangle play = f.Transport.PlayButton.RectangleToScreen(f.Transport.PlayButton.ClientRectangle);
-            Check("sıra: ▶ oynat | Böl ▾ | Sil ▾ | ◆ | ◀◆ | ◆▶ | Medya | … | Ses (x: " + string.Join(", ", new Control[] { f.SplitButton, f.DeleteButton, f.KeyframeButton, f.PrevKeyframeButton, f.NextKeyframeButton, f.AddMediaButton, f.AudioButton }.Select(b => b.PointToScreen(Point.Empty).X)) + ")",
-                f.SplitButton.PointToScreen(Point.Empty).X > play.Right && f.SplitButton.PointToScreen(Point.Empty).X < f.DeleteButton.PointToScreen(Point.Empty).X
-                && f.DeleteButton.PointToScreen(Point.Empty).X < f.KeyframeButton.PointToScreen(Point.Empty).X && f.KeyframeButton.PointToScreen(Point.Empty).X < f.PrevKeyframeButton.PointToScreen(Point.Empty).X
-                && f.NextKeyframeButton.PointToScreen(Point.Empty).X < f.AddMediaButton.PointToScreen(Point.Empty).X && f.AddMediaButton.PointToScreen(Point.Empty).X < f.AudioButton.PointToScreen(Point.Empty).X);
+            Check("oynatma çubuğu orta kartın altında", Math.Abs(f.Transport.Bottom - center.ClientSize.Height) <= MyProject.UI.UiTheme.ShellCardPadding);
+            var tools = new Control[] { f.SplitButton, f.DeleteButton, f.DuplicateButton, f.MarkerButton, f.PrevKeyframeButton, f.KeyframeButton, f.NextKeyframeButton, f.EaseButton, f.AutoKeyButton };
+            Check("araçların hepsi zaman çizgisinin araç satırında ve soldan sağa sıralı", tools.All(b => b.Parent == f.Tools && b.Visible)
+                && Enumerable.Range(1, tools.Length - 1).All(i => tools[i].Left >= tools[i - 1].Right), string.Join(", ", tools.Select(b => b.Bounds.ToString())));
             Check("Böl ve Sil bölünmüş düğme (▾ menülü); öteki değil", f.SplitButton.SplitMenu != null && f.DeleteButton.SplitMenu != null && f.AddMediaButton.SplitMenu == null);
-            Check("birincil düğme sayısı artmadı: araçların hiçbiri birincil değil", tools.All(b => b.Kind != ButtonKind.Primary));
+            Check("birincil düğme sayısı artmadı: araçların hiçbiri birincil değil", tools.Cast<RoundButton>().All(b => b.Kind != ButtonKind.Primary));
 
             Size old = f.ClientSize;
             f.ClientSize = new Size(1280, 800);
             Pump(() => false, 300);
             f.Transport.CloseVolumePopup();
-            var five = new[] { f.SplitButton, f.DeleteButton, f.KeyframeButton, f.AddMediaButton, f.AddTextButton };
-            Check("1280×800 pencerede BEŞ düğmenin metni görünür: Böl, Sil, Keyframe, Medya, Yazı (şimdi: " + string.Join(", ", five.Select(b => "'" + b.Text + "' w" + b.Width)) + "; taşıma " + f.Transport.Width + ", yuva " + f.Transport.ToolSlot.Width + ", ses " + f.AudioButton.Width + ", ◀◆ " + f.PrevKeyframeButton.Width + ")",
-                f.SplitButton.Text == "Böl" && f.DeleteButton.Text == "Sil" && f.KeyframeButton.Text == "Keyframe" && f.AddMediaButton.Text == "Medya" && f.AddTextButton.Text == "Yazı");
-            var row = new Control[] { f.Transport.BackButton, f.Transport.PlayButton, f.Transport.ForwardButton, f.SplitButton, f.DeleteButton, f.KeyframeButton, f.PrevKeyframeButton, f.NextKeyframeButton,
-                f.AddMediaButton, f.AddTextButton, f.AudioButton, f.Transport.MuteButton, f.Transport.FullscreenButton };
+            Check("1280×800 pencerede Böl, Sil, Keyframe metinleri görünür (araç satırı " + f.Tools.Width + ")", f.SplitButton.Text == "Böl" && f.DeleteButton.Text == "Sil" && f.KeyframeButton.Text == "Keyframe",
+                string.Join(", ", tools.Select(b => "'" + b.Text + "' w" + b.Width)));
+            Check("eklemeler sol panelde yazılı: Medya, Yazı", f.AddMediaButton.Text == "Video, görsel ya da ses ekle" && f.AddTextButton.Text == "Boş yazı ekle", f.AddMediaButton.Text + " / " + f.AddTextButton.Text);
+            var row = new Control[] { f.Transport.BackButton, f.Transport.PlayButton, f.Transport.ForwardButton, f.CompareButton, f.CameraButton, f.CropButton, f.SafeAreaButton, f.Transport.MuteButton, f.Transport.FullscreenButton };
             var rects = row.Select(c => c.RectangleToScreen(c.ClientRectangle)).ToList();
             bool overlap = false;
             string which = "";
@@ -120,7 +114,7 @@ namespace EditorUiSandbox
                 for (int b = a + 1; b < rects.Count; b++)
                     if (rects[a].IntersectsWith(rects[b])) { overlap = true; which += row[a].AccessibleName + "×" + row[b].AccessibleName + " "; }
             Rectangle tr = f.Transport.RectangleToScreen(f.Transport.ClientRectangle);
-            Check("düğmeler üst üste BİNMEZ ve oynatma çubuğunun içinde kalır (çakışan: " + (which == "" ? "yok" : which) + ")", !overlap && rects.All(r => tr.Contains(r)));
+            Check("oynatma satırının düğmeleri üst üste BİNMEZ ve satırın içinde kalır (çakışan: " + (which == "" ? "yok" : which) + ")", !overlap && rects.All(r => tr.Contains(r)));
             Check("ses kaydırıcısı satırda DEĞİL (🔊'e tıklayınca açılır panelde): kaydırıcı satırda görünmüyor", !f.Transport.VolumeSlider.Visible || f.Transport.VolumePopupVisible);
             G42Click(f.Transport.MuteButton);
             Pump(() => f.Transport.VolumePopupVisible, 1000);
@@ -135,9 +129,12 @@ namespace EditorUiSandbox
             Check("panel kapatılabilir", Pump(() => !f.Transport.VolumePopupVisible, 1000));
 
             f.ClientSize = new Size(900, 800);
-            Pump(() => f.ToolsCompact, 1000);
-            Check("bilerek-boz: 900 px'te (< 1100) metinler gizli, yalnız simge (Böl='" + f.SplitButton.Text + "', Keyframe='" + f.KeyframeButton.Text + "') ve ipucu kalır",
-                f.ToolsCompact && f.SplitButton.Text == "" && f.KeyframeButton.Text == "" && f.AddMediaButton.Text == "" && f.SplitButton.AccessibleName == "Böl");
+            Pump(() => f.KeyframeButton.Text == "", 1000);
+            // G98: yazılar hep birlikte değil, önemsizden önemliye birer birer gizlenir; en sık kullanılan "Böl" en son
+            Check("900 px'te yer daralınca Keyframe simgeye iner (yazı '" + f.KeyframeButton.Text + "', ad '" + f.KeyframeButton.AccessibleName + "'), Böl yazılı kalır ('" + f.SplitButton.Text + "')",
+                f.SplitButton.Text == "Böl" && f.KeyframeButton.Text == "" && !string.IsNullOrEmpty(f.KeyframeButton.AccessibleName));
+            var bar = new Control[] { f.SplitButton, f.DeleteButton, f.DuplicateButton, f.MarkerButton, f.PrevKeyframeButton, f.KeyframeButton, f.NextKeyframeButton, f.EaseButton, f.AutoKeyButton };
+            Check("araç satırının düğmeleri soldan sağa, çakışmadan", bar.Zip(bar.Skip(1), (a, b) => a.RectangleToScreen(a.ClientRectangle).Right <= b.RectangleToScreen(b.ClientRectangle).Left).All(x => x));
             f.ClientSize = old;
             Pump(() => false, 150);
         }
@@ -280,7 +277,8 @@ namespace EditorUiSandbox
             Check("bilerek-boz: kafa efektin dışında (fx_2 2000'de başlar) → ◆ kapalı, belge aynı", p.S.Document.ToJson() == b);
             tl.SelectById("fx_1");
             tl.ToggleKeyframeAtPlayhead();
-            Check("efekt: 'intensity' anahtarı eklendi", p.S.Document.FindItem("fx_1").Animations.ContainsKey("intensity"));
+            string keyed = string.Join(",", p.S.Document.FindItem("fx_1").Animations.Where(k => k.Value.Any(x => x.TMs == 200)).Select(k => k.Key).OrderBy(x => x, StringComparer.Ordinal));
+            Check("efekt: yerel 200 ms'ye güç, karışım ve bütün sayı parametreleri (G79) anahtarlandı (" + keyed + ")", keyed == "intensity,mix,params.amplitude,params.frequency");
             G43Undo(p);
 
             // ◀◆ / ◆▶ (cl_2 anahtarları yerel 0, 600, 1200 → mutlak 1000, 1600, 2200)
@@ -419,8 +417,8 @@ namespace EditorUiSandbox
 
             // yakınlaştırma çubuğu
             G43Reset(p);
-            Check("yakınlaştırma çubuğu zaman çizgisinin ALT satırında: Yakala, −, kaydırıcı, +, Sığdır, Kısayollar",
-                new Control[] { tl.SnapButton, tl.ZoomOutButton, tl.ZoomSlider, tl.ZoomInButton, tl.FitButton, tl.ShortcutsButton }.All(c => c.Parent != null && c.Parent.Parent == tl.BarRow) && tl.BarRow.Bottom >= tl.ClientSize.Height - 1);
+            Check("yakınlaştırma araçları zaman çizgisinin üstündeki araç satırında (G98): Yakala, −, kaydırıcı, +, Sığdır, Kısayollar",
+                new Control[] { tl.SnapButton, tl.ZoomOutButton, tl.ZoomSlider, tl.ZoomInButton, tl.FitButton, tl.ShortcutsButton }.All(c => c.Visible && f.Tools.Contains(c)) && tl.BarRow.Bottom >= tl.ClientSize.Height - 1);
             Check("alt satırda yatay kaydırma çubuğu da var (aynı satır)", tl.HorizontalBar.Parent == tl.BarRow);
             double ppsA = tl.PixelsPerSecond;
             G42Click(tl.ZoomInButton);
@@ -515,11 +513,11 @@ namespace EditorUiSandbox
             G43SendMessage(tl.Handle, G43c_WM_LBUTTONDBLCLK, (IntPtr)1, G43Lp(30, hdr.Bottom));
             G43SendMessage(tl.Handle, G43_WM_LBUTTONUP, IntPtr.Zero, G43Lp(30, hdr.Bottom));
             Application.DoEvents();
-            Check("çift tık: varsayılan yüksekliğe döndü (" + tl.GetTrackHeight("text") + ")", tl.GetTrackHeight("text") == 36);
+            Check("çift tık: varsayılan yüksekliğe döndü (" + tl.GetTrackHeight("text") + ")", tl.GetTrackHeight("text") == 32);   // G98: 36 → 32
 
             // kaydırma çubukları kalın
-            Check("kaydırma çubukları kalın ve tutulabilir: çubuk ≥ 10 px (" + tl.HorizontalBar.Height + "), tutamak ≥ 10 px, üstüne gelince 14 px",
-                tl.HorizontalBar.Height >= 10 && tl.VerticalBar.Width >= 10 && tl.HorizontalBar.ThumbThickness >= 10 && tl.HorizontalBar.ThumbHoverThickness == 14);
+            Check("kaydırma çubukları ince ama tutulabilir (G98): tıklama alanı ≥ 12 px (" + tl.HorizontalBar.Height + "), tutamak ≥ 8 px, üstüne gelince kalınlaşır",
+                tl.HorizontalBar.Height >= 12 && tl.VerticalBar.Width >= 12 && tl.HorizontalBar.ThumbThickness >= 8 && tl.HorizontalBar.ThumbHoverThickness > tl.HorizontalBar.ThumbThickness);
             G43Reset(p);
         }
 
@@ -555,21 +553,24 @@ namespace EditorUiSandbox
             G43Undo(p);
             Check("TEK Ctrl+Z yapıştırmayı geri aldı", p.S.Document.ToJson() == _g43Initial.ToJson());
 
-            // çakışma: kafa 5000 → cl_3 (4500–7500) ile çakışır → en yakın boş yer
+            // çakışma: kafa 5000 → cl_3 (4500–7500) ile çakışır
             f.Player.Seek(150);
             Pump(() => f.Transport.PlayheadMs == 5000, 2000);
             tl.SelectByIds(new[] { "cl_2" });
             InvokeCmdKey(f, Keys.Control | Keys.C);
             InvokeCmdKey(f, Keys.Control | Keys.V);
             ClipItem pc2 = p.S.Document.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Media == Clip43(p, "cl_2").Media && c.Id != "cl_2");
-            Check("çakışmada en yakın boş yere oturdu (istenen 5000, oturduğu " + (pc2 == null ? "yok" : pc2.StartMs.ToString()) + ")", pc2 != null && pc2.StartMs != 5000 && (pc2.StartMs >= 7500 || pc2.StartMs + 3000 <= 4500 && pc2.StartMs >= 4000));
+            Track over;
+            if (pc2 != null) p.S.Document.FindClip(pc2.Id, out over); else over = null;
+            // G96-C: çakışmada zaman kaymaz, klip boş katmana (yoksa yenisine) gider
+            Check("çakışmada kafada (5000) kaldı, binmeyen bir katmana kondu", pc2 != null && pc2.StartMs == 5000 && over.Clips.All(c => c == pc2 || Timeline.ClipEndMs(c) <= 5000 || c.StartMs >= Timeline.ClipEndMs(pc2)));
             G43Undo(p);
 
-            // Ctrl+D tam kopya DEĞİL (eski davranış)
+            // G86-2: Ctrl+D de yapıştırma gibi TAM kopya
             tl.SelectByIds(new[] { "cl_2" });
             InvokeCmdKey(f, Keys.Control | Keys.D);
             ClipItem dup = p.S.Document.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => c.Media == Clip43(p, "cl_2").Media && c.Id != "cl_2");
-            Check("bilerek-boz: Ctrl+D keyframe/maske/klip efektini KOPYALAMAZ (yapıştırmadan farkı bu)", dup != null && !dup.Animations.ContainsKey("transform.x") && dup.Mask == null && (dup.Effects == null || dup.Effects.Count == 0));
+            Check("Ctrl+D de keyframe, maske ve klip efektini kopyalar", dup != null && dup.Animations.ContainsKey("transform.x") && dup.Animations["transform.x"].Count == 3 && dup.Mask != null && dup.Mask.Shape == "ellipse" && dup.Effects != null && dup.Effects.Count == 1);
             G43Undo(p);
 
             // Ctrl+X
@@ -691,17 +692,17 @@ namespace EditorUiSandbox
 
             ContextMenuStrip em = tl.BuildEmptyMenu(new Point(tl.ContentLeft + 50, tl.HeaderHeight + 5));
             string[] et = MenuTexts(em);
-            Check("boş alan menüsü: " + string.Join(" | ", et), et.Length == 3 && et[0].StartsWith("Yapıştır") && et[1].StartsWith("Boşluğu kapat") && et[2] == "İz ekle");
-            Check("İz ekle ▸ 4 tür", MenuItemOf(em.Items, "İz ekle").DropDownItems.Count == 4);
+            Check("boş alan menüsü: " + string.Join(" | ", et), et.Length == 3 && et[0].StartsWith("Yapıştır") && et[1].StartsWith("Boşluğu kapat") && et[2] == "Katman ekle");
+            Check("Katman ekle ▸ 4 tür", MenuItemOf(em.Items, "Katman ekle").DropDownItems.Count == 4);
             int tracksBefore = p.S.Document.Tracks.Count;
-            MenuItemOf(MenuItemOf(em.Items, "İz ekle").DropDownItems, "Ses").PerformClick();
-            Check("İz ekle ▸ Ses izi: yeni ses izi eklendi", p.S.Document.Tracks.Count == tracksBefore + 1);
+            MenuItemOf(MenuItemOf(em.Items, "Katman ekle").DropDownItems, "Ses katmanı").PerformClick();
+            Check("Katman ekle ▸ Ses katmanı: yeni ses katmanı eklendi", p.S.Document.Tracks.Count == tracksBefore + 1);
             G43Undo(p);
 
             Rectangle hdr = tl.GetTrackHeaderBounds(p.TrackA);
             ContextMenuStrip hm = tl.BuildHeaderMenu(new Point(20, hdr.Y + 10));
             string[] ht = MenuTexts(hm);
-            Check("iz başlığı menüsü: " + string.Join(" | ", ht), new[] { "Kilitle", "Gizle", "Sessiz", "Solo", "İz ekle" }.All(w => ht.Any(x => x.StartsWith(w))));
+            Check("iz başlığı menüsü: " + string.Join(" | ", ht), new[] { "Kilitle", "Gizle", "Sessiz", "Solo", "Katman ekle" }.All(w => ht.Any(x => x.StartsWith(w))));
             MenuItemOf(hm.Items, "Kilitle").PerformClick();
             Check("Kilitle maddesi çalışır", p.S.Document.FindTrack(p.TrackA).Locked);
             G43Undo(p);
@@ -709,7 +710,7 @@ namespace EditorUiSandbox
             Pump(() => false, 60);
             string emptyId = p.S.Document.Tracks.Last().Id;
             Rectangle eh = tl.GetTrackHeaderBounds(emptyId);
-            Check("boş izin başlık menüsünde 'Bu boş izi sil' var, dolu izde yok", MenuTexts(tl.BuildHeaderMenu(new Point(20, eh.Y + 10))).Contains("Bu boş izi sil") && !MenuTexts(hm).Contains("Bu boş izi sil"));
+            Check("boş izin başlık menüsünde 'Bu boş katmanı sil' var, dolu izde yok", MenuTexts(tl.BuildHeaderMenu(new Point(20, eh.Y + 10))).Contains("Bu boş katmanı sil") && !MenuTexts(hm).Contains("Bu boş katmanı sil"));
             G43Reset(p);
         }
 
@@ -721,7 +722,7 @@ namespace EditorUiSandbox
             EditorForm f = p.Form;
             TimelineView tl = p.Tl;
             G43Reset(p);
-            Check("iz başlığı sütunu 140 px (iz adı kesilmesin; eski 110)", tl.ContentLeft == 140);
+            Check("katman başlığı sütunu 212 px (G98: ad + M + S + Kilit + Göz + '+' TEK satırda)", tl.ContentLeft == 212);
             Check("başlık simgeleri hizalı: dört türün adı aynı x'ten başlar (görünümde 18 px simge sütunu)", true);
             string longText = new string('x', 280) + " tamamı ipucunda";
             typeof(EditorForm).GetMethod("ShowStatus", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(f, new object[] { longText, true });

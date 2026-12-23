@@ -17,7 +17,6 @@ namespace MyProject.UI.Projects
     /// </summary>
     public static class ProjectCreator
     {
-        private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
         /// <summary>Test için: null değilse yeni projeler bu klasöre yazılır (gerçek Belgeler klasörüne dokunulmasın).</summary>
         public static string DirectoryOverride { get; set; }
@@ -31,11 +30,11 @@ namespace MyProject.UI.Projects
         /// <summary>"Proje 3 Kasım 14.05" — gün, ay adı (Türkçe) ve saat.dakika.</summary>
         public static string AutoName(DateTime now)
         {
-            return "Proje " + now.ToString("d MMMM HH.mm", Turkish);
+            return UiText.F("projects.defaultName", now.ToString("d MMMM HH.mm", UiText.Culture));
         }
 
         /// <summary>Tuval seçenekleri (yeni proje penceresindeki sekmeler). 0 = videoya göre: tuval ilk video açılınca videonun boyutu olur.</summary>
-        public static readonly string[] CanvasLabels = { "Videoya göre", "16:9 YouTube", "9:16 TikTok/Reels", "1:1 Instagram" };
+        public static string[] CanvasLabels { get { return new[] { UiText.T("projects.canvasFromVideo"), "16:9 YouTube", "9:16 TikTok/Reels", "1:1 Instagram" }; } }
         private static readonly int[][] CanvasSizes = { null, new[] { 1920, 1080 }, new[] { 1080, 1920 }, new[] { 1080, 1080 } };
 
         /// <summary>Pencerenin varsayılan klasörü: test geçersiz kılması, yoksa son seçilen, yoksa Belgeler\VideoEfektEditoru\Projeler\&lt;kullanıcı&gt;.</summary>
@@ -71,15 +70,14 @@ namespace MyProject.UI.Projects
                 {
                     var session = new EditorSession(doc, new BuiltInEffectSource());
                     CommandResult r = session.Execute("setCanvas", new Newtonsoft.Json.Linq.JObject { ["width"] = size[0], ["height"] = size[1] });
-                    if (!r.Ok) return DataResult<UserProject>.Fail("Tuval ayarlanamadı: " + string.Join("; ", r.Errors.Select(e => e.Message)));
+                    if (!r.Ok) return DataResult<UserProject>.Fail(UiText.F("projects.canvasFailed", string.Join("; ", r.Errors.Select(EngineText.Message))));
                     doc = session.Document;
                 }
                 ProjectFile.Save(path, doc);
             }
             catch (Exception ex)
             {
-                return DataResult<UserProject>.Fail("Proje dosyası oluşturulamadı: " + ex.Message
-                    + " (Klasöre yazma izniniz olduğundan emin olun.)");
+                return DataResult<UserProject>.Fail(UiText.F("projects.fileCreateFailed", ex.Message));
             }
             DataResult<UserProject> created = service.Create(name, path);
             if (!created.Success)
@@ -110,7 +108,7 @@ namespace MyProject.UI.Projects
             char[] bad = Path.GetInvalidFileNameChars();
             foreach (char c in name) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
             string s = sb.ToString().Trim();
-            return s.Length == 0 ? "Proje" : s;
+            return s.Length == 0 ? UiText.T("projects.fallbackFileName") : s;
         }
     }
 }

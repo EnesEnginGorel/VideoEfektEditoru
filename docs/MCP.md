@@ -70,6 +70,7 @@ Hatalarda `isError: true` ve `{"ok":false,"errors":[{"code","message","hint","pa
 Kurallar:
 - **Yollar tam yol olmalı** (`C:\...`): sunucunun çalışma klasörü asistanınkinden farklıdır. Göreli yol `INVALID_VALUE` döner.
 - Zamanlar milisaniye tamsayı (`startMs`, `atMs`). Komutların biçimi `list_commands`'ta, efekt kodları `list_effects`'te.
+- G84: müziğe göre zaman için `apply_commands` içinde ms yerine `"beat:3.5"`, `"bar:4"`, süre için `"beats:2"` yazılır (önce `analyze`); belgeye ms yazılır. Ayrıntı: [VFXCLI.md](VFXCLI.md) "G84".
 - Araç çağrıları **sırayla** çalışır (aynı dosyaya iki yazım yarışmasın); uzun dışa aktarma sürerken diğer çağrılar bekler.
 
 ## Örnek konuşma
@@ -124,6 +125,10 @@ Katman komutları (G57-B): `apply_commands` içinde `fitClip` (`{"id":"cl_1","mo
 ```
   Sonuçta `aliases` ve `results[i].as` döner. `addEffect`/`setItem` `durationMs`/`untilEnd`, `applyAnimation` `kenBurns` `amount`/`direction` alır.
 
+## Önbellek klasörü: `VFX_CACHE_DIR`
+Sunucu çalışma kopyalarını ve üretilen sesleri (müzik, ses efekti) varsayılan olarak uygulamanın önbelleğine (`%LOCALAPPDATA%\VideoEfektEditoru`) yazar.
+`VFX_CACHE_DIR` ortam değişkeni verilirse bunlar `<klasör>\media` ve `<klasör>\sfx` altına gider (testler, yalıtılmış oturumlar).
+
 ## G45: videoyu "duymak" — analiz araçları (vfxcli ile aynı Engine kodu; biçimler: [ANALIZ.md](ANALIZ.md), alt komutlar: [VFXCLI.md](VFXCLI.md))
 Altı araç: `analyze`, `beats`, `silence`, `loudness`, `lint`, `moments` (toplam 17 araç). Sonuç JSON'ları vfxcli çıktılarıyla birebir aynıdır. `input` bir proje (`.vfxproj`) ya da video/ses dosyası, **tam yol**.
 Analiz `analysis.json` olarak çalışma kopyasının yanında önbelleklenir; araçlar eksikse analizi kendileri alır (uzun videoda ilk çağrı birkaç saniye sürebilir), ikinci çağrı ≤ 200 ms.
@@ -162,7 +167,7 @@ Sonra `contact_sheet`/`render_frame` ile gözle kontrol; `colorkey` parametreler
 Yeni araç yok (araç sayısı 18). `list_effects` aracına isteğe bağlı `generators: true` verilirse yanıtta `generators` dizisi de döner (kod, ad, açıklama, varsayılan karışım, parametreler): `gradient`, `meshgrad`, `pattern`, `noise`, `plasma`, `aurora`, `lensflare`, `solid`. Üretici `addEffect` ile DEĞİL `addGenerator` komutuyla eklenir; tür `setGenerator` ile değişir.
 "9:16 videosuz tanıtım yap" isteği: `new_project {"project":"…","empty":true,"aspect":"9:16","durationMs":5000}` → `apply_commands`:
 `[{"command":"addGenerator","args":{"generator":"gradient","durationMs":5000}},{"command":"addGenerator","args":{"generator":"lensflare","durationMs":5000}},{"command":"addText","args":{"text":"Merhaba","startMs":0,"durationMs":5000}}]`
-→ `contact_sheet` ile gözle kontrol. Ayarlar üretici öğesinin `fx_N` kimliğiyle (`setParam`, `setKeyframe`, `setModulator`). Ayrıntı: [VFXCLI.md](VFXCLI.md) "G59", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G59".
+→ `contact_sheet` ile gözle kontrol. Hareketli klip ve yazıya kamera izi: `setMotionBlur {"amount":0.8}` (G101). Ayarlar üretici öğesinin `fx_N` kimliğiyle (`setParam`, `setKeyframe`, `setModulator`). Ayrıntı: [VFXCLI.md](VFXCLI.md) "G59", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G59".
 
 ## G72: işarete ad ver (`setMarker`)
 Yeni araç yok: `apply_commands` ile `setMarker {"id":"mk_1","label":"Nakarat"}` (şema `list_commands` çıktısındadır). `label: ""` adı kaldırır. Bölüm adı koymak için `[{"command":"addMarker","args":{"atMs":8000,"label":"Nakarat"}}]` de olur.
@@ -173,3 +178,27 @@ Yeni araç yok. `list_effects` çıktısında Güç'ün 4'ten önce doyduğu efe
 ## G76: kodla ses efekti — `list_sfx` (toplam araç sayısı bir artar)
 `list_sfx` (argümansız): ses efekti türleri (whoosh, impact, riser, downlifter, bassdrop, glitch, shutter, swoosh_rev), her birinin "kulağa nasıl gelir / hangi matematik" açıklaması, varsayılan süresi, kesmeye göre yerleşimi (`placement`) ve ayarları (durationMs, pitch, tone, intensity, pan: min/max/varsayılan); `vfxcli sfx list` ile aynı.
 Sesi eklemek `apply_commands` ile: `addSfx {kind, atMs, params?, seed?, volume?, track?}` ya da niyet komutu `placeSfxOnCuts {kind, on:"cuts"|"transitions"|"markers"|"beats", …}` (şemalar `list_commands`'ta). Ses telifsizdir, tohumdan üretilir; medyada `synth` tarifi saklanır (dosya yoksa yeniden üretilir). Dinlemek için `vfxcli sfx render`. Ayrıntı: [VFXCLI.md](VFXCLI.md) "G76", [PROJE_BICIMI.md](PROJE_BICIMI.md) "G76".
+
+## T5-1: kodla müzik — `list_music` (toplam araç sayısı bir artar)
+`list_music` (argümansız): müzik tarzları (`phonk`, `trap`), tempo aralıkları ve varsayılanları, ayarlar ve bölüm sırası; `vfxcli music list` ile aynı.
+Müziği eklemek `apply_commands` ile: `addMusic {style, atMs?, bpm?, key?, seed?, durationMs?, energy?, volume?, track?}` (şema `list_commands`'ta).
+Parçanın vuruş/bölüm/drop analizi hazır gelir: hemen ardından `"beat:8"`, `placeOnBeats`, `placeSfxOnCuts on=beats` kullanılabilir. Ayrıntı: [VFXCLI.md](VFXCLI.md) "T5-1".
+
+## G94: katmanlar — `layer` ve `moveToLayer` (araç sayısı değişmez)
+`apply_commands` ile: `addEffect`/`placePack`/`placeCombo` `"layer":"free"` (boş katmana koy) ve `moveToLayer {ids, track | newTrackAt | direction, deltaMs?}` (öğeyi katmanlar arasında taşı); şema `list_commands`'ta.
+Bir efekt yalnız altındaki katmanları etkiler: üstteki video etkilenmesin istiyorsanız efekti onun altına alın (`direction:"down"`). Kurallar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G94".
+
+## G89: kombo — `placeCombo` (araç sayısı değişmez)
+`apply_commands` ile: `placeCombo {atMs, content, label?, sourcePackId?}`. `content` = efekt + yazı + ses efekti içeriği ([PAKET_BICIMI.md](PAKET_BICIMI.md) "`content`"); şema `list_commands`'ta.
+
+## G95: vuruş grubu — `placeOnBeats` `layer`, `replaceGroup`, `dryRun` (araç sayısı değişmez)
+`apply_commands` ile `placeOnBeats {"effect":"flash","every":2,"layer":"free"}`: konanlar tek grup ve tek katman olur. "Bunu her 4 vuruşa çevir" = `{"replaceGroup":"gr_1","every":4}`; "hepsini hafiflet" = `{"replaceGroup":"gr_1","intensity":0.5}`. Tek tek silip yeniden koymayın.
+Komutun kendi `"dryRun":true` seçeneği belgeyi değiştirmez; sonuçta `beatPlans` (yerler, atlananlar ve nedenleri, `editedCount`) döner. `editedCount` > 0 ise yeniden dizmek elle yapılan ayarları siler: önce kullanıcıya sorun. Hangi grupların yeniden dizilebildiği `describe_project` özetinde yazar. Kurallar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G95".
+
+## G99: elle tempo — `setTempo` (araç sayısı değişmez)
+`apply_commands` ile `setTempo {"media":"md_1","bpm":180}`: otomatik tempo yanlışsa (kullanıcı "vuruşlar tutmuyor" diyorsa ya da BPM'i biliyorsa) önce bunu çalıştırın, sonra vuruş komutlarını. `firstBeatMs` verilmezse motor bulur.
+Sonuçta `tempos` döner: `alternativeFirstBeatMs` varsa başlangıç belirsizdir, kullanıcıya dinletip sorun; `staleGroups` doluysa o grupları `placeOnBeats {"replaceGroup":"gr_1"}` ile yeniden dizin. `{"media":"md_1","clear":true}` otomatiğe döner. Kurallar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G99".
+
+## G106: `replaceClipMedia`, `removeMedia`, yazıda `splitAt` (araç sayısı değişmez)
+Klibin videosunu değiştirmek için klibi silip yeniden kurmayın: `apply_commands` ile `addMedia` (`"as":"y"`) + `replaceClipMedia {"id":"cl_1","media":"$y"}`; efektler, geçişler ve grup kalır. Sonuçta `replacedClips` (eski ve yeni süre) döner; `shortened` true ise yeni dosya kısadır ve klibin arkasında boşluk vardır, kullanıcıya söyleyin.
+Kullanılmayan medya: `removeMedia {"id":"md_2"}`. Yazı bölme: `splitAt {"id":"tx_1","atMs":1500}`. Kurallar: [PROJE_BICIMI.md](PROJE_BICIMI.md) "G106" ve "`splitAt` kuralı".

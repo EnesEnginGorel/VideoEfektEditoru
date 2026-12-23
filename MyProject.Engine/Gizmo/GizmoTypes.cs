@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
@@ -50,7 +51,9 @@ namespace MyProject.Engine.Gizmo
         public HandleKind Kind;
         /// <summary>Köşe 0–3 (sol-üst, sağ-üst, sağ-alt, sol-alt — KAYNAK koordinatında), kenar 0–3 (sol, üst, sağ, alt), efekt tutamağı sırası.</summary>
         public int Index;
-        public string Label;
+        /// <summary>Tutamağın adı; <see cref="LabelText"/> çeviri anahtarlı hâli (G87).</summary>
+        public string Label { get { return LabelText == null ? null : LabelText.Text; } set { LabelText = value; } }
+        public MessageText LabelText;
         public PointD Position;
         public GizmoCursor Cursor;
         /// <summary>Gövdeler için tıklama alanı (çokgen, ekran). Nokta tutamaklarda null.</summary>
@@ -117,7 +120,8 @@ namespace MyProject.Engine.Gizmo
         public JArray Commands = new JArray();
         public List<GizmoGuide> Guides = new List<GizmoGuide>();
         /// <summary>Örn. "Ölçek 1,25" (durum çubuğu için).</summary>
-        public string Summary;
+        public string Summary { get { return SummaryText == null ? null : SummaryText.Text; } }
+        public MessageText SummaryText;
     }
 
     /// <summary>Gizmo girdisi: belge + tuval + imleç/zaman durumu.</summary>

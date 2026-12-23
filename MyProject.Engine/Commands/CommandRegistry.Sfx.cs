@@ -18,7 +18,7 @@ namespace MyProject.Engine
             Add("placeSfxOnCuts",
                 "NİYET KOMUTU: her kesmeye / geçişe / işarete / vuruşa bir ses efekti koyar: \"her kesmeye whoosh\" = {\"kind\":\"whoosh\",\"on\":\"cuts\"}. " +
                 "Yerleşim türe göre: whoosh geçişin ortasına ortalanır, impact/bassdrop/shutter/glitch kesme anında başlar, riser/swoosh_rev kesmede BİTER (süresi kadar önce başlar), downlifter kesmede başlar. " +
-                "Her sesin tohumu seed + i (aynı ses tekrar etmesin). every, offsetMs, fromMs/toMs ile seçilir; en çok 200 ses. Atomik, TEK geri al adımı; createdIds: medya ve klipler.",
+                "Her sesin tohumu seed + i (aynı ses tekrar etmesin). every, offsetMs, fromMs/toMs ile seçilir; en çok 200 ses. on=beats: projenin tam sonundaki vuruşa ses konmaz (proje uzamasın). Atomik, TEK geri al adımı; createdIds: medya ve klipler.",
                 S.Obj(SfxCommands.PlaceProps(), new[] { "kind", "on" }, null),
                 SfxCommands.PlaceSfxOnCuts, null);
         }

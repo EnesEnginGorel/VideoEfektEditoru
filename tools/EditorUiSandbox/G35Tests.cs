@@ -756,7 +756,7 @@ namespace EditorUiSandbox
         private const uint CREATE_NO_WINDOW = 0x08000000;
 
         /// <summary>Çıkış kodu; masaüstü/süreç yaratılamazsa int.MinValue ve error.</summary>
-        public static int Run(string exe, string args, int timeoutMs, out string error)
+        public static int Run(string exe, string args, int timeoutMs, out string error, Action<int> beforeKill = null)
         {
             error = null;
             string name = "EditorUiSandbox_" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
@@ -775,6 +775,7 @@ namespace EditorUiSandbox
                 {
                     if (WaitForSingleObject(pi.hProcess, (uint)timeoutMs) != 0)
                     {
+                        beforeKill?.Invoke(pi.dwProcessId);   // G82: sonlandırmadan önce tanı (yalnız bu çocuk)
                         TerminateProcess(pi.hProcess, 3);
                         error = "çocuk süreç " + timeoutMs / 1000 + " sn'de bitmedi";
                         return 3;

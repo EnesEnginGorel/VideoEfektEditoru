@@ -458,12 +458,17 @@ namespace EditorUiSandbox
             // aynı klibin öteki kartları
             Action clipCards = () =>
             {
-                G71CardOrder(li, "video klibinde kartlar sırayla: Temel, Hız ve ses, Maske, Animasyon", "Temel", "Hız ve ses", "Maske", "Animasyon");
-                G71Order("'Temel' kartının satırları sırayla", row("transform.x"), row("transform.y"), row("transform.scale"), row("transform.rotationDeg"), row("transform.opacity"),
-                    li.FlipHSwitch.Parent, li.FlipVSwitch.Parent, li.BlendBox.Parent, li.FitButton.Parent,
-                    row("transform.crop.l"), row("transform.crop.t"), row("transform.crop.r"), row("transform.crop.b"), li.CropButton.Parent);
+                // G98 Aşama 2: bölümler dört sekmede; her sekmenin kendi sırası ölçülür
+                G98Reveal(li.SectionCard("Temel"));
+                li.SectionCard("Kırp").Collapsed = false;
+                G71CardOrder(li, "Görüntü sekmesinde bölümler sırayla: Temel, Kırp, Arka plan, Maske", "Temel", "Kırp", "Arka plan", "Maske");
+                G71Order("'Temel' kartının satırları sırayla", row("transform.scale"), row("transform.x"), row("transform.y"), row("transform.rotationDeg"), row("transform.opacity"),
+                    li.FitButton.Parent, li.FlipHSwitch.Parent, li.FlipVSwitch.Parent, li.BlendBox.Parent);
+                G71Order("'Kırp' kartının satırları sırayla", row("transform.crop.l"), row("transform.crop.t"), row("transform.crop.r"), row("transform.crop.b"), li.CropButton.Parent);
+                G98Reveal(li.SectionCard("Hız ve ses"));
                 G71Order("'Hız ve ses' kartının satırları sırayla", row("speed"), li.RampButton.Parent, li.RampRangeBox.Parent, li.RampRippleSwitch.Parent, li.ReverseSwitch.Parent,
                     li.FreezeMsBox.Parent, li.FreezeButton.Parent, row("volume"), li.FadeInBox.Parent, li.FadeOutBox.Parent);
+                G98Reveal(li.SectionCard("Animasyon"));
                 G71Order("'Animasyon' kartının satırları sırayla (Ken Burns dahil)", li.InPresetBox.Parent, li.InApplyButton.Parent, li.OutPresetBox.Parent, li.OutApplyButton.Parent,
                     li.AnimMsBox.Parent, li.AnimCurveButton.Parent, li.KenBurnsAmountBox.Parent, li.KenBurnsDirectionTabs.Parent, li.KenBurnsButton.Parent);
             };
@@ -495,6 +500,7 @@ namespace EditorUiSandbox
             tl.SelectById(video);
             Pump(() => li.Visible && li.ItemId == video, 2000);
             Pump(() => false, 200);
+            G98Reveal(li.MaskShapeBox);
             G71Order("ses ve kameradan klibe dönünce maske satırları sırada", maskRows());
             clipCards();
 
@@ -523,7 +529,7 @@ namespace EditorUiSandbox
                 li.VisibleSectionTitles.SequenceEqual(new[] { "Ses", "Hız" }) && li.FieldVisible("volume") && li.FieldVisible("speed") && !li.FieldVisible("transform.x") && !li.FieldVisible("zoom"));
             Check("kaydırıcı etiketleri 'Düzey', 'Yumuşak giriş (ms)', 'Yumuşak çıkış (ms)'; hız satırında anahtar yokken ◀◆▶ gizli, düzeyde görünür",
                 li.Field("volume").Label == "Düzey" && li.AudioFadeInBox.Label == "Yumuşak giriş (ms)" && li.AudioFadeOutBox.Label == "Yumuşak çıkış (ms)"
-                && !li.KeyButton("speed").Visible && li.KeyButton("volume").Visible && li.Field("speed").Width > li.Field("volume").Width);
+                && !li.KeyButton("speed").Visible && li.KeyButton("volume").Visible);   // G98 Aşama 2: düğmeler üst satırda, kaydırıcı hep tam genişlik
 
             string original = s.Document.ToJson();
             long rev = s.Revision;
@@ -592,6 +598,7 @@ namespace EditorUiSandbox
             while (s.Document.ToJson() != original && s.Undo()) { }
             tl.SelectById(video);
             Pump(() => li.ItemId == video, 2000);
+            G98Reveal(li.KeyButton("speed"));
             Check("video klibine dönünce eski bölümler: Temel · Hız ve ses · Maske · Animasyon",
                 li.VisibleSectionTitles.SequenceEqual(new[] { "Temel", "Hız ve ses", "Maske", "Animasyon" }) && li.FieldVisible("transform.x") && li.KeyButton("speed").Visible);
         }
@@ -679,13 +686,16 @@ namespace EditorUiSandbox
             Pump(() => ti.Visible && ti.ItemId == id, 2000);
             Func<JObject> style = () => s.Document.FindText(id).Style;
             CardPanel card = ti.AdvancedCard;
+            G98Reveal(card);
             Check("'Gelişmiş' kartı başta KAPALI (yalnız başlık yüksekliği)", card.HeaderText == "Gelişmiş" && card.Collapsed && card.Height <= card.HeaderHeight + 8, card.Height + "");
             G71Show(card);
             G64Click(card, card.Width / 2, card.HeaderHeight / 2);
             Pump(() => !card.Collapsed && card.Height > 300, 1500);
             Check("başlığa tık → açıldı; çizgi roman satırları bu stilde gizli (ekranda yer tutmuyor)", !card.Collapsed && card.Height > 300 && !ti.ComicRowsShown
                 && ti.HaloWidthBox.Parent.Height == 0 && ti.TiltBox.Parent.Height == 0);
-            Check("açık kartta son satır (vurgu kutusu koyuluğu) kesilmiyor", ti.HighlightBoxOpacityBox.Parent.Bottom <= card.Height, ti.HighlightBoxOpacityBox.Parent.Bottom + " / " + card.Height);
+            // G98 Aşama 2: vurgu kutusu "Kelime" sekmesine taşındı
+            Control lastRow = card.Controls.Cast<Control>().OrderBy(c => c.Bottom).Last(c => c.Height > 0);
+            Check("açık kartta son satır kesilmiyor", lastRow.Bottom <= card.Height, lastRow.Bottom + " / " + card.Height);
             G71Show(ti.LineHeightBox);
             G71Shots(form, "text_advanced", () => G71Show(ti.MaxWidthBox));
 
@@ -887,6 +897,7 @@ namespace EditorUiSandbox
                 && li.KenBurnsDirectionTabs.Items.SequenceEqual(new[] { "İçe", "Dışa" }) && li.AnimCurveButton.Curve == "outCubic"
                 && li.AnimEaseBox.Items.Count == MyProject.Effects.Easing.Names.Count && MyProject.Effects.Easing.Names.Count == CommandRegistry.ListCurves().Count - 1);
             CardPanel anim = li.SectionCard("Animasyon");
+            G98Reveal(anim);
             Check("Animasyon kartında sıra: eğri < Miktar < Yön < düğme; son satır kesilmiyor",
                 li.AnimCurveButton.Parent.Top < li.KenBurnsAmountBox.Parent.Top && li.KenBurnsAmountBox.Parent.Top < li.KenBurnsDirectionTabs.Parent.Top
                 && li.KenBurnsDirectionTabs.Parent.Top < li.KenBurnsButton.Parent.Top && li.KenBurnsButton.Parent.Bottom <= anim.Height,
@@ -1062,7 +1073,7 @@ namespace EditorUiSandbox
                     try { act(dlg); }
                     finally { if (dlg.DialogResult == DialogResult.None) dlg.DialogResult = DialogResult.Cancel; }
                 });
-                if (!G46Menu(beats.BeatsButton, beats.BeatsMenu, BeatsToolbar.HitSettingsText))
+                if (!G46Menu(beats, BeatsToolbar.HitSettingsText))
                 {
                     Console.WriteLine("  BİLGİ  menü gerçek fareyle açılmadı; doğrudan çağrılıyor");
                     beats.HitFrameWithSettings();

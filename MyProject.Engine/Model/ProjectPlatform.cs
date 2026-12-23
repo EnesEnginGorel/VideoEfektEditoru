@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,7 +19,9 @@ namespace MyProject.Engine
     public sealed class PlatformPreset
     {
         public string Name { get; internal set; }
-        public string Title { get; internal set; }
+        public string Title { get { return TitleText.Text; } }
+        /// <summary>Ad, çeviri anahtarlı (G87).</summary>
+        public MessageText TitleText { get; internal set; }
         /// <summary>setCanvas'ın "aspect" değeri ("9:16"…).</summary>
         public string Aspect { get; internal set; }
         public int Width { get; internal set; }
@@ -51,12 +54,12 @@ namespace MyProject.Engine
 
         private static readonly List<PlatformPreset> Items = new List<PlatformPreset>
         {
-            new PlatformPreset { Name = "reels", Title = "Instagram Reels", Aspect = "9:16", Width = 1080, Height = 1920, InsetTop = 0.08, InsetBottom = 0.20, InsetRight = 0.12, Source = ShortSource },
-            new PlatformPreset { Name = "tiktok", Title = "TikTok", Aspect = "9:16", Width = 1080, Height = 1920, InsetTop = 0.08, InsetBottom = 0.20, InsetRight = 0.12, Source = ShortSource },
-            new PlatformPreset { Name = "shorts", Title = "YouTube Shorts", Aspect = "9:16", Width = 1080, Height = 1920, InsetTop = 0.08, InsetBottom = 0.20, InsetRight = 0.12, Source = ShortSource },
-            new PlatformPreset { Name = "youtube", Title = "YouTube", Aspect = "16:9", Width = 1920, Height = 1080, InsetTop = 0.05, InsetBottom = 0.05, InsetLeft = 0.05, InsetRight = 0.05, Source = "Başlık-güvenli alan geleneği: her kenardan %5." },
-            new PlatformPreset { Name = "square", Title = "Kare (1:1)", Aspect = "1:1", Width = 1080, Height = 1080, Source = "Arayüz videonun üstünü örtmez: güvenli alan tüm tuval." },
-            new PlatformPreset { Name = "portrait45", Title = "Dikey gönderi (4:5)", Aspect = "4:5", Width = 1080, Height = 1350, Source = "Arayüz videonun üstünü örtmez: güvenli alan tüm tuval." }
+            new PlatformPreset { Name = "reels", TitleText = "Instagram Reels", Aspect = "9:16", Width = 1080, Height = 1920, InsetTop = 0.08, InsetBottom = 0.20, InsetRight = 0.12, Source = ShortSource },
+            new PlatformPreset { Name = "tiktok", TitleText = "TikTok", Aspect = "9:16", Width = 1080, Height = 1920, InsetTop = 0.08, InsetBottom = 0.20, InsetRight = 0.12, Source = ShortSource },
+            new PlatformPreset { Name = "shorts", TitleText = "YouTube Shorts", Aspect = "9:16", Width = 1080, Height = 1920, InsetTop = 0.08, InsetBottom = 0.20, InsetRight = 0.12, Source = ShortSource },
+            new PlatformPreset { Name = "youtube", TitleText = "YouTube", Aspect = "16:9", Width = 1920, Height = 1080, InsetTop = 0.05, InsetBottom = 0.05, InsetLeft = 0.05, InsetRight = 0.05, Source = "Başlık-güvenli alan geleneği: her kenardan %5." },
+            new PlatformPreset { Name = "square", TitleText = Msg.T("engine.platform.square", "Kare (1:1)"), Aspect = "1:1", Width = 1080, Height = 1080, Source = "Arayüz videonun üstünü örtmez: güvenli alan tüm tuval." },
+            new PlatformPreset { Name = "portrait45", TitleText = Msg.T("engine.platform.portrait45", "Dikey gönderi (4:5)"), Aspect = "4:5", Width = 1080, Height = 1350, Source = "Arayüz videonun üstünü örtmez: güvenli alan tüm tuval." }
         };
 
         public static IReadOnlyList<PlatformPreset> All { get { return Items; } }

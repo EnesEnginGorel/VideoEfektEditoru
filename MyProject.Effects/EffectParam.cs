@@ -35,6 +35,10 @@ namespace MyProject.Effects
         public double DiceMin { get; set; }
         public double DiceMax { get; set; }
 
+        /// <summary>G80: "@showIf" metni (yoksa null) ve çözülmüş koşulu. Yalnız arayüz ve komut uyarısı kullanır; render bilmez.</summary>
+        public string ShowIfText { get; set; }
+        public ShowIfCondition ShowIf { get; set; }
+
         /// <summary>Seçim ya da tamsayı: değerler ara değer almaz (keyframe'de aşağı yuvarlanır).</summary>
         public bool IsDiscrete { get { return IsInt || Choices != null; } }
 

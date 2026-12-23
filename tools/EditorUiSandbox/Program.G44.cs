@@ -39,8 +39,11 @@ namespace EditorUiSandbox
             Pump(() => false, 300);
 
             TextInspector ti = form.TextInspector;
-            Check("başta TextInspector gizli, ItemInspector görünür", !ti.Visible && form.Inspector.Visible);
-            Check("araç satırında 'T Yazı' düğmesi (Medya'nın sağında)", form.AddTextButton.Parent == form.AddMediaButton.Parent && form.AddTextButton.Left > form.AddMediaButton.Left);
+            Check("başta seçim yok: Proje paneli görünür, denetçiler gizli (G98)", !ti.Visible && !form.Inspector.Visible && form.ProjectPanel.Visible);
+            // G98: "T Yazı" araç satırından sol şeritteki Yazı bölümüne taşındı ("Boş yazı ekle")
+            form.ShowSection(EditorForm.SectionText);
+            Pump(() => false, 150);
+            Check("Yazı bölümünde görünür 'Boş yazı ekle' düğmesi", form.AddTextButton.Visible && form.TextPanel.Contains(form.AddTextButton) && form.AddTextButton.Text.Contains("yazı ekle"), form.AddTextButton.Text);
 
             // ---- Yazı ekle (gerçek tık)
             long rev = form.Session.Revision;
@@ -51,7 +54,7 @@ namespace EditorUiSandbox
             Check("T Yazı → oynatma kafasına 2000 ms'lik 'Yazı' öğesi eklendi (tek komut)", tx != null && tx.StartMs == 0 && tx.DurationMs == 2000 && tx.Text == "Yazı" && form.Session.Revision == rev + 1);
             string id = tx != null ? tx.Id : "tx_1";
             Check("yazı izi açıldı ve öğe zaman çizgisinde seçili", form.Session.Document.Tracks.Any(t => t.Kind == "text") && form.Timeline.SelectedIds.SequenceEqual(new[] { id }));
-            Check("TextInspector görünür, ItemInspector gizli; başlık '" + ti.HeaderText + "'", ti.Visible && !form.Inspector.Visible && ti.ItemId == id && ti.HeaderText.StartsWith(id));
+            Check("TextInspector görünür, ItemInspector gizli; başlık '" + ti.HeaderText + "'", ti.Visible && !form.Inspector.Visible && ti.ItemId == id && ti.HeaderText.StartsWith("Yazı") && !ti.HeaderText.Contains(id));
             Check("metin kutusu belgedeki metni gösteriyor", ti.TextBox.Text == "Yazı");
 
             // ---- Metin: 300 ms durulunca tek komut, tek geri al
@@ -188,6 +191,7 @@ namespace EditorUiSandbox
         /// <summary>Kart kaydırma alanının dışındaysa görünür olana kadar kaydırır (gerçek tık için kartın ekranda olması gerekir).</summary>
         private static void ScrollIntoView(Control root, Control target)
         {
+            G98Reveal(target);
             for (Control p = target.Parent; p != null; p = p.Parent)
             {
                 var sc = p as ScrollableControl;

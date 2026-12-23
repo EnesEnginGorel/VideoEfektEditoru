@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -56,7 +57,7 @@ namespace MyProject.Engine
             if (!File.Exists(path))
             {
                 var missing = new ProjectLoadResult();
-                missing.Errors.Add(new EngineError(ErrorCodes.NotFound, "Proje dosyası bulunamadı: " + path, "yolu kontrol edin", "path"));
+                missing.Errors.Add(new EngineError(ErrorCodes.NotFound, Msg.T("engine.project.projectFileNotFound", "Proje dosyası bulunamadı: {0}", path), Msg.T("engine.project.checkThePath", "yolu kontrol edin"), "path"));
                 return missing;
             }
             string text;
@@ -64,7 +65,7 @@ namespace MyProject.Engine
             catch (IOException ex)
             {
                 var failed = new ProjectLoadResult();
-                failed.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Proje dosyası okunamadı: " + ex.Message, "dosyanın başka bir programda açık olmadığından emin olun", "path"));
+                failed.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.project.couldNotReadTheProjectFile", "Proje dosyası okunamadı: {0}", ex.Message), Msg.T("engine.project.makeSureTheFileIsNot", "dosyanın başka bir programda açık olmadığından emin olun"), "path"));
                 return failed;
             }
             return ProjectDocument.Parse(text);

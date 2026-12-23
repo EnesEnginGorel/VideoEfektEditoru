@@ -127,7 +127,7 @@ namespace MyProject.UI.Packs
         {
             if (!_presetJson.ContainsKey(presetId))
             {
-                SetStatus("Preset bulunamadı (kimlik " + presetId + "); öğe eklenmedi.");
+                SetStatus(UiText.F("packEdit.presetNotFound", presetId));
                 return;
             }
             _updating = true;
@@ -212,14 +212,14 @@ namespace MyProject.UI.Packs
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space1 + UiTheme.TimeStripHeight + UiTheme.Space3 * 2 + UiTheme.Space2)); // zaman şeridi kartı
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight + UiTheme.Space3));                      // alt şerit
 
-            root.Controls.Add(MakeFieldLabel("Ad", ContentAlignment.MiddleLeft), 0, 0);
+            root.Controls.Add(MakeFieldLabel(UiText.T("packs.name"), ContentAlignment.MiddleLeft), 0, 0);
             _nameBox.Dock = DockStyle.Fill;
             _nameBox.MaxLength = 100;
             _nameBox.AccessibleName = UiTerms.ComboName;
             _nameBox.Margin = new Padding(0, 0, 0, UiTheme.Space2);
             root.Controls.Add(_nameBox, 1, 0);
 
-            root.Controls.Add(MakeFieldLabel("Açıklama", ContentAlignment.TopLeft), 0, 1);
+            root.Controls.Add(MakeFieldLabel(UiText.T("packs.description"), ContentAlignment.TopLeft), 0, 1);
             _descBox.Dock = DockStyle.Fill;
             _descBox.Multiline = true;
             _descBox.MaxLength = 500;
@@ -229,14 +229,14 @@ namespace MyProject.UI.Packs
 
             // Öğeler kartı: başlıkta ekle / sil / yukarı / aşağı, altta seçili öğenin alanları
             BuildGrid();
-            var itemsCard = new CardPanel { HeaderText = "Öğeler", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
-            _addButton.Text = "Öğe ekle";
+            var itemsCard = new CardPanel { HeaderText = UiText.T("packEdit.items"), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            _addButton.Text = UiText.T("packEdit.addItem");
             _addButton.Kind = ButtonKind.Secondary;
             _addButton.Width = UiTheme.ButtonWidth;
             _addButton.Click += (s, e) => AddDefaultItem();
-            var removeButton = MakeButton("Öğe sil", ButtonKind.Secondary, (s, e) => RemoveSelectedItem());
-            var downButton = MakeButton("Aşağı", ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), 1));
-            var upButton = MakeButton("Yukarı", ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), -1));
+            var removeButton = MakeButton(UiText.T("packEdit.removeItem"), ButtonKind.Secondary, (s, e) => RemoveSelectedItem());
+            var downButton = MakeButton(UiText.T("packEdit.down"), ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), 1));
+            var upButton = MakeButton(UiText.T("packEdit.up"), ButtonKind.Ghost, (s, e) => MoveItem(CurrentRow(), -1));
             // AddHeaderAction sağdan sola dizer: ilk eklenen en sağda
             itemsCard.AddHeaderAction(downButton);
             itemsCard.AddHeaderAction(upButton);
@@ -251,7 +251,7 @@ namespace MyProject.UI.Packs
             root.SetColumnSpan(itemsCard, 2);
 
             // Zaman şeridi kartı: başlığın sağında toplam süre
-            var stripCard = new CardPanel { HeaderText = "Zaman şeridi", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            var stripCard = new CardPanel { HeaderText = UiText.T("packEdit.timeStrip"), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
             _totalLabel.AutoSize = false;
             _totalLabel.Width = UiTheme.ButtonWidth * 2;
             _totalLabel.Height = UiTheme.ControlHeight;
@@ -266,13 +266,13 @@ namespace MyProject.UI.Packs
             // Alt şerit: durum satırı + Kaydet (birincil) · Vazgeç
             var bottom = new Panel { Dock = DockStyle.Fill };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true };
-            _saveButton.Text = "Kaydet";
+            _saveButton.Text = UiText.T("common.save");
             _saveButton.Kind = ButtonKind.Primary;
             _saveButton.Width = UiTheme.ButtonWidth;
             _saveButton.Height = UiTheme.ControlHeight;
             _saveButton.Margin = new Padding(UiTheme.Space2, 0, 0, 0);
             _saveButton.Click += (s, e) => OnSaveClicked();
-            var cancel = MakeButton("Vazgeç", ButtonKind.Secondary, null);
+            var cancel = MakeButton(UiText.T("common.cancel"), ButtonKind.Secondary, null);
             cancel.Margin = new Padding(UiTheme.Space2, 0, 0, 0);
             cancel.DialogResult = DialogResult.Cancel;
             buttons.Controls.Add(_saveButton);   // RightToLeft: ilk eklenen en sağda
@@ -302,16 +302,16 @@ namespace MyProject.UI.Packs
             _intensityBox.Minimum = 0; _intensityBox.Maximum = (decimal)MaxIntensity; _intensityBox.DecimalPlaces = 2; _intensityBox.Increment = 0.05m;
             _mixBox.Minimum = 0; _mixBox.Maximum = 1; _mixBox.DecimalPlaces = 2; _mixBox.Increment = 0.05m;
             _seedBox.Minimum = 0; _seedBox.Maximum = MaxSeed; _seedBox.DecimalPlaces = 0; _seedBox.Increment = 1;
-            _offsetBox.AccessibleName = "Gecikme (ms)";
-            _intensityBox.AccessibleName = "Şiddet";
-            _mixBox.AccessibleName = "Karışım";
-            _seedBox.AccessibleName = "Tohum";
+            _offsetBox.AccessibleName = UiText.T("packs.offset");
+            _intensityBox.AccessibleName = UiText.T("packs.intensity");
+            _mixBox.AccessibleName = UiText.T("packs.mix");
+            _seedBox.AccessibleName = UiText.T("packs.seed");
             _offsetBox.Enabled = _intensityBox.Enabled = _mixBox.Enabled = _seedBox.Enabled = false;   // satır seçilince açılır
 
-            table.Controls.Add(MakeFieldCell("Gecikme (başlangıç kayması)", _offsetBox), 0, 0);
-            table.Controls.Add(MakeFieldCell("Şiddet (0–4)", _intensityBox), 1, 0);
-            table.Controls.Add(MakeFieldCell("Karışım (0–1)", _mixBox), 2, 0);
-            table.Controls.Add(MakeFieldCell("Tohum (0 = kayıtta atanır)", _seedBox), 3, 0);
+            table.Controls.Add(MakeFieldCell(UiText.T("packEdit.offsetCaption"), _offsetBox), 0, 0);
+            table.Controls.Add(MakeFieldCell(UiText.T("packEdit.intensityCaption"), _intensityBox), 1, 0);
+            table.Controls.Add(MakeFieldCell(UiText.T("packEdit.mixCaption"), _mixBox), 2, 0);
+            table.Controls.Add(MakeFieldCell(UiText.T("packEdit.seedCaption"), _seedBox), 3, 0);
 
             _offsetBox.ValueChanged += (s, e) => WriteCell(ColOffset, (int)_offsetBox.Value);
             _intensityBox.ValueChanged += (s, e) => WriteCell(ColIntensity, (double)_intensityBox.Value);
@@ -347,10 +347,10 @@ namespace MyProject.UI.Packs
             _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             _grid.BackgroundColor = UiTheme.Surface;
 
-            var order = new DataGridViewTextBoxColumn { HeaderText = "Sıra", ReadOnly = true, FillWeight = 40 };
+            var order = new DataGridViewTextBoxColumn { HeaderText = UiText.T("packEdit.order"), ReadOnly = true, FillWeight = 40 };
             var preset = new DataGridViewComboBoxColumn
             {
-                HeaderText = "Ayar",
+                HeaderText = UiText.T("packs.preset"),
                 FillWeight = 200,
                 DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing,   // düzenlenmeyen hücre düz metin gibi görünür (beyaz kutu yok)
                 DisplayStyleForCurrentCellOnly = true,
@@ -358,11 +358,11 @@ namespace MyProject.UI.Packs
                 ValueMember = "Id",
                 ValueType = typeof(int)
             };
-            var offset = new DataGridViewTextBoxColumn { HeaderText = "Gecikme (ms)", ValueType = typeof(int), FillWeight = 80 };
-            var intensity = new DataGridViewTextBoxColumn { HeaderText = "Şiddet", ValueType = typeof(double), FillWeight = 60 };
-            var mix = new DataGridViewTextBoxColumn { HeaderText = "Karışım", ValueType = typeof(double), FillWeight = 60 };
-            var seed = new DataGridViewTextBoxColumn { HeaderText = "Tohum", ValueType = typeof(int), FillWeight = 80 };
-            var end = new DataGridViewTextBoxColumn { HeaderText = "Bitiş (ms)", ReadOnly = true, ValueType = typeof(int), FillWeight = 80 };
+            var offset = new DataGridViewTextBoxColumn { HeaderText = UiText.T("packs.offset"), ValueType = typeof(int), FillWeight = 80 };
+            var intensity = new DataGridViewTextBoxColumn { HeaderText = UiText.T("packs.intensity"), ValueType = typeof(double), FillWeight = 60 };
+            var mix = new DataGridViewTextBoxColumn { HeaderText = UiText.T("packs.mix"), ValueType = typeof(double), FillWeight = 60 };
+            var seed = new DataGridViewTextBoxColumn { HeaderText = UiText.T("packs.seed"), ValueType = typeof(int), FillWeight = 80 };
+            var end = new DataGridViewTextBoxColumn { HeaderText = UiText.T("packEdit.end"), ReadOnly = true, ValueType = typeof(int), FillWeight = 80 };
             _grid.Columns.AddRange(order, preset, offset, intensity, mix, seed, end);
 
             _grid.CellValidating += OnCellValidating;
@@ -402,7 +402,7 @@ namespace MyProject.UI.Packs
 
             foreach (var p in new EffectPresetService().GetPresets())
             {
-                choices.Add(new PresetChoice { Id = p.EffectPresetId, Display = p.Name + " · " + p.EffectName });
+                choices.Add(new PresetChoice { Id = p.EffectPresetId, Display = p.Name + " · " + EffectText.NameByCode(p.EffectCode, p.EffectName) });
                 _presetJson[p.EffectPresetId] = p.ParamValuesJson;
                 string category;
                 if (categoryByCode.TryGetValue(p.EffectCode ?? string.Empty, out category)) _presetCategory[p.EffectPresetId] = category;
@@ -412,7 +412,7 @@ namespace MyProject.UI.Packs
             if (choices.Count == 0)
             {
                 _addButton.Enabled = false;
-                SetStatus("Önce Presetlerim ekranından preset oluşturun.");
+                SetStatus(UiText.T("packEdit.needPreset"));
             }
         }
 
@@ -428,7 +428,7 @@ namespace MyProject.UI.Packs
         private void RemoveSelectedItem()
         {
             int row = CurrentRow();
-            if (row < 0) { SetStatus("Önce tablodan bir öğe seçin."); return; }
+            if (row < 0) { SetStatus(UiText.T("packEdit.pickItem")); return; }
             _grid.EndEdit();
             _updating = true;
             _grid.Rows.RemoveAt(row);
@@ -550,16 +550,16 @@ namespace MyProject.UI.Packs
             switch (e.ColumnIndex)
             {
                 case ColOffset:
-                    error = CheckInt(text, 0, MaxOffsetMs) ? null : "Gecikme 0.." + MaxOffsetMs + " ms olmalı (tam sayı).";
+                    error = CheckInt(text, 0, MaxOffsetMs) ? null : UiText.F("packEdit.badOffset", MaxOffsetMs);
                     break;
                 case ColIntensity:
-                    error = CheckDouble(text, 0, MaxIntensity) ? null : "Şiddet 0..4 olmalı.";
+                    error = CheckDouble(text, 0, MaxIntensity) ? null : UiText.T("packEdit.badIntensity");
                     break;
                 case ColMix:
-                    error = CheckDouble(text, 0, 1) ? null : "Karışım 0..1 olmalı.";
+                    error = CheckDouble(text, 0, 1) ? null : UiText.T("packEdit.badMix");
                     break;
                 case ColSeed:
-                    error = CheckInt(text, 0, MaxSeed) ? null : "Tohum 0.." + MaxSeed + " olmalı (0 = kayıtta rastgele atanır).";
+                    error = CheckInt(text, 0, MaxSeed) ? null : UiText.F("packEdit.badSeed", MaxSeed);
                     break;
             }
             if (error == null) return;
@@ -572,7 +572,7 @@ namespace MyProject.UI.Packs
         private void OnDataError(object sender, DataGridViewDataErrorEventArgs e)
         {
             e.ThrowException = false;
-            SetStatus("Geçersiz değer; hücre eski değerine döndü.");
+            SetStatus(UiText.T("packEdit.badValue"));
             if (_grid.IsCurrentCellInEditMode) _grid.CancelEdit();
         }
 

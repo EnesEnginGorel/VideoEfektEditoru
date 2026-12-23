@@ -22,6 +22,8 @@ namespace MyProject.Engine
         /// Proje süresi = bunun ile en geç biten öğenin bitişinden büyük olanı. Doluysa ve videosuzsa proje Compositor ile çizilir (arka plan = Background).
         /// </summary>
         public long? DurationMs { get; set; }
+        /// <summary>G101: projenin hareket bulanıklığı varsayılanı, 0–1 (null = yok; JSON'a yazılmaz). Klip, yazı ve kamera kendi değeriyle ezebilir.</summary>
+        public double? MotionBlur { get; set; }
     }
 
     public sealed class CropData
@@ -45,12 +47,32 @@ namespace MyProject.Engine
         public bool FlipH { get; set; }
         public bool FlipV { get; set; }
         public double Opacity { get; set; } = 1.0;
+        /// <summary>
+        /// G101 odak noktası (yalnız klip): ölçek ve dönmenin çevresinde olduğu nokta, klibin KENDİ içinde 0–1 (0,5 = merkez; ayna uygulanmışsa odak
+        /// görüntüyle birlikte aynalanır). Bu nokta, klip ölçek 1 ve dönmesizken tuvalde nerede duruyorsa hep orada kalır.
+        /// </summary>
+        public double AnchorX { get; set; } = 0.5;
+        public double AnchorY { get; set; } = 0.5;
         /// <summary>Yazı öğesinde null (yazının kırpması/aynalaması yok).</summary>
         public CropData Crop { get; set; } = new CropData();
 
         public TransformData Clone()
         {
-            return new TransformData { X = X, Y = Y, Scale = Scale, RotationDeg = RotationDeg, FlipH = FlipH, FlipV = FlipV, Opacity = Opacity, Crop = Crop != null ? Crop.Clone() : null };
+            return new TransformData { X = X, Y = Y, Scale = Scale, RotationDeg = RotationDeg, FlipH = FlipH, FlipV = FlipV, Opacity = Opacity, AnchorX = AnchorX, AnchorY = AnchorY, Crop = Crop != null ? Crop.Clone() : null };
+        }
+
+        /// <summary>
+        /// Klibin merkezinin (x·W, y·H)'den kayması. d = merkezden odağa vektör (ölçek 1, dönme 0). Odak yerinde kalsın diye merkez d − R·s·d kadar kayar.
+        /// Odak ortadaysa tam 0: çizim eskisiyle bayt bayt aynı. fitW/fitH: klibin ölçek 1'deki boyu; sonuç aynı birimde.
+        /// </summary>
+        public void CenterOffset(double fitW, double fitH, double scale, double rotationDeg, out double dx, out double dy)
+        {
+            dx = dy = 0;
+            if (AnchorX == 0.5 && AnchorY == 0.5) return;
+            double ax = (AnchorX - 0.5) * fitW * (FlipH ? -1 : 1), ay = (AnchorY - 0.5) * fitH * (FlipV ? -1 : 1);
+            double r = rotationDeg * System.Math.PI / 180.0, cos = System.Math.Cos(r) * scale, sin = System.Math.Sin(r) * scale;
+            dx = ax - (ax * cos - ay * sin);
+            dy = ay - (ax * sin + ay * cos);
         }
 
         public static TransformData ForText(double x, double y)
@@ -116,6 +138,8 @@ namespace MyProject.Engine
         public List<EffectItem> Effects { get; set; }
         /// <summary>G57-B: karışım modu (BlendModes.Names); "normal" belgede yazılmaz.</summary>
         public string Blend { get; set; } = BlendModes.Normal;
+        /// <summary>G101: klibin kendi hareketinden doğan bulanıklık, 0–1 (1 = 360° deklanşör). null = projenin varsayılanı (Canvas.MotionBlur); belgeye yazılmaz.</summary>
+        public double? MotionBlur { get; set; }
         public MaskData Mask { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
         public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
@@ -141,6 +165,8 @@ namespace MyProject.Engine
         public JObject Style { get; set; } = new JObject();
         /// <summary>G57-B: karışım modu (BlendModes.Names); "normal" belgede yazılmaz.</summary>
         public string Blend { get; set; } = BlendModes.Normal;
+        /// <summary>G101: yazının kendi hareketinden doğan bulanıklık, 0–1. null = projenin varsayılanı.</summary>
+        public double? MotionBlur { get; set; }
         /// <summary>G44: kelime kelime altyazı (isteğe bağlı; null = yok). Zamanlar öğenin başına göre; varsa ekranda Text yerine kelimeler dizilir.</summary>
         public List<TextWord> Words { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
@@ -165,6 +191,8 @@ namespace MyProject.Engine
         public double Zoom { get; set; } = 1.0;
         public double RotationDeg { get; set; }
         public ShakeData Shake { get; set; } = new ShakeData();
+        /// <summary>G101: kamera hareketinden doğan bulanıklık, 0–1. null = projenin varsayılanı. Duran kamerada etkisizdir (IsDefault'a girmez).</summary>
+        public double? MotionBlur { get; set; }
         public Dictionary<string, List<Keyframe>> Animations { get; } = new Dictionary<string, List<Keyframe>>(System.StringComparer.Ordinal);
         public List<ModulatorSpec> Modulators { get; } = new List<ModulatorSpec>();
 
@@ -181,6 +209,8 @@ namespace MyProject.Engine
         public string Label { get; set; }
         public List<string> Items { get; set; } = new List<string>();
         public int? SourcePackId { get; set; }
+        /// <summary>G95: grubu üreten komut (yalnız placeOnBeats "layer":"free"); null = düz grup, JSON'a yazılmaz.</summary>
+        public GroupRecipe Recipe { get; set; }
     }
 
     /// <summary>Timeline.ActiveAt sonucu: o anda etkin olan her şey, iz sırasıyla (alttan üste).</summary>

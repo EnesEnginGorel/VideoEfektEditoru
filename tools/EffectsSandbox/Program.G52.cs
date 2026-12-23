@@ -70,7 +70,7 @@ namespace EffectsSandbox
             Check("G52: sc_ geçişleri listeyle aynı (" + scT.Count + " ≥ 9)", scT.SequenceEqual(G52Transitions.OrderBy(c => c, StringComparer.Ordinal)) && scT.Count >= 9, string.Join(",", scT));
             Check("G52: yeni geçişler eski 14 geçişin SONUNDA (eski sıra aynı)",
                 string.Join(",", transitions.Take(14).Select(e => e.Code)) == "fade,dipblack,dipwhite,push,slide,wipe,circle,zoomin,zoomout,spin,whip,glitch,paint,shatter" &&
-                transitions.Skip(14).Select(e => e.Code).SequenceEqual(G52Transitions), string.Join(",", transitions.Select(e => e.Code)));
+                transitions.Skip(14).Take(G52Transitions.Length).Select(e => e.Code).SequenceEqual(G52Transitions), string.Join(",", transitions.Select(e => e.Code)));
 
             foreach (BuiltInEffect e in effects.Where(x => G52Codes.Contains(x.Code)).Concat(transitions.Where(x => G52Transitions.Contains(x.Code))))
             {

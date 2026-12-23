@@ -25,7 +25,7 @@ namespace MyProject.UI.Presets
         private readonly EffectPresetService _service = new EffectPresetService();
         private readonly RoundInputBox _searchBox = new RoundInputBox();
         private readonly Label _searchLabel = new Label();
-        private readonly FlowLayoutPanel _flow = new FlowLayoutPanel();
+        private readonly FlowLayoutPanel _flow = new SmoothFlowPanel();
         private readonly Label _emptyLabel = new Label();
         private readonly Label _statusLabel = new Label();
         private readonly Timer _searchTimer = new Timer { Interval = SearchDelayMs };
@@ -50,7 +50,7 @@ namespace MyProject.UI.Presets
         public PresetManagerView()
         {
             Dock = DockStyle.Fill;
-            Confirm = text => MessageBox.Show(this, text, "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            Confirm = text => MessageBox.Show(this, text, UiText.T("common.confirmTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
             RunEditDialog = dlg => dlg.ShowDialog(this);
 
             BuildLayout();
@@ -114,7 +114,7 @@ namespace MyProject.UI.Presets
             _selectedId = 0;
             foreach (var p in _items)
             {
-                var card = new PresetCard(p.EffectPresetId, p.Name, p.EffectName);
+                var card = new PresetCard(p.EffectPresetId, p.Name, EffectText.NameByCode(p.EffectCode, p.EffectName));
                 card.CacheKey = CacheKeyOf(p);
                 card.CardClicked += (s, e) => SelectCard((PresetCard)s);
                 card.CardDoubleClicked += (s, e) => { SelectCard((PresetCard)s); EditSelected(); };
@@ -143,7 +143,7 @@ namespace MyProject.UI.Presets
         /// <summary>Silme onay metni: kombolarda kullanılıyorsa kombo adları da sayılır.</summary>
         public static string BuildDeleteConfirmText(string presetName, IList<string> packNames)
         {
-            string text = "'" + presetName + "' silinsin mi?";
+            string text = UiText.F("presets.confirmDelete", presetName);
             if (packNames != null && packNames.Count > 0)
                 text += "\n\n" + UiTerms.RemovedFromCombos + string.Join(", ", packNames);
             return text;
@@ -153,13 +153,13 @@ namespace MyProject.UI.Presets
         public Result DeleteSelected()
         {
             var p = SelectedPreset();
-            if (p == null) return Result.Fail("Önce listeden bir preset seçin.");
+            if (p == null) return Result.Fail(UiText.T("presets.pickFirstDelete"));
 
             var usage = _service.GetPresetUsage(p.EffectPresetId);
             if (!usage.Success) { SetStatus(usage.Message); return Result.Fail(usage.Message); }
 
             if (!Confirm(BuildDeleteConfirmText(p.Name, usage.Data)))
-                return Result.Fail("Silme iptal edildi.");
+                return Result.Fail(UiText.T("presets.deleteCancelled"));
 
             var result = _service.DeletePreset(p.EffectPresetId, usage.Data.Count > 0);
             SetStatus(result.Message);
@@ -180,16 +180,16 @@ namespace MyProject.UI.Presets
             var top = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
             _searchBox.Width = UiTheme.LabelWidth * 2;
             _searchBox.Margin = new Padding(0, 0, UiTheme.Space3, 0);
-            _searchBox.AccessibleName = "Preset ara";
-            _searchLabel.Text = "Ara:"; _searchLabel.AutoSize = false; _searchLabel.Width = UiTheme.ButtonWidth / 2; _searchLabel.Height = UiTheme.ControlHeight;
+            _searchBox.AccessibleName = UiText.T("presets.searchName");
+            _searchLabel.Text = UiText.T("presets.searchLabel"); _searchLabel.AutoSize = false; _searchLabel.Width = UiTheme.ButtonWidth / 2; _searchLabel.Height = UiTheme.ControlHeight;
             _searchLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft; _searchLabel.ForeColor = UiTheme.MutedText;
             top.Controls.Add(_searchLabel);
             top.Controls.Add(_searchBox);
-            top.Controls.Add(MakeButton("Yeni", ButtonKind.Primary, (s, e) => AddNew()));
-            top.Controls.Add(MakeButton("Düzenle", ButtonKind.Secondary, (s, e) => EditSelected()));
-            top.Controls.Add(MakeButton("Kopyala", ButtonKind.Secondary, (s, e) => CopySelected()));
-            top.Controls.Add(MakeButton("Sil", ButtonKind.Danger, (s, e) => DeleteSelected()));
-            top.Controls.Add(MakeButton("Yenile", ButtonKind.Ghost, (s, e) => Refresh_Click()));
+            top.Controls.Add(MakeButton(UiText.T("presets.new"), ButtonKind.Primary, (s, e) => AddNew()));
+            top.Controls.Add(MakeButton(UiText.T("presets.edit"), ButtonKind.Secondary, (s, e) => EditSelected()));
+            top.Controls.Add(MakeButton(UiText.T("presets.copy"), ButtonKind.Secondary, (s, e) => CopySelected()));
+            top.Controls.Add(MakeButton(UiText.T("common.delete"), ButtonKind.Danger, (s, e) => DeleteSelected()));
+            top.Controls.Add(MakeButton(UiText.T("presets.refresh"), ButtonKind.Ghost, (s, e) => Refresh_Click()));
             root.Controls.Add(top, 0, 0);
 
             // Kart ızgarası: kartlar soldan sağa dizilir, satır dolunca alta akar; sığmayınca dikey kaydırma.
@@ -199,7 +199,7 @@ namespace MyProject.UI.Presets
             _flow.WrapContents = true;
             _flow.FlowDirection = FlowDirection.LeftToRight;
 
-            _emptyLabel.Text = "Henüz presetiniz yok — 'Yeni' ile başlayın.";
+            _emptyLabel.Text = UiText.T("presets.empty");
             _emptyLabel.Dock = DockStyle.Top;
             _emptyLabel.Height = UiTheme.ControlHeight * 2;
             _emptyLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
@@ -408,7 +408,7 @@ namespace MyProject.UI.Presets
             {
                 if (RunEditDialog(dlg) == DialogResult.OK && dlg.SavedPreset != null)
                 {
-                    SetStatus("Preset kaydedildi.");
+                    SetStatus(UiText.T("presets.saved"));
                     ReloadList();
                     SelectById(dlg.SavedPreset.EffectPresetId);
                 }
@@ -418,12 +418,12 @@ namespace MyProject.UI.Presets
         private void EditSelected()
         {
             var p = SelectedPreset();
-            if (p == null) { SetStatus("Önce listeden bir preset seçin."); return; }
+            if (p == null) { SetStatus(UiText.T("presets.pickFirstDelete")); return; }
             using (var dlg = new PresetEditForm(p))
             {
                 if (RunEditDialog(dlg) == DialogResult.OK)
                 {
-                    SetStatus("Preset kaydedildi.");
+                    SetStatus(UiText.T("presets.saved"));
                     ReloadList();
                     SelectById(p.EffectPresetId);
                 }
@@ -433,11 +433,11 @@ namespace MyProject.UI.Presets
         private void CopySelected()
         {
             var p = SelectedPreset();
-            if (p == null) { SetStatus("Önce listeden bir preset seçin."); return; }
+            if (p == null) { SetStatus(UiText.T("presets.pickFirstDelete")); return; }
             var copy = new EffectPreset
             {
                 EffectPresetId = 0,
-                Name = p.Name + " (kopya)",
+                Name = UiText.F("presets.copyName", p.Name),
                 EffectDefinitionId = p.EffectDefinitionId,
                 ParamValuesJson = p.ParamValuesJson
             };
@@ -445,7 +445,7 @@ namespace MyProject.UI.Presets
             {
                 if (RunEditDialog(dlg) == DialogResult.OK && dlg.SavedPreset != null)
                 {
-                    SetStatus("Kopya kaydedildi.");
+                    SetStatus(UiText.T("presets.copySaved"));
                     ReloadList();
                     SelectById(dlg.SavedPreset.EffectPresetId);
                 }

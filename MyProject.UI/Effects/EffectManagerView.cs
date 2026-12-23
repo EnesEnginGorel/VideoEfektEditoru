@@ -24,10 +24,10 @@ namespace MyProject.UI.Effects
     public class EffectManagerView : UserControl
     {
         private const int SearchDelayMs = 300;
-        private const string NoPreviewText = "Önizleme için listeden bir efekt seçin";
+        private static string NoPreviewText => UiText.T("effects.pickToPreview");
 
         private readonly EffectLibraryService _service = new EffectLibraryService();
-        private readonly RoundInputBox _searchBox = new RoundInputBox { PlaceholderText = "Ara…", AccessibleName = "Efekt ara" };
+        private readonly RoundInputBox _searchBox = new RoundInputBox { PlaceholderText = UiText.T("library.searchPlaceholder"), AccessibleName = UiText.T("effects.searchName") };
         private readonly DataGridView _grid = new DataGridView();
         private readonly Label _emptyLabel = new Label();
         private readonly Label _statusLabel = new Label();
@@ -38,8 +38,8 @@ namespace MyProject.UI.Effects
         private bool _loadingList;
 
         // Ayrıntı kartı
-        private readonly CardPanel _detail = new CardPanel { HeaderText = "Seçili efekt" };
-        private readonly RoundImageBox _detailPreview = new RoundImageBox { AccessibleName = "Efekt döngü önizlemesi" };
+        private readonly CardPanel _detail = new CardPanel { HeaderText = UiText.T("effects.selected") };
+        private readonly RoundImageBox _detailPreview = new RoundImageBox { AccessibleName = UiText.T("effects.loopPreviewName") };
         private readonly Label _detailName = new Label();
         private readonly Label _detailCode = new Label();
         private readonly Label _detailInfo = new Label();
@@ -61,7 +61,7 @@ namespace MyProject.UI.Effects
         public EffectManagerView()
         {
             Dock = DockStyle.Fill;
-            Confirm = text => MessageBox.Show(this, text, "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            Confirm = text => MessageBox.Show(this, text, UiText.T("common.confirmTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
             PickBuiltIn = ShowBuiltInPicker;
 
             BuildLayout();
@@ -137,7 +137,8 @@ namespace MyProject.UI.Effects
             _items = _all.Where(e => needle.Length == 0
                 || LibraryPanel.Normalize(e.Name).Contains(needle)
                 || LibraryPanel.Normalize("user/" + e.Code).Contains(needle)
-                || LibraryPanel.Normalize(e.Category).Contains(needle)).ToList();
+                || LibraryPanel.Normalize(e.Category).Contains(needle)
+                || LibraryPanel.Normalize(EffectText.Category(e.Category)).Contains(needle)).ToList();
 
             _loadingList = true;   // satırlar silinip eklenirken seçim olayları ayrıntıyı titretmesin
             try
@@ -146,7 +147,7 @@ namespace MyProject.UI.Effects
                 foreach (var e in _items)
                 {
                     var when = e.UpdatedAt ?? e.CreatedAt;
-                    int row = _grid.Rows.Add(e.Name, "user/" + e.Code, e.Category, when.ToString("g"));
+                    int row = _grid.Rows.Add(e.Name, "user/" + e.Code, EffectText.Category(e.Category), when.ToString("g"));
                     _grid.Rows[row].Tag = e.EffectDefinitionId;
                 }
                 _emptyLabel.Visible = _all.Count == 0;
@@ -176,9 +177,9 @@ namespace MyProject.UI.Effects
         /// <summary>Silme onay metni: efekte bağlı preset varsa adları sayılır ve onlar da silinir.</summary>
         public static string BuildDeleteConfirmText(string effectName, IList<string> presetNames)
         {
-            string text = "'" + effectName + "' silinsin mi?";
+            string text = UiText.F("presets.confirmDelete", effectName);
             if (presetNames != null && presetNames.Count > 0)
-                text += " Bağlı " + presetNames.Count + " preset de silinecek: " + string.Join(", ", presetNames);
+                text += " " + UiText.F("effects.alsoDeletesPresets", presetNames.Count, string.Join(", ", presetNames));
             return text;
         }
 
@@ -186,13 +187,13 @@ namespace MyProject.UI.Effects
         public Result DeleteSelected()
         {
             var e = SelectedEffect();
-            if (e == null) return Result.Fail("Önce listeden bir efekt seçin.");
+            if (e == null) return Result.Fail(UiText.T("effects.pickFirst"));
 
             var usage = _service.GetEffectUsage(e.EffectDefinitionId);
             if (!usage.Success) { SetStatus(usage.Message); return Result.Fail(usage.Message); }
 
             if (!Confirm(BuildDeleteConfirmText(e.Name, usage.Data)))
-                return Result.Fail("Silme iptal edildi.");
+                return Result.Fail(UiText.T("presets.deleteCancelled"));
 
             var result = _service.DeleteUserEffect(e.EffectDefinitionId, usage.Data.Count > 0);
             SetStatus(result.Message);
@@ -214,7 +215,7 @@ namespace MyProject.UI.Effects
         public ShaderEditorForm OpenEditEditor()
         {
             var e = SelectedEffect();
-            if (e == null) { SetStatus("Önce listeden bir efekt seçin."); return null; }
+            if (e == null) { SetStatus(UiText.T("effects.pickFirst")); return null; }
             var fresh = _service.GetEffect(e.EffectDefinitionId);
             if (!fresh.Success) { SetStatus(fresh.Message); return null; }
             return ShowEditor(new ShaderEditorForm(fresh.Data.SkslCode, fresh.Data.EffectDefinitionId));
@@ -224,7 +225,7 @@ namespace MyProject.UI.Effects
         public ShaderEditorForm OpenCopyEditor(string builtInCode)
         {
             var source = _service.GetEffects().FirstOrDefault(x => x.IsBuiltIn && x.Code == builtInCode);
-            if (source == null) { SetStatus("'" + builtInCode + "' adlı yerleşik efekt bulunamadı."); return null; }
+            if (source == null) { SetStatus(UiText.F("effects.builtInMissing", builtInCode)); return null; }
             string text = EffectTemplates.CopyText(source.SkslCode, _all.Select(x => x.Code));
             return ShowEditor(new ShaderEditorForm(text, null));
         }
@@ -233,7 +234,7 @@ namespace MyProject.UI.Effects
         {
             editor.Saved += (s, e) =>
             {
-                SetStatus("Efekt kaydedildi: " + e.EffectRef);
+                SetStatus(UiText.F("effects.saved", e.EffectRef));
                 EditorEffectSource.ReloadUserEffects();   // ayrıntı önizlemesi kaydedilen yeni kodla çizilsin
                 ReloadList();
                 SelectById(e.EffectId);
@@ -254,7 +255,7 @@ namespace MyProject.UI.Effects
         {
             using (var dlg = new Form())
             {
-                dlg.Text = "Yerleşik efekt seç";
+                dlg.Text = UiText.T("effects.pickBuiltInTitle");
                 UiTheme.Apply(dlg);
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -267,8 +268,8 @@ namespace MyProject.UI.Effects
                 if (list.Items.Count > 0) list.SelectedIndex = 0;
                 list.DoubleClick += (s, e) => { if (list.SelectedItem != null) dlg.DialogResult = DialogResult.OK; };
 
-                var ok = new RoundButton { Text = "Kopyala", Kind = ButtonKind.Primary, DialogResult = DialogResult.OK, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight };
-                var cancel = new RoundButton { Text = "Vazgeç", Kind = ButtonKind.Secondary, DialogResult = DialogResult.Cancel, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight };
+                var ok = new RoundButton { Text = UiText.T("presets.copy"), Kind = ButtonKind.Primary, DialogResult = DialogResult.OK, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight };
+                var cancel = new RoundButton { Text = UiText.T("common.cancel"), Kind = ButtonKind.Secondary, DialogResult = DialogResult.Cancel, Width = UiTheme.ButtonWidth, Height = UiTheme.ControlHeight };
                 var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = UiTheme.ControlHeight + UiTheme.Space2 * 2, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(UiTheme.Space2) };
                 bottom.Controls.Add(cancel);
                 bottom.Controls.Add(ok);
@@ -286,7 +287,7 @@ namespace MyProject.UI.Effects
         private sealed class BuiltInItem
         {
             public EffectDefinition Definition;
-            public override string ToString() { return Definition.Name + " (" + Definition.Code + ")"; }
+            public override string ToString() { return EffectText.NameByCode(Definition.Code, Definition.Name) + " (" + Definition.Code + ")"; }
         }
 
         // ---------------------------------------------------------------- Ayrıntı kartı
@@ -319,10 +320,10 @@ namespace MyProject.UI.Effects
             _detailParamCount = parsed.Success ? parsed.Descriptor.Params.Count : 0;
             _detailName.Text = e.Name;
             _detailCode.Text = "user/" + e.Code;
-            _detailInfo.Text = e.Category + " · " + _detailParamCount + " parametre";
-            _detailDescription.Text = string.IsNullOrWhiteSpace(e.Description) ? "Açıklama yok." : e.Description;
-            _detailWeight.SetWeight("ölçülüyor", "ölçülüyor…");
-            _detailPreview.Message = "Önizleme hazırlanıyor…";
+            _detailInfo.Text = EffectText.Category(e.Category) + " · " + UiText.F("effects.paramCount", _detailParamCount);
+            _detailDescription.Text = string.IsNullOrWhiteSpace(e.Description) ? UiText.T("effects.noDescription") : e.Description;
+            _detailWeight.SetWeight("ölçülüyor", UiText.T("effects.measuring"));
+            _detailPreview.Message = UiText.T("effects.preparingPreview");
 
             string sksl = e.SkslCode;
             string effectRef = "user/" + e.Code;
@@ -338,12 +339,12 @@ namespace MyProject.UI.Effects
             _detailWeight.SetWeight(WeightText.Kind(trial), WeightText.For(trial));
             if (!trial.Ok)
             {
-                _detailPreview.Message = "Efekt derlenemiyor: " + trial.Problems[0];
+                _detailPreview.Message = UiText.F("effects.cannotCompile", trial.Problems[0]);
                 return;
             }
             if (trial.Weight == "çok ağır")
             {
-                _detailPreview.Message = "Efekt çok ağır; önizleme kapalı";
+                _detailPreview.Message = UiText.T("effects.tooHeavy");
                 return;
             }
             RequestLoop(seq, effectRef);
@@ -434,11 +435,11 @@ namespace MyProject.UI.Effects
             var top = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0) };
             _searchBox.Width = UiTheme.LabelWidth * 2;
             top.Controls.Add(_searchBox);
-            top.Controls.Add(MakeButton("Yeni", ButtonKind.Primary, UiTheme.ButtonWidth, (s, e) => OpenNewEditor()));
-            top.Controls.Add(MakeButton("Düzenle", ButtonKind.Secondary, UiTheme.ButtonWidth, (s, e) => OpenEditEditor()));
-            top.Controls.Add(MakeButton("Yerleşikten kopyala…", ButtonKind.Secondary, UiTheme.ButtonWidth + UiTheme.LabelWidth / 2, (s, e) => CopyFromBuiltIn()));
-            top.Controls.Add(MakeButton("Sil", ButtonKind.Danger, UiTheme.ButtonWidth, (s, e) => DeleteSelected()));
-            top.Controls.Add(MakeButton("Yenile", ButtonKind.Ghost, UiTheme.ButtonWidth, (s, e) => ReloadList()));
+            top.Controls.Add(MakeButton(UiText.T("presets.new"), ButtonKind.Primary, UiTheme.ButtonWidth, (s, e) => OpenNewEditor()));
+            top.Controls.Add(MakeButton(UiText.T("presets.edit"), ButtonKind.Secondary, UiTheme.ButtonWidth, (s, e) => OpenEditEditor()));
+            top.Controls.Add(MakeButton(UiText.T("effects.copyBuiltIn"), ButtonKind.Secondary, UiTheme.ButtonWidth + UiTheme.LabelWidth / 2, (s, e) => CopyFromBuiltIn()));
+            top.Controls.Add(MakeButton(UiText.T("common.delete"), ButtonKind.Danger, UiTheme.ButtonWidth, (s, e) => DeleteSelected()));
+            top.Controls.Add(MakeButton(UiText.T("presets.refresh"), ButtonKind.Ghost, UiTheme.ButtonWidth, (s, e) => ReloadList()));
             root.Controls.Add(top, 0, 0);
 
             // Orta: solda liste, sağda ayrıntı kartı
@@ -456,14 +457,14 @@ namespace MyProject.UI.Effects
             _grid.RowHeadersVisible = false;
             _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            _grid.AccessibleName = "Efekt listesi";
-            _grid.Columns.Add("name", "Ad");
-            _grid.Columns.Add("code", "Kod");
-            _grid.Columns.Add("category", "Kategori");
-            _grid.Columns.Add("when", "Güncellenme");
+            _grid.AccessibleName = UiText.T("effects.list");
+            _grid.Columns.Add("name", UiText.T("packs.name"));
+            _grid.Columns.Add("code", UiText.T("effects.code"));
+            _grid.Columns.Add("category", UiText.T("effects.category"));
+            _grid.Columns.Add("when", UiText.T("packs.updated"));
             _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) OpenEditEditor(); };
 
-            _emptyLabel.Text = "Henüz kendi efektiniz yok — 'Yeni' ile başlayın ya da 'Yerleşikten kopyala…' ile var olan bir efekti değiştirerek öğrenin.";
+            _emptyLabel.Text = UiText.T("effects.empty");
             _emptyLabel.Dock = DockStyle.Top;
             _emptyLabel.Height = _grid.ColumnHeadersHeight + UiTheme.RowHeight;
             _emptyLabel.Padding = new Padding(0, _grid.ColumnHeadersHeight, 0, 0);   // sütun başlıklarının altında dursun

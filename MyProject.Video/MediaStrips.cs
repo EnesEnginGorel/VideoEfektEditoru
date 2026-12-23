@@ -95,7 +95,9 @@ namespace MyProject.Video
             // fps=1000/ARALIK: saniyede 1000/ARALIK kare; ffmpeg her çıkış anına en yakın kaynak kareyi verir.
             // Etiketsiz kaynakta BT.709 matrisi (FrameReader ile aynı mantık), setsar=1 kare piksel.
             string matrix = string.IsNullOrEmpty(info.ColorSpace) ? ":in_color_matrix=bt709" : "";
-            string filter = "fps=1000/" + FfmpegProcess.Inv(intervalMs) + ",scale=" + FfmpegProcess.Inv(width) + ":" + FfmpegProcess.Inv(heightPx)
+            // G83: alfalı kopyada renk, küçültmeden ÖNCE alfa ile çarpılır; şerit baytları önceden çarpılmış gelir (arayüz öyle çizer)
+            string alpha = MediaImporter.IsAlphaWorkingCopy(path) ? "format=gbrap,premultiply=inplace=1," : "";
+            string filter = "fps=1000/" + FfmpegProcess.Inv(intervalMs) + "," + alpha + "scale=" + FfmpegProcess.Inv(width) + ":" + FfmpegProcess.Inv(heightPx)
                 + ":flags=bilinear" + matrix + ",setsar=1";
             string args = "-nostdin -v error -i " + FfmpegProcess.Quote(path) + " -an -sn -dn -vf " + FfmpegProcess.Quote(filter)
                 + " -f rawvideo -pix_fmt bgra pipe:1";

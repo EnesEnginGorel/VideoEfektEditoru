@@ -27,7 +27,7 @@ namespace MyProject.UI.Editor
         public FullscreenPreviewForm(PreviewPlayer player, FrameRate fps, Screen screen)
         {
             if (player == null) throw new ArgumentNullException("player");
-            Text = "Tam ekran önizleme";
+            Text = UiText.T("editor.fullscreenTitle");
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;

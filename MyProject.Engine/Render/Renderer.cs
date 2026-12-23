@@ -27,6 +27,8 @@ namespace MyProject.Engine.Render
         private readonly IEffectSource _effects;
         private readonly EffectCache _cache = new EffectCache();
         private readonly EffectChain _chain = new EffectChain();
+        // Hazır efektler ve oturdukları kareler (G100); her karede yalnız o karede etkin olanlar zincire konur
+        private readonly List<KeyValuePair<FrameSpan, EffectInstance>> _items = new List<KeyValuePair<FrameSpan, EffectInstance>>();
         private FrameRate _fps;
         private bool _prepared;
         private readonly GpuDevice _gpu;
@@ -88,32 +90,35 @@ namespace MyProject.Engine.Render
         {
             if (snapshot == null) throw new ArgumentNullException("snapshot");
             var result = new RenderPrepareResult();
-            _chain.Items.Clear();
+            _items.Clear();
             _prepared = false;
 
             FrameRate fps;
             if (!FrameRate.TryParse(snapshot.Fps, out fps) || !fps.IsValid)
             {
-                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, "Belgedeki kare hızı anlaşılamadı: \"" + snapshot.Fps + "\".",
-                    "kesir olarak verin: \"30/1\", \"30000/1001\"", "fps"));
+                result.Errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.clipTime.couldNotReadTheFrameRate", "Belgedeki kare hızı anlaşılamadı: \"{0}\".", snapshot.Fps),
+                    Msg.T("engine.render.giveItAsAFraction30", "kesir olarak verin: \"30/1\", \"30000/1001\""), "fps"));
                 return result;
             }
             _fps = fps;
             _chain.Fps = fps.Value;
             result.Fps = fps;
+            var grid = new FrameGrid(snapshot, fps);
 
-            Track track = snapshot.EffectsTrack;
-            if (track != null)
+            // G94: BÜTÜN effects izleri, alttan üste. Eskiden yalnız İLK iz okunuyordu: ilk iz boş, efekt ikinci izdeyse efekt sessizce kayboluyordu.
+            for (int trackIndex = 0; trackIndex < snapshot.Tracks.Count; trackIndex++)
             {
-                int trackIndex = snapshot.Tracks.IndexOf(track);
+                Track track = snapshot.Tracks[trackIndex];
                 for (int i = 0; i < track.Items.Count; i++)
                 {
                     EffectInstance inst = BuildInstance(track.Items[i], "tracks[" + trackIndex + "].items[" + i + "]", result.Errors);
                     if (inst == null) continue;
-                    _chain.Items.Add(inst);
+                    FrameSpan span = grid.Of(track.Items[i]);
+                    inst.StartSeconds = span.OriginMs / 1000.0;
+                    _items.Add(new KeyValuePair<FrameSpan, EffectInstance>(span, inst));
                 }
             }
-            result.ActiveItemCount = _chain.Items.Count;
+            result.ActiveItemCount = _items.Count;
             _prepared = true;
             return result;
         }
@@ -132,6 +137,9 @@ namespace MyProject.Engine.Render
             if (!_prepared)
                 throw new InvalidOperationException("Renderer hazır değil: önce Prepare(belge) çağırın (sonucunda kare hızı hatası olmadığından emin olun).");
             double seconds = TimeMap.MsOfFrame(_fps, frameIndex) / 1000.0;
+            _chain.Items.Clear();
+            foreach (KeyValuePair<FrameSpan, EffectInstance> it in _items)
+                if (it.Key.Contains(frameIndex)) _chain.Items.Add(it.Value);
             if (_useGpu)
             {
                 try

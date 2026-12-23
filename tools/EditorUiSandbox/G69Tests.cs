@@ -32,7 +32,7 @@ namespace EditorUiSandbox
         /// <summary>Gerçek fare yoluyla menü satırı; açılmazsa BİLGİ yazar ve doğrudan çağırır.</summary>
         private static bool G69Menu(MyProject.UI.Editor.Beats.BeatsToolbar beats, string text, Action fallback)
         {
-            if (G46Menu(beats.BeatsButton, beats.BeatsMenu, text)) return true;
+            if (G46Menu(beats, text)) return true;
             Console.WriteLine("  BİLGİ  '" + text + "' menüsü gerçek fareyle açılmadı (kilitli oturum olabilir): gerçek fare adımı atlandı, BM kilitsiz koşsun; doğrudan çağrıyla sürülüyor");
             fallback();
             return false;

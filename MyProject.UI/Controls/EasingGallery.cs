@@ -29,7 +29,7 @@ namespace MyProject.UI.Controls
 
         private sealed class Cell
         {
-            public string Name;     // null = "Özel…"
+            public string Name;     // null = UiText.T("curve.customMore")
             public Rectangle Rect;
             public int Row, Col;    // ızgara konumu (Özel… son satırda tek hücre, 3 sütunu kaplar)
         }
@@ -59,7 +59,7 @@ namespace MyProject.UI.Controls
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                      | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             TabStop = true;
-            AccessibleName = "Eğri galerisi";
+            AccessibleName = UiText.T("curve.galleryName");
             Build();
             Size = DefaultSize;
             _anim.Interval = UiTheme.GalleryFrameMs;
@@ -203,7 +203,7 @@ namespace MyProject.UI.Controls
             {
                 _bezierHost = new Panel { Dock = DockStyle.Fill, Visible = false };
                 _bezier = new BezierEditor { Dock = DockStyle.Top };
-                _back = new RoundButton { Text = "‹ Galeri", Kind = ButtonKind.Ghost, Dock = DockStyle.Top, Height = UiTheme.ButtonHeight, AccessibleName = "Galeriye dön" };
+                _back = new RoundButton { Text = UiText.T("curve.back"), Kind = ButtonKind.Ghost, Dock = DockStyle.Top, Height = UiTheme.ButtonHeight, AccessibleName = UiText.T("curve.backName") };
                 _back.Click += (s, e) => HideBezier();
                 _bezier.ValueChanged += (s, e) => RaiseBezier(false);
                 _bezier.ValueCommitted += (s, e) => RaiseBezier(true);
@@ -318,7 +318,7 @@ namespace MyProject.UI.Controls
         {
             int shown = _hover >= 0 ? _hover : (Focused ? _focus : -1);
             string name = shown >= 0 ? _cells[shown].Name : null;
-            _tipText = shown < 0 ? string.Empty : name == null ? "Özel…: iki tutamakla kendi eğrini çiz (CSS cubic-bezier)" : name + ": " + Easing.Describe(name);
+            _tipText = shown < 0 ? string.Empty : name == null ? UiText.T("curve.customTip") : name + ": " + EngineText.Of(Easing.DescribeText(name));
             _tip.SetToolTip(this, _tipText);
             if (shown >= 0 && name != null && !InBezierMode) { _clock.Restart(); _anim.Start(); }
             else _anim.Stop();
@@ -346,7 +346,7 @@ namespace MyProject.UI.Controls
             for (int row = 0; row < Rows; row++)
             {
                 Rectangle first = _cells[NearestInRow(row, 0)].Rect;
-                string label = row == 0 ? "Klasik" : row == 1 ? string.Empty : row == Rows - 1 ? "Özel" : FamilyNames[row - 2];
+                string label = row == 0 ? UiText.T("curve.classic") : row == 1 ? string.Empty : row == Rows - 1 ? UiText.T("curve.custom") : FamilyNames[row - 2];
                 var lr = new Rectangle(Pad, first.Top, UiTheme.GalleryLabelWidth - UiTheme.Space1, first.Height);
                 TextRenderer.DrawText(g, label, UiTheme.CaptionFont, lr, UiTheme.MutedText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
@@ -371,7 +371,7 @@ namespace MyProject.UI.Controls
 
             if (cell.Name == null)
             {
-                TextRenderer.DrawText(g, "Özel…", UiTheme.CaptionFont, cell.Rect, selected ? UiTheme.Text : UiTheme.MutedText,
+                TextRenderer.DrawText(g, UiText.T("curve.customMore"), UiTheme.CaptionFont, cell.Rect, selected ? UiTheme.Text : UiTheme.MutedText,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 return;
             }
@@ -416,7 +416,7 @@ namespace MyProject.UI.Controls
             StartPosition = FormStartPosition.Manual;
             KeyPreview = false;
             Padding = new Padding(1);
-            AccessibleName = "Eğri galerisi penceresi";
+            AccessibleName = UiText.T("curve.galleryWindow");
             _gallery.Location = new Point(1, 1);   // Dock değil: galeri Bezier kipinde boyunu değiştirir, pencere ona uyar
             _gallery.Current = current;
             Controls.Add(_gallery);

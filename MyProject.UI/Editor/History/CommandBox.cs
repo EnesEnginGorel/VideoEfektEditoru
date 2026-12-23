@@ -20,8 +20,8 @@ namespace MyProject.UI.Editor
         public const int MaxRecall = 20;
         private const int MaxSuggest = 5;
 
-        private readonly RoundInputBox _input = new RoundInputBox { PlaceholderText = "komut yazın, ör. addMarker {\"atMs\":1000}", AccessibleName = "Komut kutusu" };
-        private readonly RoundButton _run = new RoundButton { Text = "Çalıştır", AccessibleName = "Komutu çalıştır" };
+        private readonly RoundInputBox _input = new RoundInputBox { PlaceholderText = UiText.T("history.commandHint"), AccessibleName = UiText.T("history.commandBox") };
+        private readonly RoundButton _run = new RoundButton { Text = UiText.T("history.run"), AccessibleName = UiText.T("history.runName") };
         private readonly Label _suggest = new Label { AutoSize = false, AutoEllipsis = true, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         private readonly Label _result = new Label { AutoSize = false, AutoEllipsis = true, TextAlign = System.Drawing.ContentAlignment.TopLeft };
         private readonly List<string> _recall = new List<string>();
@@ -90,14 +90,14 @@ namespace MyProject.UI.Editor
             if (r.Ok)
             {
                 string shown = r.CreatedIds.Count > 0 ? " → " + string.Join(", ", r.CreatedIds) : "";
-                ShowResult("✓ " + CommandName(text) + shown + (r.Warnings.Count > 0 ? "  (uyarı: " + r.Warnings[0] + ")" : ""), false);
+                ShowResult("✓ " + CommandName(text) + shown + (r.Warnings.Count > 0 ? UiText.F("history.warning", EngineText.Warnings(r)[0]) : ""), false);
                 Remember(text);
                 SetText("");
             }
             else
             {
                 EngineError e = r.Errors[0];
-                ShowResult(e.Message + (string.IsNullOrEmpty(e.Hint) ? "" : " " + e.Hint), true);
+                ShowResult(EngineText.Message(e) + (string.IsNullOrEmpty(e.Hint) ? "" : " " + EngineText.Hint(e)), true);
                 Remember(text);
             }
             _recallIndex = _recall.Count;
@@ -190,7 +190,7 @@ namespace MyProject.UI.Editor
                 if (_matches.Count == 0) _matches = all.Where(n => n.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 if (_matches.Count > MaxSuggest) _matches = _matches.GetRange(0, MaxSuggest);
             }
-            _suggest.Text = _matches.Count == 0 ? "" : "Tab = tamamla:  " + string.Join("   ", _matches);
+            _suggest.Text = _matches.Count == 0 ? "" : UiText.F("history.tabComplete", string.Join("   ", _matches));
         }
 
         /// <summary>Tab: ilk öneriyi yazar (zaten yazılıysa sıradakine geçer) .</summary>

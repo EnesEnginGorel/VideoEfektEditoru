@@ -33,6 +33,7 @@ namespace VfxMcp
                     {
                         ["input"] = Str("Proje dosyası (.vfxproj) ya da video/ses dosyası, tam yol (örn. " + ProjectExample + " ya da " + AudioExample + ")."),
                         ["force"] = Bool("true: önbelleği yok say, yeniden analiz et (varsayılan false)."),
+                        ["score"] = Bool("true: video medyalarına an puanı da ekle (netlik, pozlama, hareket, hareketin ani değiştiği an; en iyi 5 an kaynak zamanında)."),
                         ["cacheDir"] = Str("İsteğe bağlı: video çalışma kopyalarının önbellek klasörü, tam yol (yalnız video dosyası verilirse).")
                     }, "input"),
                     ReadOnly = true,
@@ -45,7 +46,8 @@ namespace VfxMcp
                         + "Projede zamanlar PROJE zamanındadır (klip başlangıcı/kırpma/hız hesaba katılır). 'Müziğin her vuruşuna flaş' gibi isteklerde: bu aracı place='flash' (efekt kodu, list_effects'ten) "
                         + "ile çağır — tüm vuruşlara efektler TEK atomik adımda eklenir ve proje kaydedilir; every=2 her ikinci vuruşa, every=4 yalnız ölçü başlarına koyar. "
                         + "offsetMs (varsayılan −40): efekt vuruştan biraz ÖNCE başlasın ki tepe noktası vuruşa denk gelsin. addMarkers=true her vuruşa işaret koyar. "
-                        + "Güven < 0,3 ise (vuruşsuz ses) place/addMarkers reddedilir (LOW_CONFIDENCE); minConfidence=0 ile zorlanır. Sonra lint ve contact_sheet ile sonucu kontrol et.",
+                        + "Güven < 0,3 ise (vuruşsuz ses) place/addMarkers reddedilir (LOW_CONFIDENCE); minConfidence=0 ile zorlanır. Sonra lint ve contact_sheet ile sonucu kontrol et. "
+                        + "cuts=true: kesim–vuruş raporu (her kesmenin en yakın vuruşa işaretli sapması ms, ≤ 70 ms oranı, medyan, en kötü 5); kurgu vuruşa oturdu mu sorusunun sayısal cevabı.",
                     InputSchema = Schema(new JObject
                     {
                         ["input"] = Str("Proje dosyası (.vfxproj) ya da video/ses dosyası, tam yol. place/addMarkers yalnız proje ile çalışır."),
@@ -53,6 +55,7 @@ namespace VfxMcp
                         ["accentsOnly"] = Bool("true: yalnız accent (en güçlü %10) vuruşlar."),
                         ["every"] = Int("Her N'inci vuruş (1 = hepsi, 2 = her ikinci, 4 = her dördüncü = ölçü başları). İlk ölçü başından sayılır.", 1, BeatPlacement.MaxEvery),
                         ["media"] = Str("İsteğe bağlı: hangi medyanın vuruşları (örn. \"md_2\"). Verilmezse zaman çizgisinde en çok yer kaplayan (vuruş güveni düşükse güvenilir olan) seçilir."),
+                        ["cuts"] = Bool("true: kesim–vuruş sapma raporu (yalnız proje; hiçbir şey değiştirmez)."),
                         ["addMarkers"] = Bool("true: her seçili vuruşa işaret (marker) koy ve projeyi kaydet."),
                         ["label"] = Str("addMarkers için işaret adı (varsayılan \"vuruş\")."),
                         ["place"] = Str("Efekt kodu (örn. \"flash\"): her seçili vuruşa bu efekti koy ve projeyi kaydet. Kodlar list_effects'te."),
@@ -98,8 +101,9 @@ namespace VfxMcp
                 {
                     Name = "lint",
                     Description = "Projeyi denetler; bulgular {kind, severity (error|warning|info), atMs, message (ne yanlış + nasıl düzelir)}. "
-                        + "Render'sız: aynı efekt art arda (< 300 ms), 60 sn'de aynı efekt > 2, saniyede > 3 flaş/darbe (ışığa duyarlılık), görüntüsüz boşluk, tekdüze klip süreleri. "
-                        + "fast=false (varsayılan) ayrıca ≤ 480p render eder: ilk/son kare siyah, donmuş görüntü, çıktı ses yüksekliği (−14 LUFS ±2 dışı) ve gerçek tepe (> −1 dBTP). "
+                        + "Render'sız: aynı efekt art arda (< 300 ms), 60 sn'de aynı efekt > 2, saniyede > 3 flaş/darbe (ışığa duyarlılık), görüntüsüz boşluk, tekdüze klip süreleri, 3 kareden kısa artık klip. "
+                        + "fast=false (varsayılan) ayrıca ≤ 480p render eder: ilk/son kare siyah, ortada > 2 kare siyah, ÖLÇÜLEN flaş ve doygun kırmızı flaş (resmî uygunluk testi değildir), donmuş görüntü, "
+                        + "müzikli projede > 5 sn iç sessizlik, çıktı ses yüksekliği (−14 LUFS ±2 dışı) ve gerçek tepe (> −1 dBTP). "
                         + "ok=false yalnız 'error' varsa. Kurgu bitince export_video'dan önce çağır.",
                     InputSchema = Schema(new JObject
                     {
@@ -178,6 +182,7 @@ namespace VfxMcp
             var warnings = new List<string>();
             AnalysisInput input = OpenAnalysis(a, "input", ProjectExample, a.Bool("force", false), false, progress, ct, warnings);
             JObject report = AnalysisReports.AnalyzeReport(input);
+            if (a.Bool("score", false)) AnalysisReports.AddClipScores(report, input, a.Bool("force", false), ct);   // G86
             foreach (string w in warnings) ((JArray)report["warnings"]).Add(w);
             bool ok = (bool)report["ok"];
             int good = input.Media.Count(m => m.Analysis != null);
@@ -206,6 +211,9 @@ namespace VfxMcp
             var warnings = new List<string>();
             string inputPath = a.ExistingFile("input", null, ProjectExample);
             bool isProject = inputPath.EndsWith(".vfxproj", StringComparison.OrdinalIgnoreCase);
+            bool cuts = a.Bool("cuts", false);
+            if (cuts && (addMarkers || place != null)) throw new ToolException(ErrorCodes.InvalidValue, "'cuts' yalnız rapor verir; addMarkers/place ile birlikte kullanılmaz.", "iki ayrı çağrı yapın", "cuts");
+            if (cuts && !isProject) throw new ToolException(ErrorCodes.InvalidValue, "cuts bir proje dosyası (.vfxproj) ister, verilen: " + Path.GetFileName(inputPath) + ".", "input olarak proje dosyasını verin", "input");
             if ((addMarkers || place != null) && !isProject)
                 throw new ToolException(ErrorCodes.InvalidValue, "addMarkers/place bir proje dosyası (.vfxproj) ister, verilen: " + Path.GetFileName(inputPath) + ".",
                     "önce new_project ile proje açın, sonra input olarak onu verin", "input");
@@ -214,11 +222,14 @@ namespace VfxMcp
             AnalysisInput input = OpenAnalysis(a, "input", ProjectExample, false, false, progress, ct, warnings);
             BeatsQuery q = AnalysisReports.QueryBeats(input, media, filter);
             if (q.Error != null) return Failure(new List<EngineError> { q.Error }, "Vuruşlar alınamadı.");
-            JObject report = AnalysisReports.BeatsReport(input, q);
+            JObject report = cuts ? CutReport.Report(input, q) : AnalysisReports.BeatsReport(input, q);
             foreach (string w in warnings) ((JArray)report["warnings"]).Add(w);
             MediaAnalysis an = q.Source.Analysis;
             string head = "BPM " + an.Bpm.ToString("0.0", CultureInfo.InvariantCulture) + ", güven " + an.Confidence.ToString("0.00", CultureInfo.InvariantCulture) + (q.LowConfidence ? " (DÜŞÜK)" : "")
                 + ", " + q.Selected.Count + "/" + q.All.Count + " vuruş";
+            if (cuts)
+                return new ToolOutput { Ok = true, Json = report, Summary = head + "; " + report["cutCount"] + " kesmenin " + (report["onBeatCount"] ?? 0) + "'i vuruşta (±" + report["thresholdMs"] + " ms)"
+                    + (report["medianMs"] == null ? "." : ", medyan sapma " + ((double)report["medianMs"]).ToString("0.#", CultureInfo.InvariantCulture) + " ms.") };
             if (!addMarkers && place == null) return new ToolOutput { Ok = true, Json = report, Summary = head + "." };
 
             if (q.Selected.Count == 0)

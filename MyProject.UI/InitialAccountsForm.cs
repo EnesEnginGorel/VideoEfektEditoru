@@ -15,7 +15,7 @@ namespace MyProject.UI
 
         public InitialAccountsForm(InitialAccountsInfo info)
         {
-            Text = "İlk kurulum - geçici parolalar";
+            Text = UiText.T("initial.title");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
@@ -33,21 +33,21 @@ namespace MyProject.UI
                 Dock = DockStyle.Fill
             };
 
-            var title = new Label { Text = "Hesaplarınız hazır", AutoSize = true, Font = UiTheme.HeaderFont, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
+            var title = new Label { Text = UiText.T("initial.heading"), AutoSize = true, Font = UiTheme.HeaderFont, Margin = new Padding(0, 0, 0, UiTheme.Space2) };
             layout.Controls.Add(title);
 
             var note = new Label
             {
-                Text = "Bu parolalar tekrar gösterilmez; ilk girişte değiştirilecek.",
+                Text = UiText.T("initial.note"),
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, UiTheme.Space4),
                 Tag = "muted"
             };
             layout.Controls.Add(note);
 
-            _copyText = AddAccount(layout, "Yönetici (Admin)", info.AdminEmail, info.AdminPassword);
+            _copyText = AddAccount(layout, UiText.T("initial.admin"), info.AdminEmail, info.AdminPassword);
             if (!string.IsNullOrEmpty(info.UserEmail))
-                _copyText += Environment.NewLine + AddAccount(layout, "Kullanıcı (User)", info.UserEmail, info.UserPassword);
+                _copyText += Environment.NewLine + AddAccount(layout, UiText.T("initial.user"), info.UserEmail, info.UserPassword);
 
             var buttons = new FlowLayoutPanel
             {
@@ -57,12 +57,12 @@ namespace MyProject.UI
                 Dock = DockStyle.Fill,
                 Margin = new Padding(0, UiTheme.Space3, 0, 0)
             };
-            var ok = new RoundButton { Text = "Tamam", Kind = ButtonKind.Primary, DialogResult = DialogResult.OK, AutoSize = true };
-            var copy = new RoundButton { Text = "Kopyala", Kind = ButtonKind.Secondary, AutoSize = true };
+            var ok = new RoundButton { Text = UiText.T("initial.ok"), Kind = ButtonKind.Primary, DialogResult = DialogResult.OK, AutoSize = true };
+            var copy = new RoundButton { Text = UiText.T("initial.copy"), Kind = ButtonKind.Secondary, AutoSize = true };
             copy.Click += (s, e) =>
             {
-                try { Clipboard.SetText(_copyText); copy.Text = "Kopyalandı"; }
-                catch (Exception ex) { copy.Text = "Kopyalanamadı"; Console.Error.WriteLine(ex.Message); }
+                try { Clipboard.SetText(_copyText); copy.Text = UiText.T("initial.copied"); }
+                catch (Exception ex) { copy.Text = UiText.T("initial.copyFailed"); Console.Error.WriteLine(ex.Message); }
             };
             buttons.Controls.Add(ok);
             buttons.Controls.Add(copy);
@@ -78,12 +78,12 @@ namespace MyProject.UI
         private static string AddAccount(TableLayoutPanel layout, string role, string email, string password)
         {
             var head = new Label { Text = role, AutoSize = true, Font = UiTheme.BoldFont, Margin = new Padding(0, 0, 0, UiTheme.SmallGap) };
-            var mail = new Label { Text = "E-posta: " + email, AutoSize = true, Margin = new Padding(0, 0, 0, UiTheme.SmallGap) };
-            var pass = new Label { Text = "Geçici parola: " + password, AutoSize = true, Font = UiTheme.MonoFont, Margin = new Padding(0, 0, 0, UiTheme.Space4) };
+            var mail = new Label { Text = UiText.F("initial.email", email), AutoSize = true, Margin = new Padding(0, 0, 0, UiTheme.SmallGap) };
+            var pass = new Label { Text = UiText.F("initial.tempPassword", password), AutoSize = true, Font = UiTheme.MonoFont, Margin = new Padding(0, 0, 0, UiTheme.Space4) };
             layout.Controls.Add(head);
             layout.Controls.Add(mail);
             layout.Controls.Add(pass);
-            return role + Environment.NewLine + "E-posta: " + email + Environment.NewLine + "Geçici parola: " + password + Environment.NewLine;
+            return role + Environment.NewLine + UiText.F("initial.email", email) + Environment.NewLine + UiText.F("initial.tempPassword", password) + Environment.NewLine;
         }
     }
 }

@@ -80,6 +80,15 @@ namespace EffectsSandbox
             Step("G63-b. Renk anahtarı hızlandırması: görüntü bayt bayt aynı + 1080p hız", StepG63bAll);
             Step("G69. Radyal patlama (radialburst): dilimler, tohum, Güç 0–2, biçimler, hız", StepG69All);
             Step("G70. Güç üst sınırı (intensityMax): biçim + her efektte Güç 1 ↔ 2 ölçümü", StepG70All);
+            Step("G82. glow: büyük parlak alanlarda sütlenme ölçümü", StepG82Glow);
+            Step("K1. Çekirdek efektler 1: darbe sarsıntısı, yaylı zoom, pürüzsüz geçişler", StepK1All);
+            Step("G80-A. @showIf ayrıştırma ve katalog", StepG80ShowIfParse);
+            Step("G80-D. Etkisiz ayar taraması (bütün sayı parametreleri) + koşul doğruluğu + bilerek-boz", StepG80Sweep);
+            Step("K2. Çekirdek efektler 2: darbe karesi, renk kayması vuruşu, ışık süpürmesi", StepK2All);
+            Step("T4-1. Bokeh küreleri, anamorfik çizgi, pürüzsüz bulanıklıklar: kabul ölçümleri", StepT41All);
+            Step("T4-2. Edit görünümü 2: streak, bokeh, kenar ışığı, glow küçük kaynak", StepT42All);
+            Step("G102. Görünüm, darbe karesi v2, dört küçük glitch", StepG102All);
+            Step("HIZ-G102. 1080p ms/kare", G102Speed);
             total.Stop();
 
             Console.WriteLine();
@@ -102,10 +111,28 @@ namespace EffectsSandbox
             // geliştirme kolaylığı: EFFECTSSANDBOX_ONLY=G58 yalnız başlığı "G58" ile başlayan adımları koşar (check.ps1 bunu ayarlamaz: hepsi koşar)
             string only = Environment.GetEnvironmentVariable("EFFECTSSANDBOX_ONLY");
             if (only != null && !title.StartsWith(only, StringComparison.Ordinal)) return;
+            if (!InPart(title)) return;
+            var sw = Stopwatch.StartNew();
             Console.WriteLine();
             Console.WriteLine("== " + title + " ==");
             try { body(); }
             catch (Exception ex) { Check(title + " (beklenmeyen istisna)", false, ex.GetType().Name + ": " + ex.Message + Environment.NewLine + ex.StackTrace); }
+            Console.WriteLine("  ADIM " + title.Split(' ')[0] + ": " + sw.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " sn");
+        }
+
+        private static int _partIndex;
+
+        /// <summary>
+        /// EFFECTSSANDBOX_PART=1..4 → yalnız o parça (dördü, ayrı TEMP klasörleriyle aynı anda koşabilir); değişken yoksa hepsi koşar.
+        /// 1 = birbirinin sonucunu kullanan numaralı temel adımlar (1–15); G/K/T adımları bağımsızdır, sırayla 2, 3 ve 4'e dağıtılır.
+        /// </summary>
+        private static bool InPart(string title)
+        {
+            string text = Environment.GetEnvironmentVariable("EFFECTSSANDBOX_PART");
+            if (string.IsNullOrEmpty(text)) return true;
+            if (text.Length != 1 || text[0] < '1' || text[0] > '4') throw new ArgumentException("EFFECTSSANDBOX_PART 1..4 olmalı (verilen: " + text + ").");
+            int part = char.IsDigit(title[0]) ? 1 : 2 + _partIndex++ % 3;
+            return part == text[0] - '0';
         }
 
         private static void Check(string name, bool ok, string detail = null)
@@ -250,7 +277,7 @@ namespace EffectsSandbox
             Check("Prelude satır sayısı dosyadan hesaplandı (G41: prelude büyüdü; sayı = metindeki \n sayısı)", EffectCompiler.PreludeLineCount == EffectCompiler.Prelude.Count(ch => ch == (char)10), "satır=" + EffectCompiler.PreludeLineCount);
 
             var all = BuiltInEffects.LoadAll();
-            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey" && !e.Code.StartsWith("sc_", StringComparison.Ordinal) && e.Code != "radialburst") == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
+            Check("16 yerleşik efekt yüklendi (_prelude hariç)", all.Count(e => !e.Code.StartsWith("st_", StringComparison.Ordinal) && !G58Codes.Contains(e.Code) && !G51Codes.Contains(e.Code) && e.Code != "colorkey" && !e.Code.StartsWith("sc_", StringComparison.Ordinal) && e.Code != "radialburst" && !K1Codes.Contains(e.Code) && !K2Codes.Contains(e.Code) && !G102Codes.Contains(e.Code) && !T41Codes.Contains(e.Code) && e.Code != "rimlight") == AllCodes.Length, string.Join(", ", all.Select(e => e.Code)));   // G33: st_ ilk parti efektleri Program.G33.cs'te sınanır
 
             // G25: kategori listesi tek kaynak (EffectCategories)
             Check("EffectCategories.All sırası: Darbe, Renk, Bozulma, Doku, Çerçeve, Işık, Stil, Doğa, Genel (G51: Stil ve Doğa eklendi; ilk altı ve 'Genel' sonda aynı)",
@@ -1015,7 +1042,7 @@ namespace EffectsSandbox
 
         // Bilerek ağır efektler: pikselde 12 örnek ortalar; CPU Skia'da 1080p'de bir image.eval ≈ 15 ms → 12 × 15 ≈ 180 ms/kare.
         // Kabul (BM kararı, G29-b): kısa darbe efektleri, 480p önizlemede ~40 ms; örnek azaltmak izde "hayalet" kopyalar bırakır. Sınır 250 ms.
-        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur", "sparks", "sc_bokeh" }; // K-043: sparks ağır efekt; yeniden tasarım sonra; G52: sc_bokeh = 32 örnekli mercek bulanıklığı
+        private static readonly HashSet<string> HeavyByDesign = new HashSet<string> { "zoomblur", "motionblur", "sparks", "sc_bokeh", "hitshake", "zoomhit" }; // K-043: sparks ağır efekt; yeniden tasarım sonra; G52: sc_bokeh = 32 örnekli mercek bulanıklığı
 
         private static void Step14Speed1080()
         {

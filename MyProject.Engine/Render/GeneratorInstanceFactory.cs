@@ -21,8 +21,8 @@ namespace MyProject.Engine.Render
             if (descriptor == null)
             {
                 List<string> codes = GeneratorLibrary.AllCodes(effects);
-                errors.Add(new EngineError(ErrorCodes.UnknownEffect, clip.Id + ": bilinmeyen üretici '" + item.Effect + "'. Geçerli üreticiler: " + string.Join(", ", codes) + ".",
-                    Suggest.Hint(item.Effect, codes, "geçerli üreticiler"), path + ".effect"));
+                errors.Add(new EngineError(ErrorCodes.UnknownEffect, Msg.T("engine.render.unknownGeneratorValidGenerators", "{0}: bilinmeyen üretici '{1}'. Geçerli üreticiler: {2}.", clip.Id, item.Effect, string.Join(", ", codes)),
+                    Suggest.Hint(item.Effect, codes, Msg.T("engine.label.validGenerators", "geçerli üreticiler")), path + ".effect"));
                 return null;
             }
 
@@ -34,16 +34,16 @@ namespace MyProject.Engine.Render
             PresetParseResult parsed = PresetValues.TryParse(preset.ToString(Formatting.None), descriptor);
             if (!parsed.Success)
             {
-                errors.Add(new EngineError(ErrorCodes.InvalidValue, item.Id + ": parametreler geçersiz: " + string.Join("; ", parsed.Errors),
-                    "üreticinin parametre aralıklarına bakın (vfxcli catalog --generators)", path + ".params"));
+                errors.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.render.invalidParameters", "{0}: parametreler geçersiz: {1}", item.Id, string.Join("; ", parsed.Errors)),
+                    Msg.T("engine.render.checkTheParameterRangesOfThe2", "üreticinin parametre aralıklarına bakın (vfxcli catalog --generators)"), path + ".params"));
                 return null;
             }
 
             CachedEffect cached = cache.Get("generator:" + item.Effect, descriptor);
             if (cached.Effect == null)
             {
-                errors.Add(new EngineError(ErrorCodes.CompileError, item.Id + ": '" + item.Effect + "' üreticisi derlenemedi: " + cached.ErrorText,
-                    "üretici dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md §17)", path + ".effect"));
+                errors.Add(new EngineError(ErrorCodes.CompileError, Msg.T("engine.render.generatorCouldNotBeCompiled", "{0}: '{1}' üreticisi derlenemedi: {2}", item.Id, item.Effect, cached.ErrorText),
+                    Msg.T("engine.render.fixTheLineInTheGenerator", "üretici dosyasındaki ilgili satırı düzeltin (docs\\EFEKT_YAZMA.md §17)"), path + ".effect"));
                 return null;
             }
 

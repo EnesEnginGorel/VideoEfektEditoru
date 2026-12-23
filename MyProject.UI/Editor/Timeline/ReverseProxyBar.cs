@@ -23,8 +23,8 @@ namespace MyProject.UI.Editor
     {
         public enum BarState { Idle, Working, Cancelled, Failed }
 
-        public const string CancelText = "İptal";
-        public const string RetryText = "Yeniden dene";
+        public static string CancelText { get { return UiText.T("common.abort"); } }
+        public static string RetryText { get { return UiText.T("proxy.retry"); } }
 
         private sealed class Job
         {
@@ -56,7 +56,7 @@ namespace MyProject.UI.Editor
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Size = new Size(UiTheme.ButtonWidth * 4, UiTheme.ControlHeight + UiTheme.Space2 * 2);
-            AccessibleName = "Ters kopya hazırlığı";
+            AccessibleName = UiText.T("proxy.title");
             _button.Size = new Size(UiTheme.ButtonWidth + UiTheme.Space5, UiTheme.ControlHeight);
             _button.Click += (s, e) => { if (State == BarState.Working) CancelByUser(); else Retry(); };
             Controls.Add(_button);
@@ -75,7 +75,7 @@ namespace MyProject.UI.Editor
 
             List<ReverseSource> missing;
             try { missing = ReverseSources.Missing(doc); }
-            catch (Exception ex) { Show(BarState.Failed, "Ters kopya denetlenemedi: " + ex.Message); return; }
+            catch (Exception ex) { Show(BarState.Failed, UiText.F("proxy.checkFailed", ex.Message)); return; }
 
             if (_job != null)
             {
@@ -85,7 +85,7 @@ namespace MyProject.UI.Editor
             if (missing.Count == 0) { _blocked.Clear(); Show(BarState.Idle, ""); return; }
             ReverseSource next = missing.FirstOrDefault(m => !_blocked.Contains(m.Path));
             if (next != null) Start(next);
-            else if (State == BarState.Idle) Show(BarState.Cancelled, CancelledText(missing[0].ClipId));
+            else if (State == BarState.Idle) Show(BarState.Cancelled, CancelledText(NameOf(missing[0].ClipId)));
         }
 
         /// <summary>Düğmedeki "İptal": süren hazırlık durur, yarım dosyalar silinir; "Yeniden dene" ile yeniden başlar.</summary>
@@ -108,12 +108,12 @@ namespace MyProject.UI.Editor
             var job = new Job { Source = source };
             _job = job;
             _progress = 0;
-            Show(BarState.Working, WorkingText(source.ClipId, 0));
+            Show(BarState.Working, WorkingText(NameOf(source.ClipId), 0));
             var progress = new Sink(v => Post(() =>
             {
                 if (_job != job) return;
                 _progress = v;
-                _text = WorkingText(source.ClipId, v);
+                _text = WorkingText(NameOf(source.ClipId), v);
                 Invalidate();
             }));
             Task.Run(() => ReverseProxy.Ensure(source.Request, progress, job.Cancel.Token))
@@ -130,22 +130,22 @@ namespace MyProject.UI.Editor
                 if (job.ByUser)
                 {
                     foreach (ReverseSource m in ReverseSources.Missing(_doc)) _blocked.Add(m.Path);
-                    Show(BarState.Cancelled, CancelledText(s.ClipId));
-                    Report("Ters kopya hazırlığı iptal edildi. Önizleme yavaş olabilir; dışa aktarma kopyayı yine hazırlar.", false);
+                    Show(BarState.Cancelled, CancelledText(NameOf(s.ClipId)));
+                    Report(UiText.T("proxy.cancelled"), false);
                 }
                 else State = BarState.Idle;
             }
             else if (task.IsFaulted)
             {
                 _blocked.Add(s.Path);
-                string why = task.Exception != null ? task.Exception.GetBaseException().Message : "bilinmeyen hata";
-                Show(BarState.Failed, "⟲ " + s.ClipId + ": ters kopya hazırlanamadı");
-                Report(s.ClipId + " ters kopyası hazırlanamadı: " + why, true);
+                string why = task.Exception != null ? task.Exception.GetBaseException().Message : UiText.T("proxy.unknownError");
+                Show(BarState.Failed, UiText.F("proxy.failedShort", NameOf(s.ClipId)));
+                Report(UiText.F("proxy.failed", NameOf(s.ClipId), why), true);
             }
             else
             {
                 State = BarState.Idle;
-                Report(s.ClipId + " ters oynatmaya hazır.", false);
+                Report(UiText.F("proxy.ready", NameOf(s.ClipId)), false);
                 var h = Ready;
                 if (h != null) h(this, EventArgs.Empty);
             }
@@ -170,14 +170,20 @@ namespace MyProject.UI.Editor
             if (h != null) h(text, error);
         }
 
+        /// <summary>Klibin dosya adı; belgeden kalktıysa boş (iç kimlik gösterilmez).</summary>
+        private string NameOf(string clipId)
+        {
+            return _doc == null ? "" : InspectorHeader.ClipName(_doc, _doc.FindClip(clipId));
+        }
+
         private static string WorkingText(string clipId, double v)
         {
-            return "⟲ " + clipId + ": ters kopya hazırlanıyor… %" + ((int)Math.Round(v * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return UiText.F("proxy.working", clipId, ((int)Math.Round(v * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         private static string CancelledText(string clipId)
         {
-            return "⟲ " + clipId + ": ters kopya yok (iptal)";
+            return UiText.F("proxy.none", clipId);
         }
 
         private void Show(BarState state, string text)

@@ -1,3 +1,4 @@
+using MyProject.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -122,22 +123,22 @@ namespace MyProject.Engine.Audio.Sfx
         {
             SfxKind k = Find(kind);
             if (k == null)
-                return new EngineError(ErrorCodes.InvalidValue, "Bilinmeyen ses efekti türü: '" + kind + "'. Geçerli türler: " + string.Join(", ", Codes) + ".",
-                    Suggest.Hint(kind, Codes, "geçerli türler"), path == null ? null : path + ".kind");
+                return new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.sfx.unknownSoundEffectKindValidKinds", "Bilinmeyen ses efekti türü: '{0}'. Geçerli türler: {1}.", kind, string.Join(", ", Codes)),
+                    Suggest.Hint(kind, Codes, Msg.T("engine.label.validKinds", "geçerli türler")), path == null ? null : path + ".kind");
             if (prms == null) return null;
             foreach (KeyValuePair<string, double> kv in prms)
             {
                 SfxParam sp = k.Params.FirstOrDefault(x => x.Name == kv.Key);
                 string pp = (path == null ? "params" : path + ".params") + "." + kv.Key;
                 if (sp == null)
-                    return new EngineError(ErrorCodes.UnknownParam, "'" + kind + "' ses efektinde '" + kv.Key + "' ayarı yok.",
-                        Suggest.Hint(kv.Key, k.Params.Select(x => x.Name), "geçerli ayarlar"), pp);
+                    return new EngineError(ErrorCodes.UnknownParam, Msg.T("engine.sfx.soundEffectHasNoSetting", "'{0}' ses efektinde '{1}' ayarı yok.", kind, kv.Key),
+                        Suggest.Hint(kv.Key, k.Params.Select(x => x.Name), Msg.T("engine.label.validSettings", "geçerli ayarlar")), pp);
                 double lo = sp.Min, hi = sp.Max;
                 if (double.IsNaN(kv.Value) || kv.Value < lo || kv.Value > hi)
-                    return new EngineError(ErrorCodes.OutOfRange, "'" + kv.Key + "' " + Fmt(lo) + ".." + Fmt(hi) + " aralığında olmalı, verilen " + Fmt(kv.Value) + ".",
-                        "geçerli aralık " + Fmt(lo) + ".." + Fmt(hi) + " (varsayılan " + Fmt(sp.Default) + ")", pp);
+                    return new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.effect.mustBeInGot", "'{0}' {1}..{2} aralığında olmalı, verilen {3}.", kv.Key, Fmt(lo), Fmt(hi), Fmt(kv.Value)),
+                        Msg.T("engine.sfx.validRangeDefault", "geçerli aralık {0}..{1} (varsayılan {2})", Fmt(lo), Fmt(hi), Fmt(sp.Default)), pp);
                 if (sp.IsInt && kv.Value != Math.Floor(kv.Value))
-                    return new EngineError(ErrorCodes.InvalidValue, "'" + kv.Key + "' tamsayı olmalı, verilen " + Fmt(kv.Value) + ".", "ör. " + Fmt(Math.Round(kv.Value)), pp);
+                    return new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.effect.mustBeAWholeNumberGot", "'{0}' tamsayı olmalı, verilen {1}.", kv.Key, Fmt(kv.Value)), Msg.T("engine.music.eG", "ör. {0}", Fmt(Math.Round(kv.Value))), pp);
             }
             return null;
         }

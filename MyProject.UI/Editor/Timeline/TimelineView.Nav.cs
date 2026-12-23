@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows.Forms;
 using MyProject.Engine;
 using MyProject.UI.Controls;
+using MyProject.UI.Theme;
 using MyProject.UI.Settings;
 using Newtonsoft.Json.Linq;
 
@@ -17,8 +18,8 @@ namespace MyProject.UI.Editor
     {
         private const int WM_MOUSEHWHEEL = 0x020E;
         private const int ZoomSliderSteps = 1000;
-        private const int DefaultBarHeight = 36;      // metin / ses çubuğu (= LaneHeight)
-        private const int DefaultVideoBarHeight = 54; // video çubuğu (= LaneHeight × 1,5)
+        private const int DefaultBarHeight = 32;      // metin / ses çubuğu (= LaneHeight)
+        private const int DefaultVideoBarHeight = 44; // video çubuğu (G98: 48 → 44, 1280×720'de ses katmanı da sığsın)
 
         // ---------------------------------------------------------------- Yakalama (snap) ayarı
 
@@ -231,9 +232,9 @@ namespace MyProject.UI.Editor
         private void OnAutoScrollTick(object sender, EventArgs e)
         {
             bool dragging = (_mode == DragMode.Move || _mode == DragMode.ResizeLeft || _mode == DragMode.ResizeRight || _mode == DragMode.Marquee
-                || _mode == DragMode.Diamond || _mode == DragMode.Seek) && (_dragStarted || _mode == DragMode.Seek);
+                || _mode == DragMode.Diamond || _mode == DragMode.Seek || _mode == DragMode.TrackReorder) && (_dragStarted || _mode == DragMode.Seek);
             if (!dragging || _session == null) { _autoScrollTimer.Stop(); return; }
-            double hx = EdgeProximity(_lastMouse.X, ContentLeft, CanvasWidth);
+            double hx = _mode == DragMode.TrackReorder ? 0 : EdgeProximity(_lastMouse.X, ContentLeft, CanvasWidth);
             double hy = _mode == DragMode.Seek ? 0 : EdgeProximity(_lastMouse.Y, HeaderHeight, CanvasHeight);
             if (hx == 0 && hy == 0) return;
             if (hx < 0 && _scrollMs == 0) hx = 0;
@@ -331,21 +332,28 @@ namespace MyProject.UI.Editor
         public ThinScrollBar HorizontalBar { get { return _hbar; } }
         public ThinScrollBar VerticalBar { get { return _vbar; } }
 
+        /// <summary>Alt satırın zemini cetvel rengidir. ThemeApplier bu rengi tanımaz: tema değişince panel kendisi alır (G81).</summary>
+        private sealed class RulerPanel : Panel, IThemeContainer
+        {
+            public RulerPanel() { BackColor = UiTheme.TimelineRuler; }
+            public void ApplyTheme() { BackColor = UiTheme.TimelineRuler; }
+        }
+
         /// <summary>Alt satırı kurar: [yatay kaydırma ━━━━━━] [🧲 Yakala] [−] ━━●━━ [+] [⤢ Sığdır] [⌨ Kısayollar]. Kurucudan çağrılır.</summary>
         private void BuildBarRow()
         {
-            _barRow = new Panel { Dock = DockStyle.Bottom, Height = UiTheme.TimelineBarHeight, BackColor = UiTheme.TimelineRuler };
-            _zoomPanel = new Panel { Dock = DockStyle.Right, BackColor = UiTheme.TimelineRuler };
+            _barRow = new RulerPanel { Dock = DockStyle.Bottom, Height = UiTheme.TimelineBarHeight };
+            _zoomPanel = new RulerPanel { Dock = DockStyle.Right };
             int h = UiTheme.TimelineBarHeight - 4;
-            _snapButton = NewBarButton("", false, "Yakala", "Yakalama: öğe kenarları kafaya, işaretlere ve komşulara yapışır (Alt basılıyken geçici ters)");
+            _snapButton = NewBarButton("", false, UiText.T("timeline.snap"), UiText.T("timeline.snapTip"));
             _snapButton.Checked = SnapEnabled;
-            _zoomOutButton = NewBarButton("", false, "−", "Uzaklaştır (−)");
-            _zoomInButton = NewBarButton("", false, "+", "Yakınlaştır (+)");
-            _fitButton = NewBarButton("", false, "Sığdır", "Sığdır: tüm projeyi zaman çizgisine sığdırır");
-            _shortcutsButton = NewBarButton("", false, "Kısayollar", "Kısayol listesi; istediğiniz tuşu değiştirebilirsiniz");
+            _zoomOutButton = NewBarButton("", false, "−", UiText.T("timeline.zoomOut"));
+            _zoomInButton = NewBarButton("", false, "+", UiText.T("timeline.zoomIn"));
+            _fitButton = NewBarButton("", false, UiText.T("timeline.fit"), UiText.T("timeline.fitTip"));
+            _shortcutsButton = NewBarButton("", false, UiText.T("timeline.shortcuts"), UiText.T("timeline.shortcutsTip"));
             _zoomOutButton.ShowText = false;   // yalnız simge (− +); ipucu ve erişilebilirlik adı kalır
             _zoomInButton.ShowText = false;
-            _zoomSlider = new ModernSlider { Minimum = 0, Maximum = ZoomSliderSteps, Value = ZoomSliderSteps / 2, SmallStep = 10, LargeStep = 100, TabStop = false, AccessibleName = "Yakınlaştırma" };
+            _zoomSlider = new ModernSlider { Minimum = 0, Maximum = ZoomSliderSteps, Value = ZoomSliderSteps / 2, SmallStep = 10, LargeStep = 100, TabStop = false, AccessibleName = UiText.T("timeline.zoom") };
             _zoomSlider.DefaultValue = ZoomSliderSteps / 2;
 
             int x = UiTheme.Space1;
@@ -377,6 +385,39 @@ namespace MyProject.UI.Editor
             _vbar.Width = UiTheme.TimelineScrollBarSize;
             _barRow.Controls.Add(_hbar);
             _barRow.Controls.Add(_zoomPanel);
+        }
+
+        /// <summary>
+        /// G98: yakınlaştırma düğmelerini alt satırdan alıp verir (editör onları zaman çizgisinin üstündeki araç satırına koyar); alt satır ince bir
+        /// kaydırma çubuğuna iner. Çağrılmazsa bileşen eskisi gibi kendi çubuğuyla çalışır.
+        /// </summary>
+        public Control DetachZoomPanel()
+        {
+            _barRow.Controls.Remove(_zoomPanel);
+            _barRow.Height = UiTheme.ScrollBarSize;
+            _hbar.ThumbThickness = UiTheme.ScrollBarThickness;
+            _hbar.ThumbHoverThickness = UiTheme.TimelineScrollThumb;
+            _zoomPanel.Dock = DockStyle.None;
+            int h = UiTheme.ControlHeight, x = 0;
+            foreach (EditStripButton b in new[] { _snapButton, _zoomOutButton, _zoomInButton, _fitButton, _shortcutsButton }) b.Kind = ButtonKind.Ghost;
+            _fitButton.ShowText = _shortcutsButton.ShowText = false;
+            foreach (Control c in new Control[] { _snapButton, _zoomOutButton, _zoomSlider, _zoomInButton, _fitButton, _shortcutsButton })
+            {
+                var b = c as EditStripButton;
+                int w = b == null ? UiTheme.ButtonWidth : b == _snapButton ? b.NaturalWidth(true) + UiTheme.Space1 : UiTheme.IconButtonSmallSize + UiTheme.Space1;
+                c.SetBounds(x, b == null ? (h - c.Height) / 2 : 0, w, b == null ? c.Height : h);
+                x += w + 2;
+            }
+            _zoomPanel.Size = new Size(x, h);
+            SyncScrollBars();
+            return _zoomPanel;
+        }
+
+        /// <summary>Medyanın hazır küçük resmi (şerit önbelleğinden, KOPYALANMADAN: çağıran kopyasını alır); henüz hazır değilse null.</summary>
+        public Bitmap MediaThumb(MediaRef media)
+        {
+            MediaStripEntry entry = EntryOf(media);
+            return entry == null || entry.Thumbs == null || entry.Thumbs.Count == 0 ? null : entry.Thumbs[Math.Min(entry.Thumbs.Count - 1, entry.Thumbs.Count / 3)];
         }
 
         private EditStripButton NewBarButton(string glyph, bool glyphIsText, string label, string tip)

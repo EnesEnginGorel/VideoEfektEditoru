@@ -174,13 +174,13 @@ namespace MyProject.UI.Editor
         {
             using (SKBitmap src = SKBitmap.Decode(path))
             {
-                if (src == null || src.Width < 1 || src.Height < 1) throw new InvalidDataException("Görüntü çözülemedi: " + path);
+                if (src == null || src.Width < 1 || src.Height < 1) throw new InvalidDataException(UiText.F("timeline.decodeFailed", path));
                 int h = Math.Max(1, targetHeight);
                 int w = Math.Max(1, (int)Math.Round((double)src.Width * h / src.Height));
                 var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
                 using (SKBitmap scaled = src.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)))
                 {
-                    if (scaled == null) throw new InvalidDataException("Görüntü küçültülemedi: " + path);
+                    if (scaled == null) throw new InvalidDataException(UiText.F("timeline.shrinkFailed", path));
                     var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
                     BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
                     try

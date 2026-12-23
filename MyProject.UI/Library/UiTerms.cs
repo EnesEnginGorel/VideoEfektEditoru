@@ -14,69 +14,68 @@ namespace MyProject.UI
     {
         // ---- Temel ad biçimleri
         /// <summary>Başlık/ad biçimi: "Kombo".</summary>
-        public const string Combo = "Kombo";
+        public static string Combo { get { return UiText.T("terms.combo"); } }
         /// <summary>Çoğul (sekme başlığı): "Kombolar".</summary>
-        public const string Combos = "Kombolar";
+        public static string Combos { get { return UiText.T("terms.combos"); } }
         /// <summary>"Kombolarım": ana menü düğmesi ve yönetici pencere başlığı (eskiden Paketlerim).</summary>
-        public const string MyCombos = "Kombolarım";
+        public static string MyCombos { get { return UiText.T("terms.myCombos"); } }
 
         // ---- Pencere, düğme ve alan adları
-        public const string NewCombo = "Yeni kombo";
-        public const string EditCombo = "Komboyu düzenle";
-        public const string ComboName = "Kombo adı";
-        public const string ComboDescription = "Kombo açıklaması";
-        public const string SearchCombo = "Kombo ara";
-        public const string ComboDuration = "Kombo süresi: ";
-        public const string ComboSaveFailed = "Kombo kaydedilemedi";
-        public const string ComboTimeStrip = "Kombo zaman şeridi";
-        public const string ComboTimeStripEmpty = "Komboya öğe ekleyince süreleri burada görünür";
-        public const string SelectedComboItems = "Seçili kombonun öğeleri";
-        public const string ComboImported = "Kombo içe aktarıldı";
-        public const string ExportComboTitle = "Komboyu dışa aktar";
-        public const string ImportComboTitle = "Kombo içe aktar";
-        public const string ComboFileFilter = "Kombo dosyası";
+        public static string NewCombo { get { return UiText.T("terms.newCombo"); } }
+        public static string EditCombo { get { return UiText.T("terms.editCombo"); } }
+        public static string ComboName { get { return UiText.T("terms.comboName"); } }
+        public static string ComboDescription { get { return UiText.T("terms.comboDescription"); } }
+        public static string SearchCombo { get { return UiText.T("terms.searchCombo"); } }
+        public static string ComboDuration { get { return UiText.T("terms.comboDuration"); } }
+        public static string ComboSaveFailed { get { return UiText.T("terms.comboSaveFailed"); } }
+        public static string ComboTimeStrip { get { return UiText.T("terms.comboTimeStrip"); } }
+        public static string ComboTimeStripEmpty { get { return UiText.T("terms.comboTimeStripEmpty"); } }
+        public static string SelectedComboItems { get { return UiText.T("terms.selectedComboItems"); } }
+        public static string ComboImported { get { return UiText.T("terms.comboImported"); } }
+        public static string ExportComboTitle { get { return UiText.T("terms.exportComboTitle"); } }
+        public static string ImportComboTitle { get { return UiText.T("terms.importComboTitle"); } }
+        public static string ComboFileFilter { get { return UiText.T("terms.comboFileFilter"); } }
 
         // ---- Durum / yönerge cümleleri
-        public const string NoComboYet = "Henüz kombonuz yok — 'Yeni' ile başlayın.";
-        public const string PickComboFirst = "Önce listeden bir kombo seçin.";
-        public const string PickComboToExport = "Önce listeden dışa aktarılacak komboyu seçin.";
-        public const string ComboSaved = "Kombo kaydedildi.";
-        public const string RemovedFromCombos = "Şu kombolardan da çıkarılacak: ";
+        public static string NoComboYet { get { return UiText.T("terms.noComboYet"); } }
+        public static string PickComboFirst { get { return UiText.T("terms.pickComboFirst"); } }
+        public static string PickComboToExport { get { return UiText.T("terms.pickComboToExport"); } }
+        public static string ComboSaved { get { return UiText.T("terms.comboSaved"); } }
+        public static string RemovedFromCombos { get { return UiText.T("terms.removedFromCombos"); } }
 
         /// <summary>Silme sorusu: "'ad' kombosu silinsin mi? Presetler silinmez."</summary>
         public static string ConfirmDeleteCombo(string name)
         {
-            return "'" + name + "' kombosu silinsin mi? Presetler silinmez.";
+            return UiText.F("terms.confirmDeleteCombo", name);
         }
 
         /// <summary>Editör durum çubuğu: "Darbe kombosu 2.000 sn'ye yerleştirildi (3 efekt)".</summary>
         public static string ComboPlaced(string title, string seconds, int count)
         {
-            return title + " kombosu " + seconds + " sn'ye yerleştirildi (" + count + " efekt)";
+            return UiText.F("terms.comboPlaced", title, seconds, count);
         }
 
-        public const string ComboReadFailed = "Kombo okunamadı: ";
-        public const string ComboPlacementReadFailed = "Kombo yerleşimi okunamadı: ";
-        public const string LibraryClosedNoCombo = "Kütüphane bu modda kapalı: kombo yerleştirilemez.";
-        public const string CombosLoadFailed = "Kombolar yüklenemedi: ";
-        public const string EditorNoComboYet = "Henüz kombo yok. Ana menüdeki Kütüphanem penceresinden (Kombolar sekmesi) oluşturabilirsiniz.";
+        public static string ComboReadFailed { get { return UiText.T("terms.comboReadFailed"); } }
+        public static string ComboPlacementReadFailed { get { return UiText.T("terms.comboPlacementReadFailed"); } }
+        public static string LibraryClosedNoCombo { get { return UiText.T("terms.libraryClosedNoCombo"); } }
+        public static string CombosLoadFailed { get { return UiText.T("terms.combosLoadFailed"); } }
+        public static string EditorNoComboYet { get { return UiText.T("terms.editorNoComboYet"); } }
 
         /// <summary>Kombo öğesi ile preset farkı açıklaması (ItemInspector ipucu).</summary>
-        public const string PresetVsComboItemTip =
-            "Preset = efekt + parametreler + zarf. Şiddet, karışım, tohum ve başlangıç presete GİRMEZ: onlar kombo öğesinin alanıdır.";
+        public static string PresetVsComboItemTip { get { return UiText.T("terms.presetVsComboItemTip"); } }
 
         // ---- Kütüphanem penceresi
-        public const string LibraryWindow = "Kütüphanem";
-        public const string TabEffects = "Efektler";
-        public const string TabPresets = "Ayarlar";
-        public const string TabTransitions = "Geçişler";
+        public static string LibraryWindow { get { return UiText.T("terms.libraryWindow"); } }
+        public static string TabEffects { get { return UiText.T("terms.tabEffects"); } }
+        public static string TabPresets { get { return UiText.T("terms.tabPresets"); } }
+        public static string TabTransitions { get { return UiText.T("terms.tabTransitions"); } }
 
         // Editör sol panelinin sekme başlıkları: panel 320 px'tir ve dört başlık KIRPILMADAN sığmalı (çoğul başlıklar 339 px isterdi).
         // Bu yüzden tekil ve kısadırlar; Kütüphanem penceresinin geniş sekmeleri çoğuldur (Efektler · Ayarlar · Kombolar · Geçişler).
-        public const string EditorTabEffects = "Efekt";
-        public const string EditorTabPresets = "Ayar";
-        public const string EditorTabCombos = "Kombo";
-        public const string EditorTabTransitions = "Geçiş";
+        public static string EditorTabEffects { get { return UiText.T("terms.editorTabEffects"); } }
+        public static string EditorTabPresets { get { return UiText.T("terms.editorTabPresets"); } }
+        public static string EditorTabCombos { get { return UiText.T("terms.editorTabCombos"); } }
+        public static string EditorTabTransitions { get { return UiText.T("terms.editorTabTransitions"); } }
 
         // ---------------------------------------------------------------- Hizmet iletilerini çevirme
 

@@ -143,7 +143,7 @@ namespace MyProject.Engine
 
             foreach (JProperty p in style.Properties())
                 if (!Keys.Contains(p.Name))
-                    errs.Add(new EngineError(ErrorCodes.UnknownArg, "Bilinmeyen yazı stili alanı '" + p.Name + "'.", Suggest.Hint(p.Name, Keys, "geçerli alanlar"), path + "." + p.Name));
+                    errs.Add(new EngineError(ErrorCodes.UnknownArg, Msg.T("engine.textStyle.unknownTextStyleField", "Bilinmeyen yazı stili alanı '{0}'.", p.Name), Suggest.Hint(p.Name, Keys, Msg.T("engine.label.validFields", "geçerli alanlar")), path + "." + p.Name));
 
             string s;
             double d;
@@ -218,7 +218,7 @@ namespace MyProject.Engine
             JToken t = o["perLine"];
             if (t != null)
             {
-                if (t.Type != JTokenType.Boolean) errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".perLine' true/false olmalı.", "örn. true (her satıra ayrı kutu) ya da false (tüm bloğa tek kutu)", path + ".perLine"));
+                if (t.Type != JTokenType.Boolean) errs.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.textStyle.perlineMustBeTrueFalse", "'{0}.perLine' true/false olmalı.", path), Msg.T("engine.textStyle.eGTrueASeparateBox", "örn. true (her satıra ayrı kutu) ya da false (tüm bloğa tek kutu)"), path + ".perLine"));
                 else b.PerLine = (bool)t;
             }
             return b;
@@ -235,7 +235,7 @@ namespace MyProject.Engine
             string kind;
             if (!Str(o, "kind", path, errs, kinds, out kind))
             {
-                if (o["kind"] == null) errs.Add(new EngineError(ErrorCodes.MissingArg, "'" + path + ".kind' zorunlu.", "geçerli türler: " + string.Join(", ", kinds), path + ".kind"));
+                if (o["kind"] == null) errs.Add(new EngineError(ErrorCodes.MissingArg, Msg.T("engine.textStyle.kindIsRequired", "'{0}.kind' zorunlu.", path), Msg.T("engine.textStyle.validKinds", "geçerli türler: {0}", string.Join(", ", kinds)), path + ".kind"));
                 return a;
             }
             a.Kind = kind;
@@ -245,14 +245,14 @@ namespace MyProject.Engine
             JToken ct = o["curve"];
             if (ct != null)
             {
-                if (ct.Type != JTokenType.String) errs.Add(new EngineError(ErrorCodes.BadType, "'" + path + ".curve' eğri adı (metin) olmalı.", "örn. outBack, inOutCubic; liste: listCurves", path + ".curve"));
+                if (ct.Type != JTokenType.String) errs.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.textStyle.curveMustBeACurveName", "'{0}.curve' eğri adı (metin) olmalı.", path), Msg.T("engine.textStyle.eGOutbackInoutcubicListListcurves", "örn. outBack, inOutCubic; liste: listCurves"), path + ".curve"));
                 else
                 {
                     curve = (string)ct;
                     string err;
                     if (!Easing.IsValid(curve, out err))
                     {
-                        errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + path + ".curve': " + err, Suggest.Hint(curve, Easing.Names, "geçerli eğriler") + " (tam liste: listCurves)", path + ".curve"));
+                        errs.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.textStyle.curve", "'{0}.curve': {1}", path, err), Msg.Concat(Suggest.Hint(curve, Easing.Names, Msg.T("engine.label.validCurves", "geçerli eğriler")), Msg.T("engine.common.fullCurveList", " (tam liste: listCurves)")), path + ".curve"));
                         curve = null;
                     }
                 }
@@ -287,12 +287,12 @@ namespace MyProject.Engine
             o = t as JObject;
             if (o == null)
             {
-                errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' nesne olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", "alanlar: " + string.Join(", ", allowed), p));
+                errs.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.textStyle.mustBeAnObjectGot", "'{0}' nesne olmalı, verilen {1}.", p, t.ToString(Newtonsoft.Json.Formatting.None)), Msg.T("engine.textStyle.fields", "alanlar: {0}", string.Join(", ", allowed)), p));
                 return false;
             }
             foreach (JProperty pr in o.Properties())
                 if (!allowed.Contains(pr.Name))
-                    errs.Add(new EngineError(ErrorCodes.UnknownArg, "Bilinmeyen alan '" + p + "." + pr.Name + "'.", Suggest.Hint(pr.Name, allowed, "geçerli alanlar"), p + "." + pr.Name));
+                    errs.Add(new EngineError(ErrorCodes.UnknownArg, Msg.T("engine.textStyle.unknownField", "Bilinmeyen alan '{0}.{1}'.", p, pr.Name), Suggest.Hint(pr.Name, allowed, Msg.T("engine.label.validFields", "geçerli alanlar")), p + "." + pr.Name));
             return true;
         }
 
@@ -304,13 +304,13 @@ namespace MyProject.Engine
             string p = path + "." + key;
             if (t.Type != JTokenType.Integer && t.Type != JTokenType.Float)
             {
-                errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' sayı olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", "aralık: " + Suggest.Num(min) + ".." + Suggest.Num(max), p));
+                errs.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.effect.mustBeANumberGot", "'{0}' sayı olmalı, verilen {1}.", p, t.ToString(Newtonsoft.Json.Formatting.None)), Msg.T("engine.textStyle.range", "aralık: {0}..{1}", Suggest.Num(min), Suggest.Num(max)), p));
                 return false;
             }
             v = Suggest.ToDouble(t);
             if (double.IsNaN(v) || v < min || v > max)
             {
-                errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + p + "' " + Suggest.Num(v) + " aralık dışı.", "geçerli aralık: " + Suggest.Num(min) + ".." + Suggest.Num(max), p));
+                errs.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.textStyle.isOutOfRange", "'{0}' {1} aralık dışı.", p, Suggest.Num(v)), Msg.T("engine.textStyle.validRange", "geçerli aralık: {0}..{1}", Suggest.Num(min), Suggest.Num(max)), p));
                 return false;
             }
             return true;
@@ -324,13 +324,13 @@ namespace MyProject.Engine
             string p = path + "." + key;
             if (t.Type != JTokenType.String)
             {
-                errs.Add(new EngineError(ErrorCodes.BadType, "'" + p + "' metin olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", "geçerli değerler: " + string.Join(", ", valid), p));
+                errs.Add(new EngineError(ErrorCodes.BadType, Msg.T("engine.textStyle.mustBeTextGot", "'{0}' metin olmalı, verilen {1}.", p, t.ToString(Newtonsoft.Json.Formatting.None)), Msg.T("engine.textStyle.validValues", "geçerli değerler: {0}", string.Join(", ", valid)), p));
                 return false;
             }
             v = (string)t;
             if (!valid.Contains(v))
             {
-                errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + p + "' için '" + v + "' geçersiz.", Suggest.Hint(v, valid, "geçerli değerler"), p));
+                errs.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.textStyle.isInvalidFor", "'{0}' için '{1}' geçersiz.", p, v), Suggest.Hint(v, valid, Msg.T("engine.label.validValues", "geçerli değerler")), p));
                 v = null;
                 return false;
             }
@@ -346,7 +346,7 @@ namespace MyProject.Engine
             string text = t.Type == JTokenType.String ? (string)t : null;
             if (text == null || !ColorRegex.IsMatch(text))
             {
-                errs.Add(new EngineError(ErrorCodes.InvalidColor, "'" + p + "' renk \"#RRGGBB\" olmalı, verilen " + t.ToString(Newtonsoft.Json.Formatting.None) + ".", "örn. \"#FFFFFF\", \"#FFD400\"", p));
+                errs.Add(new EngineError(ErrorCodes.InvalidColor, Msg.T("engine.textStyle.mustBeAColorRrggbbGot", "'{0}' renk \"#RRGGBB\" olmalı, verilen {1}.", p, t.ToString(Newtonsoft.Json.Formatting.None)), Msg.T("engine.textStyle.eGFfffffFfd400", "örn. \"#FFFFFF\", \"#FFD400\""), p));
                 return false;
             }
             rgb = uint.Parse(text.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
@@ -453,17 +453,17 @@ namespace MyProject.Engine
                 TextWord w = words[i];
                 string p = path + "[" + i + "]";
                 if (string.IsNullOrEmpty(w.Text))
-                    errs.Add(new EngineError(ErrorCodes.InvalidValue, "'" + p + ".text' boş olamaz.", "kelimenin yazısını verin, örn. \"Merhaba\"", p + ".text"));
+                    errs.Add(new EngineError(ErrorCodes.InvalidValue, Msg.T("engine.textStyle.textCannotBeEmpty", "'{0}.text' boş olamaz.", p), Msg.T("engine.textStyle.giveTheWordEGHello", "kelimenin yazısını verin, örn. \"Merhaba\""), p + ".text"));
                 if (w.StartMs < 0)
-                    errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + p + ".startMs' negatif olamaz (" + w.StartMs + ").", "kelime zamanları öğenin başına göredir: 0 = öğenin ilk anı", p + ".startMs"));
+                    errs.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.textStyle.startmsCannotBeNegative", "'{0}.startMs' negatif olamaz ({1}).", p, w.StartMs), Msg.T("engine.textStyle.wordTimesAreRelativeToThe", "kelime zamanları öğenin başına göredir: 0 = öğenin ilk anı"), p + ".startMs"));
                 if (w.DurationMs < 1)
-                    errs.Add(new EngineError(ErrorCodes.OutOfRange, "'" + p + ".durationMs' en az 1 olmalı (" + w.DurationMs + ").", "ms cinsinden pozitif tamsayı", p + ".durationMs"));
+                    errs.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.textStyle.durationmsMustBeAtLeast1", "'{0}.durationMs' en az 1 olmalı ({1}).", p, w.DurationMs), Msg.T("engine.textStyle.aPositiveWholeNumberInMs", "ms cinsinden pozitif tamsayı"), p + ".durationMs"));
                 if (w.StartMs < prevEnd)
-                    errs.Add(new EngineError(ErrorCodes.Overlap, "Kelime " + i + " ('" + w.Text + "') bir öncekiyle örtüşüyor ya da sırasız: başlangıç " + w.StartMs + " ms < önceki bitiş " + prevEnd + " ms.",
-                        "kelimeler artan sırada ve örtüşmemeli; bu kelime en erken " + prevEnd + " ms'de başlayabilir", p + ".startMs"));
+                    errs.Add(new EngineError(ErrorCodes.Overlap, Msg.T("engine.textStyle.wordOverlapsThePreviousOneOr", "Kelime {0} ('{1}') bir öncekiyle örtüşüyor ya da sırasız: başlangıç {2} ms < önceki bitiş {3} ms.", i, w.Text, w.StartMs, prevEnd),
+                        Msg.T("engine.textStyle.wordsMustBeInAscendingOrder", "kelimeler artan sırada ve örtüşmemeli; bu kelime en erken {0} ms'de başlayabilir", prevEnd), p + ".startMs"));
                 if (w.StartMs + w.DurationMs > itemDurationMs)
-                    errs.Add(new EngineError(ErrorCodes.OutOfRange, "Kelime " + i + " ('" + w.Text + "') öğenin süresini aşıyor: bitiş " + (w.StartMs + w.DurationMs) + " ms > öğe süresi " + itemDurationMs + " ms.",
-                        "kelimeyi kısaltın ya da setText ile öğenin süresini uzatın", p + ".durationMs"));
+                    errs.Add(new EngineError(ErrorCodes.OutOfRange, Msg.T("engine.textStyle.wordGoesPastTheItemEnd", "Kelime {0} ('{1}') öğenin süresini aşıyor: bitiş {2} ms > öğe süresi {3} ms.", i, w.Text, (w.StartMs + w.DurationMs), itemDurationMs),
+                        Msg.T("engine.textStyle.shortenTheWordOrLengthenThe", "kelimeyi kısaltın ya da setText ile öğenin süresini uzatın"), p + ".durationMs"));
                 prevEnd = Math.Max(prevEnd, w.StartMs + w.DurationMs);
             }
         }

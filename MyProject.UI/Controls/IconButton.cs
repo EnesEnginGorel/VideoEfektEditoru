@@ -29,13 +29,44 @@ namespace MyProject.UI.Controls
         public const string Save = "\uE74E";      // Kaydet (disket) — projeyi kaydeder, video oluşturmaz
         public const string Reset = "";     // Varsayılana dön
 
+        // G88: ana ekran
+        public const string Folder = "\uE8B7";      // Projelerim
+        public const string Library = "\uE8F1";     // Kütüphanem
+        public const string Settings = "\uE713";    // Ayarlar
+        public const string Contact = "\uE77B";     // Hesabım
+        public const string People = "\uE716";      // Kullanıcılar
+        public const string History = "\uE81C";     // İşlem kayıtları
+        public const string Add = "\uE710";         // Yeni proje
+        public const string Film = "\uE8B2";        // boş proje, video
+        public const string Warning = "\uE7BA";     // dosya bulunamadı
+
+        // G98: editör kabuğu
+        public const string Back = "\uE72B";
+        public const string ChevronDown = "\uE70D";
+        public const string GoStart = "\uE892";
+        public const string GoEnd = "\uE893";
+        public const string Close = "\uE711";
+        public const string Copy = "\uE8C8";
+        public const string Flag = "\uE7C1";
+        public const string Compare = "\uE8A0";     // iki yarım: önce / sonra
+        public const string Crop = "\uE7A8";
+        public const string SafeArea = "\uE9A6";
+        public const string Phone = "\uE8EA";       // oran / platform
+        public const string Check = "\uE73E";       // Kaydedildi
+        public const string Search = "\uE721";
+        public const string Delete = "\uE74D";      // çöp kutusu
+
         /// <summary>Tüm glifler (ad, kod) — "yazı tipinde var mı" testi için.</summary>
         public static readonly string[][] All =
         {
             new[] { "Play", Play }, new[] { "Pause", Pause }, new[] { "Volume", Volume }, new[] { "Mute", Mute },
             new[] { "FullScreen", FullScreen }, new[] { "BackToWindow", BackToWindow }, new[] { "PreviousFrame", PreviousFrame },
             new[] { "NextFrame", NextFrame }, new[] { "Undo", Undo }, new[] { "Redo", Redo }, new[] { "Stop", Stop },
-            new[] { "Dice", Dice }, new[] { "Reset", Reset }, new[] { "Save", Save }
+            new[] { "Dice", Dice }, new[] { "Reset", Reset }, new[] { "Save", Save },
+            new[] { "Folder", Folder }, new[] { "Library", Library }, new[] { "Settings", Settings }, new[] { "Contact", Contact }, new[] { "People", People },
+            new[] { "History", History }, new[] { "Add", Add }, new[] { "Film", Film }, new[] { "Warning", Warning },
+            new[] { "Back", Back }, new[] { "ChevronDown", ChevronDown }, new[] { "GoStart", GoStart }, new[] { "GoEnd", GoEnd }, new[] { "Close", Close },
+            new[] { "Copy", Copy }, new[] { "Flag", Flag }, new[] { "Compare", Compare }, new[] { "Crop", Crop }, new[] { "SafeArea", SafeArea }, new[] { "Phone", Phone }, new[] { "Check", Check }, new[] { "Search", Search }, new[] { "Delete", Delete }
         };
 
         [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
@@ -134,6 +165,10 @@ namespace MyProject.UI.Controls
             set { if (_checked == value) return; _checked = value; Invalidate(); }
         }
 
+        /// <summary>G98: yuvarlak oynat düğmesi. Zemini yazı renginde (koyuda beyaz, açıkta siyah): ekranda tek mavi düğme "Dışa aktar" kalır.</summary>
+        [DefaultValue(false)]
+        public bool Round { get; set; }
+
         /// <summary>true: 24×24 küçük düğme (satır içi).</summary>
         [DefaultValue(false)]
         public bool Small
@@ -162,6 +197,12 @@ namespace MyProject.UI.Controls
 
         // ---------------------------------------------------------------- Çizim
 
+        private bool _faint;
+
+        /// <summary>Üstüne gelinmeden silik durur (her satırda yinelenen "Göster" ▷ paneli kalabalıklaştırmasın).</summary>
+        [DefaultValue(false)]
+        public bool Faint { get { return _faint; } set { _faint = value; Invalidate(); } }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -173,7 +214,12 @@ namespace MyProject.UI.Controls
             var body = new RectangleF(inset, inset, Width - 2 * inset, Height - 2 * inset);
 
             Color fill, glyph;
-            if (_checked || Kind == ButtonKind.Primary)
+            if (Round)
+            {
+                fill = UiTheme.Blend(UiTheme.Text, UiTheme.Background, _pressed ? 0.25 : _hover ? 0.12 : 0);
+                glyph = UiTheme.Background;
+            }
+            else if (_checked || Kind == ButtonKind.Primary)
             {
                 fill = _pressed ? UiTheme.Darken(UiTheme.Accent, UiTheme.PressedDarken) : _hover ? UiTheme.AccentHover : UiTheme.Accent;
                 glyph = UiTheme.AccentText;
@@ -182,7 +228,7 @@ namespace MyProject.UI.Controls
             {
                 // Ghost: zemin yok; üstündeyken SurfaceHover (SurfaceRaised açık temada kart zeminiyle aynı beyaz olduğundan görünmezdi)
                 fill = _pressed ? UiTheme.Darken(UiTheme.SurfaceHover, UiTheme.PressedDarken) : _hover ? UiTheme.SurfaceHover : Color.Transparent;
-                glyph = UiTheme.Text;
+                glyph = _faint && !_hover && !Focused ? UiTheme.Blend(UiTheme.MutedText, RoundRect.ParentBack(this), 0.55) : UiTheme.Text;
             }
             if (!Enabled)
             {
@@ -190,8 +236,9 @@ namespace MyProject.UI.Controls
                 fill = UiTheme.WithOpacity(fill, UiTheme.DisabledOpacity);
             }
 
-            if (fill.A > 0) RoundRect.Fill(g, body, UiTheme.Radius, fill);
-            if (ring) RoundRect.FocusRing(g, body, UiTheme.Radius);
+            float radius = Round ? body.Height / 2f : UiTheme.Radius;
+            if (fill.A > 0) RoundRect.Fill(g, body, radius, fill);
+            if (ring) RoundRect.FocusRing(g, body, radius);
 
             if (_glyph.Length > 0)
             {

@@ -35,10 +35,12 @@ namespace MyProject.Engine
                 }
             }
 
+            if (doc.Canvas.MotionBlur.HasValue) sb.Append("\nHareket bulanıklığı (proje): ").Append(Suggest.Num(doc.Canvas.MotionBlur.Value));   // G101
             if (!doc.Camera.IsDefault)
                 sb.Append("\nKamera: x=").Append(Suggest.Num(doc.Camera.X)).Append(" y=").Append(Suggest.Num(doc.Camera.Y))
                   .Append(" zoom=").Append(Suggest.Num(doc.Camera.Zoom)).Append(" rot=").Append(Suggest.Num(doc.Camera.RotationDeg))
-                  .Append(" shake=").Append(Suggest.Num(doc.Camera.Shake.Amp)).Append('@').Append(Suggest.Num(doc.Camera.Shake.Freq)).Append("Hz");
+                  .Append(" shake=").Append(Suggest.Num(doc.Camera.Shake.Amp)).Append('@').Append(Suggest.Num(doc.Camera.Shake.Freq)).Append("Hz")
+                  .Append(doc.Camera.MotionBlur.HasValue ? " hareketBulanıklığı=" + Suggest.Num(doc.Camera.MotionBlur.Value) : "");
 
             sb.Append("\nİzler (alttan üste, ").Append(doc.Tracks.Count).Append("):");
             for (int ti = 0; ti < doc.Tracks.Count; ti++)
@@ -60,13 +62,15 @@ namespace MyProject.Engine
                     if (c.Volume != 1 || c.Animations.ContainsKey("volume")) sb.Append(" ses=").Append(AnimatedPathText(c, "volume", c.Volume));
                     if (c.Effects != null && c.Effects.Count > 0) sb.Append("  efektler: ").Append(string.Join(", ", c.Effects.Select(e => e.Id + " " + e.Effect)));
                     if (c.Mask != null) sb.Append("  maske=").Append(c.Mask.Shape);
+                    if (c.MotionBlur.HasValue) sb.Append("  hareketBulanıklığı=").Append(Suggest.Num(c.MotionBlur.Value));
                 }
                 foreach (TransitionItem tr in t.Transitions)   // G53: geçişler (yoksa hiçbir şey yazılmaz: eski çıktı aynı)
                     sb.Append("\n     ⇄ ").Append(tr.Id).Append(' ').Append(tr.Transition).Append(' ').Append(tr.FromClip).Append("→").Append(tr.ToClip)
                       .Append(' ').Append(tr.DurationMs).Append(" ms ").Append(tr.Align);
                 foreach (TextItem x in t.Texts)
                     sb.Append("\n     ").Append(x.Id).Append(" \"").Append(x.Text).Append("\" ")
-                      .Append(Suggest.Seconds(x.StartMs)).Append('–').Append(Suggest.Seconds(x.StartMs + x.DurationMs)).Append(" sn");
+                      .Append(Suggest.Seconds(x.StartMs)).Append('–').Append(Suggest.Seconds(x.StartMs + x.DurationMs)).Append(" sn")
+                      .Append(x.MotionBlur.HasValue ? "  hareketBulanıklığı=" + Suggest.Num(x.MotionBlur.Value) : "");
             }
 
             List<EffectItem> items = doc.AllItems().ToList();
@@ -123,6 +127,7 @@ namespace MyProject.Engine
                     if (g.Label != null) sb.Append(" \"").Append(g.Label).Append('"');
                     sb.Append(": ").Append(string.Join(", ", g.Items));
                     if (g.SourcePackId.HasValue) sb.Append(" (paket ").Append(g.SourcePackId.Value).Append(')');
+                    if (g.Recipe != null) sb.Append(" (vuruş grubu: placeOnBeats replaceGroup ile yeniden dizilir)");
                 }
             }
 

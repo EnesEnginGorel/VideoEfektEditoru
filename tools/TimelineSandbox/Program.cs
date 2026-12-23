@@ -185,6 +185,7 @@ namespace TimelineSandbox
                 Test15Playhead();
                 Test16Strips();
                 Test17CorruptStrips();
+                RunG96Tests();
             }
             catch (Exception ex)
             {
@@ -227,21 +228,21 @@ namespace TimelineSandbox
 
         private static void Test2Layout()
         {
-            Section("2) 3 öğe → 3 satır, çubuk genişliği = zarf toplamı × px/sn");
+            Section("2) 3 öğe (ikisi biniyor) → 2 alt satır, çubuk genişliği = zarf toplamı × px/sn");
             using (var w = new World())
             {
                 w.AddThree();
                 w.Timeline.PixelsPerSecond = 100;
-                Check("LaneCount = 3 (bulunan " + w.Timeline.LaneCount + ")", w.Timeline.LaneCount == 3);
+                Check("LaneCount = 2: yalnız binen iki efekt ayrı satırda (bulunan " + w.Timeline.LaneCount + ")", w.Timeline.LaneCount == 2);
                 int[] expected = { 100, 50, 100 };
                 for (int i = 0; i < 3; i++)
                 {
                     Rectangle r = w.Timeline.GetItemBounds("fx_" + (i + 1));
                     Check("fx_" + (i + 1) + " genişliği " + expected[i] + " px ±1 (bulunan " + r.Width + ")", Math.Abs(r.Width - expected[i]) <= 1);
                 }
-                Check("satırlar üst üste binmiyor",
-                    w.Timeline.GetItemBounds("fx_1").Bottom <= w.Timeline.GetItemBounds("fx_2").Top
-                    && w.Timeline.GetItemBounds("fx_2").Bottom <= w.Timeline.GetItemBounds("fx_3").Top);
+                Check("sonra uygulanan (fx_2) üst alt satırda, fx_1'e binmiyor",
+                    w.Timeline.GetItemBounds("fx_2").Bottom <= w.Timeline.GetItemBounds("fx_1").Top);
+                Check("kimseye binmeyen fx_3, fx_1 ile aynı satırda", w.Timeline.GetItemBounds("fx_3").Top == w.Timeline.GetItemBounds("fx_1").Top);
                 Check("fx_3 başlangıcı x = 300 px", w.Timeline.GetItemBounds("fx_3").X == w.Timeline.XAtMs(3000));
             }
         }
@@ -307,27 +308,23 @@ namespace TimelineSandbox
 
         private static void Test5Reorder()
         {
-            Section("5) Dikey sürükle → moveItem; yatay+dikey → tek Batch");
+            Section("5) Kendi izinin alt satırları arasında dikey sürükleme zincir sırasını DEĞİŞTİRMEZ (G96); yatay kısım tek komut");
             using (var w = new World())
             {
                 w.AddThree();
                 w.Timeline.Mods = Keys.Alt;
-                int laneH = w.Timeline.GetItemBounds("fx_2").Y - w.Timeline.GetItemBounds("fx_1").Y;
+                int laneH = w.Timeline.GetItemBounds("fx_1").Y - w.Timeline.GetItemBounds("fx_2").Y;
                 long rev = w.Session.Revision;
-                w.Timeline.DragBar("fx_3", 0, -2 * laneH);
-                Check("sıra [fx_3, fx_1, fx_2] (bulunan " + string.Join(",", w.Order()) + ")", string.Join(",", w.Order()) == "fx_3,fx_1,fx_2");
-                Check("tek komut (revision +1)", w.Session.Revision == rev + 1);
-                w.Session.Undo();
+                w.Timeline.DragBar("fx_1", 0, -laneH);
+                Check("yalnız dikey: belge aynı, sıra [fx_1, fx_2, fx_3]", w.Session.Revision == rev && string.Join(",", w.Order()) == "fx_1,fx_2,fx_3");
 
-                rev = w.Session.Revision;
                 long start = w.Item("fx_3").StartMs;
-                w.Timeline.DragBar("fx_3", 50, -2 * laneH);
-                Check("yatay+dikey: sıra [fx_3, fx_1, fx_2] ve başlangıç +500 ±10",
-                    string.Join(",", w.Order()) == "fx_3,fx_1,fx_2" && Math.Abs(w.Item("fx_3").StartMs - (start + 500)) <= 10);
-                Check("tek Batch: revision +1 (bulunan +" + (w.Session.Revision - rev) + ")", w.Session.Revision == rev + 1);
+                w.Timeline.DragBar("fx_3", 50, -laneH);
+                Check("yatay+dikey: sıra aynı, başlangıç +500 ±10",
+                    string.Join(",", w.Order()) == "fx_1,fx_2,fx_3" && Math.Abs(w.Item("fx_3").StartMs - (start + 500)) <= 10);
+                Check("tek komut: revision +1 (bulunan +" + (w.Session.Revision - rev) + ")", w.Session.Revision == rev + 1);
                 w.Session.Undo();
-                Check("tek Geri Al ikisini de geri aldı",
-                    string.Join(",", w.Order()) == "fx_1,fx_2,fx_3" && w.Item("fx_3").StartMs == start);
+                Check("tek Geri Al başlangıcı geri aldı", w.Item("fx_3").StartMs == start);
             }
         }
 
@@ -366,7 +363,7 @@ namespace TimelineSandbox
                 w.Timeline.Up(r.X + 10, r.Y + 5);
                 Check("tıklayınca fx_1 seçildi", w.Timeline.SelectedItemId == "fx_1");
                 w.Timeline.Key(Keys.Delete);
-                Check("Delete → fx_1 silindi", w.Session.Document.FindItem("fx_1") == null && w.Timeline.LaneCount == 2);
+                Check("Delete → fx_1 silindi", w.Session.Document.FindItem("fx_1") == null && w.Timeline.LaneCount == 1);
                 Check("silinince seçim kalktı", w.Timeline.SelectedItemId == null);
                 w.Session.Undo();
 
@@ -495,14 +492,17 @@ namespace TimelineSandbox
                 int x = form.Timeline.XAtMs(2500);
                 int y = form.Timeline.HeaderHeight + form.Timeline.LaneHeight * 1 + 5; // 2. satır
                 Drop(form.Timeline, new TimelineDropData { Kind = TimelineDropKind.Effect, EffectRef = "vignette", Title = "Vinyet" }, x, y);
-                Check("DropRequested geldi, AtMs = 2500 (bulunan " + (got != null ? got.AtMs.ToString() : "yok") + "), Lane = 1", got != null && got.AtMs == 2500 && got.Lane == 1);
-                Check("addEffect ile 1 öğe eklendi", form.Session.Document.EffectsTrack.Items.Count == count + 1);
-                EffectItem added = form.Session.Document.EffectsTrack.Items.FirstOrDefault(i => i.Effect == "vignette");
+                Check("DropRequested geldi, AtMs = 2500 (bulunan " + (got != null ? got.AtMs.ToString() : "yok") + ")", got != null && got.AtMs == 2500);
+                Func<int> total = () => form.Session.Document.Tracks.Sum(t => t.Items.Count);   // G96: dolu yere bırakılan efekt yeni katman açar, ilk ize bakmak yetmez
+                Check("addEffect ile 1 öğe eklendi", total() == count + 1);
+                Track home = form.Session.Document.Tracks.FirstOrDefault(t => t.Items.Any(i => i.Effect == "vignette"));
+                EffectItem added = home == null ? null : home.Items.First(i => i.Effect == "vignette");
                 Check("eklenen 'vignette', startMs = 2500 (bulunan " + (added != null ? added.StartMs.ToString() : "yok") + ")", added != null && added.StartMs == 2500);
-                Check("eklenen öğe satır 1'e girdi", added != null && form.Session.Document.EffectsTrack.Items.IndexOf(added) == 1);
+                Check("2500'de başlayan efekt 3000'dekine biniyor: hemen üstteki yeni katmana girdi, eski üç efekt yerinde", added != null && form.Session.Document.Tracks.IndexOf(home) == form.Session.Document.Tracks.IndexOf(form.Session.Document.EffectsTrack) + 1
+                    && string.Join(",", form.Session.Document.EffectsTrack.Items.Select(i => i.Id)) == "fx_1,fx_2,fx_3");
 
                 Drop(form.Timeline, new TimelineDropData { Kind = TimelineDropKind.Pack, PackId = 1, Title = "Paket" }, x, y);
-                Check("Paket bırakma (kütüphanesiz mod): belge değişmedi, durumda 'Kütüphane'", form.Session.Document.EffectsTrack.Items.Count == count + 1 && form.StatusText.Contains("Kütüphane"));
+                Check("Paket bırakma (kütüphanesiz mod): belge değişmedi, durumda 'Kütüphane'", total() == count + 1 && form.StatusText.Contains("Kütüphane"));
             }
         }
 
@@ -574,7 +574,8 @@ namespace TimelineSandbox
                 Check("timeline_light.png yazıldı, boş değil (σ = " + lightSigma.ToString("0.0", CultureInfo.InvariantCulture) + ") → " + lightPath, File.Exists(lightPath) && lightSigma > 5);
                 using (var bmp = new Bitmap(lightPath))
                 {
-                    Color bg = bmp.GetPixel(bmp.Width - 5, bmp.Height / 2 + 40);
+                    Rectangle fx = w.Timeline.GetItemBounds("fx_1");   // efekt izinin boş yeri (G96: iz alçaldı, sabit y başka satıra denk geliyordu)
+                    Color bg = bmp.GetPixel(bmp.Width - 20, fx.Y + fx.Height / 2);
                     Check("açık temada zaman çizgisi zemini açık renk (R+G+B = " + (bg.R + bg.G + bg.B) + " > 600)", bg.R + bg.G + bg.B > 600);
                 }
                 MyProject.UI.UiTheme.SetTheme(MyProject.UI.ThemeKind.Dark);
@@ -613,20 +614,10 @@ namespace TimelineSandbox
 
         // ---------------------------------------------------------------- 15) oynatma kafası = istenen konum
 
-        /// <summary>UiTheme internal ve G21 alanı özelliğe çevirebilir: kafa rengini (Danger) yansımayla okur.</summary>
-        private static Color ThemeDanger()
-        {
-            Type t = typeof(TimelineView).Assembly.GetType("MyProject.UI.UiTheme", true);
-            const BindingFlags f = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-            PropertyInfo p = t.GetProperty("Danger", f);
-            if (p != null) return (Color)p.GetValue(null, null);
-            return (Color)t.GetField("Danger", f).GetValue(null);
-        }
-
-        /// <summary>Kontrolü çizip kafa renginde (Danger) olan piksellerin ortalama x'ini verir; yoksa -1.</summary>
+        /// <summary>Kontrolü çizip kafa renginde (TimelinePlayhead) olan piksellerin ortalama x'ini verir; yoksa -1.</summary>
         private static double PlayheadPixelX(TestTimeline t, int y)
         {
-            Color want = ThemeDanger();
+            Color want = MyProject.UI.UiTheme.TimelinePlayhead;   // G98: kafa kırmızı değil, yazı renginde (kırmızı darbe efektleriyle karışıyordu)
             using (var bmp = new Bitmap(t.Width, t.Height))
             {
                 t.DrawToBitmap(bmp, new Rectangle(0, 0, t.Width, t.Height));
@@ -654,7 +645,7 @@ namespace TimelineSandbox
                 w.Timeline.Down(300, 5);
                 bool allSame = true;
                 double worstPx = 0;
-                foreach (int mx in new[] { 400, 650, 160, 800, 500 })
+                foreach (int mx in new[] { 400, 650, w.Timeline.ContentLeft + 20, 800, 500 })
                 {
                     w.Timeline.Move(mx, 5);
                     // zamanlayıcıyı BEKLEMEDEN: Seek geri çağrısından hemen sonra kafa fare x'inde olmalı

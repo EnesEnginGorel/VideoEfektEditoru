@@ -96,15 +96,16 @@ namespace MyProject.UI.Editor
     /// <summary>Rozetin metni, rengi ve çizimi (liste ve denetçi aynı görünümü kullanır).</summary>
     internal static class CostBadge
     {
-        /// <summary>Rozetin araç ipucu.</summary>
-        public const string Tooltip = "1080p'de kare başına tahmini süre (bu bilgisayarda). 33 ms'nin altı gerçek zamanlı oynar.";
+        /// <summary>
+        /// Rozet yalnız efekt gerçekten ağırsa çizilir (G98 Aşama 2): kare başına 100 ms'yi aşan efekt önizlemeyi takıltır. Ötekilerde ms sayısı kullanıcıya
+        /// bir şey söylemiyordu.
+        /// </summary>
+        public static bool IsHeavy(double ms) { return ms >= UiTheme.CostMediumMs; }
 
-        /// <summary>"≈ 23 ms" (10 ms altı tek ondalık, ondalık virgül).</summary>
-        public static string Text(double ms)
-        {
-            string n = ms >= 10 ? ms.ToString("0", CultureInfo.InvariantCulture) : ms.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',');
-            return "≈ " + n + " ms";
-        }
+        /// <summary>Rozetin araç ipucu: ölçülen süre ve ne yapılacağı.</summary>
+        public static string Tooltip(double ms) { return UiText.F("fx.heavyTip", ms.ToString("0", UiText.Culture)); }
+
+        public static string Text { get { return UiText.T("fx.heavy"); } }
 
         /// <summary>&lt; 30 ms yeşil, &lt; 100 ms sarı, aksi halde kırmızı (UiTheme belirteçleri).</summary>
         public static Color ColorOf(double ms)
@@ -114,24 +115,25 @@ namespace MyProject.UI.Editor
             return UiTheme.CostSlow;
         }
 
-        public static Size Measure(double ms)
+        public static Size Measure()
         {
-            Size t = TextRenderer.MeasureText(Text(ms), UiTheme.CaptionFont, Size.Empty, Flags);
+            Size t = TextRenderer.MeasureText(Text, UiTheme.CaptionFont, Size.Empty, Flags);
             return new Size(t.Width + 2 * UiTheme.Space2, t.Height + UiTheme.Space1);
         }
 
         private const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 
-        /// <summary>Rozeti, verilen alanın sağına dayalı ve dikey ortalı çizer; çizilen dikdörtgeni döner.</summary>
+        /// <summary>Rozeti, verilen alanın sağına dayalı ve dikey ortalı çizer; çizilen dikdörtgeni döner. Efekt ağır değilse çizmez (boş).</summary>
         public static Rectangle DrawRight(Graphics g, Rectangle area, double ms, bool onAccent = false)
         {
-            Size size = Measure(ms);
+            if (!IsHeavy(ms)) return Rectangle.Empty;
+            Size size = Measure();
             var r = new Rectangle(area.Right - size.Width, area.Top + (area.Height - size.Height) / 2, size.Width, size.Height);
             Color c = ColorOf(ms);
             RoundRect.Smooth(g);
             // Vurgu renginde seçili satırda şeffaf pil okunmaz: düz yüzey rengi pil + renkli yazı
             RoundRect.Fill(g, r, r.Height / 2f, onAccent ? UiTheme.Surface : UiTheme.WithOpacity(c, 0.18));
-            TextRenderer.DrawText(g, Text(ms), UiTheme.CaptionFont, r, c, Flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Text, UiTheme.CaptionFont, r, c, Flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return r;
         }
     }
